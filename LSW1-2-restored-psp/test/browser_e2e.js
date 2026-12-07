@@ -1,4 +1,4 @@
-/* Browser end-to-end test of installer/index.html with a mocked folder picker backed by OPFS.
+/* Browser end-to-end test of installer/web-installer.html with a mocked folder picker backed by OPFS.
  *   node test/browser_e2e.js FAKE_DATA.js FAKE_PSP_DIR EXPECTED_GAME_DIR
  * Serves the installer over http://127.0.0.1, copies FAKE_PSP_DIR into the browser's private file system, clicks
  * through the page and compares every output file with EXPECTED_GAME_DIR (made by build.py --game). */
@@ -12,7 +12,7 @@ const server = http.createServer((req, res) => {
   let f;
   if (u === '/data/main.js') f = dataJs;
   else if (u.startsWith('/fake/')) f = path.join(fakeDir, u.slice(6));
-  else f = path.join(inst, u === '/' ? 'index.html' : u);
+  else f = path.join(inst, u === '/' ? 'web-installer.html' : u);
   if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
   res.writeHead(200); fs.createReadStream(f).pipe(res);
 }).listen(0, '127.0.0.1', async () => {

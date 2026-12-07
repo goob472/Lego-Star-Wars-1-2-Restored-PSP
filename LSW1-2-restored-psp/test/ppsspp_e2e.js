@@ -5,7 +5,7 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const inst = path.join(__dirname, '..', 'installer');
 const SAMPLE = '﻿[General]\r\nFirstRun = False\r\n[Graphics]\r\nFullScreen = False\r\nInternalResolution = 1\r\n[Network]\r\nEnableWlan = False\r\nproAdhocServer = myserver.example\r\n';
 const server = http.createServer((req, res) => {
-  const f = path.join(inst, req.url === '/' ? 'index.html' : decodeURIComponent(req.url.split('?')[0]));
+  const f = path.join(inst, req.url === '/' ? 'web-installer.html' : decodeURIComponent(req.url.split('?')[0]));
   if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
   res.writeHead(200); fs.createReadStream(f).pipe(res);
 }).listen(0, '127.0.0.1', async () => {
@@ -29,7 +29,7 @@ const server = http.createServer((req, res) => {
   let bad = 0;
   // portable
   await page.evaluate(() => { __pick['lsw2-ppsspp'] = 'portable'; });
-  await page.click('#pp-pick'); await page.waitForFunction(() => !document.getElementById('pp-apply').disabled);
+  await page.click('#pp-pick'); await page.waitForFunction(() => /portable PPSSPP/.test(document.getElementById('pp-status').textContent));
   console.log('portable:', await page.textContent('#pp-status'));
   await page.click('#pp-apply'); await page.waitForFunction(() => /applied|Could not/.test(document.getElementById('pp-status').textContent));
   console.log(' ->', await page.textContent('#pp-status'));
@@ -41,7 +41,7 @@ const server = http.createServer((req, res) => {
   await page.evaluate(() => { __pick['lsw2-ppsspp'] = 'installed'; __pick['lsw2-ppsspp-ms'] = 'docs_ppsspp'; });
   await page.click('#pp-pick'); await page.waitForFunction(() => !document.getElementById('pp-pick-ms').hidden);
   console.log('installed:', await page.textContent('#pp-status'));
-  await page.click('#pp-pick-ms'); await page.waitForFunction(() => !document.getElementById('pp-apply').disabled);
+  await page.click('#pp-pick-ms'); await page.waitForFunction(() => /settings go in/.test(document.getElementById('pp-status').textContent));
   await page.click('#pp-apply'); await page.waitForFunction(() => /applied|Could not/.test(document.getElementById('pp-status').textContent));
   console.log(' ->', await page.textContent('#pp-status'));
   const ini2 = await read('docs_ppsspp/PSP/SYSTEM/ppsspp.ini');

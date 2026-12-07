@@ -13,7 +13,7 @@ Fan-made, not affiliated with or endorsed by the LEGO Group, Lucasfilm, TT Games
    - LEGO Star Wars II - PS2 (US, SLUS-21409), optional: for the PS2 HD textures option.
    - LEGO Star Wars - PS2 (US, SLUS-21083), optional: for the Dexter's Diner option.
 2. Download `LSW1-2-Restored-PSP-Installer-<version>.zip` from the Releases page, unzip it and open
-   `Install Lego Star Wars 1&2 Restored PSP.html` in **Google Chrome or Microsoft Edge** (desktop; other browsers cannot write folders).
+   `web-installer.html` in **Google Chrome or Microsoft Edge** (desktop; other browsers cannot write folders).
 3. Choose your folders, then **Choose output folder and install**. A new folder `LSW1-2 Restored PSP` is created
    and every modded file is read back and checked against the release build.
 4. Optional, step 4 on the page: pick your PPSSPP folder (portable or installed; get PPSSPP from
@@ -119,6 +119,6 @@ writer with `tools/ttdat.py`; `test/ppsspp_e2e.js` checks the PPSSPP setup step 
 | `src/rt/` | Runtime/ABI helpers linked into the code blob |
 | `src/hubmod/` | Our Cantina sitter script |
 | `tools/` | Build tools: `inject.py` (code injection into the PSP ELF), `ttdat.py` (TT .DAT archives), `sfo.py`, word patchers, `delta.py`, data/audit/release scripts |
-| `installer/` | The web installer (plain HTML/JS, no dependencies, works from `file://`) |
+| `installer/` | The web installer: `web-installer.html` plus plain JS, with Bootstrap 5 and Bootstrap Icons bundled in `vendor/` (MIT); works offline from `file://` |
 | `docs/` | Development notes (hook tables, reverse-engineering notes, network design) |
 | `test/` | Installer tests |
