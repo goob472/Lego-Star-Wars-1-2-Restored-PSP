@@ -12,11 +12,10 @@ VERSION = open(os.path.join(ROOT, 'VERSION')).read().strip()
 HOWTO = """Lego Star Wars 1&2 Restored PSP - installer {v}
 =========================================
 
-1. Extract your own LEGO Star Wars II PSP disc (US, ULUS-10155) to a folder, so it holds UMD_DATA.BIN and PSP_GAME.
-   Optional: your extracted PS2 discs of LEGO Star Wars II (US, SLUS-21409) and LEGO Star Wars (US, SLUS-21083),
-   for the optional extras once they are available.
+1. Extract your own discs to folders: LEGO Star Wars II PSP (US, ULUS-10155; holds UMD_DATA.BIN and PSP_GAME),
+   LEGO Star Wars II PS2 (US, SLUS-21409) and LEGO Star Wars PS2 (US, SLUS-21083). All three are required.
 2. Unzip this file and open "web-installer.html" in Google Chrome or Microsoft Edge (desktop).
-3. Choose your folder(s), then "Choose output folder and install". The page creates a new folder
+3. Choose the three folders in order (the next steps appear once they check out), then "Choose output folder and install". The page creates a new folder
    LSW1-2 Restored PSP there and checks every modded file against the release build.
 4. Optional: in step 4 pick your PPSSPP folder (portable or installed) to set the recommended co-op network
    settings and 1080p full screen. No PPSSPP yet? Get it from https://www.ppsspp.org/download/

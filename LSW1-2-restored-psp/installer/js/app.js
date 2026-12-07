@@ -36,13 +36,26 @@
     $('opt-hd').disabled = dis || !hdData;
     $('opt-diner').disabled = dis || !dinerData;
     document.querySelectorAll('button[data-pick]').forEach(function (b) { b.disabled = dis; });
+    // reveal folders and steps in order: PSP -> LSW2 PS2 -> LSW1 PS2 -> steps 2-4
+    $('row-lsw2ps2').hidden = !(okay.psp || picked.lsw2ps2);
+    $('row-lsw1ps2').hidden = !((okay.psp && okay.lsw2ps2) || picked.lsw1ps2);
+    var rows = document.querySelectorAll('.folder-row'), last = null;
+    rows.forEach(function (r) { r.classList.remove('last-shown'); if (!r.hidden) last = r; });
+    if (last) last.classList.add('last-shown');
+    var all = okay.psp && okay.lsw2ps2 && okay.lsw1ps2;
+    ['step2', 'step3', 'step4'].forEach(function (id) { $(id).hidden = !all; });
   }
 
   /* returns true if the install can start; marks every problem in red */
   function validateInstall() {
     var ok = true;
-    if (!picked.psp) { show($('st-psp'), 'bad', 'Required: choose your extracted LEGO Star Wars II PSP folder.'); ok = false; }
-    else if (!okay.psp) { ok = false; }   // its own red message is already shown
+    var need = { psp: 'Required: choose your extracted LEGO Star Wars II PSP folder.',
+                 lsw2ps2: 'Required: choose your extracted LEGO Star Wars II PS2 folder.',
+                 lsw1ps2: 'Required: choose your extracted LEGO Star Wars PS2 folder.' };
+    for (var k in need) {
+      if (!picked[k]) { show($('st-' + k), 'bad', need[k]); ok = false; }
+      else if (!okay[k]) ok = false;   // its own red message is already shown
+    }
     if ($('opt-hd').checked && !okay.lsw2ps2) {
       err('err-hd', 'The HD textures option needs your LEGO Star Wars II PS2 folder (step 1).');
       if (!picked.lsw2ps2) show($('st-lsw2ps2'), 'bad', 'Required for the HD textures option.');

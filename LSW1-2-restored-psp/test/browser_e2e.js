@@ -24,7 +24,7 @@ const server = http.createServer((req, res) => {
   await page.addInitScript(() => {
     window.showDirectoryPicker = async (o) => {
       const root = await navigator.storage.getDirectory();
-      return root.getDirectoryHandle(o.id === 'lsw2-out' ? 'out' : 'psp', { create: true });
+      return root.getDirectoryHandle({ 'lsw2-out': 'out', 'lsw2-lsw2ps2': 'ps2a', 'lsw2-lsw1ps2': 'ps2b' }[o.id] || 'psp', { create: true });
     };
     window.showSaveFilePicker = async (o) => (await navigator.storage.getDirectory()).getFileHandle(o.suggestedName, { create: true });
   });
@@ -44,6 +44,21 @@ const server = http.createServer((req, res) => {
   await page.click('button[data-pick="psp"]');
   await page.waitForFunction(() => /found|:/.test(document.getElementById('st-psp').textContent) && !/Checking/.test(document.getElementById('st-psp').textContent));
   console.log('PSP status:', await page.textContent('#st-psp'));
+  // the PS2 folders are only identified (marker file + dat size); use tiny stand-ins with the sizes patched to match
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    async function put(dir, name, txt) { const d = await root.getDirectoryHandle(dir, { create: true });
+      const w = await (await d.getFileHandle(name, { create: true })).createWritable(); await w.write(txt); await w.close(); }
+    await put('ps2a', 'SLUS_214.09', 'x'); await put('ps2a', 'game.dat', 'abcd');
+    await put('ps2b', 'SLUS_210.83', 'x'); await put('ps2b', 'GAME.DAT', 'abcdef');
+    LSW2.DISCS.lsw2ps2.datSize = 4; LSW2.DISCS.lsw1ps2.datSize = 6;
+  });
+  if (!(await page.isHidden('#row-lsw1ps2')) || !(await page.isHidden('#step3'))) { console.log('steps shown too early'); process.exitCode = 1; }
+  for (const k of ['lsw2ps2', 'lsw1ps2']) {
+    await page.click('button[data-pick="' + k + '"]');
+    await page.waitForFunction(k => /found/.test(document.getElementById('st-' + k).textContent), k);
+  }
+  await page.waitForSelector('#step3', { state: 'visible' });
   await page.click('#install');
   await page.waitForFunction(() => !document.getElementById('result').hidden, null, { timeout: 120000 });
   console.log('Result:', (await page.textContent('#result')).trim());
