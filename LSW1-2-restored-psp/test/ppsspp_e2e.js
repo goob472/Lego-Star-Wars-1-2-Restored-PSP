@@ -16,7 +16,7 @@ const server = http.createServer((req, res) => {
     window.showDirectoryPicker = async o => (await navigator.storage.getDirectory()).getDirectoryHandle(window.__pick[o.id], { create: true });
   });
   await page.goto('http://127.0.0.1:' + server.address().port + '/');
-  await page.evaluate(() => { document.getElementById('step4').hidden = false; });   // normally shown once all game folders check out
+  await page.evaluate(() => { document.getElementById('step4').hidden = false; });   // normally shown once all game folders are valid
   const read = p => page.evaluate(async p => { let d = await navigator.storage.getDirectory(); const parts = p.split('/');
     for (const x of parts.slice(0, -1)) d = await d.getDirectoryHandle(x); return new TextDecoder('utf-8', { ignoreBOM: true }).decode(await (await (await d.getFileHandle(parts.at(-1))).getFile()).arrayBuffer()); }, p);
   await page.evaluate(async (ini) => {

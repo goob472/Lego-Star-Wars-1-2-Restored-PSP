@@ -36,7 +36,7 @@
     $('opt-hd').disabled = dis || !hdData;
     $('opt-diner').disabled = dis || !dinerData;
     document.querySelectorAll('button[data-pick]').forEach(function (b) { b.disabled = dis; });
-    // steps 2-4 appear once all three game folders check out
+    // steps 2-4 appear once all three game folders are valid
     var all = okay.psp && okay.lsw2ps2 && okay.lsw1ps2;
     ['step2', 'step3', 'step4'].forEach(function (id) { $(id).hidden = !all; });
   }
@@ -67,7 +67,7 @@
       try {
         var r = await L.identify(kind, picked[kind]);
         okay[kind] = r.ok;
-        if (r.ok) show($('st-' + kind), 'ok', '"' + h.name + '" checks out.');
+        if (r.ok) show($('st-' + kind), 'ok', '"' + h.name + '" is valid.');
         else show($('st-' + kind), 'bad', '"' + h.name + '": ' + r.problems.join(' '));
       } catch (e) {
         show($('st-' + kind), 'bad', 'Could not read the folder: ' + e.message);

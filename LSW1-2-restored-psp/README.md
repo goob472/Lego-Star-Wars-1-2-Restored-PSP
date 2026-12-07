@@ -12,7 +12,7 @@ Fan-made, not affiliated with or endorsed by the LEGO Group, Lucasfilm, TT Games
    - **LEGO Star Wars II - PSP (US, ULUS-10155)**: the folder with `UMD_DATA.BIN` and `PSP_GAME`.
    - **LEGO Star Wars II - PS2 (US, SLUS-21409)** (used by the PS2 HD textures option).
    - **LEGO Star Wars - PS2 (US, SLUS-21083)** (used by the Dexter's Diner option).
-   Steps 2-4 on the page appear once all three check out.
+   Steps 2-4 on the page appear once all three are valid.
 2. Download `LSW1-2-Restored-PSP-Installer-<version>.zip` from the Releases page, unzip it and open
    `web-installer.html` in **Google Chrome or Microsoft Edge** (desktop; other browsers cannot write folders).
 3. Choose your folders, then **Choose output folder and install**. A new folder `LSW1-2 Restored PSP` is created

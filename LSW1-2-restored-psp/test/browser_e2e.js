@@ -42,7 +42,7 @@ const server = http.createServer((req, res) => {
     }
   }, files);
   await page.click('button[data-pick="psp"]');
-  await page.waitForFunction(() => /checks out|:/.test(document.getElementById('st-psp').textContent) && !/Checking/.test(document.getElementById('st-psp').textContent));
+  await page.waitForFunction(() => /is valid|:/.test(document.getElementById('st-psp').textContent) && !/Checking/.test(document.getElementById('st-psp').textContent));
   console.log('PSP status:', await page.textContent('#st-psp'));
   // the PS2 folders are only identified (marker file + dat size); use tiny stand-ins with the sizes patched to match
   await page.evaluate(async () => {
@@ -56,7 +56,7 @@ const server = http.createServer((req, res) => {
   if (!(await page.isVisible('#row-lsw1ps2')) || !(await page.isHidden('#step3'))) { console.log('steps shown too early'); process.exitCode = 1; }
   for (const k of ['lsw2ps2', 'lsw1ps2']) {
     await page.click('button[data-pick="' + k + '"]');
-    await page.waitForFunction(k => /checks out/.test(document.getElementById('st-' + k).textContent), k);
+    await page.waitForFunction(k => /is valid/.test(document.getElementById('st-' + k).textContent), k);
   }
   await page.waitForSelector('#step3', { state: 'visible' });
   await page.click('#install');
