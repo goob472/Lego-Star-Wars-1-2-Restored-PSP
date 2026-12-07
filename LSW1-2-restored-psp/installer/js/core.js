@@ -73,7 +73,8 @@
     await w.close();
   }
 
-  /* opts: {psp, out, log(msg), progress(stepLabel, done, total), verify (default true)} */
+  /* opts: {psp, out, log(msg), progress(stepLabel, done, total), verify (default true),
+           hd: extracted LSW2 PS2 folder for the PS2 HD textures variant (or null)} */
   async function install(opts) {
     var data = L.LSW2_DATA_MAIN(), psp = opts.psp, out = opts.out;
     var log = opts.log || function () {}, prog = opts.progress || function () {};
@@ -109,6 +110,25 @@
       }
       arcJobs.push({ a: a, rd: rd, repl: repl });
     }
+    // 2b. optional PS2 HD textures, converted from the user's own PS2 disc (installer/js/hdtex.js)
+    var hdData = null, want = {};
+    data.outputs.forEach(function (x) { want[x.path] = x.sha256; });
+    data.archives.forEach(function (x) { want[x.path] = x.outSha256; });
+    if (opts.hd) {
+      hdData = g.LSW2_DATA && g.LSW2_DATA.hd;
+      if (!hdData || !L.hd) throw new Error('HD textures data is missing from this installer.');
+      var gd = await opts.hd.find(DISCS.lsw2ps2.dat);
+      if (!gd || gd.size !== DISCS.lsw2ps2.datSize) throw new Error('LEGO Star Wars II PS2: ' + DISCS.lsw2ps2.dat + ' is missing or not the original file.');
+      log('Converting PS2 textures (this takes a few minutes)...');
+      var job = arcJobs.filter(function (x) { return x.a.path === hdData.archive; })[0];
+      var res = await L.hd.build({ rd: job.rd, arc: await L.ttdat.parse(job.rd) }, { rd: gd, arc: await L.ttdat.parse(gd) }, job.repl, prog);
+      job.repl = res.repl;
+      var hdBoot = L.hd.patchEboot(built[hdData.eboot], res.ratio);
+      if (L.sha256(hdBoot) !== hdData.ebootSha256) throw new Error('internal check failed for the HD EBOOT');
+      data.outputs.forEach(function (x) { if (x.path === hdData.eboot || x.sameAs === hdData.eboot) { built[x.path] = hdBoot; want[x.path] = hdData.ebootSha256; } });
+      want[hdData.archive] = hdData.archiveSha256;
+      log('Converted textures in ' + res.scenes + ' files.');
+    }
     log('Your files are valid. Writing the modded game...');
 
     // 3. copy every other file unchanged
@@ -142,12 +162,12 @@
       log('Verifying the result...');
       for (i = 0; i < data.outputs.length; i++) {
         var f = await out.find(data.outputs[i].path);
-        if (!f || (await hashFile(f)) !== data.outputs[i].sha256) throw new Error('Verification failed: ' + data.outputs[i].path);
+        if (!f || (await hashFile(f)) !== want[data.outputs[i].path]) throw new Error('Verification failed: ' + data.outputs[i].path);
       }
       for (i = 0; i < data.archives.length; i++) {
         var af = await out.find(data.archives[i].path);
         var hh = await hashFile(af, function (d, t) { prog('Verifying pspdat.dat', d, t); });
-        if (hh !== data.archives[i].outSha256) throw new Error('Verification failed: ' + data.archives[i].path);
+        if (hh !== want[data.archives[i].path]) throw new Error('Verification failed: ' + data.archives[i].path);
       }
       log('Verified: every modded file matches the release build exactly.');
     }

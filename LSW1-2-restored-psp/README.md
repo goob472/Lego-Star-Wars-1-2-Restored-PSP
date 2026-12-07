@@ -59,13 +59,16 @@ Everything runs locally in the page. Nothing is uploaded and your own folders ar
 Ad-hoc co-op over PPSSPP: both players must use the same ad-hoc server and different nicknames/MAC addresses. Public servers
 share the lobby name with every LSW2 player online; the Input Delay lobbies avoid that.
 
-### Optional build variants (in progress)
+### Optional build variants
 
-- **PS2 HD textures**: textures converted from your PS2 disc. PSP-2000/3000/Go only; its own ad-hoc co-op lobby.
-- **Dexter's Diner via Mos Eisley**: a bridge outside the Cantina leads through a free-roam Mos Eisley to LEGO Star Wars 1's
-  Dexter's Diner, built from your LSW1 PS2 disc.
-
-Both are shown in the installer and will be enabled in a later release.
+- **PS2 HD textures** (available): UI, level and character textures converted at install time from your own LSW2 PS2 disc
+  (`installer/js/hdtex.js`, a byte-exact port of the HD tools: same-shape power-of-two upscales only, PS2 palettes kept,
+  levels up to 256x256, characters up to 128x128). The character pool is raised by what the HD character textures add,
+  so the Cantina crowd stays the same size, and the build gets its own ad-hoc co-op lobbies (STARWHD0, STARHDL2-4).
+  PSP-2000/3000/Go only (extra memory), not the PSP-1000. Both co-op players need the HD build. The installer checks
+  the result against the tested HD build's hashes (`installer/data/hd.js`).
+- **Dexter's Diner via Mos Eisley** (coming later): a bridge outside the Cantina leads through a free-roam Mos Eisley to
+  LEGO Star Wars 1's Dexter's Diner, built from your LSW1 PS2 disc.
 
 ## How the installer avoids shipping game data
 
@@ -110,6 +113,9 @@ Tests (no game files needed beyond the small PSP files): `test/make_fake_psp.py`
 `test/install_node.js` runs the installer core in Node; `test/browser_e2e.js` clicks through the real page in Chromium
 (Playwright) and compares every output file with `build.py --game`; `test/ttdat_append_test.js` compares the JS archive
 writer with `tools/ttdat.py`; `test/ppsspp_e2e.js` checks the PPSSPP setup step on portable and installed layouts.
+HD option: `test/make_fake_hd.py` packs sample scenes/models you extracted yourself into small fake PSP and PS2 archives;
+run the HD tools in Python on them for a reference, then `HD_PS2_DIR=... HD_REF=... node test/browser_e2e.js ...` checks
+the in-browser HD install is byte-identical to it.
 
 ## Layout
 

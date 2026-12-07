@@ -17,6 +17,8 @@ HOWTO = """Lego Star Wars 1&2 Restored PSP - installer {v}
 2. Unzip this file and open "web-installer.html" in Google Chrome or Microsoft Edge (desktop).
 3. Choose the three folders (the next steps appear once they are all valid), then "Choose Output Folder" and "Install". The page creates a new folder
    LSW1-2 Restored PSP there and checks every modded file against the release build.
+   Optional "PS2 HD textures": converts textures from your LSW2 PS2 disc (a few extra minutes, about 1.6 GB in all).
+   The HD build is for PSP-2000/3000/Go (not PSP-1000) and PPSSPP; both ad-hoc co-op players need it.
 4. Optional: in step 4 pick your PPSSPP folder (portable or installed) to set the recommended ad-hoc co-op network
    settings and 1080p full screen. No PPSSPP yet? Get it from https://www.ppsspp.org/download/
 5. Play: PPSSPP > File > Load > that folder (or PSP_GAME/SYSDIR/EBOOT.BIN inside it), or copy it to a PSP with

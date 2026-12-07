@@ -82,8 +82,8 @@
       </div>
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" id="opt-hd" disabled>
-        <label class="form-check-label" for="opt-hd"><b>PS2 HD textures</b> <span class="badge text-bg-secondary">coming later</span>
-          <small class="text-body-secondary" id="hint-hd">Sharper textures from your PS2 disc. PSP-2000/3000/Go only; both ad-hoc co-op players need it.</small></label>
+        <label class="form-check-label" for="opt-hd"><b>PS2 HD textures</b>
+          <small class="text-body-secondary" id="hint-hd">Sharper textures from your PS2 disc. PSP-2000/3000/Go only; both ad-hoc co-op players need it. Adds a few minutes to the install.</small></label>
       </div>
       <div class="form-check mb-0">
         <input class="form-check-input" type="checkbox" id="opt-diner" disabled>
@@ -97,7 +97,7 @@
   <section class="card shadow-sm mb-4" id="step3" hidden>
     <div class="card-body p-4">
       <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-primary step-badge me-2">3</span>Install</h2>
-      <p class="mb-3">Creates a <code>LSW1-2 Restored PSP</code> folder wherever you choose (about 1.2 GB).</p>
+      <p class="mb-3">Creates a <code>LSW1-2 Restored PSP</code> folder wherever you choose (about 1.2 GB, or 1.6 GB with HD textures).</p>
       <div class="mb-3">
         <button class="btn btn-warning" id="out-pick"><i class="bi bi-folder2-open me-1"></i>Choose Output Folder</button>
         <div class="small mt-2 text-body-secondary" id="st-out"></div>
@@ -178,9 +178,11 @@
 
 <script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
 <script src="data/main.js"></script>
+<script src="data/hd.js"></script>
 <script src="js/sha256.js"></script>
 <script src="js/delta.js"></script>
 <script src="js/ttdat.js"></script>
+<script src="js/hdtex.js"></script>
 <script src="js/core.js"></script>
 <script src="js/ppsspp.js"></script>
 <script src="js/launcher.js"></script>

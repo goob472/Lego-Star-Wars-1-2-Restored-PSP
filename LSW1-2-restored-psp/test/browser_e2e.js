@@ -1,7 +1,9 @@
 /* Browser end-to-end test of installer/web-installer.html with a mocked folder picker backed by OPFS.
  *   node test/browser_e2e.js FAKE_DATA.js FAKE_PSP_DIR EXPECTED_GAME_DIR
  * Serves the installer over http://127.0.0.1, copies FAKE_PSP_DIR into the browser's private file system, clicks
- * through the page and compares every output file with EXPECTED_GAME_DIR (made by build.py --game). */
+ * through the page and compares every output file with EXPECTED_GAME_DIR (made by build.py --game).
+ * HD option: set HD_PS2_DIR (fake LSW2 PS2 folder, test/make_fake_hd.py) and HD_REF (JSON {ebootSha256,
+ * archiveSha256} of the Python reference build); EXPECTED_GAME_DIR must then hold the HD reference files. */
 const http = require('http'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const [dataJs, fakeDir, expDir] = process.argv.slice(2).map(p => path.resolve(p));
@@ -12,6 +14,7 @@ const server = http.createServer((req, res) => {
   let f;
   if (u === '/data/main.js') f = dataJs;
   else if (u.startsWith('/fake/')) f = path.join(fakeDir, u.slice(6));
+  else if (u.startsWith('/ps2/')) f = path.join(process.env.HD_PS2_DIR, u.slice(5));
   else f = path.join(inst, u === '/' ? 'web-installer.html' : u);
   if (!fs.existsSync(f)) { res.writeHead(404); return res.end(); }
   res.writeHead(200); fs.createReadStream(f).pipe(res);
@@ -49,10 +52,18 @@ const server = http.createServer((req, res) => {
     const root = await navigator.storage.getDirectory();
     async function put(dir, name, txt) { const d = await root.getDirectoryHandle(dir, { create: true });
       const w = await (await d.getFileHandle(name, { create: true })).createWritable(); await w.write(txt); await w.close(); }
-    await put('ps2a', 'SLUS_214.09', 'x'); await put('ps2a', 'game.dat', 'abcd');
     await put('ps2b', 'SLUS_210.83', 'x'); await put('ps2b', 'GAME.DAT', 'abcdef');
-    LSW2.DISCS.lsw2ps2.datSize = 4; LSW2.DISCS.lsw1ps2.datSize = 6;
+    LSW2.DISCS.lsw1ps2.datSize = 6;
   });
+  const hdDir = process.env.HD_PS2_DIR;
+  await page.evaluate(async (hd) => {
+    const root = await navigator.storage.getDirectory();
+    const d = await root.getDirectoryHandle('ps2a', { create: true });
+    async function put(name, body) { const w = await (await d.getFileHandle(name, { create: true })).createWritable(); await w.write(body); await w.close(); }
+    await put('SLUS_214.09', 'x');
+    if (hd) { const b = await (await fetch('/ps2/game.dat')).arrayBuffer(); await put('game.dat', b); LSW2.DISCS.lsw2ps2.datSize = b.byteLength; Object.assign(LSW2_DATA.hd, hd); }
+    else { await put('game.dat', 'abcd'); LSW2.DISCS.lsw2ps2.datSize = 4; }
+  }, hdDir ? JSON.parse(fs.readFileSync(process.env.HD_REF, 'utf8')) : null);
   if (!(await page.isVisible('#row-lsw1ps2')) || !(await page.isHidden('#step3'))) { console.log('steps shown too early'); process.exitCode = 1; }
   for (const k of ['lsw2ps2', 'lsw1ps2']) {
     await page.click('button[data-pick="' + k + '"]');
@@ -62,8 +73,9 @@ const server = http.createServer((req, res) => {
   await page.click('#install');   // no output folder yet: must refuse
   if (!/Required/.test(await page.textContent('#st-out'))) { console.log('missing output folder not flagged'); process.exitCode = 1; }
   await page.click('#out-pick');
+  if (hdDir) await page.check('#opt-hd');
   await page.click('#install');
-  await page.waitForFunction(() => !document.getElementById('result').hidden, null, { timeout: 120000 });
+  await page.waitForFunction(() => !document.getElementById('result').hidden, null, { timeout: 600000 });
   console.log('Result:', (await page.textContent('#result')).trim());
   await page.click('#result button');
   await page.waitForFunction(() => /Saved|Could not/.test(document.getElementById('result').textContent));

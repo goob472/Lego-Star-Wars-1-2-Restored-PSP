@@ -88,11 +88,12 @@
 
   function log(msg) { var el = $('log'); el.textContent += msg + '\n'; el.scrollTop = el.scrollHeight; }
   function fmt(n) { return (n / 1048576).toFixed(0) + ' MB'; }
-  function progress(label, done, total) {
+  function progress(label, done, total, unit) {   // unit 'files' = counts, otherwise bytes
     $('progress').hidden = false;
     var pct = total ? Math.min(100, done / total * 100) : 0;
     $('barFill').style.width = pct.toFixed(1) + '%';
-    $('progressLabel').textContent = label + (total ? ' - ' + fmt(done) + ' of ' + fmt(total) : '');
+    var f = unit === 'files' ? function (n) { return String(n); } : fmt;
+    $('progressLabel').textContent = label + (total ? ' - ' + f(done) + ' of ' + f(total) + (unit === 'files' ? ' files' : '') : '');
   }
 
   $('install').addEventListener('click', async function () {
@@ -104,7 +105,7 @@
     try {
       var outHandle = await IO.freshSubdir(parent, OUT_NAME);
       log('Output folder: ' + parent.name + '/' + outHandle.name);
-      await L.install({ psp: picked.psp, out: IO.outDir(outHandle), log: log, progress: progress });
+      await L.install({ psp: picked.psp, out: IO.outDir(outHandle), log: log, progress: progress, hd: $('opt-hd').checked ? picked.lsw2ps2 : null });
       var wantLauncher = $('opt-launcher').checked && L.launcher;
       if (wantLauncher) await L.launcher.writeMarker(IO.outDir(outHandle), 'game', L.launcher.launchId());
       progress('Done', 1, 1);
