@@ -26,6 +26,7 @@ const server = http.createServer((req, res) => {
       const root = await navigator.storage.getDirectory();
       return root.getDirectoryHandle(o.id === 'lsw2-out' ? 'out' : 'psp', { create: true });
     };
+    window.showSaveFilePicker = async (o) => (await navigator.storage.getDirectory()).getFileHandle(o.suggestedName, { create: true });
   });
   await page.goto(base + '/');
   const files = walk(fakeDir);
@@ -46,6 +47,12 @@ const server = http.createServer((req, res) => {
   await page.click('#install');
   await page.waitForFunction(() => !document.getElementById('result').hidden, null, { timeout: 120000 });
   console.log('Result:', (await page.textContent('#result')).trim());
+  await page.click('#result button');
+  await page.waitForFunction(() => /Saved|Could not/.test(document.getElementById('result').textContent));
+  const bat = await page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('Play LEGO Star Wars II.bat')).getFile()).text());
+  const id = await page.evaluate(() => localStorage.getItem('lsw2-launch-id'));
+  const batOk = bat.startsWith('<# :') && bat.includes("$id = '" + id + "'") && bat.includes('--fullscreen') && bat.includes('\r\n');
+  console.log('Launcher saved:', batOk ? 'ok (' + bat.length + ' bytes, id ' + id + ')' : 'BAD');
   console.log('Log:\n' + (await page.textContent('#log')).trim());
   const got = await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
@@ -56,7 +63,10 @@ const server = http.createServer((req, res) => {
   });
   const exp = {};
   for (const r of walk(expDir)) exp[r] = crypto.createHash('sha256').update(fs.readFileSync(path.join(expDir, r))).digest('hex');
-  let bad = 0;
+  let bad = batOk ? 0 : 1;
+  const marker = 'lsw2-game-' + id + '.id';
+  if (!got[marker]) { bad++; console.log('game marker missing'); }
+  delete got[marker];
   for (const k of new Set([...Object.keys(exp), ...Object.keys(got)])) if (exp[k] !== got[k]) { bad++; console.log('MISMATCH', k); }
   if (errors.length) { bad++; console.log('page errors:', errors); }
   console.log(bad ? 'BROWSER E2E FAILED' : 'BROWSER E2E OK: ' + Object.keys(exp).length + ' files identical');

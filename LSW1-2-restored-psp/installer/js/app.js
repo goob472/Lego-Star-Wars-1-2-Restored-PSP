@@ -68,12 +68,24 @@
       var outHandle = await IO.freshSubdir(parent, OUT_NAME);
       log('Output folder: ' + parent.name + '/' + outHandle.name);
       await L.install({ psp: picked.psp, out: IO.outDir(outHandle), log: log, progress: progress });
+      var wantLauncher = $('opt-launcher').checked && L.launcher;
+      if (wantLauncher) await L.launcher.writeMarker(IO.outDir(outHandle), 'game', L.launcher.launchId());
       progress('Done', 1, 1);
       var r = $('result');
       r.className = 'notice done';
       r.innerHTML = '<b>Installed.</b> Your modded game is in <code></code>. In PPSSPP use File &gt; Load and pick that folder ' +
         '(or <code>PSP_GAME/SYSDIR/EBOOT.BIN</code> in it). Took ' + Math.round((Date.now() - started) / 1000) + ' s.';
       r.querySelector('code').textContent = parent.name + '/' + outHandle.name;
+      if (wantLauncher) {
+        var p = document.createElement('p'), b = document.createElement('button'), st = document.createElement('span');
+        b.className = 'primary'; b.textContent = 'Save launcher to Desktop';
+        st.style.marginLeft = '10px';
+        b.addEventListener('click', async function () {
+          try { var n = await L.launcher.saveToDesktop(L.launcher.launchId()); st.textContent = 'Saved "' + n + '". Double-click it to play.'; }
+          catch (e) { if (e.name !== 'AbortError') st.textContent = 'Could not save the launcher: ' + e.message; }
+        });
+        p.appendChild(b); p.appendChild(st); r.appendChild(p);
+      }
       r.hidden = false;
     } catch (e) {
       log('ERROR: ' + e.message);
@@ -104,6 +116,9 @@
     try { h = await IO.pick('lsw2-ppsspp', 'readwrite'); } catch (e) { return; }
     memstick = null; $('pp-pick-ms').hidden = true; ready();
     var dir = IO.outDir(h), r = await P.locate(dir);
+    if (r.kind !== 'none' && r.kind !== 'memstick' && L.launcher) {   // lets the desktop launcher find this PPSSPP
+      try { await L.launcher.writeMarker(dir, 'ppsspp', L.launcher.launchId()); } catch (e) {}
+    }
     if (r.kind === 'portable') {
       memstick = IO.outDir(await h.getDirectoryHandle(r.memstick, { create: true }));
       status('ok', '"' + h.name + '": portable PPSSPP, settings go in ' + h.name + '\\memstick\\PSP\\SYSTEM\\ppsspp.ini.');

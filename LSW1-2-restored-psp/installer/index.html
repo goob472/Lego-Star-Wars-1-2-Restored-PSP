@@ -81,6 +81,8 @@
   <section class="card">
     <h2><span class="step">3</span>Install</h2>
     <p style="margin-top:0">Choose where to put the modded game. A new folder <code>LSW2_BountyHunters_Restored</code> is created there (about 1.2 GB).</p>
+    <label class="opt"><input type="checkbox" id="opt-launcher" checked>
+      <span><b>Add a desktop launcher</b><small>After installing, save "Play LEGO Star Wars II" to your Desktop: double-click it to open the game full screen in PPSSPP (Windows). On its first run it finds the game and PPSSPP by itself, or asks once where PPSSPP is.</small></span></label>
     <button class="primary" id="install" disabled>Choose output folder and install</button>
     <div id="progress" hidden>
       <div class="bar"><div id="barFill"></div></div>
@@ -134,6 +136,7 @@
 <script src="js/ttdat.js"></script>
 <script src="js/core.js"></script>
 <script src="js/ppsspp.js"></script>
+<script src="js/launcher.js"></script>
 <script src="js/browserio.js"></script>
 <script src="js/app.js"></script>
 </body>

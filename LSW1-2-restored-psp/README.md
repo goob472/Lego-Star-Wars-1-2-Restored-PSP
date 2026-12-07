@@ -22,7 +22,12 @@ Fan-made, not affiliated with or endorsed by the LEGO Group, Lucasfilm, TT Games
    on, port offset 10000) and 1080p full screen (rendering 4x PSP = 1920x1088) into `PSP/SYSTEM/ppsspp.ini`, keeping a
    backup as `ppsspp.ini.lsw2-backup`. Close PPSSPP first. For an installed PPSSPP the page asks for its memory stick
    folder (`Documents\PPSSPP`, or the path in `installed.txt`).
-5. Play it in PPSSPP (File > Load the folder, or `PSP_GAME/SYSDIR/EBOOT.BIN` in it) or on a PSP with custom firmware
+5. Optional desktop launcher (Windows, checkbox in step 3): after installing, "Save launcher to Desktop" writes
+   `Play LEGO Star Wars II.bat`. Double-click it to start the game full screen (`PPSSPPWindows64.exe --fullscreen`).
+   A web page cannot see full folder paths, so the installer leaves small `lsw2-game-<id>.id` / `lsw2-ppsspp-<id>.id`
+   marker files; the launcher finds them on its first run (or asks once for PPSSPP) and remembers the paths in
+   `%LOCALAPPDATA%\LSW2Mod`.
+6. Play it in PPSSPP (File > Load the folder, or `PSP_GAME/SYSDIR/EBOOT.BIN` in it) or on a PSP with custom firmware
    (the modded EBOOT is unencrypted).
 
 Everything runs locally in the page. Nothing is uploaded and your own folders are only read.
