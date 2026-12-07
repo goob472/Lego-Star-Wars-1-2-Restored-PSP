@@ -106,7 +106,7 @@
       if (wantLauncher) {
         var p = document.createElement('div'), b = document.createElement('button'), st = document.createElement('div');
         p.className = 'mt-2';
-        b.className = 'btn btn-info btn-sm'; b.innerHTML = '<i class="bi bi-display me-1"></i>Save launcher to Desktop';
+        b.className = 'btn btn-info btn-sm'; b.innerHTML = '<i class="bi bi-display me-1"></i>Save Launcher to Desktop';
         st.className = 'small mt-1';
         b.addEventListener('click', async function () {
           try { var n = await L.launcher.saveToDesktop(L.launcher.launchId()); show(st, 'ok', 'Saved "' + n + '". Double-click it to play.'); }
@@ -151,7 +151,7 @@
   function applied(on) {   // green "applied" button after success; back to blue once anything changes
     var b = $('pp-apply');
     b.className = 'btn ' + (on ? 'btn-success' : 'btn-primary');
-    b.innerHTML = on ? '<i class="bi bi-check-lg me-1"></i>PPSSPP settings applied' : '<i class="bi bi-gear me-1"></i>Apply PPSSPP settings';
+    b.innerHTML = on ? '<i class="bi bi-check-lg me-1"></i>PPSSPP Settings Applied' : '<i class="bi bi-gear me-1"></i>Apply PPSSPP Settings';
   }
   $('pp-server').addEventListener('input', function () { applied(false); checkServer(); });
   ['pp-net', 'pp-disp'].forEach(function (id) { $(id).addEventListener('change', function () { applied(false); U.err('err-ppopts', ''); checkServer(); }); });
@@ -173,7 +173,7 @@
     } else if (r.kind === 'documents' || r.kind === 'path') {
       var where = r.kind === 'documents' ? 'Documents\\PPSSPP' : r.path;
       needMs = true;
-      st('warn', 'Installed PPSSPP: click "Choose memory stick folder" and pick ' + where + '.');
+      st('warn', 'Installed PPSSPP: click "Choose Memory Stick Folder" and pick ' + where + '.');
       $('pp-pick-ms').hidden = false;
     } else {
       st('bad', '"' + h.name + '" has no PPSSPPWindows64.exe. Pick the folder PPSSPP is installed in.');

@@ -109,7 +109,7 @@
       }
       arcJobs.push({ a: a, rd: rd, repl: repl });
     }
-    log('Your files check out. Writing the modded game...');
+    log('Your files are valid. Writing the modded game...');
 
     // 3. copy every other file unchanged
     var skip = {};

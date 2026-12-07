@@ -15,7 +15,7 @@ Fan-made, not affiliated with or endorsed by the LEGO Group, Lucasfilm, TT Games
    Steps 2-4 on the page appear once all three are valid.
 2. Download `LSW1-2-Restored-PSP-Installer-<version>.zip` from the Releases page, unzip it and open
    `web-installer.html` in **Google Chrome or Microsoft Edge** (desktop; other browsers cannot write folders).
-3. Choose your folders, then **Choose output folder and install**. A new folder `LSW1-2 Restored PSP` is created
+3. Choose your folders, then **Choose Output Folder and Install**. A new folder `LSW1-2 Restored PSP` is created
    and every modded file is read back and checked against the release build.
 4. Optional, step 4 on the page: pick your PPSSPP folder (portable or installed; get PPSSPP from
    [ppsspp.org/download](https://www.ppsspp.org/download/) if you don't have it) and the page writes the recommended ad-hoc co-op
@@ -23,7 +23,7 @@ Fan-made, not affiliated with or endorsed by the LEGO Group, Lucasfilm, TT Games
    on, port offset 10000) and 1080p full screen (rendering 4x PSP = 1920x1088) into `PSP/SYSTEM/ppsspp.ini`, keeping a
    backup as `ppsspp.ini.lsw2-backup`. Close PPSSPP first. For an installed PPSSPP the page asks for its memory stick
    folder (`Documents\PPSSPP`, or the path in `installed.txt`).
-5. Optional desktop launcher (Windows, checkbox in step 3): after installing, "Save launcher to Desktop" writes
+5. Optional desktop launcher (Windows, checkbox in step 3): after installing, "Save Launcher to Desktop" writes
    `Play LEGO Star Wars II.bat`. Double-click it to start the game full screen (`PPSSPPWindows64.exe --fullscreen`).
    A web page cannot see full folder paths, so the installer leaves small `lsw2-game-<id>.id` / `lsw2-ppsspp-<id>.id`
    marker files; the launcher finds them on its first run (or asks once for PPSSPP) and remembers the paths in
