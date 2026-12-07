@@ -9,7 +9,7 @@
   var busy = false, outParent = null;
   var $ = function (id) { return document.getElementById(id); };
   var ICON = { ok: 'bi-check-circle-fill', bad: 'bi-x-circle-fill', warn: 'bi-exclamation-triangle-fill', busy: 'bi-hourglass-split', none: '' };
-  var CLS = { ok: 'text-success', bad: 'text-danger', warn: 'text-warning-emphasis', busy: 'text-body-secondary', none: 'text-body-secondary' };
+  var CLS = { ok: 'text-success-emphasis', bad: 'text-danger-emphasis', warn: 'text-warning-emphasis', busy: 'text-body-secondary', none: 'text-body-secondary' };
 
   /* status line: kind ok | bad | warn | busy | none */
   function show(el, kind, msg) {

@@ -15,6 +15,8 @@
   #log { font-size: .8rem; max-height: 220px; overflow: auto; white-space: pre-wrap; }
   .form-check-label small { display: block; }
   [hidden] { display: none !important; }
+  .form-check-input:disabled ~ .form-check-label { opacity: 1; }
+  code { font-size: .95em; }
   .btn { font-weight: 600; }
   #log:empty, [id^="st-"]:empty, #pp-status:empty { display: none; }
 </style>
@@ -108,7 +110,7 @@
       <div>
         <button class="btn btn-primary" id="install"><i class="bi bi-download me-1"></i>Install</button>
       </div>
-      <div class="small text-danger mt-2" id="err-install" hidden></div>
+      <div class="small text-danger-emphasis mt-2" id="err-install" hidden></div>
       <div id="progress" class="mt-3" hidden>
         <div class="progress" role="progressbar" style="height: .6rem"><div class="progress-bar" id="barFill" style="width: 0"></div></div>
         <div class="small text-body-secondary mt-1" id="progressLabel"></div>
@@ -139,7 +141,7 @@
         <label class="form-check-label" for="pp-disp"><i class="bi bi-fullscreen me-1"></i><b>1080p full screen</b>
           <small class="text-body-secondary">Renders at 4x PSP resolution, 16:9.</small></label>
       </div>
-      <div class="small text-danger mb-3" id="err-ppopts" hidden></div>
+      <div class="small text-danger-emphasis mb-3" id="err-ppopts" hidden></div>
       <div class="d-flex flex-wrap gap-2">
         <button class="btn btn-warning" id="pp-pick"><i class="bi bi-folder2-open me-1"></i>Choose PPSSPP Folder</button>
         <button class="btn btn-warning" id="pp-pick-ms" hidden><i class="bi bi-sd-card me-1"></i>Choose Memory Stick Folder</button>
