@@ -42,7 +42,7 @@ const server = http.createServer((req, res) => {
     }
   }, files);
   await page.click('button[data-pick="psp"]');
-  await page.waitForFunction(() => /found|:/.test(document.getElementById('st-psp').textContent) && !/Checking/.test(document.getElementById('st-psp').textContent));
+  await page.waitForFunction(() => /checks out|:/.test(document.getElementById('st-psp').textContent) && !/Checking/.test(document.getElementById('st-psp').textContent));
   console.log('PSP status:', await page.textContent('#st-psp'));
   // the PS2 folders are only identified (marker file + dat size); use tiny stand-ins with the sizes patched to match
   await page.evaluate(async () => {
