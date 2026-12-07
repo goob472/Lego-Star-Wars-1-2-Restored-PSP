@@ -32,8 +32,13 @@ const server = http.createServer((req, res) => {
   await page.evaluate(() => { __pick['lsw2-ppsspp'] = 'portable'; });
   await page.click('#pp-pick'); await page.waitForFunction(() => /portable PPSSPP/.test(document.getElementById('pp-status').textContent));
   console.log('portable:', await page.textContent('#pp-status'));
-  await page.click('#pp-apply'); await page.waitForFunction(() => /applied|Could not/.test(document.getElementById('pp-status').textContent));
+  await page.click('#pp-apply'); await page.waitForFunction(() => /btn-success/.test(document.getElementById('pp-apply').className) || /Could not/.test(document.getElementById('pp-status').textContent));
   console.log(' ->', await page.textContent('#pp-status'));
+  if (process.env.SHOT) await page.waitForTimeout(400), await (await page.$("#step4")).screenshot({ path: process.env.SHOT });
+  if (!(await page.getAttribute('#pp-apply', 'class')).includes('btn-success')) { bad++; console.log('apply button not green'); }
+  await page.fill('#pp-server', 'socom.cc ');
+  if (!(await page.getAttribute('#pp-apply', 'class')).includes('btn-primary')) { bad++; console.log('apply button did not reset'); }
+  await page.fill('#pp-server', 'socom.cc');
   const ini = await read('portable/memstick/PSP/SYSTEM/ppsspp.ini'), bak = await read('portable/memstick/PSP/SYSTEM/ppsspp.ini.lsw2-backup');
   for (const want of ['FullScreen = True', 'InternalResolution = 4', 'EnableWlan = True', 'proAdhocServer = socom.cc', 'AdhocServerRelayMode = 0', 'EnableUPnP = True', 'FirstRun = False'])
     if (!ini.includes(want)) { bad++; console.log('missing', want); }
@@ -43,7 +48,7 @@ const server = http.createServer((req, res) => {
   await page.click('#pp-pick'); await page.waitForFunction(() => !document.getElementById('pp-pick-ms').hidden);
   console.log('installed:', await page.textContent('#pp-status'));
   await page.click('#pp-pick-ms'); await page.waitForFunction(() => /settings go in/.test(document.getElementById('pp-status').textContent));
-  await page.click('#pp-apply'); await page.waitForFunction(() => /applied|Could not/.test(document.getElementById('pp-status').textContent));
+  await page.click('#pp-apply'); await page.waitForFunction(() => /btn-success/.test(document.getElementById('pp-apply').className) || /Could not/.test(document.getElementById('pp-status').textContent));
   console.log(' ->', await page.textContent('#pp-status'));
   const ini2 = await read('docs_ppsspp/PSP/SYSTEM/ppsspp.ini');
   if (!ini2.includes('InternalResolution = 4') || !ini2.includes('EnableUPnP = True')) { bad++; console.log('new ini wrong:\n' + ini2); }

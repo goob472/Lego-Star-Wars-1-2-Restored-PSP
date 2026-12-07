@@ -16,7 +16,7 @@
     el.className = 'small mt-2 ' + CLS[kind];
     el.textContent = '';
     if (ICON[kind]) { var i = document.createElement('i'); i.className = 'bi ' + ICON[kind] + ' me-1'; el.appendChild(i); }
-    el.appendChild(document.createTextNode(msg));
+    if (msg) el.appendChild(document.createTextNode(msg));
   }
   function err(id, msg) {   // small red validation text; msg '' hides it
     var el = $(id);
@@ -148,13 +148,18 @@
     $('err-server').textContent = e;
     return !e;
   }
-  $('pp-server').addEventListener('input', checkServer);
-  ['pp-net', 'pp-disp'].forEach(function (id) { $(id).addEventListener('change', function () { U.err('err-ppopts', ''); checkServer(); }); });
+  function applied(on) {   // green "applied" button after success; back to blue once anything changes
+    var b = $('pp-apply');
+    b.className = 'btn ' + (on ? 'btn-success' : 'btn-primary');
+    b.innerHTML = on ? '<i class="bi bi-check-lg me-1"></i>PPSSPP settings applied' : '<i class="bi bi-gear me-1"></i>Apply PPSSPP settings';
+  }
+  $('pp-server').addEventListener('input', function () { applied(false); checkServer(); });
+  ['pp-net', 'pp-disp'].forEach(function (id) { $(id).addEventListener('change', function () { applied(false); U.err('err-ppopts', ''); checkServer(); }); });
 
   $('pp-pick').addEventListener('click', async function () {
     var h;
     try { h = await IO.pick('lsw2-ppsspp', 'readwrite'); } catch (e) { return; }
-    memstick = null; needMs = false; $('pp-pick-ms').hidden = true;
+    memstick = null; needMs = false; $('pp-pick-ms').hidden = true; applied(false);
     var dir = IO.outDir(h), r = await P.locate(dir);
     if (r.kind !== 'none' && r.kind !== 'memstick' && L.launcher) {   // lets the desktop launcher find this PPSSPP
       try { await L.launcher.writeMarker(dir, 'ppsspp', L.launcher.launchId()); } catch (e) {}
@@ -184,7 +189,7 @@
       st('bad', '"' + h.name + '" is not a PPSSPP memory stick folder. Run PPSSPP once, close it, and pick the folder named above.');
       return;
     }
-    memstick = d; needMs = false;
+    memstick = d; needMs = false; applied(false);
     st('ok', '"' + h.name + '": settings go in ' + h.name + '\\PSP\\SYSTEM\\ppsspp.ini.');
   });
 
@@ -201,7 +206,8 @@
     $('pp-apply').disabled = true;
     try {
       var r = await P.apply(memstick, { network: $('pp-net').checked, display: $('pp-disp').checked, server: $('pp-server').value.trim() });
-      st('ok', 'PPSSPP settings applied' + (r.backup ? ' (old settings backed up).' : '.'));
+      if (r.backup) st('ok', 'Old settings backed up as ppsspp.ini.lsw2-backup.'); else st('none', '');
+      applied(true);
     } catch (e) { st('bad', 'Could not write the settings: ' + e.message); }
     $('pp-apply').disabled = false;
   });
