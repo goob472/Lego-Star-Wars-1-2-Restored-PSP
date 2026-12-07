@@ -1,0 +1,11 @@
+# hooks_delay.txt - OPTIONAL input delay (net_delay.c). Needs net_delay.py patches as well.
+jal   0x0020850c net_delay_rx                # dispatcher case 0: memcpy(ring slot, frame packet, 0xd8) -> queue it
+jal   0x002090b0 net_delay_pending           # 0x2090a4: pending check (main-loop frame wait) -> feed ring first
+jal   0x0020901c net_delay_consume           # 0x209008: consume a frame packet (0x207cd8) -> feed ring first
+jal   0x00208ff4 net_delay_tx                # 0x208fe4: build+send own frame packet (0x2077e4) -> delay the local copy
+jal   0x002090f0 net_delay_reset             # 0x2090e4: RESET Network (0x20845c) -> empty the queues
+wrap  0x0010b730 net_opt_draw_pre,-          # Options menu draw 0x10b5cc: before the 2nd item (Accept/Back) add "Co-op Input Delay: On/Off"
+word  0x0024a724 net_opt_update              # menu 6 table entry update callback (was 0x10b3e0)
+jal   0x00206ab8 net_lobby_name              # 0x2069b8: strcpy(lobby group, "STARWARS") -> "STARWDL2" when the option is on
+jal   0x0010dea8 net_after_load              # 0x10dca0 save load: after the block is loaded, re-apply an Options choice made this boot
+jal   0x000c6fc4 net_load_copy               # 0xc6cb8 memory-stick load: memcpy(save block, staging, 0x408) -> then re-apply an Options choice made this boot
