@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="light">
+<html lang="en" data-bs-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,19 +7,18 @@
 <link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
 <link rel="stylesheet" href="vendor/bootstrap-icons/bootstrap-icons.min.css">
 <style>
-  body { background: var(--bs-tertiary-bg); }
   .step-badge { width: 1.75rem; height: 1.75rem; display: inline-flex; align-items: center; justify-content: center; }
   .folder-row + .folder-row { border-top: 1px solid var(--bs-border-color); }
   #log { font-size: .8rem; max-height: 220px; overflow: auto; white-space: pre-wrap; }
   .form-check-label small { display: block; }
   [hidden] { display: none !important; }
+  .btn { font-weight: 600; }
 </style>
-<script>if (window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches) document.documentElement.setAttribute('data-bs-theme', 'dark');</script>
 </head>
 <body>
 <main class="container py-4" style="max-width: 820px">
   <header class="mb-4">
-    <h1 class="h3 fw-bold mb-1"><i class="bi bi-controller me-2 text-danger"></i>Lego Star Wars 1&amp;2 Restored PSP</h1>
+    <h1 class="h3 fw-bold mb-1"><i class="bi bi-controller me-2 text-primary"></i>Lego Star Wars 1&amp;2 Restored PSP</h1>
     <p class="text-body-secondary mb-0">Installer for LEGO Star Wars II: The Original Trilogy (PSP, US). Everything runs in this page on your computer: nothing is uploaded, and your own game folders are only read.</p>
   </header>
 
@@ -28,12 +27,12 @@
   <!-- Step 1 -->
   <section class="card shadow-sm mb-3">
     <div class="card-body">
-      <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-danger step-badge me-2">1</span>Your game folders</h2>
+      <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-primary step-badge me-2">1</span>Your game folders</h2>
 
       <div class="folder-row py-3 pt-0" data-kind="psp">
         <div class="d-flex justify-content-between align-items-start gap-3">
           <div>
-            <div class="fw-semibold">LEGO Star Wars II - PSP (US, ULUS-10155) <span class="badge text-bg-danger-subtle text-danger-emphasis">required</span></div>
+            <div class="fw-semibold">LEGO Star Wars II - PSP (US, ULUS-10155) <span class="badge text-bg-danger">required</span></div>
             <div class="small text-body-secondary">The extracted UMD: the folder that holds <code>UMD_DATA.BIN</code> and <code>PSP_GAME</code>.</div>
           </div>
           <button class="btn btn-outline-secondary btn-sm text-nowrap" data-pick="psp"><i class="bi bi-folder2-open me-1"></i>Choose folder</button>
@@ -68,7 +67,7 @@
   <!-- Step 2 -->
   <section class="card shadow-sm mb-3">
     <div class="card-body">
-      <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-danger step-badge me-2">2</span>Options</h2>
+      <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-primary step-badge me-2">2</span>Options</h2>
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" checked disabled id="opt-main">
         <label class="form-check-label" for="opt-main"><b>Main mod</b> (always installed)
@@ -76,13 +75,13 @@
       </div>
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" id="opt-hd" disabled>
-        <label class="form-check-label" for="opt-hd"><b>PS2 HD textures</b> <span class="badge text-bg-light border">coming later</span>
+        <label class="form-check-label" for="opt-hd"><b>PS2 HD textures</b> <span class="badge text-bg-secondary">coming later</span>
           <small class="text-body-secondary" id="hint-hd">Sharper textures converted from your PS2 disc. PSP-2000/3000/Go only (not PSP-1000). Has its own co-op lobby, so both players need it.</small></label>
         <div class="small text-danger" id="err-hd" hidden></div>
       </div>
       <div class="form-check">
         <input class="form-check-input" type="checkbox" id="opt-diner" disabled>
-        <label class="form-check-label" for="opt-diner"><b>Dexter's Diner via Mos Eisley</b> <span class="badge text-bg-light border">coming later</span>
+        <label class="form-check-label" for="opt-diner"><b>Dexter's Diner via Mos Eisley</b> <span class="badge text-bg-secondary">coming later</span>
           <small class="text-body-secondary" id="hint-diner">A bridge outside the Cantina leads through a free-roam Mos Eisley to LEGO Star Wars 1's Dexter's Diner, built from your LSW1 PS2 disc.</small></label>
         <div class="small text-danger" id="err-diner" hidden></div>
       </div>
@@ -92,17 +91,17 @@
   <!-- Step 3 -->
   <section class="card shadow-sm mb-3">
     <div class="card-body">
-      <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-danger step-badge me-2">3</span>Install</h2>
+      <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-primary step-badge me-2">3</span>Install</h2>
       <p class="mb-3">Choose where to put the modded game. A new folder <code>LSW1-2 Restored PSP</code> is created there (about 1.2 GB free space needed).</p>
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" id="opt-launcher" checked>
         <label class="form-check-label" for="opt-launcher"><i class="bi bi-display me-1"></i><b>Add a desktop launcher</b>
           <small class="text-body-secondary">After installing, save "Play LEGO Star Wars II" to your Desktop: double-click it to open the game full screen in PPSSPP (Windows). On its first run it finds the game and PPSSPP by itself, or asks once where PPSSPP is.</small></label>
       </div>
-      <button class="btn btn-danger" id="install"><i class="bi bi-download me-1"></i>Choose output folder and install</button>
+      <button class="btn btn-primary" id="install"><i class="bi bi-download me-1"></i>Choose output folder and install</button>
       <div class="small text-danger mt-2" id="err-install" hidden></div>
       <div id="progress" class="mt-3" hidden>
-        <div class="progress" role="progressbar" style="height: .6rem"><div class="progress-bar bg-danger" id="barFill" style="width: 0"></div></div>
+        <div class="progress" role="progressbar" style="height: .6rem"><div class="progress-bar" id="barFill" style="width: 0"></div></div>
         <div class="small text-body-secondary mt-1" id="progressLabel"></div>
       </div>
       <pre id="log" class="text-body-secondary mt-3 mb-0"></pre>
@@ -113,7 +112,7 @@
   <!-- Step 4 -->
   <section class="card shadow-sm mb-3">
     <div class="card-body">
-      <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-danger step-badge me-2">4</span>Set up PPSSPP <span class="badge text-bg-secondary align-middle">optional</span></h2>
+      <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-primary step-badge me-2">4</span>Set up PPSSPP <span class="badge text-bg-secondary align-middle">optional</span></h2>
       <p class="mb-2"><i class="bi bi-exclamation-circle me-1 text-warning"></i>Close PPSSPP first (it rewrites its settings when it exits). Pick the folder that holds <code>PPSSPPWindows64.exe</code>; portable and installed copies both work. Your old settings are kept as <code>ppsspp.ini.lsw2-backup</code>.</p>
       <p class="mb-3"><i class="bi bi-box-arrow-up-right me-1"></i>Don't have PPSSPP yet? Get it free from the official site: <a href="https://www.ppsspp.org/download/" target="_blank" rel="noopener">ppsspp.org/download</a>. On Windows the installer or the portable zip both work; run it once, close it, then come back here.</p>
       <div class="form-check mb-2">
@@ -135,7 +134,7 @@
       <div class="d-flex flex-wrap gap-2">
         <button class="btn btn-outline-secondary" id="pp-pick"><i class="bi bi-folder2-open me-1"></i>Choose PPSSPP folder</button>
         <button class="btn btn-outline-secondary" id="pp-pick-ms" hidden><i class="bi bi-sd-card me-1"></i>Choose memory stick folder</button>
-        <button class="btn btn-danger" id="pp-apply"><i class="bi bi-gear me-1"></i>Apply PPSSPP settings</button>
+        <button class="btn btn-primary" id="pp-apply"><i class="bi bi-gear me-1"></i>Apply PPSSPP settings</button>
       </div>
       <div class="small mt-2 text-body-secondary" id="pp-status">Not chosen.</div>
     </div>
