@@ -6,7 +6,7 @@
   var OUT_NAME = 'LSW1-2 Restored PSP';
   var picked = { psp: null, lsw2ps2: null, lsw1ps2: null };
   var okay = { psp: false, lsw2ps2: false, lsw1ps2: false };
-  var busy = false;
+  var busy = false, outParent = null;
   var $ = function (id) { return document.getElementById(id); };
   var ICON = { ok: 'bi-check-circle-fill', bad: 'bi-x-circle-fill', warn: 'bi-exclamation-triangle-fill', busy: 'bi-hourglass-split', none: '' };
   var CLS = { ok: 'text-success', bad: 'text-danger', warn: 'text-warning-emphasis', busy: 'text-body-secondary', none: 'text-body-secondary' };
@@ -31,7 +31,7 @@
 
   function refresh() {
     var dis = busy || !IO.supported();
-    $('install').disabled = dis;
+    $('install').disabled = dis; $('out-pick').disabled = dis;
     var hdData = window.LSW2_DATA && window.LSW2_DATA.hd, dinerData = window.LSW2_DATA && window.LSW2_DATA.diner;
     $('opt-hd').disabled = dis || !hdData;
     $('opt-diner').disabled = dis || !dinerData;
@@ -51,7 +51,8 @@
       if (!picked[k]) { show($('st-' + k), 'bad', need[k]); ok = false; }
       else if (!okay[k]) ok = false;   // its own red message is already shown
     }
-    err('err-install', ok ? '' : 'Fix the items marked in red above, then try again.');
+    if (!outParent) { show($('st-out'), 'bad', 'Required: choose where to install the game.'); ok = false; }
+    err('err-install', ok ? '' : 'Fix the items marked in red, then try again.');
     return ok;
   }
 
@@ -77,6 +78,14 @@
     });
   });
 
+  $('out-pick').addEventListener('click', async function () {
+    var h;
+    try { h = await IO.pick('lsw2-out', 'readwrite'); } catch (e) { return; }   // cancelled
+    outParent = h;
+    show($('st-out'), 'ok', 'Installs to "' + h.name + '\\' + OUT_NAME + '".');
+    if (okay.psp && okay.lsw2ps2 && okay.lsw1ps2) err('err-install', '');
+  });
+
   function log(msg) { var el = $('log'); el.textContent += msg + '\n'; el.scrollTop = el.scrollHeight; }
   function fmt(n) { return (n / 1048576).toFixed(0) + ' MB'; }
   function progress(label, done, total) {
@@ -88,8 +97,7 @@
 
   $('install').addEventListener('click', async function () {
     if (!validateInstall()) return;
-    var parent;
-    try { parent = await IO.pick('lsw2-out', 'readwrite'); } catch (e) { return; }
+    var parent = outParent;
     busy = true; refresh();
     $('log').textContent = ''; $('result').hidden = true;
     var r = $('result');

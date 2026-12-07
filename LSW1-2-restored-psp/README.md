@@ -15,7 +15,7 @@ Fan-made, not affiliated with or endorsed by the LEGO Group, Lucasfilm, TT Games
    Steps 2-4 on the page appear once all three are valid.
 2. Download `LSW1-2-Restored-PSP-Installer-<version>.zip` from the Releases page, unzip it and open
    `web-installer.html` in **Google Chrome or Microsoft Edge** (desktop; other browsers cannot write folders).
-3. Choose your folders, then **Choose Output Folder and Install**. A new folder `LSW1-2 Restored PSP` is created
+3. Choose your folders, then **Choose Output Folder**, then **Install**. A new folder `LSW1-2 Restored PSP` is created
    and every modded file is read back and checked against the release build.
 4. Optional, step 4 on the page: pick your PPSSPP folder (portable or installed; get PPSSPP from
    [ppsspp.org/download](https://www.ppsspp.org/download/) if you don't have it) and the page writes the recommended ad-hoc co-op

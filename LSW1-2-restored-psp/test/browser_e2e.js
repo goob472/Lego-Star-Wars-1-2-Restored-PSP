@@ -59,6 +59,9 @@ const server = http.createServer((req, res) => {
     await page.waitForFunction(k => /is valid/.test(document.getElementById('st-' + k).textContent), k);
   }
   await page.waitForSelector('#step3', { state: 'visible' });
+  await page.click('#install');   // no output folder yet: must refuse
+  if (!/Required/.test(await page.textContent('#st-out'))) { console.log('missing output folder not flagged'); process.exitCode = 1; }
+  await page.click('#out-pick');
   await page.click('#install');
   await page.waitForFunction(() => !document.getElementById('result').hidden, null, { timeout: 120000 });
   console.log('Result:', (await page.textContent('#result')).trim());

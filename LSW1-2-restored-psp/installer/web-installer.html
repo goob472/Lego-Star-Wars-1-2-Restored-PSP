@@ -101,7 +101,11 @@
         <label class="form-check-label" for="opt-launcher"><i class="bi bi-display me-1"></i><b>Add a desktop launcher</b>
           <small class="text-body-secondary">Double-click to play full screen in PPSSPP (Windows).</small></label>
       </div>
-      <button class="btn btn-primary" id="install"><i class="bi bi-download me-1"></i>Choose Output Folder and Install</button>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-warning" id="out-pick"><i class="bi bi-folder2-open me-1"></i>Choose Output Folder</button>
+        <button class="btn btn-primary" id="install"><i class="bi bi-download me-1"></i>Install</button>
+      </div>
+      <div class="small mt-2 text-body-secondary" id="st-out"></div>
       <div class="small text-danger mt-2" id="err-install" hidden></div>
       <div id="progress" class="mt-3" hidden>
         <div class="progress" role="progressbar" style="height: .6rem"><div class="progress-bar" id="barFill" style="width: 0"></div></div>
