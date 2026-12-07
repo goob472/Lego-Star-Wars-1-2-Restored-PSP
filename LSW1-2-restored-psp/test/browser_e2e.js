@@ -56,7 +56,7 @@ const server = http.createServer((req, res) => {
   console.log('Log:\n' + (await page.textContent('#log')).trim());
   const got = await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
-    const out = await (await root.getDirectoryHandle('out')).getDirectoryHandle('LSW2_BountyHunters_Restored');
+    const out = await (await root.getDirectoryHandle('out')).getDirectoryHandle('LSW1-2 Restored PSP');
     const res = {};
     async function w(d, pre) { for await (const e of d.values()) { if (e.kind === 'directory') await w(e, pre + e.name + '/'); else res[pre + e.name] = LSW2.sha256(new Uint8Array(await (await e.getFile()).arrayBuffer())); } }
     await w(out, ''); return res;

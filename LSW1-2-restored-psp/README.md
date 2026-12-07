@@ -1,4 +1,4 @@
-# LSW2 PSP Restoration Mod
+# Lego Star Wars 1&2 Restored PSP
 
 Mods, fixes and quality-of-life improvements for **LEGO Star Wars II: The Original Trilogy** on PSP (US, ULUS-10155),
 with a web-based installer that builds the modded game from discs you own. No game files are included in this
@@ -12,9 +12,9 @@ Fan-made, not affiliated with or endorsed by the LEGO Group, Lucasfilm, TT Games
    - **LEGO Star Wars II - PSP (US, ULUS-10155)**, required: the folder with `UMD_DATA.BIN` and `PSP_GAME`.
    - LEGO Star Wars II - PS2 (US, SLUS-21409), optional: for the PS2 HD textures option.
    - LEGO Star Wars - PS2 (US, SLUS-21083), optional: for the Dexter's Diner option.
-2. Download `LSW2-Restoration-Installer-<version>.zip` from the Releases page, unzip it and open
-   `Install LSW2 Mod.html` in **Google Chrome or Microsoft Edge** (desktop; other browsers cannot write folders).
-3. Choose your folders, then **Choose output folder and install**. A new folder `LSW2_BountyHunters_Restored` is created
+2. Download `LSW1-2-Restored-PSP-Installer-<version>.zip` from the Releases page, unzip it and open
+   `Install Lego Star Wars 1&2 Restored PSP.html` in **Google Chrome or Microsoft Edge** (desktop; other browsers cannot write folders).
+3. Choose your folders, then **Choose output folder and install**. A new folder `LSW1-2 Restored PSP` is created
    and every modded file is read back and checked against the release build.
 4. Optional, step 4 on the page: pick your PPSSPP folder (portable or installed; get PPSSPP from
    [ppsspp.org/download](https://www.ppsspp.org/download/) if you don't have it) and the page writes the recommended co-op
@@ -26,7 +26,7 @@ Fan-made, not affiliated with or endorsed by the LEGO Group, Lucasfilm, TT Games
    `Play LEGO Star Wars II.bat`. Double-click it to start the game full screen (`PPSSPPWindows64.exe --fullscreen`).
    A web page cannot see full folder paths, so the installer leaves small `lsw2-game-<id>.id` / `lsw2-ppsspp-<id>.id`
    marker files; the launcher finds them on its first run (or asks once for PPSSPP) and remembers the paths in
-   `%LOCALAPPDATA%\LSW2Mod`.
+   `%LOCALAPPDATA%\LSW1-2-Restored-PSP`.
 6. Play it in PPSSPP (File > Load the folder, or `PSP_GAME/SYSDIR/EBOOT.BIN` in it) or on a PSP with custom firmware
    (the modded EBOOT is unencrypted).
 

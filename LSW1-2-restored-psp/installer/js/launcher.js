@@ -1,7 +1,7 @@
 /* Desktop launcher: a double-click .bat (cmd + PowerShell in one file) that opens the modded game full screen in
  * PPSSPP.  A web page cannot see full folder paths, so the installer leaves small marker files
  * (lsw2-game-<id>.id in the game folder, lsw2-ppsspp-<id>.id in the PPSSPP folder) and the launcher finds them on
- * its first run, then remembers the paths in %LOCALAPPDATA%\LSW2Mod.  If PPSSPP was not set up in step 4 the
+ * its first run, then remembers the paths in %LOCALAPPDATA%\LSW1-2-Restored-PSP.  If PPSSPP was not set up in step 4 the
  * launcher asks once for PPSSPPWindows64.exe. */
 (function (g) {
   'use strict';
@@ -21,7 +21,7 @@
   var PS = [
     "$ErrorActionPreference = 'SilentlyContinue'",
     "$id = '@ID@'",
-    "$dir = Join-Path $env:LOCALAPPDATA 'LSW2Mod'; $cfg = Join-Path $dir \"launcher-$id.txt\"",
+    "$dir = Join-Path $env:LOCALAPPDATA 'LSW1-2-Restored-PSP'; $cfg = Join-Path $dir \"launcher-$id.txt\"",
     "$game = $null; $emu = $null",
     "if (Test-Path -LiteralPath $cfg) { $l = @(Get-Content -LiteralPath $cfg); $game = $l[0]; $emu = $l[1] }",
     "function Find-Marker($name) {",

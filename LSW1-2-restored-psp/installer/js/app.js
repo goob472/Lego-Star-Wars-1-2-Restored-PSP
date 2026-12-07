@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var L = window.LSW2, IO = L.browserIO;
-  var OUT_NAME = 'LSW2_BountyHunters_Restored';
+  var OUT_NAME = 'LSW1-2 Restored PSP';
   var picked = { psp: null, lsw2ps2: null, lsw1ps2: null };
   var okay = { psp: false, lsw2ps2: false, lsw1ps2: false };
   var busy = false;
