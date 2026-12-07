@@ -106,7 +106,7 @@
       if (wantLauncher) {
         var p = document.createElement('div'), b = document.createElement('button'), st = document.createElement('div');
         p.className = 'mt-2';
-        b.className = 'btn btn-success btn-sm'; b.innerHTML = '<i class="bi bi-display me-1"></i>Save launcher to Desktop';
+        b.className = 'btn btn-info btn-sm'; b.innerHTML = '<i class="bi bi-display me-1"></i>Save launcher to Desktop';
         st.className = 'small mt-1';
         b.addEventListener('click', async function () {
           try { var n = await L.launcher.saveToDesktop(L.launcher.launchId()); show(st, 'ok', 'Saved "' + n + '". Double-click it to play.'); }
