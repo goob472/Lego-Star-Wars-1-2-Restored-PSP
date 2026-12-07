@@ -18,7 +18,7 @@ Fan-made, not affiliated with or endorsed by the LEGO Group, Lucasfilm, TT Games
 3. Choose your folders, then **Choose output folder and install**. A new folder `LSW1-2 Restored PSP` is created
    and every modded file is read back and checked against the release build.
 4. Optional, step 4 on the page: pick your PPSSPP folder (portable or installed; get PPSSPP from
-   [ppsspp.org/download](https://www.ppsspp.org/download/) if you don't have it) and the page writes the recommended co-op
+   [ppsspp.org/download](https://www.ppsspp.org/download/) if you don't have it) and the page writes the recommended ad-hoc co-op
    network settings (networking on, the same online ad hoc server for both players, default `socom.cc`, relay off, UPnP
    on, port offset 10000) and 1080p full screen (rendering 4x PSP = 1920x1088) into `PSP/SYSTEM/ppsspp.ini`, keeping a
    backup as `ppsspp.ini.lsw2-backup`. Close PPSSPP first. For an installed PPSSPP the page asks for its memory stick
@@ -43,10 +43,10 @@ Everything runs locally in the page. Nothing is uploaded and your own folders ar
 - **Han Solo and Greedo sit at the Bounty Hunter table** once each is unlocked normally (set dressing, invincible).
 - **The barman is back** behind the Cantina counter, as on PS2.
 - **The Cantina crowd wanders the bar again**, ported from the PS2 version's character streamer (same order, filters and
-  memory limit). In co-op both consoles add the same characters on the same frame.
+  memory limit). In ad-hoc co-op both consoles add the same characters on the same frame.
 - **333 MHz CPU** (instead of 222 MHz) for a smoother frame rate.
 - **Extended memory** on PSP-2000/3000/Go (PARAM.SFO MEMSIZE=1). A PSP-1000 runs exactly as before.
-- **Co-op network fixes** (ad-hoc, also PPSSPP over the internet): join timeout ~10 s instead of ~1.7 s; a join that never
+- **Ad-hoc co-op network fixes** (also for PPSSPP over the internet): join timeout ~10 s instead of ~1.7 s; a join that never
   connects shows "could not connect" instead of hanging (HOME > Exit Game works again); "Connection to other player lost"
   after 20 s instead of 30 s or a frozen game; fewer needless resends and a bigger receive buffer; two crash fixes.
 - **Co-op Input Delay** (title screen > Options): Off (default), 2, 3 or 4 frames. Each console plays with both players'
@@ -56,12 +56,12 @@ Everything runs locally in the page. Nothing is uploaded and your own folders ar
 - **Fix: saving on Memory Sticks larger than ~2-4 GB** (stock "not enough space" bug).
 - **Fix: results-screen music** (the ATRAC3 track was opened as ATRAC3plus and never played).
 
-Co-op over PPSSPP: both players must use the same ad-hoc server and different nicknames/MAC addresses. Public servers
+Ad-hoc co-op over PPSSPP: both players must use the same ad-hoc server and different nicknames/MAC addresses. Public servers
 share the lobby name with every LSW2 player online; the Input Delay lobbies avoid that.
 
 ### Optional build variants (in progress)
 
-- **PS2 HD textures**: textures converted from your PS2 disc. PSP-2000/3000/Go only; its own co-op lobby.
+- **PS2 HD textures**: textures converted from your PS2 disc. PSP-2000/3000/Go only; its own ad-hoc co-op lobby.
 - **Dexter's Diner via Mos Eisley**: a bridge outside the Cantina leads through a free-roam Mos Eisley to LEGO Star Wars 1's
   Dexter's Diner, built from your LSW1 PS2 disc.
 
