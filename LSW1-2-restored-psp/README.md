@@ -16,7 +16,13 @@ Fan-made, not affiliated with or endorsed by the LEGO Group, Lucasfilm, TT Games
    `Install LSW2 Mod.html` in **Google Chrome or Microsoft Edge** (desktop; other browsers cannot write folders).
 3. Choose your folders, then **Choose output folder and install**. A new folder `LSW2_BountyHunters_Restored` is created
    and every modded file is read back and checked against the release build.
-4. Play it in PPSSPP (File > Load the folder, or `PSP_GAME/SYSDIR/EBOOT.BIN` in it) or on a PSP with custom firmware
+4. Optional, step 4 on the page: pick your PPSSPP folder (portable or installed; get PPSSPP from
+   [ppsspp.org/download](https://www.ppsspp.org/download/) if you don't have it) and the page writes the recommended co-op
+   network settings (networking on, the same online ad hoc server for both players, default `socom.cc`, relay off, UPnP
+   on, port offset 10000) and 1080p full screen (rendering 4x PSP = 1920x1088) into `PSP/SYSTEM/ppsspp.ini`, keeping a
+   backup as `ppsspp.ini.lsw2-backup`. Close PPSSPP first. For an installed PPSSPP the page asks for its memory stick
+   folder (`Documents\PPSSPP`, or the path in `installed.txt`).
+5. Play it in PPSSPP (File > Load the folder, or `PSP_GAME/SYSDIR/EBOOT.BIN` in it) or on a PSP with custom firmware
    (the modded EBOOT is unencrypted).
 
 Everything runs locally in the page. Nothing is uploaded and your own folders are only read.
@@ -97,7 +103,7 @@ Test builds with the debug win/time-out switch and skip-intro: `python tools/bui
 Tests (no game files needed beyond the small PSP files): `test/make_fake_psp.py` makes a small fake disc folder;
 `test/install_node.js` runs the installer core in Node; `test/browser_e2e.js` clicks through the real page in Chromium
 (Playwright) and compares every output file with `build.py --game`; `test/ttdat_append_test.js` compares the JS archive
-writer with `tools/ttdat.py`.
+writer with `tools/ttdat.py`; `test/ppsspp_e2e.js` checks the PPSSPP setup step on portable and installed layouts.
 
 ## Layout
 

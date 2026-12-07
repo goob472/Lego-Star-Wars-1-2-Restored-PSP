@@ -87,3 +87,54 @@
 
   refresh();
 })();
+
+/* Step 4: PPSSPP setup */
+(function () {
+  'use strict';
+  var L = window.LSW2, IO = L.browserIO, P = L.ppsspp;
+  var $ = function (id) { return document.getElementById(id); };
+  var memstick = null;
+  function status(cls, msg) { var el = $('pp-status'); el.className = 'status ' + (cls || ''); el.textContent = msg; }
+  function ready() { $('pp-apply').disabled = !memstick || !IO.supported() || (!$('pp-net').checked && !$('pp-disp').checked); }
+  ['pp-net', 'pp-disp'].forEach(function (id) { $(id).addEventListener('change', ready); });
+  if (!IO.supported()) { $('pp-pick').disabled = true; }
+
+  $('pp-pick').addEventListener('click', async function () {
+    var h;
+    try { h = await IO.pick('lsw2-ppsspp', 'readwrite'); } catch (e) { return; }
+    memstick = null; $('pp-pick-ms').hidden = true; ready();
+    var dir = IO.outDir(h), r = await P.locate(dir);
+    if (r.kind === 'portable') {
+      memstick = IO.outDir(await h.getDirectoryHandle(r.memstick, { create: true }));
+      status('ok', '"' + h.name + '": portable PPSSPP, settings go in ' + h.name + '\\memstick\\PSP\\SYSTEM\\ppsspp.ini.');
+    } else if (r.kind === 'memstick') {
+      memstick = dir;
+      status('ok', '"' + h.name + '": PPSSPP memory stick folder.');
+    } else if (r.kind === 'documents' || r.kind === 'path') {
+      var where = r.kind === 'documents' ? 'Documents\\PPSSPP' : r.path;
+      status('warn', 'This PPSSPP is installed and keeps its settings in ' + where + '. Click "Choose memory stick folder" and pick that folder.');
+      $('pp-pick-ms').hidden = false;
+    } else {
+      status('bad', '"' + h.name + '" has no PPSSPPWindows64.exe. Pick the folder PPSSPP is installed in.');
+    }
+    ready();
+  });
+
+  $('pp-pick-ms').addEventListener('click', async function () {
+    var h;
+    try { h = await IO.pick('lsw2-ppsspp-ms', 'readwrite'); } catch (e) { return; }
+    memstick = IO.outDir(h);
+    status('ok', '"' + h.name + '": settings go in ' + h.name + '\\PSP\\SYSTEM\\ppsspp.ini.');
+    ready();
+  });
+
+  $('pp-apply').addEventListener('click', async function () {
+    $('pp-apply').disabled = true;
+    try {
+      var r = await P.apply(memstick, { network: $('pp-net').checked, display: $('pp-disp').checked, server: $('pp-server').value.trim() || 'socom.cc' });
+      status('ok', 'PPSSPP settings applied' + (r.backup ? ' (old settings saved as ppsspp.ini.lsw2-backup).' : ' (new settings file created).') +
+        ' Start PPSSPP and load the modded game. For co-op, both players need these settings.');
+    } catch (e) { status('bad', 'Could not write the settings: ' + e.message); }
+    ready();
+  });
+})();

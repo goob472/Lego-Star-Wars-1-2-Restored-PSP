@@ -18,7 +18,9 @@ HOWTO = """LSW2 PSP Restoration Mod - installer {v}
 2. Unzip this file and open "Install LSW2 Mod.html" in Google Chrome or Microsoft Edge (desktop).
 3. Choose your folder(s), then "Choose output folder and install". The page creates a new folder
    LSW2_BountyHunters_Restored there and checks every modded file against the release build.
-4. Play: PPSSPP > File > Load > that folder (or PSP_GAME/SYSDIR/EBOOT.BIN inside it), or copy it to a PSP with
+4. Optional: in step 4 pick your PPSSPP folder (portable or installed) to set the recommended co-op network
+   settings and 1080p full screen. No PPSSPP yet? Get it from https://www.ppsspp.org/download/
+5. Play: PPSSPP > File > Load > that folder (or PSP_GAME/SYSDIR/EBOOT.BIN inside it), or copy it to a PSP with
    custom firmware.
 
 Everything runs on your computer; nothing is uploaded and your own folders are never changed.

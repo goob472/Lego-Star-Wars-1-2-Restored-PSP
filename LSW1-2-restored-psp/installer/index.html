@@ -89,6 +89,21 @@
     <div id="log"></div>
   </section>
 
+  <section class="card">
+    <h2><span class="step">4</span>Set up PPSSPP <span class="opt-tag">optional</span></h2>
+    <p style="margin-top:0">Close PPSSPP first (it rewrites its settings when it exits). Pick the folder that holds <code>PPSSPPWindows64.exe</code>; portable and installed copies both work. Your old settings are kept as <code>ppsspp.ini.lsw2-backup</code>.</p>
+    <p>Don't have PPSSPP yet? Get it free from the official site: <a href="https://www.ppsspp.org/download/" target="_blank" rel="noopener">ppsspp.org/download</a> (Windows: the installer or the portable zip both work; run it once, close it, then come back here).</p>
+    <label class="opt"><input type="checkbox" id="pp-net" checked>
+      <span><b>Recommended co-op network settings</b><small>Networking on, online ad hoc server below (both players must use the same one), direct peer-to-peer (relay off), UPnP on, port offset 10000.</small></span></label>
+    <div style="padding:0 0 10px 30px"><label>Ad hoc server: <input id="pp-server" value="socom.cc" style="font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)"></label></div>
+    <label class="opt"><input type="checkbox" id="pp-disp" checked>
+      <span><b>1080p full screen</b><small>Full screen, rendering resolution 4x PSP (1920x1088), 16:9 crop.</small></span></label>
+    <button id="pp-pick">Choose PPSSPP folder</button>
+    <button id="pp-pick-ms" hidden>Choose memory stick folder</button>
+    <button class="primary" id="pp-apply" disabled>Apply PPSSPP settings</button>
+    <div class="status" id="pp-status" style="font-size:13px;color:var(--mute);margin-top:10px">Not chosen.</div>
+  </section>
+
   <div id="result" class="notice done" hidden></div>
 
   <section class="card">
@@ -118,6 +133,7 @@
 <script src="js/delta.js"></script>
 <script src="js/ttdat.js"></script>
 <script src="js/core.js"></script>
+<script src="js/ppsspp.js"></script>
 <script src="js/browserio.js"></script>
 <script src="js/app.js"></script>
 </body>
