@@ -16,14 +16,14 @@
   .form-check-label small { display: block; }
   [hidden] { display: none !important; }
   .btn { font-weight: 600; }
-  #log:empty { display: none; }
+  #log:empty, [id^="st-"]:empty, #pp-status:empty { display: none; }
 </style>
 </head>
 <body>
 <main class="container py-4" style="max-width: 820px">
   <header class="mb-4">
     <h1 class="h3 fw-bold mb-1"><i class="bi bi-controller me-2 text-primary"></i>Lego Star Wars 1&amp;2 Restored PSP</h1>
-    <p class="text-body-secondary mb-0">Installer for LEGO Star Wars II: The Original Trilogy (PSP, US). Everything runs in this page on your computer: nothing is uploaded, and your own game folders are only read.</p>
+    <p class="text-body-secondary mb-0">Runs entirely in your browser. Nothing is uploaded, and your game folders are only read.</p>
   </header>
 
   <div id="unsupported" class="alert alert-warning d-flex gap-2 mb-4" hidden><i class="bi bi-exclamation-triangle-fill"></i><div>This browser cannot write folders. Open this page in <b>Google Chrome</b> or <b>Microsoft Edge</b> on a desktop computer.</div></div>
@@ -32,39 +32,39 @@
   <section class="card shadow-sm mb-4">
     <div class="card-body p-4">
       <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-primary step-badge me-2">1</span>Your game folders</h2>
-      <p class="small text-body-secondary mb-3">Choose all three folders. The next steps appear once they all check out.</p>
+      <p class="small text-body-secondary mb-3">The next steps appear once all three folders check out.</p>
 
       <div class="folder-row" data-kind="psp">
         <div class="d-flex justify-content-between align-items-start gap-3">
           <div>
             <div class="fw-semibold">LEGO Star Wars II - PSP (US, ULUS-10155) <span class="badge text-bg-danger">required</span></div>
-            <div class="small text-body-secondary">The extracted UMD: the folder that holds <code>UMD_DATA.BIN</code> and <code>PSP_GAME</code>.</div>
+            <div class="small text-body-secondary">Holds <code>UMD_DATA.BIN</code> and <code>PSP_GAME</code>.</div>
           </div>
           <button class="btn btn-outline-secondary btn-sm text-nowrap" data-pick="psp"><i class="bi bi-folder2-open me-1"></i>Choose folder</button>
         </div>
-        <div class="small mt-2 text-body-secondary" id="st-psp">Not chosen.</div>
+        <div class="small mt-2 text-body-secondary" id="st-psp"></div>
       </div>
 
       <div class="folder-row" id="row-lsw2ps2" data-kind="lsw2ps2">
         <div class="d-flex justify-content-between align-items-start gap-3">
           <div>
             <div class="fw-semibold">LEGO Star Wars II - PS2 (US, SLUS-21409) <span class="badge text-bg-danger">required</span></div>
-            <div class="small text-body-secondary">The extracted DVD (holds <code>SLUS_214.09</code> and <code>game.dat</code>).</div>
+            <div class="small text-body-secondary">Holds <code>SLUS_214.09</code> and <code>game.dat</code>.</div>
           </div>
           <button class="btn btn-outline-secondary btn-sm text-nowrap" data-pick="lsw2ps2"><i class="bi bi-folder2-open me-1"></i>Choose folder</button>
         </div>
-        <div class="small mt-2 text-body-secondary" id="st-lsw2ps2">Not chosen.</div>
+        <div class="small mt-2 text-body-secondary" id="st-lsw2ps2"></div>
       </div>
 
       <div class="folder-row" id="row-lsw1ps2" data-kind="lsw1ps2">
         <div class="d-flex justify-content-between align-items-start gap-3">
           <div>
             <div class="fw-semibold">LEGO Star Wars - PS2 (US, SLUS-21083) <span class="badge text-bg-danger">required</span></div>
-            <div class="small text-body-secondary">The extracted DVD (holds <code>SLUS_210.83</code> and <code>GAME.DAT</code>).</div>
+            <div class="small text-body-secondary">Holds <code>SLUS_210.83</code> and <code>GAME.DAT</code>.</div>
           </div>
           <button class="btn btn-outline-secondary btn-sm text-nowrap" data-pick="lsw1ps2"><i class="bi bi-folder2-open me-1"></i>Choose folder</button>
         </div>
-        <div class="small mt-2 text-body-secondary" id="st-lsw1ps2">Not chosen.</div>
+        <div class="small mt-2 text-body-secondary" id="st-lsw1ps2"></div>
       </div>
     </div>
   </section>
@@ -75,20 +75,18 @@
       <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-primary step-badge me-2">2</span>Options</h2>
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" checked disabled id="opt-main">
-        <label class="form-check-label" for="opt-main"><b>Main mod</b> (always installed)
-          <small class="text-body-secondary">Bounty Hunter missions, Cantina crowd and barman, co-op network fixes and the Co-op Input Delay option, and the other fixes listed below.</small></label>
+        <label class="form-check-label" for="opt-main"><b>Main mod</b>
+          <small class="text-body-secondary">Always installed. See "What the mod changes" below.</small></label>
       </div>
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" id="opt-hd" disabled>
         <label class="form-check-label" for="opt-hd"><b>PS2 HD textures</b> <span class="badge text-bg-secondary">coming later</span>
-          <small class="text-body-secondary" id="hint-hd">Sharper textures converted from your PS2 disc. PSP-2000/3000/Go only (not PSP-1000). Has its own co-op lobby, so both players need it.</small></label>
-        <div class="small text-danger mt-2" id="err-hd" hidden></div>
+          <small class="text-body-secondary" id="hint-hd">Sharper textures from your PS2 disc. PSP-2000/3000/Go only; both co-op players need it.</small></label>
       </div>
       <div class="form-check mb-0">
         <input class="form-check-input" type="checkbox" id="opt-diner" disabled>
         <label class="form-check-label" for="opt-diner"><b>Dexter's Diner via Mos Eisley</b> <span class="badge text-bg-secondary">coming later</span>
-          <small class="text-body-secondary" id="hint-diner">A bridge outside the Cantina leads through a free-roam Mos Eisley to LEGO Star Wars 1's Dexter's Diner, built from your LSW1 PS2 disc.</small></label>
-        <div class="small text-danger mt-2" id="err-diner" hidden></div>
+          <small class="text-body-secondary" id="hint-diner">A bridge outside the Cantina leads through Mos Eisley to Dexter's Diner.</small></label>
       </div>
     </div>
   </section>
@@ -97,11 +95,11 @@
   <section class="card shadow-sm mb-4" id="step3" hidden>
     <div class="card-body p-4">
       <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-primary step-badge me-2">3</span>Install</h2>
-      <p class="mb-3">Choose where to put the modded game. A new folder <code>LSW1-2 Restored PSP</code> is created there (about 1.2 GB free space needed).</p>
+      <p class="mb-3">Creates a <code>LSW1-2 Restored PSP</code> folder wherever you choose (about 1.2 GB).</p>
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" id="opt-launcher" checked>
         <label class="form-check-label" for="opt-launcher"><i class="bi bi-display me-1"></i><b>Add a desktop launcher</b>
-          <small class="text-body-secondary">After installing, save "Play LEGO Star Wars II" to your Desktop: double-click it to open the game full screen in PPSSPP (Windows). On its first run it finds the game and PPSSPP by itself, or asks once where PPSSPP is.</small></label>
+          <small class="text-body-secondary">Double-click to play full screen in PPSSPP (Windows).</small></label>
       </div>
       <button class="btn btn-primary" id="install"><i class="bi bi-download me-1"></i>Choose output folder and install</button>
       <div class="small text-danger mt-2" id="err-install" hidden></div>
@@ -118,12 +116,12 @@
   <section class="card shadow-sm mb-4" id="step4" hidden>
     <div class="card-body p-4">
       <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-primary step-badge me-2">4</span>Set up PPSSPP <span class="badge text-bg-secondary align-middle">optional</span></h2>
-      <p class="mb-3"><i class="bi bi-exclamation-circle me-1 text-warning"></i>Close PPSSPP first (it rewrites its settings when it exits). Pick the folder that holds <code>PPSSPPWindows64.exe</code>; portable and installed copies both work. Your old settings are kept as <code>ppsspp.ini.lsw2-backup</code>.</p>
-      <p class="mb-3"><i class="bi bi-box-arrow-up-right me-1"></i>Don't have PPSSPP yet? Get it free from the official site: <a href="https://www.ppsspp.org/download/" target="_blank" rel="noopener">ppsspp.org/download</a>. On Windows the installer or the portable zip both work; run it once, close it, then come back here.</p>
+      <p class="mb-3"><i class="bi bi-exclamation-circle me-1 text-warning"></i>Close PPSSPP first, then pick the folder with <code>PPSSPPWindows64.exe</code> (portable or installed). Your old settings are backed up.</p>
+      <p class="mb-3"><i class="bi bi-box-arrow-up-right me-1"></i>Don't have it? <a href="https://www.ppsspp.org/download/" target="_blank" rel="noopener">Download PPSSPP</a>, run it once, then close it.</p>
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" id="pp-net" checked>
         <label class="form-check-label" for="pp-net"><i class="bi bi-wifi me-1"></i><b>Recommended co-op network settings</b>
-          <small class="text-body-secondary">Networking on, the online ad hoc server below (both players must use the same one), direct peer-to-peer (relay off), UPnP on, port offset 10000.</small></label>
+          <small class="text-body-secondary">Both players must use the same server.</small></label>
       </div>
       <div class="ms-4 mb-3" style="max-width: 360px">
         <label for="pp-server" class="form-label small mb-2">Ad hoc server</label>
@@ -133,7 +131,7 @@
       <div class="form-check mb-3">
         <input class="form-check-input" type="checkbox" id="pp-disp" checked>
         <label class="form-check-label" for="pp-disp"><i class="bi bi-fullscreen me-1"></i><b>1080p full screen</b>
-          <small class="text-body-secondary">Full screen, rendering resolution 4x PSP (1920x1088), 16:9 crop.</small></label>
+          <small class="text-body-secondary">Renders at 4x PSP resolution, 16:9.</small></label>
       </div>
       <div class="small text-danger mb-3" id="err-ppopts" hidden></div>
       <div class="d-flex flex-wrap gap-2">
@@ -141,7 +139,7 @@
         <button class="btn btn-outline-secondary" id="pp-pick-ms" hidden><i class="bi bi-sd-card me-1"></i>Choose memory stick folder</button>
         <button class="btn btn-primary" id="pp-apply"><i class="bi bi-gear me-1"></i>Apply PPSSPP settings</button>
       </div>
-      <div class="small mt-2 text-body-secondary" id="pp-status">Not chosen.</div>
+      <div class="small mt-2 text-body-secondary" id="pp-status"></div>
     </div>
   </section>
 
@@ -150,7 +148,7 @@
       <h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#changes"><i class="bi bi-list-check me-2"></i>What the mod changes</button></h2>
       <div id="changes" class="accordion-collapse collapse" data-bs-parent="#info">
         <div class="accordion-body small">
-          <ul class="mb-2">
+          <ul class="mb-0">
             <li><b>Bounty Hunter missions restored</b> (all 10 from the PS2 version): mission menu in the Cantina's Bounty Hunter room once Han Solo and Greedo are unlocked, 3:00 timer, targets, results, gold bricks, saving. Works in co-op.</li>
             <li><b>Han Solo and Greedo sit at the Bounty Hunter table</b> once each is unlocked.</li>
             <li><b>The barman is back</b> behind the Cantina counter, and <b>the Cantina crowd wanders the bar again</b>, like on PS2 (in sync in co-op).</li>
@@ -159,14 +157,13 @@
             <li><b>Co-op Input Delay</b> (title screen &gt; Options): Off, 2, 3 or 4 frames for smoother co-op over the internet. Both players must pick the same value.</li>
             <li>Fixes: saving on Memory Sticks over 2-4 GB, and the results-screen music.</li>
           </ul>
-          <p class="mb-0">Play it in PPSSPP (File &gt; Load the output folder or its <code>PSP_GAME/SYSDIR/EBOOT.BIN</code>) or on a PSP with custom firmware.</p>
         </div>
       </div>
     </div>
   </div>
 
   <footer class="small text-body-secondary">
-    Fan-made mod, not affiliated with or endorsed by the LEGO Group, Lucasfilm, TT Games or Sony. No game files are included: the installer builds everything from discs you own.
+    Fan-made mod, not affiliated with or endorsed by the LEGO Group, Lucasfilm, TT Games or Sony. No game files are included.
     <span id="ver"></span> Uses <a href="https://getbootstrap.com/" target="_blank" rel="noopener">Bootstrap</a> and <a href="https://icons.getbootstrap.com/" target="_blank" rel="noopener">Bootstrap Icons</a> (MIT).
   </footer>
 </main>

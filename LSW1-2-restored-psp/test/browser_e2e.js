@@ -56,7 +56,7 @@ const server = http.createServer((req, res) => {
   if (!(await page.isVisible('#row-lsw1ps2')) || !(await page.isHidden('#step3'))) { console.log('steps shown too early'); process.exitCode = 1; }
   for (const k of ['lsw2ps2', 'lsw1ps2']) {
     await page.click('button[data-pick="' + k + '"]');
-    await page.waitForFunction(k => /found/.test(document.getElementById('st-' + k).textContent), k);
+    await page.waitForFunction(k => /checks out/.test(document.getElementById('st-' + k).textContent), k);
   }
   await page.waitForSelector('#step3', { state: 'visible' });
   await page.click('#install');

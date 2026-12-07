@@ -51,20 +51,9 @@
       if (!picked[k]) { show($('st-' + k), 'bad', need[k]); ok = false; }
       else if (!okay[k]) ok = false;   // its own red message is already shown
     }
-    if ($('opt-hd').checked && !okay.lsw2ps2) {
-      err('err-hd', 'The HD textures option needs your LEGO Star Wars II PS2 folder (step 1).');
-      if (!picked.lsw2ps2) show($('st-lsw2ps2'), 'bad', 'Required for the HD textures option.');
-      ok = false;
-    } else err('err-hd', '');
-    if ($('opt-diner').checked && !okay.lsw1ps2) {
-      err('err-diner', "The Dexter's Diner option needs your LEGO Star Wars PS2 folder (step 1).");
-      if (!picked.lsw1ps2) show($('st-lsw1ps2'), 'bad', "Required for the Dexter's Diner option.");
-      ok = false;
-    } else err('err-diner', '');
     err('err-install', ok ? '' : 'Fix the items marked in red above, then try again.');
     return ok;
   }
-  ['opt-hd', 'opt-diner'].forEach(function (id) { $(id).addEventListener('change', function () { err('err-' + id.slice(4), ''); }); });
 
   document.querySelectorAll('button[data-pick]').forEach(function (btn) {
     btn.addEventListener('click', async function () {
@@ -78,7 +67,7 @@
       try {
         var r = await L.identify(kind, picked[kind]);
         okay[kind] = r.ok;
-        if (r.ok) show($('st-' + kind), 'ok', '"' + h.name + '": ' + L.DISCS[kind].label + ' found.');
+        if (r.ok) show($('st-' + kind), 'ok', '"' + h.name + '" checks out.');
         else show($('st-' + kind), 'bad', '"' + h.name + '": ' + r.problems.join(' '));
       } catch (e) {
         show($('st-' + kind), 'bad', 'Could not read the folder: ' + e.message);
@@ -103,7 +92,6 @@
     try { parent = await IO.pick('lsw2-out', 'readwrite'); } catch (e) { return; }
     busy = true; refresh();
     $('log').textContent = ''; $('result').hidden = true;
-    var started = Date.now();
     var r = $('result');
     try {
       var outHandle = await IO.freshSubdir(parent, OUT_NAME);
@@ -113,8 +101,7 @@
       if (wantLauncher) await L.launcher.writeMarker(IO.outDir(outHandle), 'game', L.launcher.launchId());
       progress('Done', 1, 1);
       r.className = 'alert alert-success mt-3 mb-0';
-      r.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i><b>Installed.</b> Your modded game is in <code></code>. In PPSSPP use File &gt; Load and pick that folder ' +
-        '(or <code>PSP_GAME/SYSDIR/EBOOT.BIN</code> in it). Took ' + Math.round((Date.now() - started) / 1000) + ' s.';
+      r.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i><b>Installed</b> to <code></code>. In PPSSPP, use File &gt; Load and pick that folder.';
       r.querySelector('code').textContent = parent.name + '/' + outHandle.name;
       if (wantLauncher) {
         var p = document.createElement('div'), b = document.createElement('button'), st = document.createElement('div');
@@ -181,7 +168,7 @@
     } else if (r.kind === 'documents' || r.kind === 'path') {
       var where = r.kind === 'documents' ? 'Documents\\PPSSPP' : r.path;
       needMs = true;
-      st('warn', 'This PPSSPP is installed and keeps its settings in ' + where + '. Click "Choose memory stick folder" and pick that folder.');
+      st('warn', 'Installed PPSSPP: click "Choose memory stick folder" and pick ' + where + '.');
       $('pp-pick-ms').hidden = false;
     } else {
       st('bad', '"' + h.name + '" has no PPSSPPWindows64.exe. Pick the folder PPSSPP is installed in.');
@@ -194,7 +181,7 @@
     var d = IO.outDir(h);
     if (!(await d.find('PSP/SYSTEM/ppsspp.ini')) && !(await d.find('PSP/SYSTEM/controls.ini'))) {
       memstick = null;
-      st('bad', '"' + h.name + '" is not a PPSSPP memory stick folder (no PSP\\SYSTEM settings inside). Run PPSSPP once, close it, and pick the folder named above.');
+      st('bad', '"' + h.name + '" is not a PPSSPP memory stick folder. Run PPSSPP once, close it, and pick the folder named above.');
       return;
     }
     memstick = d; needMs = false;
@@ -214,8 +201,7 @@
     $('pp-apply').disabled = true;
     try {
       var r = await P.apply(memstick, { network: $('pp-net').checked, display: $('pp-disp').checked, server: $('pp-server').value.trim() });
-      st('ok', 'PPSSPP settings applied' + (r.backup ? ' (old settings saved as ppsspp.ini.lsw2-backup).' : ' (new settings file created).') +
-        ' Start PPSSPP and load the modded game. For co-op, both players need these settings.');
+      st('ok', 'PPSSPP settings applied' + (r.backup ? ' (old settings backed up).' : '.'));
     } catch (e) { st('bad', 'Could not write the settings: ' + e.message); }
     $('pp-apply').disabled = false;
   });
