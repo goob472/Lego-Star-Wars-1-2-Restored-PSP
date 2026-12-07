@@ -36,12 +36,7 @@
     $('opt-hd').disabled = dis || !hdData;
     $('opt-diner').disabled = dis || !dinerData;
     document.querySelectorAll('button[data-pick]').forEach(function (b) { b.disabled = dis; });
-    // reveal folders and steps in order: PSP -> LSW2 PS2 -> LSW1 PS2 -> steps 2-4
-    $('row-lsw2ps2').hidden = !(okay.psp || picked.lsw2ps2);
-    $('row-lsw1ps2').hidden = !((okay.psp && okay.lsw2ps2) || picked.lsw1ps2);
-    var rows = document.querySelectorAll('.folder-row'), last = null;
-    rows.forEach(function (r) { r.classList.remove('last-shown'); if (!r.hidden) last = r; });
-    if (last) last.classList.add('last-shown');
+    // steps 2-4 appear once all three game folders check out
     var all = okay.psp && okay.lsw2ps2 && okay.lsw1ps2;
     ['step2', 'step3', 'step4'].forEach(function (id) { $(id).hidden = !all; });
   }

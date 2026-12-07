@@ -53,7 +53,7 @@ const server = http.createServer((req, res) => {
     await put('ps2b', 'SLUS_210.83', 'x'); await put('ps2b', 'GAME.DAT', 'abcdef');
     LSW2.DISCS.lsw2ps2.datSize = 4; LSW2.DISCS.lsw1ps2.datSize = 6;
   });
-  if (!(await page.isHidden('#row-lsw1ps2')) || !(await page.isHidden('#step3'))) { console.log('steps shown too early'); process.exitCode = 1; }
+  if (!(await page.isVisible('#row-lsw1ps2')) || !(await page.isHidden('#step3'))) { console.log('steps shown too early'); process.exitCode = 1; }
   for (const k of ['lsw2ps2', 'lsw1ps2']) {
     await page.click('button[data-pick="' + k + '"]');
     await page.waitForFunction(k => /found/.test(document.getElementById('st-' + k).textContent), k);
