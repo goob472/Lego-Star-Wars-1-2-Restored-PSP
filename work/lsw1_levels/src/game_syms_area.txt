@@ -1,0 +1,12 @@
+# Ported LSW1 per-area code (src/lsw1_area*.c, lsw1_area.h). Addresses from TT's own PSP ports of LSW1's
+# Maul/Dooku/Vader areas (0x1250a0, 0x1187c0) and the PlayCutScene script command (0x1c1f24).
+GAMEL1_play_cut        0x0019e7bc   # (0, area, "cut name"): PlayCutScene handler's call
+GAMEL1_level_end       0x00118088   # (area): level complete -> status area (free play boss end 0x118768)
+GAMEL1_goto_area       0x001180d4   # (id): NEXT_LEVEL = id, 0x25cfac = 1 (story boss end 0x118794)
+GAMEL1_boss_defeated   0x00118644   # (char id): char ptr if beaten (+0xdcc & 0x1000000 ...), else 0
+GAMEL1_char_find_fn    0x001351f8   # (id, 1, 1, 1, 0): character object by id (5 args: call through bh_call)
+GAMEL1_special_find    0x001a2704   # (area, "name", 0): named animated scene object (list area+0x7f8, 200 B; +0x20 u16 state)
+GAMEL1_var_get         0x000dd17c   # (ctx, "name", 0): script variable handle (value float at +0x28) [TT Dooku_C init]
+GAMEL1_var_ctx         0x0025c06c   # gp-0x67fc script-variable context word [TT]
+GAMEL1_hud_hearts      0x0013fc14   # (char): boss hearts HUD [TT Dooku_C hud 0x1250fc]
+GAMEL1_cut_find        0x0019e708   # (area, "name"): in-area cut record (area+0x8a8 + i*0x100); +4 instance, finished = inst+0x88 & 0x1000 (0x4b83c, used at 0x1a0c34)

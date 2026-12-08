@@ -1,0 +1,175 @@
+r"""Rigid in-game check of LSW1 level endings (ported LSW1 per-area code, src/lsw1_area_*.c). No screenshots.
+
+Per case: new game -> warp to the level's last play area (NEXT_LEVEL) -> wait for area + player ->
+  1. control: 15 s with nothing done, the area must not change (no false ending),
+  2. trigger the REAL end condition through memory (object state, boss beaten, ...), never the ending itself,
+  3. PASS when the game reaches the expected area (the level's status area) within the time limit.
+One emulator, normal speed, no button presses in the level. Freeplay cases set the free play flag before the warp.
+
+usage: tools\venv\Scripts\python.exe work\lsw1_levels\tools\check_level_end.py [case ...]   (default: all cases)
+output: work\lsw1_levels\build\test\level_end.jsonl
+"""
+import json, os, sys, time
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+sys.path.insert(0, os.path.join(ROOT, 'work', 'lsw1_levels', 'build', 'test'))
+import lt
+from fast import Fast
+
+LOG = os.path.join(ROOT, 'work', 'lsw1_levels', 'build', 'test', 'level_end.jsonl')
+man = json.load(open(os.path.join(ROOT, 'work', 'lsw1_levels', 'build', 'manifest.json')))
+AREA = {a['name'].lower(): a for a in man['areas']}
+LEVEL = {l['id']: l for l in man['levels']}
+FREEPLAY = 0x0025c330
+
+
+def log(**kw):
+    kw['t'] = time.strftime('%H:%M:%S'); line = json.dumps(kw); print(line, flush=True); open(LOG, 'a').write(line + '\n')
+
+
+def cstr(f, p, n=40):
+    b = f.read(p, n); return b.split(b'\0')[0].decode('latin-1', 'replace')
+
+
+def special(f, name):
+    """named animated scene object of the current area (0x1a2704: list area+0x7f8, count +0x7fc, 200 B, +8 name*)"""
+    area = f.read_u32(lt.CUR_AREA); L = f.read_u32(area + 0x7f8); n = f.read_u32(area + 0x7fc)
+    for k in range(min(n, 2000)):
+        e = L + k * 200
+        if cstr(f, f.read_u32(e + 8)).lower() == name.lower(): return e
+    return None
+
+
+def set_special_done(f, name):
+    e = special(f, name)
+    if e is None: return 'no object %s' % name
+    v = f.read_u32(e + 0x20); f.write_u32(e + 0x20, v | 0x100)
+    return 'object %s at %x: +0x20 %04x -> %04x' % (name, e, v & 0xffff, (v | 0x100) & 0xffff)
+
+
+CHARS, NCHARS, CSTRIDE = 0x0025c558, 0x0025de9c, 0xf68   # gp-0x6310 / gp-0x49cc, stride (0x1351f8)
+
+
+def boss_beaten(f, type_id):
+    """put the boss of LSW2 type id into the state the engine's own boss test 0x118644 reads as beaten:
+    live char (+0x20c&1, +0x29b==0) with +0xf22 == id, +0xdcc bit 0x1000000 set, +0xf35 == 0"""
+    base = f.read_u32(CHARS); n = f.read_u32(NCHARS)
+    for k in range(min(n, 64)):
+        c = base + k * CSTRIDE
+        if not f.read_u32(c + 0x20c) & 1: continue
+        if (f.read_u32(c + 0xf20) >> 16) & 0xffff != type_id: continue
+        v = f.read_u32(c + 0xdcc); f.write_u32(c + 0xdcc, v | 0x1000000)
+        w = f.read_u32(c + 0xf34); f.write_u32(c + 0xf34, w & 0xffff00ff)
+        return 'char %d (type %d) at %x: +0xdcc %08x -> %08x' % (k, type_id, c, v, v | 0x1000000)
+    return 'no char of type %d' % type_id
+
+
+def cut_names(f):
+    """cut names the current area has loaded (0x19e708: area+0x8b0, stride 0x100, count area+0x10a8)"""
+    area = f.read_u32(lt.CUR_AREA); n = f.read_u32(area + 0x10a8)
+    return [cstr(f, area + 0x8b0 + i * 0x100, 64) for i in range(min(n, 16))]
+
+
+def cut_finished(f, name):
+    """mark the area's in-area cut as played to its end (record +4 instance, +0x88 |= 0x1000, see 0x4b83c)"""
+    area = f.read_u32(lt.CUR_AREA); n = f.read_u32(area + 0x10a8)
+    for i in range(min(n, 16)):
+        r = area + 0x8a8 + i * 0x100
+        if cstr(f, r + 8, 64).lower() == name.lower():
+            inst = f.read_u32(r + 4)
+            if not inst: return 'cut %s has no instance' % name
+            v = f.read_u32(inst + 0x88); f.write_u32(inst + 0x88, v | 0x1000)
+            return 'cut %s finished (inst %x +0x88 %x)' % (name, inst, v | 0x1000)
+    return 'no cut %s' % name
+
+
+def char_flag(f, type_id, off, mask):
+    base = f.read_u32(CHARS); n = f.read_u32(NCHARS)
+    for k in range(min(n, 64)):
+        c = base + k * CSTRIDE
+        if f.read_u32(c + 0x20c) & 1 and (f.read_u32(c + 0xf20) >> 16) & 0xffff == type_id:
+            return f.read_u32(c + off) & mask
+    return None
+
+
+def jango_fight(f, freeplay=False):
+    """story: the intro cut ends -> our port sets JangoFight -> jango.scp makes him a baddie; then beat him"""
+    note = [] if freeplay else [cut_finished(f, 'ep2_jango_intro')]
+    t0 = time.time()
+    while time.time() - t0 < 60 and not char_flag(f, 54, 0x208, 1): time.sleep(0.5)
+    note.append('baddie after %ds: %s' % (time.time() - t0, bool(char_flag(f, 54, 0x208, 1))))
+    time.sleep(3)
+    note.append(boss_beaten(f, 54))
+    return '; '.join(note)
+
+
+def all_done(f, names):
+    return '; '.join(set_special_done(f, n) for n in names)
+
+
+# case: area to warp to, trigger(f) -> note, expected end area name, time limit (s)
+CASES = {
+    'kashyyyk_d': dict(area='kashyyyk_d', trigger=lambda f: set_special_done(f, 'pod_a1'), want='kashyyyk_status', limit=240),
+    'kashyyyk_d_fp': dict(area='kashyyyk_d', trigger=lambda f: set_special_done(f, 'pod_a1'), want='kashyyyk_status',
+                          limit=120, freeplay=1),
+    'kamino_e': dict(area='kamino_e', trigger=jango_fight, want='kamino_status', limit=300),
+    'factory_g': dict(area='factory_g', trigger=lambda f: all_done(f, ['prison1', 'prison2', 'prison3', 'prison4']),
+                      want='factory_status', limit=300),
+    'factory_g_fp': dict(area='factory_g', trigger=lambda f: all_done(f, ['prison1', 'prison2', 'prison3', 'prison4']),
+                         want='factory_status', limit=120, freeplay=1),
+    'cruiser_f': dict(area='cruiser_f', trigger=lambda f: all_done(f, ['handle1', 'handle2']), want='cruiser_status', limit=300),
+    'cruiser_f_fp': dict(area='cruiser_f', trigger=lambda f: all_done(f, ['handle1', 'handle2']), want='cruiser_status',
+                         limit=120, freeplay=1),
+    'grievous_a': dict(area='grievous_a', trigger=lambda f: boss_beaten(f, 55), want='grievous_status', limit=300),
+    'grievous_a_fp': dict(area='grievous_a', trigger=lambda f: boss_beaten(f, 55), want='grievous_status', limit=120, freeplay=1),
+    'temple_c': dict(area='temple_c', trigger=lambda f: all_done(f, ['force_end']), want='temple_status', limit=300),
+    'temple_c_fp': dict(area='temple_c', trigger=lambda f: all_done(f, ['force_end']), want='temple_status', limit=120, freeplay=1),
+    'gunship_b': dict(area='gunship_b', trigger=lambda f: all_done(f, ['cube_a1blow', 'cube_a2blow', 'cube_b1blow', 'cube_b2blow',
+                      'cube_b3blow', 'cube_c1blow', 'cube_c2blow', 'cube_c3blow', 'cube_d1blow', 'cube_d2blow', 'cube_d3blow']),
+                      want='gunship_status', limit=300),
+}
+
+
+def start():
+    for _ in range(3):
+        os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1'); time.sleep(2)
+        try:
+            f = Fast.launch(game=lt.GAME, exe=lt.EXE, ini=os.path.join(lt.HERE, 'ptest.ini'))
+            lt.attach = lambda: f
+            lt.stage_newgame()
+            if lt.area(f) == lt.HUB: return f
+        except Exception as e:
+            log(event='launch failed', err=str(e)[:200])
+    raise SystemExit('could not start the game 3 times')
+
+
+def run(name, c):
+    f = start()
+    aid = AREA[c['area']]['id']; want = AREA[c['want']]['id']
+    if c.get('freeplay'): f.write_u32(FREEPLAY, 1)
+    f.write_u32(lt.NEXT_LEVEL, aid)
+    if not lt.wait_area(f, aid, 150, presses_max=0):
+        log(case=name, result='PRECONDITION FAILED', now=lt.area(f)); return False
+    f.wait_frames(60)
+    t0 = time.time(); moved = None
+    while time.time() - t0 < 15:
+        if lt.area(f) != aid or f.read_u32(lt.NEXT_LEVEL) != 0xffffffff: moved = lt.area(f); break
+        time.sleep(0.5)
+    if moved is not None:
+        log(case=name, result='FAIL', why='area changed with no trigger', now=moved); return False
+    log(case=name, cuts=cut_names(f))
+    note = c['trigger'](f)
+    seen = []; t0 = time.time(); ok = False
+    while time.time() - t0 < c['limit']:
+        a = lt.area(f); nl = f.read_u32(lt.NEXT_LEVEL)
+        if not seen or seen[-1] != (a, nl): seen.append((a, nl))
+        if a == want: ok = True; break
+        time.sleep(0.5)
+    log(case=name, result='PASS' if ok else 'FAIL', trigger=note, want=want, seen=seen[:20], s=round(time.time() - t0))
+    return ok
+
+
+if __name__ == '__main__':
+    todo = sys.argv[1:] or list(CASES)
+    res = {n: run(n, CASES[n]) for n in todo}
+    os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1')
+    print('RESULT: %s  %s' % ('PASS' if all(res.values()) else 'FAIL', ' '.join('%s=%s' % (k, 'ok' if v else 'FAIL') for k, v in res.items())))

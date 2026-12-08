@@ -233,7 +233,7 @@ def main():
         if hint_map else (lambda d: d)
 
     # ---- per level / area files -------------------------------------------------------------------------------------
-    cut_used = {}; level_intro = set(); audio = {}; caps = {}
+    cut_used = {}; cut_level = {}; level_intro = set(); audio = {}; caps = {}
     cuts_table = I.CUTS
     for p in plan:
         l = p['l']; ldir = 'levels/' + l['dir'].lower().replace(BS, '/')
@@ -242,7 +242,7 @@ def main():
             a = x['a']; sd = x['sd']; an = x['an']; rn = x['rn']; rdir = x['rdir']
             cuts = [cuts_table[i]['name'].split(BS)[-1].lower() for i in l1elf.area_cuts(x['ea']['raw'])] if cuts_table else []
             if x['kind'] == 'status': continue                        # the global status scene is used; no files
-            for c in cuts: cut_used.setdefault(c, True)
+            for c in cuts: cut_used.setdefault(c, True); cut_level.setdefault(c, l)
             if cuts and x['kind'] == 'cut': level_intro.add(cuts[0])  # auto-play on area entry (LSW2 keyword)
             psc = '%s/psc/%s.psc' % (out, rn)
             if os.path.exists(psc): pairs['%s/%s.psc' % (rdir, rn)] = os.path.abspath(psc)   # referenced in place (big)
@@ -263,6 +263,17 @@ def main():
                 if ext == 'ter' and gsc: d, _ = terfix.door_unlink(d, gsc)
                 if ext == 'txt':
                     d = fix(d)
+                    # a door to "map" ends the level in LSW1 (door handler 0x250a88: target 0x7b -> level end); our
+                    # "map" is the Cantina, so send it to the level's status area like the cuts' goto_level below
+                    # (story: status area; free play: the PSP door handler 0x125d3c ends the level, flag 0x20)
+                    if not l.get('is_ending') and l.get('status_area', -1) >= 0:
+                        sn = areas[l['status_area']]['name']
+                        t0 = d.decode('latin-1')
+                        t1 = re.sub(r'(?is)(door_start.*?door_end)',
+                                    lambda m: re.sub(r'(?i)(\blevel\s*=\s*)"map"', lambda k: k.group(1) + '"%s"' % sn, m.group(1)), t0)
+                        if t1 != t0:
+                            d = t1.encode('latin-1'); print('  %s.txt: door level="map" -> "%s"' % (an, sn))
+                            report.setdefault('door_map_status', {})[a['name']] = sn
                     if gsc:
                         d2 = gen_disp.obstacle_fix(d.decode('latin-1'), gsc).encode('latin-1')
                         if d2 != d: print('  %s.txt: obstacle obj names repaired' % an); d = d2
@@ -328,6 +339,15 @@ def main():
         if track: need_audio[track] = True
         t = (CR + LF).join(lines)
         t = fix(t.encode('latin-1')).decode('latin-1')
+        # LSW1 ends a level with goto_level="map" (its hub). In LSW2 "map" is the Cantina, which our flow sends
+        # straight back to the Diner: no status screen, no completion. LSW2's own level-ending cuts name the
+        # level's status area (goto_level="moseisley_status"); do the same for every non-ending LSW1 level.
+        lv = cut_level.get(c)
+        if lv and not lv.get('is_ending') and lv.get('status_area', -1) >= 0 and \
+                re.search(r'(?im)^\s*goto_level\s*=\s*"map"\s*$', t):
+            sn = areas[lv['status_area']]['name'].lower()
+            t = re.sub(r'(?im)^(\s*goto_level\s*=\s*)"map"(\s*)$', lambda m: m.group(1) + '"%s"' % sn + m.group(2), t)
+            report.setdefault('cut_goto_status', {})[c] = sn
         put('cut/lsw1/%s.txt' % c, t.encode('latin-1')); report.setdefault('cut_tracks', {})[c] = track
     if '--cutaudio' in argv:
         missing = [tr for tr in need_audio if not os.path.exists('build/cutaudio/%s.at3' % tr.lower())]
