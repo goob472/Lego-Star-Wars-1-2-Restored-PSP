@@ -86,10 +86,15 @@ ARMIPS = os.path.join(HERE, 'armips', 'armips.exe')
 ZIG = os.path.join(HERE, 'zig-x86_64-windows-0.17.1', 'zig.exe')
 RT_DIR = os.path.join(HERE, 'rt')
 CFLAGS = ['-target', 'mipsel-freestanding-none', '-mcpu=mips2', '-msingle-float', '-Os',
-          '-ffreestanding', '-fno-builtin', '-nostdlib', '-fno-pic', '-mno-abicalls', '-G0', '-mno-gpopt', '-mno-check-zero-division',
+          '-ffreestanding', '-fno-builtin', '-nostdlib', '-fno-pic', '-mno-abicalls', '-G0', '-mgpopt', '-mno-check-zero-division',
           '-ffunction-sections', '-fdata-sections', '-fno-stack-protector', '-fno-unwind-tables',
-          '-fno-asynchronous-unwind-tables', '-fno-ident', '-Wall', '-Werror=implicit-function-declaration',
-          '-Wdouble-promotion']
+          '-fno-asynchronous-unwind-tables', '-fno-ident', '-fno-jump-tables', '-Wall', '-Werror=implicit-function-declaration',
+          '-Wdouble-promotion',
+          # game code (0x5a3ac etc.) clobbers $f21-$f31 without saving them: never allocate odd FP regs
+          '-Xclang', '-target-feature', '-Xclang', '+nooddspreg',
+          # zig leaves the abicalls feature on, so LLVM treated $gp as allocatable; +noabicalls with -mgpopt (and -G0:
+          # no small data) makes it reserve $gp, which the game's code needs
+          '-Xclang', '-target-feature', '-Xclang', '+noabicalls']
 SHT_SCE_REL = 0x700000A0
 R32, R26, HI16, LO16 = 2, 4, 5, 6
 LOADBASE = 0x08804000          # fake runtime base used for the verification simulation
@@ -249,6 +254,70 @@ def load_game_syms(path):
 
 
 # ---------------------------------------------------------------- probe -> relocations
+LO_OPS = (9, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x28, 0x29, 0x2a, 0x2b, 0x2e, 0x31, 0x39)
+
+
+def writes_reg(x, reg):
+    op = x >> 26
+    if op == 0:
+        f = x & 0x3f
+        return f not in (8, 0x18, 0x19, 0x1a, 0x1b, 0x11, 0x13, 0xc, 0xd) and ((x >> 11) & 31) == reg
+    if op in (8, 9, 0xa, 0xb, 0xc, 0xd, 0xe, 0xf, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26):
+        return ((x >> 16) & 31) == reg
+    if op == 3: return reg == 31
+    return False
+
+
+def cfg_lo_users(wa, wb, i, reg, n, limit=4000):
+    """users (rs == reg, lo-offset ops, word differs in probe) reachable from the lui at word i before reg is
+    rewritten; follows both branch outcomes, j targets and delay slots (blob-relative word indices)"""
+    def writes(x):
+        op = x >> 26
+        if op == 0:
+            f = x & 0x3f
+            return f not in (8, 0x18, 0x19, 0x1a, 0x1b, 0x11, 0x13, 0xc, 0xd) and ((x >> 11) & 31) == reg
+        if op in (8, 9, 0xa, 0xb, 0xc, 0xd, 0xe, 0xf, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26):
+            return ((x >> 16) & 31) == reg
+        if op == 3: return reg == 31
+        return False
+    def reads(x):
+        op = x >> 26
+        rs, rt = (x >> 21) & 31, (x >> 16) & 31
+        if op == 0: return rs == reg or rt == reg
+        if op in (2, 3, 0xf): return False
+        if op in (4, 5, 0x14, 0x15, 0x28, 0x29, 0x2a, 0x2b, 0x2e): return rs == reg or rt == reg   # branches, stores
+        if op == 0x11: return ((x >> 21) & 31) in (4,) and rt == reg                                  # mtc1
+        return rs == reg
+    users, seen, todo, steps = [], set(), [i + 1], 0
+    READ[0] = False
+    while todo and steps < limit:
+        j = todo.pop()
+        while 0 <= j < n and j not in seen and steps < limit:
+            seen.add(j); steps += 1
+            x = wa[j]; op = x >> 26
+            if ((x >> 21) & 31) == reg and op in LO_OPS and wa[j] != wb[j]:
+                users.append(j)
+            if reads(x): READ[0] = True
+            if writes(x): break
+            if op == 2:                                    # j: delay slot then target
+                if j + 1 < n and not writes(wa[j + 1]):
+                    if ((wa[j + 1] >> 21) & 31) == reg and (wa[j + 1] >> 26) in LO_OPS and wa[j + 1] != wb[j + 1]: users.append(j + 1)
+                    seen.add(j + 1)
+                    todo.append(((x & 0x3ffffff) - (BLOBBASE_WORD[0])) if BLOBBASE_WORD[0] is not None else -1)
+                break
+            if op == 0 and (x & 0x3f) in (8, 9):           # jr / jalr: function end (jalr returns, keep going)
+                if (x & 0x3f) == 8: break
+            if op in (1, 4, 5, 6, 7, 0x14, 0x15, 0x16, 0x17):
+                off = (x & 0xffff) - (0x10000 if x & 0x8000 else 0)
+                todo.append(j + 1 + off)
+            j += 1
+    return sorted(set(u for u in users if u > i or True))
+
+
+READ = [True]           # cfg_lo_users: was reg read at all on a reachable path (False -> dead lui)
+BLOBBASE_WORD = [None]   # set by probe_relocs: blob base address >> 2 (j targets are absolute word addresses)
+
+
 def probe_relocs(A, B, base, segv):
     """A = real assembly, B = probe assembly (shifted). Returns (patched bytes A', relocs[(off,type,addr_seg)])."""
     if len(A) != len(B):
@@ -259,6 +328,7 @@ def probe_relocs(A, B, base, segv):
     out = list(wa)
     relocs = []
     claimed = set()
+    BLOBBASE_WORD[0] = base >> 2
 
     def seg_of(addr):
         return 0 if addr < segv[1] else (1 if addr < segv[2] else 2)
@@ -291,10 +361,12 @@ def probe_relocs(A, B, base, segv):
             los = []
             for j in range(i + 1, min(n, i + 200)):
                 x = wa[j]
-                if wa[j] != wb[j] and ((x >> 21) & 31) == reg and (x >> 26) in (9, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x28, 0x29, 0x2a, 0x2b, 0x2e, 0x31, 0x39):
+                if wa[j] != wb[j] and ((x >> 21) & 31) == reg and (x >> 26) in LO_OPS:
                     los.append(j)
                 if (x >> 26) == 0xf and ((x >> 16) & 31) == reg:
                     break
+            if not los:   # hoisted / reordered code: walk the control flow from the lui (branches, jumps, delay slots)
+                los = cfg_lo_users(wa, wb, i, reg, n)
             if not los:
                 die('lui at blob+0x%x differs in probe but no addiu/lw/sw user found (ori-built address?)' % (i * 4))
             fa = ((a & 0xffff) << 16) + s16(wa[los[0]] & 0xffff)
@@ -303,12 +375,51 @@ def probe_relocs(A, B, base, segv):
             new = fa - segv[s]
             out[i] = (a & 0xffff0000) | (((new + 0x8000) >> 16) & 0xffff)
             relocs.append((4 * i, HI16, s)); claimed.add(i)
+            if all(j in claimed for j in los):
+                # every user already relocated under an earlier lui with the same hi: the loader takes a HI16's
+                # carry from the LO16 right after it, so move one shared LO16 out of the earlier group (if that
+                # group keeps at least one) to sit right after this HI16
+                moved = False
+                for j in los:
+                    e = next((q for q, r in enumerate(relocs) if r[0] == 4 * j and r[1] == LO16), None)
+                    if e is None: continue
+                    h = e - 1
+                    while relocs[h][1] == LO16: h -= 1
+                    g = e + 1
+                    while g < len(relocs) and relocs[g][1] == LO16: g += 1
+                    if g - h - 1 >= 2 and relocs[e][2] == s:
+                        ent = relocs.pop(e); relocs.append(ent); moved = True
+                        break
+                if not moved:
+                    die('lui at blob+0x%x: all LO users shared with another lui and none can be moved' % (i * 4))
+                continue
             for j in los:
                 full = ((a & 0xffff) << 16) + s16(wa[j] & 0xffff)
                 if full != fa and ((full + 0x8000) >> 16) != ((fa + 0x8000) >> 16):
                     die('LO user at blob+0x%x has a different carry than the first one' % (j * 4))
+                if j in claimed: continue      # already relocated via another lui on the same reg (same hi): once only
                 out[j] = (wa[j] & 0xffff0000) | ((full - segv[s]) & 0xffff)
                 relocs.append((4 * j, LO16, s)); claimed.add(j)
+        elif (a >> 26) in LO_OPS and (a & 0xffff0000) == (b & 0xffff0000):
+            # lo user far from its (hoisted) lui: pair with the nearest earlier lui on the base register that differs
+            reg = (a >> 21) & 31; k = None
+            for j in range(i - 1, max(-1, i - 4000), -1):
+                x = wa[j]
+                if (x >> 26) == 0xf and ((x >> 16) & 31) == reg:
+                    k = j if wa[j] != wb[j] else None
+                    break
+            if k is None:
+                die('word at blob+0x%x changes in probe but is not a recognised absolute reference: %08x %s' % (i * 4, a, m.dis(a, base + 4 * i)))
+            full = ((wa[k] & 0xffff) << 16) + s16(a & 0xffff)
+            fullb = ((wb[k] & 0xffff) << 16) + s16(b & 0xffff)
+            s_ = check(full, fullb - full, 'far lui/lo pair')
+            if out[k] == wa[k]:       # the lui itself not relocated yet (it had no near user)
+                out[k] = (wa[k] & 0xffff0000) | ((((full - segv[s_]) + 0x8000) >> 16) & 0xffff)
+                relocs.append((4 * k, HI16, s_)); claimed.add(k)
+            elif ((full + 0x8000) >> 16) != (((((wa[k] & 0xffff) << 16)) + 0x8000) >> 16) and False:
+                pass
+            out[i] = (a & 0xffff0000) | ((full - segv[s_]) & 0xffff)
+            relocs.append((4 * i, LO16, s_)); claimed.add(i)
         else:
             die('word at blob+0x%x changes in probe but is not a recognised absolute reference: %08x %s' % (i * 4, a, m.dis(a, base + 4 * i)))
     return struct.pack('<%dI' % n, *out) + A[n * 4:], relocs

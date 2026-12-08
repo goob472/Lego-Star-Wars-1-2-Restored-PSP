@@ -1,0 +1,10 @@
+# LSW1 vehicle areas (src/lsw1_vehicle.c).
+# Play-type movement: the two 0x102650 move-call wraps live in hooks_pod.txt (`wrap ADDR l1pod_steer_pre,l1v_move_post`):
+# wrap 0x001030b0 -,l1v_move_post   # jal 0x180ee0 (move, chardef flag 0x2000)
+# wrap 0x001030c0 -,l1v_move_post   # jal 0x17e524 (move, other chars)
+# Gravity / hover: 0x1031e4 (= LSW1 0x22c6f8 physics) calls 0x16d71c(0, 0, c) (= LSW1 0x2702f8(0,0,c,0,0)); a0 = char.
+wrap 0x00104930 l1v_grav_pre,-
+# Music seek: __TickPlayingStream 0x50f10 calls sceAtracDecodeData(id, buf, &samples, &end, &remain) (stub 0x218568).
+wrap 0x00050fdc l1v_atrac_pre,l1v_atrac_post
+# New stream started (sceAtracSetLoopNum right after SetData in __WaitResetStream; s0 = stream). 0x50e44 itself is bh_audiofix's.
+wrap 0x00050e70 -,l1v_atrac_set_post

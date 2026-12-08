@@ -1,0 +1,30 @@
+# LSW1 vehicle areas (src/lsw1_vehicle.c; report work/lsw1_areacode/port_vehicles.md). Proof per line.
+GAMEL1V_show_special   0x00015f78   # (u32 handle[3], on): +0x44 bit0 / +0xb8 bit1 visibility = LSW1 0x114e50 (decompiles match; NOT 0x16420)
+GAMEL1V_special_mtx    0x00016420   # (handle) -> matrix (+0x30 position) = LSW1 0x114ee8 minus 0x30 (decompiles match)
+GAMEL1V_damage         0x00137694   # (attacker 0, victim, amount, flags 0): char hit ("TakenHit"); hazards call (0, c, 1, 0) (0x1031e4, 0x18ea54) = LSW1 0x25bcc0
+GAMEL1V_kill           0x001341b4   # (char, mode 2): kill, writes +0x29b = mode (script Kill 0x1ba974) = LSW1 0x25abb8 (+0x286 = mode)
+GAMEL1V_cam            0x0036ed00   # camera struct (shake callers 0x1112c4, 0x132bec) = LSW1 0x5475b0
+GAMEL1V_cam_shake_fn   0x001068e8   # (f12 amount, a0 cam, a1 mode, a2 pos|0) = LSW1 0x235920 (same body); bh_call
+GAMEL1V_tick           0x00159544   # () "CountdownTimerTock"/"CountdownTimerTick" alternately = LSW1 0x270100
+GAMEL1V_sfx            0x0009c9fc   # ("name", float pos[3] | 0) = LSW1 0x1db8f8 (used e.g. 0x137694 "SaberSmack01")
+GAMEL1V_particle       0x000e0fec   # (table = *(area+0x13c), index, pos) = LSW1 0x200cf0 [TT]
+GAMEL1V_start_spline   0x002531dc   # char[] entry door / start spline name (= GAME_start_spline_name in lsw1_flow.c) = LSW1 0x3670e0
+GAMEL1V_entry_door     0x00125a44   # () respawn points from the door named in 0x2531dc (area+0x1c0 list, stride 0xa0) = LSW1 0x24fee0
+GAMEL1V_blowup_consume 0x001a4a68   # (blowup): +0x20 |= 0x100, &= ~0x1000 = LSW1 0x2b6e78 (decompiles match)
+GAMEL1V_atan_fn        0x0000e474   # (f12 x, f13 z) -> s16 angle (0 = +z, 0x4000 = +x); door yaw in 0x125a44; bh_call
+GAMEL1V_sin16          0x0000e250   # float sin(u16 angle) (same as GAMEP_sin16 / bh_hud) = LSW1 table 0x3ed1c8[a >> 1]
+GAMEL1V_cutstate       0x0025de98   # s32 cut state = LSW1 0x547848 (0 = no cut; 0x102650 tests == 2 like LSW1 0x22b868)
+GAMEL1V_planes         0x003838a0   # 5 x {point[3], normal[3]} camera frustum planes = LSW1 0x5477b8 (0x22b350 <-> 0x101d74 use the same pairs; UNVERIFIED order)
+GAMEL1V_restart        0x001109dc   # (area) = LSW1 0x2402c0 (same body; GAMEP_restart in game_syms_pod.txt)
+GAMEL1V_restart_area   0x0025dee4   # s32 = LSW1 0x547f48 (restart argument in 0x1341b4 / 0x10cf98)
+GAMEL1V_stud_loss      0x001d37dc   # (char, 1) -> studs lost (2000 / 1000 for mode 2) = LSW1 0x25d0c8 (same constants; called by 0x137694, 0x1031e4)
+GAMEL1V_sfx_loop_fn    0x0009ca88   # (f12 pitch, a0 "name", a1 pos): 0x9c398(1.0, pitch, id, pos) = LSW1 0x1db990 (neighbours 0x9c9fc/0x9ca38 = 0x1db8f8/0x1db940); bh_call
+GAMEL1V_respawn_pos    0x00381a40   # float *[8] respawn points from the entry door (0x125a44 fills it; yaws s16[8] at 0x381a60) = LSW1 0x54a3d0
+GAMEL1V_cf_clock       0x00387be8   # float cut-free area clock = LSW1 0x5478b0 (PSP hover 0x16d71c tests it >= 1.0 where LSW1 0x2702f8 tests 0x5478b0)
+GAMEL1V_cam_mtx        0x002dbda0   # 16 floats render camera matrix, row 2 forward, row 3 position = LSW1 0x410b80 (same as GAMEP_cam_mtx)
+GAMEL1V_model_fn       0x00110fd0   # (a0 slot, a1 mtx) draw general model *(area+0x1148)+slot*0x10 = LSW1 0x2405d8 (map 0.79; slot names table 0x24acd8: 0x19/0x1a blasterbolt_red/glow, 0x1d/0x1e blue); bh_call (VFPU)
+GAMEL1V_raycast_fn     0x00065714   # (f12 radius, a0 from, a1 ray in/out, a2 flags) -> hit = LSW1 0x19ce50 (same body: 0x948 vs 0x938 work block, same 1e-5/0.01 consts)
+GAMEL1V_cam_param_fn   0x0010680c   # (f12, f13, f14, a0 cam) shake parameters = LSW1 0x235ca0 (map 0.92); bh_call
+GAMEL1V_emit_fn        0x0006b870   # (f12 x, f13 y, f14 z, a0 int *handle, a1 effect id) start/restart emitter = LSW1 0x1a48b0 (map 0.78; same body, record 0x2f0 vs 0x2ec); bh_call
+GAMEL1V_emit_mtx_fn    0x0006ade8   # (handle, mtx[16]) emitter matrix = LSW1 0x1a96e0 (same stores, base *0x25b234); bh_call
+GAMEL1V_atrac_decode   0x00218568   # sceAtracDecodeData import stub (id, buf, &samples, &end, &remain); 5th arg in t0 -> bh_call

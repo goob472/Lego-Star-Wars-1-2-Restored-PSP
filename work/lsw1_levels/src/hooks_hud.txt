@@ -1,0 +1,3 @@
+# LSW1 hints (lsw1_hud.c): SetHint / SetHintComplete action-table fn words (table 0x255cf4, copied by l1cmd_acts_pre)
+word 0x00256078 l1h_act_sethint            # was 0x1c211c (name "SetHint" at 0x256074)
+word 0x00256080 l1h_act_sethintcomplete    # was 0x1c21e8 (name "SetHintComplete" at 0x25607c)

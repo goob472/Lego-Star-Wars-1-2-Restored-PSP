@@ -292,7 +292,7 @@ def build(elf, boot, mapf, text_file):
         res = set(l['res'] or []); drop = []
         if not l['res']:                    # vehicle levels have no resident list: flagged 1-2 = players
             fl = [c for c in l['chars'] if c & 0x100]
-            res = set(fl[2:]); drop = fl[7:]           # 7-character limit (Podrace's 8th pod overran memory)
+            res = set(fl[2:]); drop = []                # LSW1 loads every pod (the old 7-character cap is gone: faithful)
         res -= set(drop)
         party = [nm(c) for c in l['chars'] if c & 0x100 and c not in res and c not in drop]
         resid = [nm(c) for c in l['chars'] if c & 0x100 and c in res]

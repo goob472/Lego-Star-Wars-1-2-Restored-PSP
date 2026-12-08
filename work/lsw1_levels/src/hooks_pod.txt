@@ -1,0 +1,8 @@
+# LSW1 podrace player pod / rival pods (src/lsw1_pod.c; report work/lsw1_areacode/port_podrace.md). Format as hooks_cmds.txt.
+wrap 0x001030b0 l1pod_steer_pre,l1v_move_post # shared with lsw1_vehicle.c (post, areas 265/266/268); 0x102650: jal 0x180ee0 (land-speeder move) -> LSW1 "in" play type 0x2722b8 for podrace players
+wrap 0x001030c0 l1pod_steer_pre,l1v_move_post # shared with lsw1_vehicle.c; 0x102650: jal 0x17e524 (on-foot move) -> same, if the pod's char def is not a vehicle
+wrap 0x0013ab1c l1pod_move_pre,-               # 0x13a5c4: jal 0x102650 (char move) -> race-driven rival pods skip it (LSW1 +0xf00 bit 52)
+wrap 0x0013af24 l1pod_move_pre,-               # 0x13a5c4: second jal 0x102650
+wrap 0x0013b008 l1pod_coll_pre,l1pod_coll_post # 0x13a5c4: jal 0x1031e4 (= LSW1 0x22c6f8 collision): speed before/after (ec8+0x820/0x824)
+wrap 0x0013b364 l1pod_coll_pre,l1pod_coll_post # second jal 0x1031e4
+hook 0x00127b14 l1pod_level_hook             # 0x127ae8 (level char load, loader thread, level != -1): `sll a0,s3,7 ; sll a1,s3,4`; podrace level -> LSW1 stuff\lsw1_vehicle_things.gsc into 0x25c080 (LAP banner, arrow)

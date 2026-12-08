@@ -5,6 +5,10 @@
  * Unknown condition lines are dropped by the PSP parser (0xc9f48), so without these the scripts silently skip them. */
 #include "lsw1_area.h"
 #include "lsw1_cmds.h"
+#include "lsw1_pod.h"
+#include "lsw1_hud.h"
+#include "lsw1_cmds2.h"
+#include "lsw1_setpiece.h"
 
 extern u8 *volatile GAMEL1_pchar[2];
 extern void GAMEL1_gizmo_lock(const char *name, u8 *g);
@@ -15,9 +19,9 @@ extern float GAMEL1_dist2(const float *a, const float *b, float *tmp3);
 extern int GAMEL1_stricmp(const char *a, const char *b);
 extern char *GAMEL1_stristr(const char *s, const char *sub);
 extern u8 *GAMEL1_char_by_name(u32 aictx, const char *name);
-extern char GAMEL1_ai_moveto[], GAMEL1_door_resolve[], GAMEL1_act_candefend[], GAMEL1_act_adddebris[];
-extern char l1c_gz_active[], l1c_player_on_dt[], l1c_either_on_dt[], l1c_using_ff[];
-extern char l1a_goto_dt[], l1a_reset_dt[], l1a_set_door_fin[], l1a_force_freeze[];
+extern char GAMEL1_ai_moveto[], GAMEL1_door_resolve[], GAMEL1_act_adddebris[];
+extern char l1c_gz_active[], l1c_player_on_dt[], l1c_either_on_dt[];
+extern char l1a_goto_dt[], l1a_reset_dt[], l1a_set_door_fin[], kb2_boulder_section[];
 void *memset(void *, int, unsigned);
 
 #define GZ_STATE(g)  (*(volatile s32 *)((u8 *)(g) + 0x24))   /* 0 start/closed, 2 end/open (0x1880f8, 0x1b5c80) */
@@ -25,7 +29,6 @@ void *memset(void *, int, unsigned);
 #define GZ_OPEN(g)   ((g) && GZ_STATE(g) != 0)
 #define CR_POS(cr)   ((float *)((u8 *)(cr) + 0x130))
 
-static u32 ai_ctx(void) { return GAME_cur_area ? *(volatile u32 *)(GAME_cur_area + 0x26c) : 0; }
 static u8 *cr_char(u8 *cr) { u8 **pp; if (!cr) return 0; pp = *(u8 ***)(cr + 0xac); return pp ? *pp : 0; }
 static float l1_atof(const char *s)
 {
@@ -48,7 +51,7 @@ static l1_dt g_dt[L1_MAX_DT]; static int g_ndt;
 __attribute__((noinline)) static l1_dt *dt_at(int i) { return &g_dt[i]; }
 static u8 *g_b_area; static s32 g_b_id = -1; static void *g_b_gz;
 
-typedef struct { u8 *cr; l1_dt *dt; s8 pad; float wait; float tgt[3]; s8 ff; float ff_t; u8 *ff_tgt; } l1_ai;
+typedef struct { u8 *cr; l1_dt *dt; s8 pad; float wait; float tgt[3]; } l1_ai;
 #define L1_MAX_AI 24
 static l1_ai g_ai[L1_MAX_AI];
 __attribute__((noinline)) static l1_ai *ai_at(int i) { return &g_ai[i]; }
@@ -119,7 +122,6 @@ static int dt_on(const l1_dt *t, u8 *pc)
 }
 float l1c_player_on_dt_c(l1_dt *t, u8 *cr) { (void)cr; return dt_on(t, GAMEL1_pchar[0]) ? 1.0f : 0.0f; }
 float l1c_either_on_dt_c(l1_dt *t, u8 *cr) { (void)cr; return (dt_on(t, GAMEL1_pchar[0]) || dt_on(t, GAMEL1_pchar[1])) ? 1.0f : 0.0f; }
-float l1c_using_ff_c(void *unused, u8 *cr) { l1_ai *s = ai_find(cr, 0); (void)unused; return s ? (float)s->ff : 0.0f; }
 
 /* ---------------- actions ---------------- */
 int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4a0 */
@@ -196,78 +198,70 @@ int l1a_set_door_fin_c(u8 *cr, char **argv, int argc, int first)  /* LSW1 0x2ccc
     if (door && (t = dt_by_door(door)) != 0) t->done = (u8)on;
     return 1;
 }
-/* ForceFreeze (LSW1 0x2ca048): LSW1 freezes the target player (char state 0x22, no PSP equivalent found) while
- * UsingForceFreeze reports 1 (aiming) then 2 (freeze running) then 0. Here: the same state sequence on a timer,
- * WITHOUT the player freeze - PROVISIONAL, timings need the owner's OK. Without it Cruiser_C's Dooku soft-locks
- * (dooku.scp Phase2_StartForceAttack only exits via UsingForceFreeze). */
-#define FF_WINDUP 0.75f
-#define FF_HOLD   4.0f
-int l1a_force_freeze_c(u8 *cr, char **argv, int argc, int first)
-{
-    static u8 alt; l1_ai *s; int i;
-    if (!cr || !(s = ai_find(cr, 1))) return 1;
-    if (first) {
-        alt ^= 1;
-        s->ff_tgt = (alt && GAMEL1_pchar[1]) ? GAMEL1_pchar[1] : GAMEL1_pchar[0];
-        for (i = 0; i < argc; i++) { char *c = GAMEL1_stristr(argv[i], "character="); if (c) s->ff_tgt = GAMEL1_char_by_name(ai_ctx(), c + 10); }
-        s->ff = 1; s->ff_t = 0.0f;
-    }
-    return s->ff == 0;
-}
 
+/* test hook (inert unless a memory-only test writes a char pointer here): kill it exactly like the Kill action */
+extern void GAMEL1_char_kill(u8 *c, s32 how);
+static volatile u32 l1_test_kill;
 void l1cmd_frame(void)
 {
-    int i; float dt = GAME_dt;
+    float dt = GAME_dt;
     l1_bind();
+    l1_hint_tick();
+    if (l1_test_kill) { u8 *c = (u8 *)l1_test_kill; l1_test_kill = 0; GAMEL1_char_kill(c, 2); }
     dt_frame(dt);
-    for (i = 0; i < L1_MAX_AI; i++) {
-        l1_ai *s = ai_at(i);
-        if (!s->cr || !s->ff) continue;
-        s->ff_t += dt;
-        if (s->ff == 1 && s->ff_t >= FF_WINDUP) { s->ff = 2; s->ff_t = 0.0f; }
-        else if (s->ff == 2 && s->ff_t >= FF_HOLD) { s->ff = 0; s->ff_tgt = 0; }
-    }
+    l1cmd2_frame();     /* ForceFreeze hold/release (lsw1_cmds2.c) */
 }
 
 /* ---------------- table registration (wrap PRE) ---------------- */
 typedef struct { const char *name; void *eval; void *resolve; } l2_cond;
 typedef struct { const char *name; void *fn; } l2_act;
-#define N_NEW 16
+#define N_NEW 32   /* x_cond / x_act below + lsw1_cmds2.c (3 conditions, 6 actions) */
 static l2_cond g_cond[135 + N_NEW + 1];
 static l2_act g_act[166 + N_NEW + 1];
 #define NCOND ((int)(sizeof g_cond / sizeof g_cond[0]))
 #define NACT ((int)(sizeof g_act / sizeof g_act[0]))
 
+/* the extra entries as data tables (a long run of stores ran the compiler out of registers: it took $gp) */
+static const l2_cond x_cond[] = {
+    { "GadgetActive", (void *)l1c_gz_active, (void *)GAMEL1_door_resolve },
+    { "DoorOpen", (void *)l1c_gz_active, (void *)GAMEL1_door_resolve },
+    { "PlayerOnDoorTrigger", (void *)l1c_player_on_dt, (void *)l1r_doortrig },
+    { "EitherPlayerOnDoorTrigger", (void *)l1c_either_on_dt, (void *)l1r_doortrig },
+    { "RaceLap", (void *)l1p_c_racelap, 0 },
+};
+static const l2_act x_act[] = {
+    { "GoToDoorTrigger", (void *)l1a_goto_dt },
+    { "ResetDoorTrigger", (void *)l1a_reset_dt },
+    { "SetDoorFinished", (void *)l1a_set_door_fin },
+    { "BoulderSection", (void *)kb2_boulder_section },
+    { "MakeExplosion", (void *)GAMEL1_act_adddebris },   /* same parser / behaviour as PSP AddDebris */
+    { "CreatePod", (void *)l1p_a_createpod }, { "SetLapTime", (void *)l1p_a_setlaptime },
+    { "MushroomCollapse", (void *)l1p_a_mushroom }, { "FollowSpline", (void *)l1p_a_followspline },
+    { "FollowSock", (void *)l1p_a_followsock }, { "RaceOpponent", (void *)l1p_a_raceopp },
+    { "SetPlayType", (void *)l1p_a_setplaytype }, { "UseCurrentSpeed", (void *)l1p_a_usecurspeed },
+    { "Sebulba", (void *)l1p_a_sebulba },
+};
+#define NX(a) ((int)(sizeof a / sizeof a[0]))
+typedef char l1_cond_fit[NX(x_cond) <= N_NEW ? 1 : -1];
+typedef char l1_act_fit[NX(x_act) <= N_NEW ? 1 : -1];
+
 void l1cmd_conds_pre(u32 *regs)
 {
-    const l2_cond *src = (const l2_cond *)regs[4]; int n = 0;
+    const l2_cond *src = (const l2_cond *)regs[4]; int n = 0, k;
     if (!src) return;
     while (src[n].name && n < NCOND - N_NEW - 1) { g_cond[n] = src[n]; n++; }
-#define C(nm, ev, rs) (g_cond[n].name = (nm), g_cond[n].eval = (void *)(ev), g_cond[n].resolve = (void *)(rs), n++)
-    C("GadgetActive", l1c_gz_active, GAMEL1_door_resolve);
-    C("DoorOpen", l1c_gz_active, GAMEL1_door_resolve);
-    C("PlayerOnDoorTrigger", l1c_player_on_dt, l1r_doortrig);
-    C("EitherPlayerOnDoorTrigger", l1c_either_on_dt, l1r_doortrig);
-    C("UsingForceFreeze", l1c_using_ff, 0);
-#undef C
+    for (k = 0; k < NX(x_cond); k++) g_cond[n++] = x_cond[k];
+    n = l1cmd2_add_conds(g_cond, n, NCOND - 1);
     g_cond[n].name = 0; g_cond[n].eval = 0; g_cond[n].resolve = 0;
     regs[4] = (u32)g_cond;
 }
 void l1cmd_acts_pre(u32 *regs)
 {
-    const l2_act *src = (const l2_act *)regs[4]; int n = 0;
+    const l2_act *src = (const l2_act *)regs[4]; int n = 0, k;
     if (!src) return;
     while (src[n].name && n < NACT - N_NEW - 1) { g_act[n] = src[n]; n++; }
-#define A(nm, f_) (g_act[n].name = (nm), g_act[n].fn = (void *)(f_), n++)
-    A("GoToDoorTrigger", l1a_goto_dt);
-    A("ResetDoorTrigger", l1a_reset_dt);
-    A("SetDoorFinished", l1a_set_door_fin);
-    A("ForceFreeze", l1a_force_freeze);
-    A("MakeExplosion", GAMEL1_act_adddebris);   /* same parser / behaviour as PSP AddDebris */
-#ifdef L1_SETDEFENSIVE_ALIAS
-    A("SetDefensive", GAMEL1_act_candefend);    /* GUESS (LSW1 bit unknown) - needs the owner's OK */
-#endif
-#undef A
+    for (k = 0; k < NX(x_act); k++) g_act[n++] = x_act[k];
+    n = l1cmd2_add_acts(g_act, n, NACT - 1);
     g_act[n].name = 0; g_act[n].fn = 0;
     regs[4] = (u32)g_act;
 }

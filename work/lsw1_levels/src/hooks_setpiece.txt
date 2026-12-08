@@ -1,0 +1,7 @@
+# lsw1_setpiece.c hooks
+wrap 0x0012686c -,l1s_level_reset_post   # level start 0x126848: jal 0x1265c0 (per-area blocks cleared) = LSW1 0x2504d8 level-session reset; clears l1s_cuts_played
+# Rescue_E nipples (LSW1 0x293e18 area-0x14 rule): PSP proximity-door update 0x18b1f4 case 3, distance calls jal 0xb274
+jal  0x0018bbc8 l1s_prox_dist   # was jal 0xb274(special target pos, gizmo+0x10, 0)
+jal  0x0018bc18 l1s_prox_dist   # was jal 0xb274(*(area+0x8a4)+0x4c0, gizmo+0x10, 0)
+jal  0x0018bebc l1s_prox_dist   # was jal 0xb274(gizmo+0x10, char+0x1ac, 0)  (character loop)
+jal  0x0018bf5c l1s_prox_dist   # was jal 0xb274(gizmo+0x10, rec+0x2c, 0)   (area+0x854 list)

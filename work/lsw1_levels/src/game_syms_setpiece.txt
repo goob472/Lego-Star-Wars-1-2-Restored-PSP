@@ -1,0 +1,103 @@
+# lsw1_setpiece.c - LSW1 per-area set pieces (see work/lsw1_areacode/port_setpieces.md for evidence).
+# GAMEL1S_ = main part, GAMEL1K_ = Kamino_E Slave I/turrets, GAMEL1B_ = Kashyyyk_D boulders.
+GAMEL1S_special_show   0x00015f78   # (h, on) = LSW1 0x114e50 (decompiles match; game_syms_vehicle uses it)
+GAMEL1S_special_pos    0x00015c50   # (h) -> float* = LSW1 0x114ee8 (func_map said 0x1b4f60: wrong)
+GAMEL1S_special_mesh   0x00016204   # (h) -> mesh idx = LSW1 0x1150e8
+GAMEL1S_plat_index     0x00065c74   # (mesh) -> platform idx (char +0x28e) = LSW1 0x19e130
+GAMEL1S_anim_len       0x00024888   # (animset) -> float length = LSW1 0x113c7c
+GAMEL1S_sfx            0x0009c9fc   # (name, pos) = LSW1 0x1db8f8
+GAMEL1S_sfx_id         0x0009bf08   # (name) -> id = LSW1 0x1d8e90
+GAMEL1S_sfx_id_play    0x0009c96c   # (id, pos) = LSW1 0x1dba80
+GAMEL1S_kill           0x001341b4   # (char, mode) = LSW1 0x25abb8
+GAMEL1S_restart_set    0x001109dc   # (door) = LSW1 0x2402c0 (restart sequence copied from 0x1341b4 level 0x1f path)
+GAMEL1S_entry_door     0x0025dee4   # s32 = LSW1 0x547f48
+GAMEL1S_reset_req      0x0025c2f4   # s32 = LSW1 0x345d90
+GAMEL1S_change_req     0x0025cfac   # s32 = LSW1 0x3606a8
+GAMEL1S_reset_bits     0x0025c2f8   # u32 = LSW1 0x3606ac
+GAMEL1S_save_pickups   0x001d169c   # (area) = LSW1 0x2d0000
+GAMEL1S_area_blocks    0x003890c0   # 12 x 0x3e0 per-area level-session blocks (+0 bit0 visited, set 0x12f958) = LSW1 0x54a988
+GAMEL1S_char_find_fn   0x001351f8   # (id, team, alive, active, 0) 5 args via bh_call = LSW1 0x25cea8
+GAMEL1S_ai_char_find   0x001adc98   # (area+0x26c list, name) = LSW1 0x2bdfe8
+GAMEL1S_shake_fn       0x001068e8   # (f12 amount, cam, u8, pos) = LSW1 0x235920
+GAMEL1S_camera         0x0036ed00   # camera struct = LSW1 0x5475b0
+GAMEL1S_rumble_fn      0x000fb8cc   # (f12, f13, int) ~ LSW1 0x231620 (arg mapping UNVERIFIED)
+GAMEL1S_rand           0x0000fe20   # (seed*) = LSW1 0x10ee90 (same as GAMEL1P_rng)
+GAMEL1S_rand16         0x0010fdd8   # () -> 0..0xffff = LSW1 0x240448 (same as GAMEL1P_rand16)
+GAMEL1S_sin            0x0000e250   # (u16 angle) -> sin
+GAMEL1S_blowup_link    0x001a2ba4   # (area, blowup, int*, int*) = LSW1 0x2b7c40
+GAMEL1S_stud_spawn_fn  0x001d2b10   # 12 args (f12,f13,f14,value,type,0,pos,vel,-1,0,1,stk0) = LSW1 0x2cea50
+GAMEL1S_pickup_type    0x001d28f8   # () -> stud type = LSW1 0x2d10d0
+GAMEL1S_cyl_add_fn     0x000d571c  # (f12 radius, a0 pos) table 0x244048 16x0x58 = LSW1 0x212c30
+GAMEL1S_chars          0x0025c558   # char array ptr (stride 0xf68)
+GAMEL1S_nchars         0x0025de9c   # char count
+GAMEL1S_players8       0x002498dc   # u32[8] = LSW1 0x35f4d0[8]
+
+# Kamino_E Slave I set piece / R4-door turrets (kamino_e_frag.c). Evidence per line; details in kamino_e_notes.md.
+# Reused from game_syms_area.txt (not repeated): GAMEL1_var_get 0xdd17c, GAMEL1_var_ctx 0x25c06c, GAMEL1_special_obj 0x15808,
+# GAMEL1_gizmo_find 0x187a1c, GAMEL1_obstacle_play 0x188408; GAME_dt 0x25de28 (lsw1_area.h).
+GAMEL1K_special_mtx     0x00016420   # (u32 h[3]) -> float[16] matrix, +0x30 translation = LSW1 0x114f58 (bodies match; brief)
+GAMEL1K_special_pos     0x00015c50   # (u32 h[3]) -> float* position = LSW1 0x114ee8 (brief; game_syms_hud GAMEL1H_special_pos)
+GAMEL1K_special_show    0x00015f78   # (u32 h[3], on) = LSW1 0x114e50 (bodies match; game_syms_vehicle)
+GAMEL1K_special_commit  0x0001673c   # (u32 h[3]) PSP-only: scene static-batch flag -> obj +0xb8 |= 0x400, 0x120a0(); PSP calls it after moving a special object (turret 0x1d6124, gizmo update 0x18ddd0) UNVERIFIED need
+GAMEL1K_special_mesh    0x00016204   # (u32 h[3]) -> mesh index = LSW1 0x1150e8 (identical body; PSP turret init 0x1d5c3c: 0x65c74(0x16204(h)) -> turret +0xc8 id)
+GAMEL1K_coll_index      0x00065c74   # (mesh) -> collision index, compared with projectile +0xf6 = LSW1 0x19e130 (identical body; brief)
+GAMEL1K_sfx             0x0009c9fc   # ("name", float pos[3]) = LSW1 0x1db8f8 (brief; used in 0x15a15c "BlastHit")
+GAMEL1K_sin             0x0000e250   # (u32 angle16) -> f0 sin (polynomial); LSW1 rotate 0x10c7b0 reads table 0x3ed1c8, PSP twin 0xc924 calls 0xe32c/0xe250 here
+GAMEL1K_atan            0x0000e584   # (f12 x, f13 z) -> f0 radians = (float)0xe474(x,z) * 0x38c90fdb; LSW1 0x10d800 same code, 0xe474 = 0x10d048 (same 513-entry table 0x23b460 = LSW1 0x33ba30, byte-identical); bh_call
+GAMEL1K_vlen            0x0000afd8   # (float v[3]) -> f0 |v| (vsqrt.s; 0 if <= 0) (asm read)
+GAMEL1K_turret_find     0x001d5d4c   # (list, "name") -> turret record (list+8, stride 0xdc, name +8) = LSW1 0x2d2f70 (map 0.94, structure match)
+GAMEL1K_gizmo_lock      0x001882d0   # (0, gizmo) +0x8b |= 2 (LockDoor 0x1c3aa4) [game_syms_cmds GAMEL1_gizmo_lock]
+GAMEL1K_gizmo_close     0x001884ac   # (0, gizmo) CloseDoor (action 0x1c3b0c = LSW1 CloseDoor 0x2cca68 -> 0x293998(name,0))
+GAMEL1K_proj_spawn      0x001db210   # (a0 owner, a1 pos, a2 mtx, a3 type, t0 team) -> slot or -1 = LSW1 0x23cda0 (same slot search over 32, same ray/impact path; PSP turret 0x1d6124 calls it); bh_call
+GAMEL1K_proj_nosfx      0x0025ce1c   # gp-0x5a4c "no fire sound" flag read by 0x1db210 = LSW1 0x360728 (PSP turret sets it after its fire sfx exactly like LSW1 0x2d2248)
+GAMEL1K_proj_types      0x00256508   # projectile types 0..0x1c, 0x8c each (0x1d93f8): +0x10 speed, +0x14 life, +0x2c fx, +0x4c flags; 0 = "red"
+GAMEL1K_projs           0x00385610   # 32 projectile records x 0x124 (0x1db210/0x1dc724): +0xec flags, +0xf6 hit id, +0xf8 fx, +0xfa active, +0xfb type
+GAMEL1K_chars8          0x002498dc   # u8 *[8] player char slots = LSW1 0x35f4d0[8] (brief; 0x11161c indexes it by player)
+
+# Kashyyyk_D rolling boulders (kash_d_frag.c). Evidence in kash_d_notes.md. gp = 0x262868.
+GAMEL1B_special_obj     0x00015808   # (scene, u32 h[3], name, 1) NuSpecialFind = LSW1 0x114bd8 (decompile; also game_syms_area GAMEL1_special_obj)
+GAMEL1B_special_show    0x00015f78   # (h, on) = LSW1 0x114e50 (decompiles match; game_syms_vehicle)
+GAMEL1B_special_matrix  0x00016420   # (h) -> float[16] = LSW1 0x114f58 (lead fact; used the same way in blowup 0x1a2edc)
+GAMEL1B_special_anim    0x000167d0   # (h) -> anim (+0x4c time, +0x50&1 playing) = LSW1 0x1153b8 (lead fact)
+GAMEL1B_special_bounds  0x00016270   # (h, min[3], max[3]) local bounds = LSW1 0x115160 (decompile; inst+obj paths; blowup 0x1a2edc)
+GAMEL1B_gizmo_find      0x00187a1c   # (area, name) = LSW1 0x296028 (lead fact)
+GAMEL1B_proj_create     0x000b5610   # (u32 tpl[50]) -> slot (stride 0x220) = LSW1 0x214280 (decompiles field by field; graph 0.87)
+GAMEL1B_proj_kill       0x000b4898   # (slot, reason): clears +0x144&1, calls +0x1c4(slot,reason) = LSW1 0x216750 (0.96, decompiles match)
+GAMEL1B_proj_tpl        0x00242f88   # data, 50 words: PSP default projectile template = LSW1 0x3459c0 (0x1bfe90 = LSW1 0x2c3638, 0.93)
+GAMEL1B_proj_hit_chars  0x00111f0c   # callback (slot): 0x11161c(slot,1) = LSW1 0x23f2b0 (0x1bfe90/0x2c3638 pass them in the same field)
+GAMEL1B_debris_bounce   0x001cff18   # callback: bounce sfx "LegoSingle" = LSW1 0x2d15f0 (decompiles; blowup 0x1a2edc same field)
+GAMEL1B_debris_rest     0x001cfea4   # callback: +0x100 = 5.0 (*0.5) lifetime = LSW1 0x2d1540 (asm compared)
+GAMEL1B_debris_draw     0x001cfaf0   # callback: blink before expiry = LSW1 0x2d1570 (asm compared; PSP adds a split-screen test)
+GAMEL1B_play_sfx        0x0009c9fc   # (name, pos) = LSW1 0x1db8f8 (lead fact)
+GAMEL1B_sfx_id          0x0009bf08   # (name) -> id or -1 = LSW1 0x1d8e90 (lead fact)
+GAMEL1B_sfx_play_id     0x0009c96c   # (id, pos), volume 1.0/1.0 set inside = LSW1 0x1dba80 (graph 1.0, decompiles identical)
+GAMEL1B_particle        0x000e0fec   # (table = *(area+0x13c), index, pos) = LSW1 0x200cf0 (decompiles identical; game_syms_vehicle GAMEL1V_particle)
+GAMEL1B_rand            0x0010fdd8   # () -> v0 = seed*0x24cd+1 & 0xffff = LSW1 0x240448 (asm)
+GAMEL1B_sin             0x0000e250   # (u16 angle) -> f0 sin (asm: angle*2pi/65536, quadrant fold, polynomial); cos = sin(a+0x4000)
+GAMEL1B_rand_vel        0x001110b8   # GAME ABI f12 speed, a0 out vel, a1 dir = LSW1 0x23ecc0 (graph 0.92; same call site in blowup 0x1a2edc)
+GAMEL1B_players8        0x002498dc   # u8* [8] = LSW1 0x35f4d0 (lead fact)
+GAMEL1B_pchar           0x0025c0fc   # [0] P1 char (gp-0x676c) = leader of FollowPlayer 0x1c7140 (game_syms_cmds GAMEL1_pchar)
+GAMEL1B_char_has_cat    0x001174f8   # (char, category idx) PSP table 0x24be48: 0 Jedi, 1 JediBaddie, 7 Blaster = LSW1 0x2535a8 (asm; CategoryIs 0x1b6264)
+GAMEL1B_follow          0x000ce16c   # GAME ABI f12 dist, a0 *(cr+0xac), a1 leader char, a2 flags: FollowPlayer's mover (asm 0x1c7384) ~ LSW1 0x213088
+GAMEL1B_stristr         0x00005230   # (s, sub) (game_syms_cmds GAMEL1_stristr) = LSW1 0x106930
+
+# rain_frag.c - LSW1 rain splashes 0x2448c0 (Kamino_A/E/F). Evidence in rain_notes.md. [P] = proven from PSP code.
+GAMEL1R_rand16         0x0010fdd8   # [P] () -> 0..0xffff = LSW1 0x240448 (same as GAMEL1S_rand16)
+GAMEL1R_roty           0x0000acc4   # [P] (out, in, angle) x'=x c+z s, y'=y, z'=z c-x s; sin/cos 0xe250/0xe32c mask 0xffff = LSW1 0x10a138 (= GAMEL1H_roty)
+GAMEL1R_player_pos     0x000ff4d4   # [P] (out, 0) average pos of active players (+0x20c&0x80, +0x6c) -> 1/0 = LSW1 0x231868
+GAMEL1R_ground_fn      0x0013206c   # [P] f12 5.0, a0 0, a1 pos, a2 -1 -> f0 floor y or 2e6; = 0x5b0e0(0,5,5,pos,-1) = LSW1 0x19dd60(0,5,pos,-1) (= GAMEP_ground_fn)
+GAMEL1R_floor_type     0x0005ebc4   # [P] () -> *(*0x25d4b8 + 0x60) or -1 = LSW1 0x19e0c8 (byte +0x60 of 0x49ebd0)
+GAMEL1R_ceil_y         0x0025db1c   # [P] float, ray reset 2e6; set with surface 0x25d4bc (read by 0x5ebdc +0x61) in 0x5a3ac = LSW1 0x49e90c (set with 0x49ebd4 in 0x1935e8)
+GAMEL1R_floor_normal   0x002efd10   # [P] vec3 floor normal (y reset 1.0 at 0x2efd14), set with surface 0x25d4b8 in 0x5a3ac = LSW1 0x49e8f0
+GAMEL1R_mtx_fn         0x0018feec   # [P] (mtx, normal, pos, 0, 0): 0x130488 pitch/yaw, rotX 0xbff4, rotY 0xc83c, translate 0xc2b0 = LSW1 0x298ef0
+GAMEL1R_ripple_fn      0x001d7790   # [P] f12 r0, f13 r1, f14 life, f15 0, a0 pool, a1 mtx, a2 rgba0, a3 rgba1, t0 flags, t1 tex, t2 vec* = LSW1 0x2d37f8 (body + 0x1904a8 call sites)
+GAMEL1R_ripple_pool    0x0025cbf8   # [P] ripple pool pointer (lw -0x5c70(gp) passed as a0 by 0x1904a8) = LSW1 0x369250
+GAMEL1R_ripple_idx     0x0025e24c   # [P] u8[2] ripple-type index by effect_type: [0] WATEREFFECT, [1] FORCEFIELD (parser 0x19bd7c via 0x1d73f4) = LSW1 0x575938
+GAMEL1R_cutscene       0x0025dec8   # cutscene active (=1 in cut start 0x19e348, =0 in 0x19ebc0) ~ LSW1 0x573e00 (set in 0x2ad060); semantics UNVERIFIED-lite, see notes
+GAMEL1R_camera         0x0036ed00   # camera = LSW1 0x5475b0; yaw +0x1fc [P] (0x17e49c = LSW1 0x290a68), matrix +0xb8 [P] (0xf5090 copy = LSW1 0x223980 +0x40)
+# second pass (port_setpieces.md "Second pass")
+GAMEL1S_scene_trig     0x002efe08   # u8[] scene-anim trigger bytes: PSP 0x77360 case 1/2/3 test (&0x2efe08)[rec[4]] exactly like LSW1 0x1aa030 tests 0x4aa4b0[idx]; also 0x89440 (= LSW1 0x1bb198), written by 0x6e388
+GAMEL1S_cam_index      0x0036ed01   # s8 cam+1 active level-camera index (-1 none) = LSW1 cam+0x81 0x547631 (0x10681c sets 0xff, = LSW1 0x235890)
+GAMEL1S_cam_blend      0x0025de98   # s32 camera blend state, 0 at 0x107ac8 entry, 1/2/3/4 at 0x108868..0x1088c0 = LSW1 0x547848; reset 0x10681c
+GAMEL1S_cut_snap       0x00046224   # (cut inst) end time to +0x90, +0x88 |= 0x1000, objects posed = LSW1 0x173450 (used by 0x1a0860 / 0x19ebc0)
+GAMEL1S_vdist          0x0000b274   # (a, b, out|0) -> f0 distance used by the proximity doors 0x18b1f4

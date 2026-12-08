@@ -24,3 +24,4 @@ GAMEL1_aitype_slot     0x001ad604   # ("name") -> level char slot or 0xff (Creat
 GAMEL1_aitype_id       0x001ad7c4   # (slot) -> char table id
 GAMEL1_char_remove     0x0013284c   # (char) remove (= LSW1 0x257b40)
 GAMEL1_remove_spawned  0x000fa55c   # () remove code-spawned chars (= LSW1 0x230b00)
+GAMEL1_char_kill       0x001341b4   # (char, 2): what the Kill script action (0x1ba974) does to a character

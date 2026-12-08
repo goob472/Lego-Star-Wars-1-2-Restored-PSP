@@ -1,6 +1,12 @@
 /* lsw1_area_ep3.c - LSW1 Episode III per-area code ported to the PSP engine (see lsw1_area.h).
  * Source: work/lsw1_areacode (Ghidra of SLUS_210.83), LSW1 addresses quoted per function. */
 #include "lsw1_area.h"
+#include "lsw1_setpiece.h"
+#include "lsw1_puzzles.h"
+
+/* ---- Bonus_B (301; LSW1 121, 0x24d8e8 / 0x24db28): L, E, G, O built in the right order -> LEGO_pop plays once
+ * (lsw1_puzzles.c) */
+void lsw1_a301_start(u8 *a) { l1p_301_start(a); }  void lsw1_a301_frame(u8 *a) { l1p_301_frame(a); }
 
 /* ---- Kashyyyk_D (area 285; LSW1 index 103): +0x10 0x24bf28 start, +0x18 0x24c770 frame ----
  * Ending: the escape-pod gadget chain's object "pod_a1" finishes (+0x20 & 0x101), 2 s later story mode plays the
@@ -11,17 +17,19 @@ void lsw1_a285_start(u8 *area)
 {
     k_pod = GAMEL1_special_find(area, "pod_a1", 0);
     l1_latch_reset(&k_end);
+    l1s_285_start(area);
 }
 void lsw1_a285_frame(u8 *area)
 {
     if (!k_pod) k_pod = GAMEL1_special_find(area, "pod_a1", 0);
     if (l1_latch_step(&k_end, L1_SPECIAL_DONE(k_pod), 2.0f)) l1_end_cut("ep3_kashyyyk_outro");
+    l1s_285_frame(area);
 }
 
 /* ---- Cruiser_C (272; LSW1 90): Dooku hearts while script var DookuFight == 1 (0x255750). The fight's end is
  * script/cut driven. Not ported: Palpatine held on his chair locator until FreePalpatine >= 2 (0x24b028). */
 static l1_boss cc;
-void lsw1_a272_init(u8 *area) { (void)area; l1_boss_start_var(&cc, L1_DOOKU, "DookuFight"); }
+void lsw1_a272_init(u8 *area) { l1_boss_start_var(&cc, L1_DOOKU, "DookuFight"); l1s_272_init(area); }
 void lsw1_a272_hud(void) { l1_boss_hud(&cc); }
 
 /* ---- Cruiser_F (275; LSW1 93): handle1 + handle2 finished -> 2 s -> story Cruiser_Outro1 (277), free play
@@ -44,7 +52,7 @@ void lsw1_a275_frame(u8 *area)
  * Not ported: rocks_02 hidden after the intro cuts (0x255b38). */
 static l1_boss ga;
 void lsw1_a280_init(u8 *area) { (void)area; l1_boss_start(&ga, L1_GRIEVOUS); }
-void lsw1_a280_frame(u8 *area) { (void)area; if (l1_boss_beaten(&ga, 0.0f)) l1_end_cut("ep3_generalgrievous_outro"); }
+void lsw1_a280_frame(u8 *area) { l1s_280_frame(area); if (l1_boss_beaten(&ga, 0.0f)) l1_end_cut("ep3_generalgrievous_outro"); }
 void lsw1_a280_hud(void) { l1_boss_hud(&ga); }
 
 /* ---- Temple_C (291; LSW1 109): force_end finished -> story cut ep3_ruinofthejedi_outro at once, free play level
@@ -71,17 +79,17 @@ void lsw1_a300_frame(u8 *area)
 /* Kashyyyk_A (282; LSW1 100): mach_form_a1 finished -> group 0. Not ported: Yoda byte after the Order 66 cut,
  * wookie icon HUD. */
 static u8 *ka_m;
-void lsw1_a282_start(u8 *area) { ka_m = GAMEL1_special_find(area, "mach_form_a1", 0); }
-void lsw1_a282_frame(u8 *area) { (void)area; l1_reveal_when_done(&ka_m, 1, 0); }
+void lsw1_a282_start(u8 *area) { ka_m = GAMEL1_special_find(area, "mach_form_a1", 0); l1s_282_start(area); }
+void lsw1_a282_frame(u8 *area) { l1_reveal_when_done(&ka_m, 1, 0); l1s_282_frame(area); }
 
 /* Kashyyyk_B (283; LSW1 101): scene object carrot_poop's anim stopped past time 1.0 -> group 0 (0x24bcd0).
  * Not ported: mine effects. */
 static u32 kb_carrot[3];
-void lsw1_a283_start(u8 *area) { kb_carrot[0] = kb_carrot[1] = kb_carrot[2] = 0; GAMEL1_special_obj(*(u8 **)(area + 0x144), kb_carrot, "carrot_poop", 1); }
+void lsw1_a283_start(u8 *area) { kb_carrot[0] = kb_carrot[1] = kb_carrot[2] = 0; GAMEL1_special_obj(*(u8 **)(area + 0x144), kb_carrot, "carrot_poop", 1); l1s_283_start(area); }
 void lsw1_a283_frame(u8 *area)
 {
     u8 *an;
-    (void)area;
+    l1s_283_frame(area);
     if (GAMEL1_revealed[0] || !(kb_carrot[1] || kb_carrot[2])) return;
     an = GAMEL1_special_anim(kb_carrot);
     if (an && !(*(volatile u32 *)(an + 0x50) & 1) && *(volatile float *)(an + 0x4c) > 1.0f) GAMEL1_reveal(0);

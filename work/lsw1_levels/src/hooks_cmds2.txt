@@ -1,0 +1,3 @@
+# lsw1_cmds2.c coin droid: AI characters keep a count of the studs they pick up (LSW1 0x2d0120 ext+0x140).
+# PSP 0x1d01b0 (add stud value to a char) returns at once for chars with +0x290 == -1; PRE sees a1 char, a2 value.
+wrap 0x00111df4 l1c2_stud_pre,-     # jal 0x1d01b0 (dynamic stud vs char; delay slot a1 = s0 char), a2 = stud value

@@ -1,0 +1,23 @@
+# LSW1 HUD layer (src/lsw1_hud.c) and Jedi_B (src/lsw1_jedib.c). Report: work/lsw1_areacode/port_jedib_hud.md.
+# [P] = proven from the PSP decompile (callers/callees named), [S] = structural match to the LSW1 function, UNVERIFIED.
+GAMEL1H_icon_hud       0x0013fd9c   # [P] (s16 *ids, u8 *done, n): portrait row; 0x13eb5c(.., id, 0x1c9, 1) per icon (= LSW1 0x261b28)
+GAMEL1H_text_draw      0x000c76a8   # [S] f12 x, f13 y, f14 1.0, f15 sx, f16 sy; a0 str, a1 flags, a2 r, a3 g, t0 b, t1 alpha (= LSW1 0x1f2ce0; 0x13f9e4/0x140ecc use it)
+GAMEL1H_hud_gate       0x0025cf80   # [P] float, == -0.1 while the HUD is up (gp-0x58e8; tested by 0x13fc14/0x13fd9c/0x140ecc)
+GAMEL1H_hint_set       0x00140bac   # [P] (text id, force) = LSW1 0x260b58 (SetHint action 0x1c211c)
+GAMEL1H_hint_done      0x00140b38   # [P] (text id) = LSW1 0x261f08 (SetHintComplete action 0x1c21e8)
+GAMEL1H_hint_cancel    0x00140d20   # [P] () = LSW1 0x261fa8 (CancelHint action 0x1c22ac)
+GAMEL1H_hint_find      0x00140874   # [P] (text id) -> record in the static table 0x253540 (stride 0x14, -1 end) or 0
+GAMEL1H_hint_elapsed   0x0025e1a8   # [P] float: time the active hint has been up (0x140bac zeroes it, 0x140d20 fast-forwards it)
+GAMEL1H_hint_c768      0x0025c768   # [P] float, zeroed by 0x140bac
+GAMEL1H_hint_colour    0x0025c76c   # [P] int 0..3, colour index re-rolled by 0x140bac (0x140ecc)
+GAMEL1H_rand           0x0010fdd8   # [P] () -> 0..0xffff (0x140bac colour roll)
+GAMEL1H_eval_num       0x000cc3bc   # [P] (ctx, "text") -> float: script number/variable evaluator (SetHint "id=")
+GAMEL1H_find_trigger   0x000d8658   # [S] (*(area+0x26c), "name") -> trigger (+0x30/+0x34 u64 chars-inside mask) (= LSW1 0x2133e0)
+# Jedi_B
+GAMEL1H_ground_y       0x0013206c   # [P] f12 probe height, a0 char|0, a1 pos*, a2 0 -> f0 ground y or 2e6 (0xf8610 calls (5.0, chr, chr+0x6c, -1); = LSW1 0x19dd60)
+GAMEL1H_roty           0x0000acc4   # [P] (out*, in*, s16 angle): rotate about Y, x' = x c + z s, z' = z c - x s (= LSW1 0x10a138; spawn 0x1b45e8 uses it)
+GAMEL1H_special_pos    0x00015c50   # [S] (handle[3]) -> float* position of a special object (= LSW1 0x114ee8)
+GAMEL1H_plane_a        0x003838b8   # [P] camera frustum side plane 1: point[3], normal[3] at +0xc (built by 0x106c94; = LSW1 0x5477d0)
+GAMEL1H_plane_b        0x003838d0   # [P] side plane 2 (= LSW1 0x5477e8); tested together by 0x101d74 (= LSW1 0x22b350)
+GAMEL1H_rng_state      0x0025a9f0   # [P] gp-0x7e78: state of the global int RNG 0xfe20 (= LSW1 0x10ee90 / 0x33be60)
+GAMEL1H_nav_link       0x000d8a20   # [P] = LSW1 0x20e6d8: f12 radius, a0 ter, a1 pos*, a2 nav, a3 link, t0 1, t1 link2, t2 type (0xff = any), t3 slot, sp0 info* (+4 link, +8 side, +0xe |= 1 hit, +0x10/+0x14), sp4 stamp-dedupe flag -> 1 inside the link's capsule (0xd9908 calls it as LSW1 0x20f8f8 calls 0x20e6d8)

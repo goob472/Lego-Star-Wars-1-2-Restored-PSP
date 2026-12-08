@@ -1,0 +1,50 @@
+# LSW1 podrace (src/lsw1_pod.c; report work/lsw1_areacode/port_podrace.md). Proof per line.
+GAMEP_sfx              0x0009c9fc   # ("name", pos|0) = LSW1 0x1db8f8 (map 0.93; GAME_sound, used everywhere)
+GAMEP_tick             0x00159544   # () CountdownTimerTock/Tick alternately = LSW1 0x270100 (same body)
+GAMEP_restart          0x001109dc   # (area) = LSW1 0x2402c0 (same body; PSP death handler 0x1341b4 calls it with *0x25dee4)
+GAMEP_restart_area     0x0025dee4   # s32 = LSW1 0x547f48 (argument of the restart in 0x1341b4 / 0x10cf98)
+GAMEP_fade             0x0025cf80   # float = LSW1 0x345d64 (-0.1 = in play; same test in 0x102650 = LSW1 0x22b868)
+GAMEP_cutstate         0x0025de98   # s32 = LSW1 0x547848 (== 2 test in 0x102650 = LSW1 0x22b868)
+GAMEP_kill             0x001341b4   # (char, mode): +0x29b = mode = LSW1 0x25abb8 (script Kill 0x1ba974)
+GAMEP_show_special     0x00015f78   # (u32 h[3], on) = LSW1 0x114e50 (decompiles match; NOT 0x16420)
+GAMEP_sin16            0x0000e250   # float sin(u16 angle) (bh_hud)
+GAMEP_atan_fn          0x0000e474   # (f12 x, f13 z) -> s16, 0 = +z (door yaw 0x125a44); bh_call
+GAMEP_text_fn          0x000c8350   # HUD text (x,y,z,sx,sy,sz,size, str,0,r,g,b,1,0,0, alpha[stack]) (bh_menu GAME_text_draw); bh_call
+GAMEP_sockdist         0x000e89bc   # (socks = *(area+0x260), chr+0x640) -> float = LSW1 0x1fadb0 (SockDistanceToOpponent 0x1b80a4 = LSW1 0x2c8830)
+GAMEP_sock_ahead_fn    0x000eabb8   # (f12 d, a0 socks, a1 chr+0x640, a2 out) = LSW1 0x1f6498 (map 0.9; SnapToSockPosition 0x1cbc40) UNVERIFIED arg order; bh_call
+# ---- phase 2. [P] = the PSP twin is proven by an identical caller/callee pattern, [S] = structural, UNVERIFIED.
+GAMEP_studs_lose       0x001d37dc   # [P] (chr, 1|2) lose 2000|1000 studs = LSW1 0x25d0c8 (same 2000/1000 table; callers 0x1031e4/0x137694)
+GAMEP_damage           0x00137694   # [P] (0, chr, 1, 0) = LSW1 0x25bcc0 (= GAMEL1V_damage)
+GAMEP_eff_find         0x000e0cfc   # [P] (*(area+0x13c), "name") -> s16 idx = LSW1 0x200c60 (crate break 0x132bec = LSW1 0x25d1e0, same sequence)
+GAMEP_eff_play         0x000e0fec   # [P] (*(area+0x13c), idx, pos) = LSW1 0x200cf0 (same crate function)
+GAMEP_emit_find        0x000b5100   # [P] ("name") -> emitter type = LSW1 0x216af8 (crate "CRATE_PART")
+GAMEP_emit_start       0x000b54e0   # [P] (type, pos, mode) = LSW1 0x216c78 (crate, mode 1)
+GAMEP_trigger_find     0x000d8658   # [S] (*(area+0x26c), "name") = LSW1 0x2133e0 (= GAMEL1H_find_trigger); box +0x10 centre, +0x1c/20/24 half size, +0x28 yaw
+GAMEP_spline_find      0x00016890   # [P] (scene = *(area+0x144), "name") -> {s16 n, s16 stride, name, pts} = LSW1 0x1153d8 (identical body)
+GAMEP_normal_angles    0x00130400   # [P] (n[3], &a, &b) ground normal -> two tilt angles = LSW1 0x256ff0 (0x13c2e0 = LSW1 0x1fe9b0 uses it the same way)
+GAMEP_moveend_a        0x000e06bc   # [P] (chr) speed fields = LSW1 0x200348 (identical body; tail of 0x102650)
+GAMEP_moveend_b        0x00133d50   # [P] (chr) = LSW1 0x25b390 (both set +0x208/+0x200 |= 0x100 first; tail of 0x102650)
+GAMEP_ground_fn        0x0013206c   # [P] f12 5.0, a0 0, a1 pos, a2 -1 -> f0 ground y or 2e6 = LSW1 0x19dd60 (= GAMEL1H_ground_y); bh_call
+GAMEP_ray_fn           0x00065714   # [S] f12 0, a0 from, a1 dir, a2 0 -> hit = LSW1 0x19ce50 (map 0.93; ThrowDet 0x167f6c calls it (0,&p,&d,0)); bh_call
+GAMEP_draw_special_fn  0x00015d0c   # [P] (handle[3], mtx) = LSW1 0x114d48 (decompiles match); bh_call (VFPU)
+GAMEP_mtx_scale_fn     0x0000bf98   # [S] (m, vec3 scale) = LSW1 0x10bfc8 (HUD hearts 0x13f650 builds its matrix with it)
+GAMEP_mtx_trans_fn     0x0000c2b0   # [S] (m, vec3) translation = LSW1 0x10c1c0 (map 0.96)
+GAMEP_mtx_rotx_fn      0x0000c77c   # [P] (m, angle) rotates rows 1/2 = LSW1 0x10c628 (render 0x10533c pitch)
+GAMEP_mtx_roty_fn      0x0000c924   # [S] (m, angle) = LSW1 0x10c7b0 (map 0.77; render 0x10533c third angle)
+GAMEP_proj_fn          0x000b5610   # [S] (struct *) thrown object / projectile = LSW1 0x214280 (map 0.87; ThrowDet 0x167f6c)
+GAMEP_proj_tmpl        0x00242f88   # [P] 0xc8-byte template = LSW1 0x3459c0 (same values, PSP adds words at 9 and 0x1f: LSW1 [i] -> PSP [i] (i<9), [i+1] (9..0x1e), [i+2] (later); lifetime LSW1 [0x24] -> PSP [0x29])
+GAMEP_blast_cb         0x00111f0c   # [S] (proj) -> 0x11161c(proj,1) "BlastHit": PSP ThrowDet hit callback slot [0x11] = LSW1 [0x10] 0x23f2b0
+GAMEP_bolt_fn          0x001db210   # [S] (owner, pos, mtx, type, 0) blaster bolt = LSW1 0x23cda0 (2816 vs 2880 bytes; types 0..0x1c at 0x256508); bh_call
+GAMEP_bolt_types       0x00256508   # [P] 0x1d x 0x8c: +0x10 speed, +0x20, +0x3c sound name (0x1db210 / 0x1d93f8)
+GAMEP_glow_fn          0x0013e41c   # [P] (f12 size, f13, f14, a0 text|0, a1 pos, a2 pos2|0, a3 r, t0 g, t1 b, t2 flags) -> record = LSW1 0x25d450 (same pool logic; alpha byte +0x92 = LSW1 +0x90)
+GAMEP_glow_kind        0x0025c5d8   # [P] s32 HUD-model kind for the next glow (-1 = text) = LSW1 0x367344 (0x1d203c / 0x1deddc set it)
+GAMEP_hudmodel_fn      0x0013d984   # [P] (f12 alpha, a0 *(area+0x1148)+kind*0x10, a1 mtx) HUD model draw (hearts 0x13f650) = LSW1 0x261708 tail; bh_call
+GAMEP_hud_sx           0x0025df6c   # [S] float gp-0x48fc HUD x scale (hearts 0x13f650) = LSW1 0x557048
+GAMEP_hud_sy           0x0025df70   # [S] float gp-0x48f8 HUD y scale = LSW1 0x55704c
+GAMEP_sfx_vol_fn       0x0009ca88   # [P] (f12 vol, a0 name, a1 pos) = LSW1 0x1db990 (both: lookup, then play(1.0, vol, id, pos)); bh_call
+GAMEP_cam_mtx          0x002dbda0   # [S] 16 floats render camera matrix (row 2 forward, row 3 position) = LSW1 0x410b80 (0x1ee40 = LSW1 0x118848, map 0.93)
+GAMEP_planes           0x003838b8   # [P] 4 screen-edge planes (point, normal) x 0x18 = LSW1 0x5477d0 (= GAMEL1H_plane_a/b)
+# --- phase 3: LAP banner models (LSW1 stuff\vehicle_things -> stuff\lsw1_vehicle_things.psc)
+GAMEP_vthings          0x0025c080   # [P] gp-0x67e8: 0x127ae8 `sw v0,-0x67e8(gp)` after jal 0x31650("stuff\vehicle_things.gsc"); 0x110b5c type-3 HUD scene; 0x127db4 frees (jal 0x306a4) + zeroes it
+GAMEP_prev_level       0x0025debc   # [P] gp-0x49ac: 0x127ae8 `lw a0,-0x49ac(gp) ; beq s3,a0` (same level = data kept); 0x127db4 same test
+GAMEP_scene_load_fn    0x00031650   # [P] (u32 *pool_cur, pool_end, "name.gsc") -> scene or 0: 0x127ae8 a0 = gp-0x67c4, a1 = lw -0x67c0(gp); bh_call

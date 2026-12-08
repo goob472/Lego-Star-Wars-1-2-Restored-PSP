@@ -1,7 +1,7 @@
 /* bh_abi.c - bh_call() (see bh_abi.h).  Auto-linked by inject.py, dropped by --gc-sections if unused. */
 #include "bh_abi.h"
 __asm__(".section .text.bh_call,\"ax\",@progbits\n.align 2\n.globl bh_call\n.type bh_call,@function\nbh_call:\n"
-        ".set push\n.set noreorder\n.set noat\n"
+        ".set push\n.set noreorder\n.set noat\n.set oddspreg\n"
         "addiu $29,$29,-48\n sw $31,44($29)\n sw $16,40($29)\n sw $17,36($29)\n"
         "move $17,$29\n addiu $1,$0,-16\n and $29,$29,$1\n"   /* sp 16-aligned: game code uses lv.q/sv.q on its stack */
         "move $16,$6\n move $25,$4\n move $3,$5\n"

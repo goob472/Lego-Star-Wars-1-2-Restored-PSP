@@ -1,0 +1,10 @@
+GAMEL1Q_lookat         0x00167748   # (f12 1.0, char, float *pos, 1): head/aim look-at (= LSW1 0x28fd18)
+GAMEL1Q_rumble         0x000fb7fc   # (f12 strength, pad id): pad rumble (= LSW1 0x231570)
+GAMEL1Q_rumble2        0x000fb838   # (f12 strength, pad id): second rumble motor (= LSW1 0x2315b0)
+GAMEL1Q_rand16         0x0010fdd8   # () -> 16-bit random (= LSW1 rand16 used by 0x281718)
+GAMEL1Q_damage         0x00137694   # (attacker, victim, amount, flags) -> 2 = took damage (= LSW1 0x25bcc0 path)
+GAMEL1Q_state_cancel   0x001a73b4   # (char, flag): cancel current state (= LSW1 0x2b66b8)
+GAMEL1Q_chtype         0x00100b30   # (char, new type, old type): change character type in place (= LSW1 0x228a60)
+GAMEL1Q_speed_eval     0x000cbcdc   # (creature, inst, word) -> f0 speed (script speed words)
+GAMEL1Q_gait_fn        0x0025bda8   # variable: function pointer (word, out) -> nonzero if a gait word
+GAMEL1Q_state_flags    0x0025ca68   # variable: u16 *state flag table (bit 4 = attacker may start force freeze)

@@ -36,8 +36,7 @@
         COND l1c_gz_active,    l1c_gz_active_c
         COND l1c_player_on_dt, l1c_player_on_dt_c
         COND l1c_either_on_dt, l1c_either_on_dt_c
-        COND l1c_using_ff,     l1c_using_ff_c
         ACT  l1a_goto_dt,      l1a_goto_dt_c
         ACT  l1a_reset_dt,     l1a_reset_dt_c
         ACT  l1a_set_door_fin, l1a_set_door_fin_c
-        ACT  l1a_force_freeze, l1a_force_freeze_c
+        ACT  kb2_boulder_section, kb2_boulder_section_c

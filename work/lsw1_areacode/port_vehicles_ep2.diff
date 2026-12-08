@@ -1,0 +1,42 @@
+--- lsw1_area_ep2.c	2026-12-08 05:55:40.831439200 -0600
++++ lsw1_area_ep2.c	2026-12-08 08:07:36.594009300 -0600
+@@ -1,5 +1,6 @@
+ /* lsw1_area_ep2.c - LSW1 Episode II per-area code ported to the PSP engine (see lsw1_area.h, analysis_ep2.md). */
+ #include "lsw1_area.h"
++#include "lsw1_vehicle.h"
+ 
+ /* ---- Kamino_E (246; LSW1 57): Jango Fett on the landing platform. +0x14 init 0x245f90, +0x18 frame 0x246e60,
+  * +0x24 hud 0x254e50.
+@@ -44,26 +45,12 @@
+     if (l1_latch_step(&fg_end, all, GAME_freeplay ? 2.0f : 0.0f)) l1_end_cut("ep2_droidfactory_outro");
+ }
+ 
+-/* ---- Gunship_B (266; LSW1 77): the 12 cube_*blow blowups (cube_b3blow listed twice) all destroyed -> 1 s -> story
+- * plays ep2_gunshipcavalry_outro, free play ends the level (0x24a5d8 start, 0x24aa10 frame).
+- * Not ported yet: at 15 s the "poop" gizmo is triggered and a 45 s countdown runs (HUD 0x2554a0); at 0 both
+- * players are killed. PSP gizmo trigger / countdown HUD signatures differ from LSW1 (unverified). */
+-static u8 *gb_cube[12]; static l1_latch gb_end;
+-void lsw1_a266_start(u8 *area)
+-{
+-    static const char *n[12] = { "cube_a1blow", "cube_a2blow", "cube_b3blow", "cube_b1blow", "cube_b2blow",
+-        "cube_b3blow", "cube_c1blow", "cube_c2blow", "cube_c3blow", "cube_d1blow", "cube_d2blow", "cube_d3blow" };
+-    int i;
+-    for (i = 0; i < 12; i++) gb_cube[i] = GAMEL1_special_find(area, n[i], 0);
+-    l1_latch_reset(&gb_end);
+-}
+-void lsw1_a266_frame(u8 *area)
+-{
+-    int i, all = 1;
+-    (void)area;
+-    for (i = 0; i < 12; i++) if (!L1_SPECIAL_DONE(gb_cube[i])) all = 0;
+-    if (l1_latch_step(&gb_end, all, 1.0f)) l1_end_cut("ep2_gunshipcavalry_outro");
+-}
++/* ---- Gunship_B (266; LSW1 77): full port in lsw1_vehicle.c (0x24a5d8 start, 0x24a8d0 init, 0x24aa10 frame, 0x2554a0
++ * hud): at 15 s the "poop" gadget plays and a 45 s countdown runs; the 12 cube_*blow blowups (cube_b3blow listed
++ * twice) all destroyed -> 1 s -> story plays ep2_gunshipcavalry_outro, free play ends the level; time up -> both
++ * vehicles are killed. Lasers laser_a1..d2 fire until their gun_X is destroyed. */
++void lsw1_a266_start(u8 *area) { l1v_266_start(area); }
++void lsw1_a266_frame(u8 *area) { l1v_266_frame(area); }
+ 
+ /* ---- Kamino_D (245; LSW1 56): lightlever_off_01..06 all finished -> minikit group 15.
+  * Not ported: switch_lever_01b / close_vents vent logic. */

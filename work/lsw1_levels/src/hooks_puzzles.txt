@@ -1,0 +1,3 @@
+# lsw1_puzzles.c engine hooks (spec work/lsw1_areacode/port_cmds_puzzles.md, part 3)
+jal  0x00179bbc l1p_vent_find   # PSP vent entry 0x1796b8: was jal 0x1606dc(char) (find vent; delay slot sw v0,0xbc0(s4) kept): Kamino_D refuses vents while in use (LSW1 0x2757a0 MenuNoEntry) + hint 0x279
+jal  0x001806ec l1p_belt        # PSP char update: was jal 0x1290d8(char, char+0xde8) on flag-0x100 surfaces (types 28/29): Factory_B belt push (LSW1 0x272ad0)

@@ -1,5 +1,6 @@
 /* lsw1_area_common.c - helpers for the ported LSW1 per-area code (see lsw1_area.h). */
 #include "lsw1_area.h"
+#include "lsw1_hud.h"
 
 u8 *l1_char_find(s32 char_id)
 {
@@ -39,18 +40,13 @@ int l1_boss_beaten(l1_boss *b, float delay)
     return l1_latch_step(&b->end, GAMEL1_boss_defeated(b->id) != 0, delay);
 }
 
-/* Boss hearts are OFF: 0x13fc14 draws through the area's HUD-object table (area+0x1148, entry 0x1c9 via 0x13eb5c),
- * which TT's LSW2 areas have and our converted LSW1 areas do not - calling it hung the game in Kamino_E (checked in
- * game: hang 2-3 s after jango.scp sets ShowHearts = 1, none with the call disabled). Re-enable once the LSW1 areas
- * carry that table (L1_BOSS_HEARTS). */
+/* Boss hearts: PSP 0x13fc14 (= LSW1 0x261a88) through l1_hud_hearts, i.e. bh_call. The Kamino_E hang was not a missing
+ * area+0x1148 table (0x110b5c builds it for every area at load, 0x12edf8) but stack alignment: 0x13fc14 -> 0x13d6d8 /
+ * 0x13f650 -> 0x13d984 -> 0xfab4 do VFPU lv.q/sv.q on 16-byte stack matrices, and our hook frames left sp 8 mod 16. */
 void l1_boss_hud(l1_boss *b)
 {
-#ifdef L1_BOSS_HEARTS
     u8 *c = l1_char_find(b->id);
-    if (c && L1_VAR(b->hearts) == 1.0f) GAMEL1_hud_hearts(c);
-#else
-    (void)b;
-#endif
+    if (c && L1_VAR(b->hearts) == 1.0f) l1_hud_hearts(c);
 }
 
 void l1_reveal_when_done(u8 *const *objs, int n, s32 group)
