@@ -9,7 +9,7 @@ One emulator, normal speed, no button presses in the level. Freeplay cases set t
 usage: tools\venv\Scripts\python.exe work\lsw1_levels\tools\check_level_end.py [case ...]   (default: all cases)
 output: work\lsw1_levels\build\test\level_end.jsonl
 """
-import json, os, sys, time
+import json, os, struct, sys, time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'work', 'lsw1_levels', 'build', 'test'))
 import lt
@@ -116,6 +116,17 @@ def gizmo_unlock(f, name):
     return 'no gizmo %s' % name
 
 
+def set_blob_var(sym, value):
+    """set the script var whose handle the port keeps in blob symbol `sym` (value float at handle+0x28)"""
+    def trig(f):
+        S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(ROOT, 'work', 'inject', 'out_lsw1', 'blob_symbols.txt'))
+             if len(l.split()) == 2}
+        h = f.read_u32(S[sym])
+        if not h: return 'var handle %s not set' % sym
+        f.write_u32(h + 0x28, struct.unpack('<I', struct.pack('<f', value))[0]); return 'var %s at %x = %s' % (sym, h, value)
+    return trig
+
+
 def all_done(f, names):
     return '; '.join(set_special_done(f, n) for n in names)
 
@@ -141,6 +152,8 @@ CASES = {
     'gunship_b': dict(area='gunship_b', trigger=lambda f: all_done(f, ['cube_a1blow', 'cube_a2blow', 'cube_b1blow', 'cube_b2blow',
                       'cube_b3blow', 'cube_c1blow', 'cube_c2blow', 'cube_c3blow', 'cube_d1blow', 'cube_d2blow', 'cube_d3blow']),
                       want='gunship_status', limit=300),
+    'l1bonus_a': dict(area='l1bonus_a', trigger=set_blob_var('ba_var', 1.0), want='l1bonus_status', limit=120),
+    'l1bonus_a_fp': dict(area='l1bonus_a', trigger=set_blob_var('ba_var', 1.0), want='l1bonus_status', limit=120, freeplay=1),
     'retake_g': dict(area='retake_g', trigger=lambda f: gizmo_unlock(f, 'R2_door_01'), want='retake_status', limit=300),
     'retake_g_fp': dict(area='retake_g', trigger=lambda f: gizmo_unlock(f, 'R2_door_01'), want='retake_status', limit=120, freeplay=1),
 }
