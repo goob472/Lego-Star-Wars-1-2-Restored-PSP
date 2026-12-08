@@ -79,3 +79,4 @@ build/
 *.log
 *.bak
 *.bak_*
+/work/fullbuild/

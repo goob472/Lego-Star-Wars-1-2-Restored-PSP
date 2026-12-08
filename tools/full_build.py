@@ -1,0 +1,216 @@
+r"""Full build from the player's own discs: LSW2 mod (Bounty Hunters, network, ...) + Dexter's Diner + LSW1 levels
+(+ optional PS2 HD textures). This is the engine of the Windows Setup.exe (the owner 2026-12-07: the whole installer
+becomes an .exe). No game data is shipped: every game byte is read from the discs given here.
+
+    python tools/full_build.py --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --out DIR [--stage NAME] [--until NAME]
+                               [--work DIR] [--dev] [--reference DIR]
+
+Discs are extracted folders (the same ones the web installer took):
+  --lsw2-psp  LEGO Star Wars II PSP (ULUS-10155 v1.01): UMD_DATA.BIN + PSP_GAME
+  --lsw2-ps2  LEGO Star Wars II PS2 (SLUS-21409): SLUS_214.09 + game.dat
+  --lsw1-ps2  LEGO Star Wars PS2 (SLUS-21083): SLUS_210.83 + GAME.DAT
+
+Stages (each writes <work>/stage_<name>.done; a rerun skips finished stages unless --stage restarts there):
+  A discs      check the disc files (size + SHA-256 of the small files the build depends on)
+  B base       LSW2 base mod = the released 1.0.0-rc.1 build (BH, net, ...): pspdat.dat/PARAM.SFO from deltas
+  C extract    unpack what the converters read (LSW2 PSP archive, LSW1 GAME.DAT + ELF, LSW2 PS2 characters)
+  ...          (Diner, audio, LSW1 levels, assemble, HD: added stage by stage, each verified against the dev build)
+
+The staging root (<work>/root) mirrors the project layout (LSW1-PSP/, work/diner, work/lsw1_levels, tools/) so the
+existing, tested scripts run unchanged; only our own code is copied into it.
+--dev compiles the code with zig like the developer build; without it the EBOOT comes from the shipped delta.
+--reference DIR: a previous build to compare against file by file (archives are compared by contents).
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROJ = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(PROJ, 'LSW1-PSP', 'tools'))
+from ttdat import TTDat          # noqa: E402
+
+# original files the build depends on (SHA-256); large archives are checked by size, then by their own TOC
+DISCS = {
+    'lsw2_psp': dict(title='LEGO Star Wars II PSP (ULUS-10155 v1.01)', files={
+        'UMD_DATA.BIN': (48, 'cc4e20e4bf3bffdfa1e8cdc3aba55cab1f85e8036fc6dbc54216ecb546c79255'),
+        'PSP_GAME/PARAM.SFO': (472, '25a8fa0a980fa0b7ca8920f823c5033604d8234b34967f864b60fe00cc93c9d3'),
+        'PSP_GAME/SYSDIR/BOOT.BIN': (2961664, '605e3c2c22d7b81f1a20c5f0902c5b96265c8892f74df79540ec8db3a0690300'),
+        'PSP_GAME/USRDIR/pspdat.dat': (866620696, None)}),
+    'lsw2_ps2': dict(title='LEGO Star Wars II PS2 (SLUS-21409)', files={
+        'SLUS_214.09': (None, None), 'game.dat': (None, None)}),
+    'lsw1_ps2': dict(title='LEGO Star Wars PS2 (SLUS-21083)', files={
+        'SLUS_210.83': (3170744, None), 'GAME.DAT': (605460408, None)}),
+}
+STAGES = ['discs', 'base', 'extract']
+
+
+class BuildError(Exception):
+    pass
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for b in iter(lambda: f.read(1 << 24), b''): h.update(b)
+    return h.hexdigest()
+
+
+def find(root, rel):
+    """Case-insensitive path lookup (disc folders differ in case: game.dat / GAME.DAT)."""
+    cur = root
+    for part in rel.replace('\\', '/').split('/'):
+        if not os.path.isdir(cur): return None
+        hit = next((n for n in os.listdir(cur) if n.lower() == part.lower()), None)
+        if hit is None: return None
+        cur = os.path.join(cur, hit)
+    return cur
+
+
+class Build:
+    def __init__(self, a, log=print):
+        self.a = a; self.log = log
+        self.work = os.path.abspath(a.work or os.path.join(a.out, '..', 'lsw_build_tmp'))
+        self.root = os.path.join(self.work, 'root')
+        self.discs = {k: os.path.abspath(v) for k, v in (('lsw2_psp', a.lsw2_psp), ('lsw2_ps2', a.lsw2_ps2), ('lsw1_ps2', a.lsw1_ps2))}
+
+    def done(self, st): return os.path.isfile(os.path.join(self.work, 'stage_%s.done' % st))
+
+    def mark(self, st, info):
+        json.dump(dict(info, t=time.strftime('%Y-%m-%d %H:%M:%S')), open(os.path.join(self.work, 'stage_%s.done' % st), 'w'), indent=1)
+
+    def run(self, cmd, cwd=None, env=None):
+        self.log('>> ' + ' '.join(str(c) for c in cmd))
+        p = subprocess.run([str(c) for c in cmd], cwd=cwd or self.root, env=dict(os.environ, **(env or {})),
+                           capture_output=True, text=True, encoding='utf-8', errors='replace')
+        if p.returncode:
+            raise BuildError('%s failed (%d):\n%s' % (cmd[1] if len(cmd) > 1 else cmd[0], p.returncode,
+                                                       '\n'.join((p.stdout + p.stderr).splitlines()[-20:])))
+        return p.stdout
+
+    # ---------------------------------------------------------------- A discs
+    def st_discs(self):
+        res = {}
+        for k, d in DISCS.items():
+            root = self.discs[k]
+            if not root or not os.path.isdir(root): raise BuildError('missing disc folder: %s' % d['title'])
+            for rel, (size, want) in d['files'].items():
+                p = find(root, rel)
+                if not p: raise BuildError('%s: %s not found in %s' % (d['title'], rel, root))
+                if size is not None and os.path.getsize(p) != size:
+                    raise BuildError('%s: %s is %d bytes, expected %d (wrong version or modified)' % (d['title'], rel, os.path.getsize(p), size))
+                if want and sha256(p) != want:
+                    raise BuildError('%s: %s is not the original file (SHA-256 differs)' % (d['title'], rel))
+            res[k] = 'ok'; self.log('OK  ' + d['title'])
+        return res
+
+    # ---------------------------------------------------------------- B base
+    def st_base(self):
+        """The released LSW2 mod build (installer repo 1.0.0-rc.1): EBOOT/BOOT, PARAM.SFO, pspdat.dat. Built by the
+        installer repo's build.py (dev) or from its shipped deltas (installer/data/main.js, tools/delta.py)."""
+        inst = os.path.join(PROJ, 'LSW1-2-restored-psp')
+        out = os.path.join(self.work, 'base'); os.makedirs(out, exist_ok=True)
+        data = json.loads(open(os.path.join(inst, 'installer', 'data', 'main.js'), encoding='utf-8').read()
+                          .split('.main = ', 1)[1].rsplit('})(', 1)[0].rstrip().rstrip(';').rstrip())
+        sys.path.insert(0, os.path.join(inst, 'tools'))
+        import delta, base64                                            # noqa: E401
+        psp = self.discs['lsw2_psp']
+        for o in data['outputs']:
+            if 'sameAs' in o: continue
+            src = open(find(psp, o['from']), 'rb').read()
+            res = delta.apply(src, base64.b64decode(o['delta']))
+            if hashlib.sha256(res).hexdigest() != o['sha256']: raise BuildError('base: %s check failed' % o['path'])
+            open(os.path.join(out, os.path.basename(o['path'])), 'wb').write(res)
+        # archive: the changed entries are rebuilt from deltas, then written with ttdat (same as build.py)
+        arc = data['archives'][0]
+        mods = os.path.join(self.work, 'base_mods')
+        shutil.rmtree(mods, ignore_errors=True)
+        d = TTDat(find(psp, arc['path']))
+        for e in arc['entries']:
+            src = d.read(e['name'])
+            if hashlib.sha256(src).hexdigest() != e['src']['sha256']: raise BuildError('base: %s is not original' % e['name'])
+            res = delta.apply(src, base64.b64decode(e['delta']))
+            if hashlib.sha256(res).hexdigest() != e['sha256']: raise BuildError('base: %s check failed' % e['name'])
+            p = os.path.join(mods, *e['name'].split('/')); os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, 'wb').write(res)
+        d.f.close()
+        dst = os.path.join(out, 'pspdat.dat')
+        self.run([sys.executable, os.path.join(inst, 'tools', 'ttdat.py'), 'replace', find(psp, arc['path']), dst, mods], cwd=inst)
+        h = sha256(dst)
+        want = '5580dc64d870cef9fc73833283bd72e619f4f5b4b8d146631c6ba58d19fb016b'
+        if h != want: raise BuildError('base: pspdat.dat %s, expected the released %s' % (h[:12], want[:12]))
+        self.log('base archive = released build (%s)' % h[:12])
+        return dict(pspdat=h, eboot=sha256(os.path.join(out, 'EBOOT.BIN')))
+
+    # ---------------------------------------------------------------- C extract
+    def st_extract(self):
+        """What the converters read, laid out like the developer tree under <root>/LSW1-PSP/work and build/."""
+        L1 = os.path.join(self.root, 'LSW1-PSP'); W = os.path.join(L1, 'work'); B = os.path.join(L1, 'build')
+        os.makedirs(W, exist_ok=True); os.makedirs(B, exist_ok=True)
+        base = os.path.join(self.work, 'base', 'pspdat.dat')
+        shutil.copyfile(base, os.path.join(W, 'lsw2_pspdat.dat'))
+        n = self.unpack(base, 0, os.path.join(W, 'lsw2psp'))
+        d = TTDat(base)
+        with open(os.path.join(W, 'lsw2psp_files.txt'), 'w', encoding='latin-1') as f:
+            f.write('%d named of %d\n' % (len(d.files), len(d.entries)))
+            for k in sorted(d.files):
+                e = d.entries[d.files[k]]; f.write('%s %d %s\n' % (k, e[2], 'Z' if e[3] else ''))
+        d.f.close()
+        psp = self.discs['lsw2_psp']
+        audio = {}
+        for sub in ('_music', '_cutscenes'):
+            dd = find(psp, 'PSP_GAME/USRDIR/audio/' + sub)
+            audio[sub] = sorted(x.rsplit('.', 1)[0].lower() for x in os.listdir(dd)) if dd else []
+        json.dump(audio, open(os.path.join(B, 'lsw2_disc_audio.json'), 'w'))
+        shutil.copyfile(find(self.discs['lsw1_ps2'], 'SLUS_210.83'), os.path.join(W, 'lsw1_SLUS_210.83.elf'))
+        n1 = self.unpack(find(self.discs['lsw1_ps2'], 'GAME.DAT'), 0, os.path.join(W, 'lsw1'))
+        n2 = self.unpack(find(self.discs['lsw2_ps2'], 'game.dat'), 0, os.path.join(W, 'lsw2ps2'), only=('chars/',))
+        boot = os.path.join(self.root, 'work', 'inject', 'in'); os.makedirs(boot, exist_ok=True)
+        shutil.copyfile(find(psp, 'PSP_GAME/SYSDIR/BOOT.BIN'), os.path.join(boot, 'BOOT.BIN'))
+        self.log('extracted: LSW2 PSP %d, LSW1 PS2 %d, LSW2 PS2 chars %d files' % (n, n1, n2))
+        return dict(lsw2psp=n, lsw1=n1, lsw2ps2_chars=n2, audio={k: len(v) for k, v in audio.items()})
+
+    def unpack(self, path, base, out, only=None):
+        d = TTDat(path, base)
+        names = sorted(x for x in d.files if not only or x.startswith(only))
+        for nm in names:
+            p = os.path.join(out, *nm.split('/')); os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, 'wb') as f: f.write(d.read(nm))
+        d.f.close()
+        return len(names)
+
+    # ---------------------------------------------------------------- driver
+    def go(self):
+        os.makedirs(self.root, exist_ok=True)
+        start = STAGES.index(self.a.stage) if self.a.stage else 0
+        stop = STAGES.index(self.a.until) if self.a.until else len(STAGES) - 1
+        for i, st in enumerate(STAGES[:stop + 1]):
+            if i < start and self.done(st): continue
+            if i >= start or not self.done(st):
+                t = time.time(); self.log('== stage %s' % st)
+                info = getattr(self, 'st_' + st)()
+                self.mark(st, dict(info or {}, seconds=round(time.time() - t, 1)))
+                self.log('== stage %s done in %.0f s' % (st, time.time() - t))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--lsw2-psp', required=True); ap.add_argument('--lsw2-ps2', required=True)
+    ap.add_argument('--lsw1-ps2', required=True); ap.add_argument('--out', required=True)
+    ap.add_argument('--work'); ap.add_argument('--stage', choices=STAGES); ap.add_argument('--until', choices=STAGES)
+    ap.add_argument('--dev', action='store_true'); ap.add_argument('--reference')
+    a = ap.parse_args(argv)
+    try:
+        Build(a).go()
+    except BuildError as e:
+        print('BUILD FAILED: %s' % e, flush=True); return 1
+    print('BUILD OK', flush=True); return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
