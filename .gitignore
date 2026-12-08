@@ -53,7 +53,8 @@ build/
 /work/hd_tex/src/
 /work/hd_tex/test/
 /work/save100_dl/
-/work/lsw1_levels/build/
+/work/lsw1_levels/build/*
+!/work/lsw1_levels/build/chars_lsw1.json
 
 # --- binary game formats, media, logs --------------------------------------------------------------------
 *.dat

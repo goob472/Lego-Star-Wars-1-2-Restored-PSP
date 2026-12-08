@@ -47,11 +47,12 @@ DISCS = {
     'lsw1_ps2': dict(title='LEGO Star Wars PS2 (SLUS-21083)', files={
         'SLUS_210.83': (3170744, None), 'GAME.DAT': (605460408, None)}),
 }
-STAGES = ['discs', 'base', 'extract', 'code', 'audio', 'diner']
+STAGES = ['discs', 'base', 'extract', 'code', 'audio', 'diner', 'lsw1']
 CODE = ['LSW1-PSP/tools', 'work/diner/tools', 'work/diner/src', 'work/diner/build_diner.sh', 'work/lsw1_levels/tools',
         'work/lsw1_levels/src', 'work/lsw1_levels/build_lsw1.sh', 'work/bh_src', 'work/net_src', 'work/hubmod', 'tools/rt']
 CODE_FILES = ['tools/inject.py', 'tools/ttdat.py', 'tools/sfo.py', 'tools/pspelf.py', 'tools/apply_msfix.py',
-              'tools/apply_power.py', 'tools/allegrex_check.py', 'tools/mipsdis.py', 'tools/build_pspdat.py']
+              'tools/apply_power.py', 'tools/allegrex_check.py', 'tools/mipsdis.py', 'tools/build_pspdat.py',
+              'work/lsw1_levels/build/chars_lsw1.json']   # stable LSW1 character ids (gen_chars writes it once; never regenerate)
 DINER_MUSIC = ['dexinside', 'dexinside_ambience', 'dexoutside', 'dexoutside_ambience']
 
 
@@ -256,6 +257,27 @@ class Build:
         self.run([py, '-I', 'work/diner/tools/add_files.py', 'LSW1-PSP/work/lsw2_pspdat.dat', arc,
                   '@' + D + '/diner/pairs_chars.txt', '@' + D + '/fr3/pairs_fr.txt', '@' + hub, '@' + D + '/diner/pairs_diner.txt'])
         return dict(archive=sha256(arc)[:12], size=os.path.getsize(arc))
+
+
+    # ---------------------------------------------------------------- lsw1
+    def st_lsw1(self):
+        """LSW1 levels: work/lsw1_levels/tools/pc_run_all.py steps manifest -> verify on top of the fresh Diner archive
+        (its tested pipeline, unchanged). --dev also compiles the EBOOT with zig (junction to the project's zig)."""
+        R = self.root
+        zig_src = os.path.join(PROJ, 'tools', 'zig-x86_64-windows-0.17.1'); zig_dst = os.path.join(R, 'tools', 'zig-x86_64-windows-0.17.1')
+        if self.a.dev and not os.path.exists(zig_dst):
+            os.makedirs(os.path.dirname(zig_dst), exist_ok=True)
+            subprocess.run(['cmd', '/c', 'mklink', '/J', zig_dst, zig_src], check=True, capture_output=True)
+        steps = ['manifest', 'chars', 'install', 'addfiles'] + (['build', 'verify'] if self.a.dev else [])
+        arc = 'work/diner/build/pspdat_diner.dat'
+        for st in steps:
+            self.run([sys.executable, '-I', 'work/lsw1_levels/tools/pc_run_all.py', '--only', st, '--diner-archive', arc],
+                     env=self.tools_env())
+        out = {}
+        pd = os.path.join(R, 'work', 'lsw1_levels', 'build', 'pspdat.dat'); out['pspdat'] = sha256(pd)[:12]
+        eb = os.path.join(R, 'work', 'inject', 'out_lsw1', 'EBOOT.BIN')
+        if os.path.isfile(eb): out['eboot'] = sha256(eb)[:12]
+        return out
 
     # ---------------------------------------------------------------- driver
     def go(self):
