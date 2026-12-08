@@ -1,0 +1,81 @@
+# Local version control for the LSW2 PSP mod project (2026-12-07).
+# Tracks our own source, tools, scripts and notes. Never game files, extracted data, builds or third-party tools.
+
+# --- game discs, backups, emulator, packaged builds -------------------------------------------------
+/LEGO Star Wars 1 - PS2/
+/LEGO Star Wars II - PS2/
+/LEGO Star Wars II - PSP/
+/PSP_UNPACKED_BACKUP/
+/PPSSPP/
+/output/
+/output_hd/
+*.git.bundle
+
+# --- separate git repos (they have their own history) -------------------------------------------------
+/LSW1-2-restored-psp/
+/lsw2-psp-restoration/
+
+# --- third-party tools and caches ---------------------------------------------------------------------
+/tools/downloads/
+/tools/ghidra_12.2_PUBLIC/
+/tools/jdk-*/
+/tools/zig-*/
+/tools/venv/
+/tools/armips/
+/tools/atracdenc_build/
+__pycache__/
+*.pyc
+/work/zigcache/
+/work/ghidra/
+/work/ghidra_settings/
+
+# --- extracted game data and generated dumps ---------------------------------------------------------------
+/work/psp_extract/
+/work/ps2_extract/
+/work/dump_ps2/
+/work/dump_psp/
+/work/asm_ps2/
+/work/asm_psp/
+/LSW1-PSP/work/
+/LSW1-PSP/emu/
+
+# --- builds, test games, harness emulator copies and test output -------------------------------------------
+/work/testgame/
+/work/inject/in/
+/work/inject/out*/
+/work/harness/PPSSPP*/
+/work/harness/states/
+/work/harness/save*/
+build/
+/work/diner/walkway_vis/
+/work/diner/test/*/
+/work/hd_tex/build*/
+/work/hd_tex/src/
+/work/hd_tex/test/
+/work/save100_dl/
+/work/lsw1_levels/build/
+
+# --- binary game formats, media, logs --------------------------------------------------------------------
+*.dat
+*.DAT
+*.bin
+*.BIN
+*.iso
+*.cso
+*.elf
+*.prx
+*.SFO
+*.psc
+*.gsc
+*.ter
+*.phg
+*.ghg
+*.at3
+*.pmf
+*.vag
+*.ppst
+*.png
+*.jpg
+*.log
+*.bak
+*.bak_*

@@ -1,0 +1,5 @@
+GAME_text_table      0x0036ef68   # char* table, text id -> string (PS2 DAT_005cab40) (spec_gates G15a)
+GAME_text_copy       0x000055d4   # void(char *dst, const char *src) text copy/translate (spec_gates G15a)
+GAME_list_select     0x00127a84   # void(level, u32 *list1, u32 *list2) level char list chooser (spec_gates G06a)
+GAME_char_list_C     0x00388218   # resident char list C {u16 id,u16 flag}[0x30] (spec_gates G17/G06a)
+GAME_char_list_C_n   0x0025e050   # list C count, gp-0x4818 (spec_gates)

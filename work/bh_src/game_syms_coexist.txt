@@ -1,0 +1,3 @@
+GAME_result_flag  0x00253b37   # u8, results struct 0x253a90+0xa7: copy of the flag made by 001475cc (spec_coexist)
+GAME_music_cache  0x0025c75c   # short* cached music entry for flag!=0 stinger in 001444e0 (gp-0x610c)
+GAME_music_find   0x00140874   # short *(int id): music table entry lookup (table 0x253540)

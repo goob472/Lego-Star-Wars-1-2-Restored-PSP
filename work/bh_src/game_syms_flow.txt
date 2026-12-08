@@ -1,0 +1,15 @@
+GAME_next_level        0x0025c420   # DAT_0025c420 (gp-0x6448) next level id, PS2 DAT_003f122c (spec_flow)
+GAME_freeplay          0x0025c330   # DAT_0025c330 (gp-0x6538) freeplay flag, PS2 DAT_003eba40
+GAME_mode2             0x0025c328   # DAT_0025c328 (gp-0x6540) PS2 DAT_003eba38
+GAME_cur_area          0x0025c4a0   # PTR_DAT_0025c4a0 (gp-0x63c8) current area/level struct pointer (+0x11c level id, +0x120 type)
+GAME_start_door_id     0x0025c89c   # DAT_0025c89c (gp-0x5fcc) start door id, -1 = none (PS2 DAT_003f2aec)
+GAME_start_spline_name 0x002531dc   # char[0x40] name of the start spline to use (consumed by 00125a44)
+GAME_res_bh_copy       0x00253b38   # u8 results struct +0xa8, BH flag copy (PS2 DAT_003f2940)
+GAME_find_door         0x0011f710   # u8*(level,name) door/barrier record by name (PS2 FUN_00282aa8)
+GAME_strcpy            0x000050ac   # strcpy(dst,src)
+GAME_find_spline       0x00016890   # short*(scene,name) spline by name, first short = point count
+GAME_setup_start_splines 0x001109f0 # void(area) start spline slots (PS2 00264c98)
+GAME_cutscene_load     0x001a0e98   # level cutscene loader, returns 0 = none (PS2 0030bb40)
+GAME_party_ai_init     0x001149cc   # per-player AI script setup (PS2 00265120)
+GAME_player_ai_init    0x000f8cd0   # per-player setup called from 001149cc (reads freeplay)
+GAME_start_spline_apply 0x00125a44  # void(void) applies GAME_start_spline_name

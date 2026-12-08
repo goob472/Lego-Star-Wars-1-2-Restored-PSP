@@ -1,0 +1,1 @@
+hook 0x0012e338 fr_crawl_hook   # FR4 release only (SI6 debug hook owns it in BH_DEBUG builds), displaced `addiu sp,sp,-0xa0 ; lw a0,-0x6424(gp)`

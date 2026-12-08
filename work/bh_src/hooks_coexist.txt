@@ -1,0 +1,11 @@
+hook 0x00110730 hk_flag_start       # HK1, displaced addiu sp,sp,-0x20 ; li a0,1; clear BH state unless bh_keep_next
+hook 0x00147350 hk_retry            # HK2, displaced sw s0,-0x58bc(gp) ; sw a0,-0x6570(gp); retry keeps BH
+hook 0x00147718 hk_results_snapshot # HK3, displaced lw a0,-0x6544(gp) ; sb fp,0xf4(s4); bh_saved = bh_on()
+hook 0x001d8ec0 hk_timeout_limit    # HK4, displaced lwc1 f13,0x1a8(a0) ; c.lt.s f12,f13; BH timeout limit via a0
+hook 0x0010ee44 hk_hud_limit        # HK5, displaced lhu a0,0x38(a0) ; mtc1 zero,f20; HUD remaining time (flag==2 blink)
+hook 0x00144200 hk_hud_limit        # HK6, displaced lhu a0,0x38(a0) ; mtc1 zero,f20; HUD countdown
+hook 0x001def28 hk_counter_off      # HK7, displaced addiu sp,sp,-0x80 ; lw a2,-0x6544(gp); f12=0 hides %i/10 counter in BH
+hook 0x001d3998 hk_collect_a3       # HK8, displaced lw a0,0x10cc(a3) ; swc1 f20,0x54(sp); no pickups update in BH
+hook 0x001d3fbc hk_collect_a0       # HK9, displaced lw t0,0x10cc(a0) ; move a3,a2; no pickups orient in BH
+hook 0x001d2134 hk_collect_a1       # HK10, displaced lw a0,0x10cc(a1) ; sw s1,0x24(sp); no pickup scan in BH
+hook 0x00144628 hk_music_cache      # HK11, displaced lw t0,-0x616c(gp) ; li s5,0; BH music entry 0x2b9

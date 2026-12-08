@@ -1,0 +1,791 @@
+# LEGO Star Wars (LSW1, PS2) → PSP port: findings and plan
+
+## Approach: data port onto the LSW2 PSP engine, not a CPU recompile
+A literal recomp of `SLUS_210.83` won't work. About 190 KB of it is VU1 microcode
+(`.vutext` plus dozens of `.DVP.overlay` sections) that drives the PS2 GS directly, and
+audio runs on the IOP (`NUSND3G.IRX`). The PSP has neither chip, so all of that would
+have to be rewritten.
+
+LSW2's PSP build (`BOOT.BIN`, an unencrypted ELF with relocations) already *is* the same
+TT "NU" engine, ported to PSP, one version newer. So the plan is to convert LSW1's
+data into LSW2-PSP formats and register LSW1's levels in LSW2-PSP's level table.
+
+## Verified so far
+| Item | Status |
+|---|---|
+| `.DAT` archive format (all 3 games) | Fully parsed; all files named and extracted (`tools/ttdat.py`, `tools/extract.py`) |
+| RNC ProPack m2 compression (LSW1 only) | Decompressor written, CRC-verified on all 4223 files (`tools/rnc.py`) |
+| PSP `pspdat.dat` repacker | Rebuilds the original **byte-for-byte** (`write_dat`) |
+| Scene chunk walker (NU20) | `tools/nu20.py` |
+
+| TST0 texture codec (PS2 decode, PSP decode/encode) | `tools/tst0.py`. PSP encoder re-creates LSW2's PSP texture blocks byte-for-byte (73/73 tested levels, direct-colour textures passed through) |
+| **In-engine test** | LSW2 PSP hub (`levels/map/map/map.psc`) with 116 textures decoded from the **PS2** data and re-encoded at our own sizes boots and renders cleanly in PPSSPP (`build/shots/hub_converted.png`) |
+| Test harness | PPSSPP 1.20.4 portable in `emu/ppsspp` with the WebSocket debugger on port 45123. `tools/ppdbg.py` sends button presses, `tools/winshot.ps1` captures screenshots |
+
+Extracted trees: `work/lsw1`, `work/lsw2ps2`, `work/lsw2psp`.
+
+### Texture formats (solved)
+- PS2: per texture `u32 size, u32 padLen, pad`, then a 16-byte desc (`u16 w`, `u32 h`, … , psm byte at +13: 0x14 = 4-bit, 0x13 = 8-bit), then DMA/VIF/GIF packets: the CLUT upload (32-bit, alpha 0–0x80, CSM1-swizzled for 256 colours), then the pixel upload (linear).
+- PSP: `u32 count` + 40-byte records `{GE tfmt (4 = CLUT4, 5 = CLUT8, 0/1 = direct), bpp, GE clut fmt (3 = 8888), 1, w, h, mips, hdrRel, hdrRel-4, clutRel}`. Offsets are relative to the field's own address. Data: a 16-byte header, linear rows padded to 16 bytes, then a 32-bit CLUT. TT shrank most PS2 textures 2–4× for PSP.
+- Texture index order matches between PS2 and PSP when the counts match (370 of ~520 scenes). The hub has 2 extra PSP-only textures after index 116.
+
+### Geometry (in progress, `tools/geom.py`, `tools/vif.py`)
+**PSP DISP (decoded):**
+- GE command lists are position-independent. `BASE 0xff0000` + `VADDR 0xfffxxx` = a signed 24-bit offset from the list's *origin*, which is the u32 size word right before the list. Vertices sit just before the list, so there is nothing to relocate.
+- A typical mesh: `TEXSCALE/TEXOFFSET (0x48–0x4b)`, `VTYPE 0x116`, then repeated `BASE`/`VADDR`/`PRIM 0x04 (triangle strip, n)`, ending with `RET`.
+- `VTYPE 0x116` = 12-byte vertex: `s16 u, s16 v, u16 colour (5551), s16 x, y, z` (normalized; scale comes from TEXSCALE and a world matrix uploaded via 0x3a/0x3b).
+- Verified on `deathstarrescue_intro2`: 737 strips / 5,857 verts decode to sane geometry.
+- The DISP header has field-relative offsets (like TST0); the mesh/material table in it still needs mapping.
+
+**PS2 OBJ0 (partly decoded):**
+- DMA packets (16-byte tag, then VIF). Each batch: `STROW 4112.0` + `STMOD 1`, `UNPACK V4-16 @3` (positions, w bit 15 = ADC = "don't close a triangle", i.e. strip restart), `V2-16 @4` (UVs), `V4-8 @5` (RGBA, alpha 0x7f), then `MSCAL 768`. The GIF tag at VU address 210 gives the vertex count. All 40 such batches in the test scene decode.
+- A second layout (`MSCAL 786`): `V3-16 @262` positions, masked `S-32` (packed UV), `V4-8` colours. Not decoded yet.
+- PS2 has ~1.5k verts where PSP has ~5.8k for the same scene. TT re-stripped the meshes for PSP and folded INST/SPEC objects into DISP, so meshes won't match 1:1 by count.
+
+**Next:** map the OBJ0 object table (count at +8, per-object header + bounds + packets), decode the 786 layout, map the DISP mesh table, then write a DISP emitter (strip split at ADC flags, positions normalized to s16 plus a scale). Then do an in-engine test by swapping one PSP scene's DISP for one generated from its PS2 twin.
+
+### PS2 OBJ0 object table (solved)
+`OBJ0`: tag, size, `u32 objCount`, 0. Then records, each made of:
+- a 0x60+ byte header, padded so the packet starts 128-byte aligned in the file; the u32 right before the packet is the packet size;
+- the DMA/VIF packet;
+- a 0x20-byte trailer.
+
+An object header has `+0x14 partCount`, the magic numbers `123, 456, 789` at +0x24, `+0x34` flags (0x20/0x30) and `+0x38` the material index of the first part. Non-final trailers read `(0, 0x70, nextPartMaterial, 0…)`; the final trailer is the object's bounding box (6 floats). The walk ends exactly at the chunk end on the test scene (15 objects, 47 parts).
+
+### PSP DISP container (from the engine's loader, BOOT.BIN 0x30970)
+The chunk handler is at 0x30fd8, the fix-up at 0x30970. `s0` = chunk + 8. Every pointer is relative to its own field address (0 = null).
+- Pointer fields at s0+: 0x00 (source path string), 0x08 (start of GE lists), 0x14, 0x18, 0x1c, 0x20, 0x24, 0x28, 0x2c, 0x30, 0x34, 0x48, 0x58, 0x5c, 0x7c (→ its own +0x14), 0x80, 0x88.
+- `+0x10` count / `+0x14` table, stride 0x0c, pointers at +4, +8 (24 entries in the test scene; INST also has 24).
+- `+0x6c` count / `+0x70` table, stride **0xd0**, pointers at +0xb0, +0xb4, +0xbc. These are the geometry objects (15 = OBJ0 count); each starts with a 4×4 matrix.
+- `+0x60` count / `+0x64` table, stride 0x24, pointers at +4, +0x10, +0x1c.
+- `+0x4c` count / `+0x54` table of pointers to records with pointers at 0, 8, 0xc, 0x10, 0x18, 0x28, 0x2c, 0x30 (+0x14 = copy of +0x10).
+- Afterwards the loader walks the GE lists from s0+8 and patches TT's custom tokens: words whose top byte is 0x80–0x8f (seen as `0x10000085`, `0x00000087`, `0x1000008b`, `0x00000084`), dispatched through a jump table. These are material/texture binds filled in at runtime. The handlers are 0x2da68, 0x34914, 0x32ee0, 0x32e74 and 0x11dd8.
+
+### Geometry milestone (2026-12-01)
+- **In-engine:** the LSW2 hub `levels/map/map/map.psc` boots and renders in PPSSPP with **344 meshes regenerated from PS2 OBJ0 data** (positions, strips, UVs, vertex colours) and written in place (`tools/build_geomtest.py`, `build/shots/hub_geom.png`). Appending the meshes instead (scene +2.4 MB) crashed the game, which is consistent with running out of memory: keep scenes near their original size.
+- **DISP master render list** (`disp.records`): 8-byte records `{u8 type, ., u8 relHi, ., u24 relLo, u8 GEcmd}`, relative to the record, ending with type 0x8e. Types: 0x85 = BASE+JUMP (skip block), 0x87 = runtime slot (NOP), 0x80 = CALL of a material's GE list in **MS00** (724-byte PSP materials), 0x8b = BASE+JUMP 0, 0x83 = pointer to a matrix list (instance), 0x82 = pointer to a **mesh** origin, 0x84 = RET.
+- **PSP meshes, in file order, = PS2 OBJ0 parts in order** (47/47 on the small scene; 782 of 788 on the hub, where TT dropped 6). `tools/align.py` aligns them by bounding box.
+- **Mesh block** = `[header (~0x40–0x50 bytes; relative pointers at +4,+8,+0x10,+0x18,+0x20; flags +0x1c)][vertices][u32 size = origin - blockStart][GE list ... RET]`. The handler (0x34914) rewrites the list in place at load.
+- **Vertex types seen:** 0x116 (s16 uv, 5551 colour, s16 pos normalized per axis to the object bbox × 32443/32768), 0x11e/0x19e (8888 colour), 0x122/0x1a2 (s8 normal), 0x19x/0x1ax = float positions in real units. `disp.vlayout()` handles any GE vertex type.
+- **PS2 vertex formats** (`geom.decode_packet`): program 768 = V4-16 @3 (/2048) + V2-16 uv (/4096) + V4-8 colour; 786 = V3-16 @262 dequantized as `int*ulp(row)+(row-C)` (C = the V4-32 at VU addr 257), with UV packed in a masked S-32 (`hi16 = u*4096`, `lo15 = v*2048`, bit 15 = ADC); 784 = V4-32 @262 floats (w = packed UV/ADC). Colours: PSP = min(255, PS2*2).
+- `tools/obj0.py` walks OBJ0 by locating each DMA packet (size word + DMA tag 0x?005xxxx). It parses 170/176 LSW1 scenes and 192/213 LSW2 scenes.
+
+### Materials (solved, `tools/ms00.py`)
+- PS2 MS00 records are 464 bytes, PSP 724; everything before PSP 0x25c is runtime scratch (zero in files; the engine builds each material's GE list there, which is what the master list's 0x80 CALL targets).
+- PS2 0x158..0x1d0 → PSP 0x25c..0x2d4 (offset +0x104). Field PS2 0x168 → PSP 0x26c: 0 → -1, n → n-1. Neutral PS2 colour (0.5,0.5,0.5) → (1,1,1). Texture index at PSP 0x2a8.
+- 9,805 of 13,005 LSW2 materials come out byte-identical. The rest differ only in flag PSP 0x2c8 (0 → 0x9d00 in some) or a few colours. The chunk is padded to 16 bytes.
+- **In-engine:** the hub with converted MS00 + TST0 (first 116) + 344 meshes, all from PS2 data, boots and renders (`tools/build_hubfull.py`, `build/shots/hub_full.png`). Test harness: `tools/runtest.ps1 -File <psc> -Shot <png>`.
+
+### DISP tables vs PS2 INST/SPEC (small scene, partly mapped)
+- PS2 INST = 80-byte records: a 4×4 matrix + `u32 object index (low 16 bits; high bits are flags, e.g. 0x0140xxxx)`, `u32 flags (5 / 0x25)`, u32, u32.
+- PS2 SPEC = 80-byte records too (15 in the small scene). The PSP `+0x6c/+0x70` table (0xd0-byte records) has the same count, so it is very likely the specials.
+- **PSP `+0x10/+0x14` table = one entry per INST instance:** `{u32 nParts, rel→u32[nParts] material index per part, rel→u32[nParts] master-list record index of that part's draw}`. Verified: instance 0 → object 6 (21 parts, materials 9…), instances 1 and 4 → object 2 (materials 1–6, matching the OBJ0 trailer chain).
+- Still to map: the pointer fields +0x18…+0x34 (small u16 tables, probably per-instance counts and sort keys), `+0x60/+0x64` (8 × 0x24-byte records), `+0x4c/+0x54`, `+0x58`/`+0x5c`, `+0x7c`/`+0x80`/`+0x88`.
+
+### Full DISP layout (small scene `deathstarrescue_intro2`, offsets within the chunk; s0 = chunk+8)
+Header counts: +0x04 = #master records (286), +0x10 = #instances (24 = INST), +0x4c = #materials (36 = MS00), +0x60 = #material groups (8), +0x68 (9), +0x6c = #specials (15 = SPEC), +0x84 = 24.
+
+Regions in file order:
+1. 0x10 header (0x90 bytes)
+2. 0xa0 **master render list** (8-byte records, see above)
+3. 0x990 source path string
+4. 0xa1c instance table `{nParts, →matIdx[], →recIdx[]}` × #inst
+5. `+0x18` u16 nParts per instance, `+0x1c` u16 first-draw index per instance
+6. `+0x20` u32 master-record index per draw, `+0x24` u32 material index per draw (#draws = 61)
+7. `+0x28` (u32 × #inst, zero), `+0x2c` (floats, 1st = 20.0), `+0x30`, `+0x34`, `+0x58`, `+0x5c` (16-byte zero blocks)
+8. `+0x48` one byte per instance (5 / 4: an LOD or flags class), padded
+9. **Per-material structs** (0x40 each): +0 → s0, +8 → 0x34-byte scratch, +0xc → the material's block in the master list (0x85 record), +0x10 → 8-byte `BASE/JUMP` stub (`0x1000008d 0x08000000`), +0x18 → its 0x8b record, +0x20 = 1, +0x28/+0x2c → per-draw 8-byte scratch arrays, +0x38 = 3
+10. `+0x54` table of pointers to the material structs
+11. Scratch arrays (zeros) for mat+8, mat+0x10 stubs, mat+0x28/+0x2c
+12. `+0x64` **material groups** (0x24 each): `{s32 groupId (-10, 0, 3, 4, 5, 6, 0x40, 0x41), →first 0x85 record of group, 0, 0, -16, 1, 0, →s0, u16 count | u16 firstMaterial<<16}`. The counts sum to #materials, so materials are sorted into groups (probably blend / sort layer).
+13. `+0x70` **specials** (0xd0 each, from PS2 SPEC): 2 × 4×4 matrix, object bounds min/max (vec4, w = 1), centre/extra vec4, radius float, rel ptrs at +0xb0/+0xb4/+0xbc, u32 6, u32, u32 object index, 0xffffffff
+14. 0x32d0 spec+0xbc data, 0x3310 `+0x80` scratch (0x1a0), 0x34b0 `+0x88`, 0x34c0 `+0x7c` struct
+15. 0x3530 … **mesh blocks** (one per OBJ0 part, in order)
+16. 0x1b1d0 … **matrix lists** (GE `0x3a/0x3b` world-matrix uploads, one per instance; the targets of 0x83 records), `0xdeadbeef` terminator, then float data
+
+### Geometry (original notes)
+PSP `DISP` holds raw GE command words (BASE 0x10, JUMP 0x08, CALL 0x0a, RET 0x0b) with absolute addresses (e.g. `0x0afb7c58`), so the loader relocates them. The PS2 side (OBJ0 VIF/VU1 packets plus INST and SPEC) has to be decoded into triangles/verts/UVs, then emitted as GE lists. Next steps: find TT's relocation table, decode one small PS2 object, and compare it against its DISP twin.
+
+## Format map (Rosetta stone = LSW2 shipped on both PS2 and PSP)
+LSW2's PS2 and PSP level folders are **byte-identical** except the scene file, so
+`.ter .ptl .rtl .txt .for .cns .anm .par .sfx .scp .ai2 .vag .bsa` are shared formats.
+
+| LSW1 PS2 | LSW2 PS2 | LSW2 PSP | Work needed |
+|---|---|---|---|
+| `.gsc` NU20 v6 | `.gsc` NU20 v6 | `.psc` NU20 v2 | **Main job.** Keep NTBL/SST0/INID/PORT/IABL/TAS0. Re-encode TST0 (textures, GS→GE) and MS00 (materials). Merge OBJ0+INST+SPEC into DISP (GE display lists). Shrink BNDS. ALIB→ALA3 |
+| `.ghg` (header same as LSW2 ghg) | `.ghg` | `.phg` | Same header and scene graph; re-encode textures and geometry |
+| `.ani` | `.an3` | `.an3` | Animation converter, ani → an3 |
+| `.pad`, older `.txt` dialect | `.par`, `.sfx` | same | Small script/text dialect fixes |
+| `.pss` movies | `.pss` | `.pmf` | Transcode or skip |
+| levels list | in code | hardcoded path strings in `BOOT.BIN` | Patch the level table (ELF has relocations, so this is doable) |
+
+## Generator status (2026-12-01)
+`tools/gen_disp.py <gsc> <template psc> <out>` builds a whole scene's DISP + MS00 + TST0 from PS2 data. Shared-format chunks (NTBL, SST0, INID, DNO2, DYNO, IABL, TAS0, PORT) are taken from the PS2 file. BNDS and ALA3 still come from the template.
+- The generated LSW2 hub loads past the DISP fix-up, after sizing the runtime bitsets like BOOT.BIN 0x102c4: +0x30/+0x34 = 16·(((ninst+7)/8·2)/16+1) bytes; +0x58/+0x5c = 16·(((nmat+7)/8)/16+1) bytes.
+- Specials (0xd0 records) are now generated from PS2 SPEC; the name pointer = NTBL+0xc+SPEC.tail[1], and SPEC.tail[0] = instance index.
+- **Open:** the generated hub still crashes at runtime: invalid read, last trace in the level-script interpreter → BOOT.BIN 0x33600 (draw of a mesh pointer). Suspects: BNDS/ALA3 taken from the template don't match the PS2 instance numbering; the mesh-header float block at +0x24; empty parts skipped from instance draw lists.
+- Debug helpers: `tools/ppbreak.py <addr> [hits] [reg…]` (breakpoints and register dumps via the PPSSPP debugger), `tools/psdis.py` (renamed from dis.py, which shadowed Python's `dis`).
+
+### Milestone: fully generated scene runs (2026-12-01)
+The LSW2 hub, rebuilt entirely from PS2 data by `tools/gen_disp.py` (DISP, MS00, TST0, BNDS, and specials; shared chunks taken from the PS2 file), boots and renders in PPSSPP with no crash (`build/shots/hub_gen.png`). The fixes that got it there:
+- **Group-end jump:** the 0x85 JUMP of a group's *last* material block must target the group's 0x84 RET record, not the record after it. Otherwise the GE runs off the end of the list → hang / Vulkan out-of-memory.
+- **Mesh header +4** must be null. It is a lighting/material-override pointer passed to 0x3f9f4 etc., not bounds.
+- **+0x7c struct:** +0x14 → u32[ninst] runtime buffer (null crashes 0x33104).
+- **Material struct:** +0x04 = the material's own index; +0x38 = 1 + 2·(dynamic-instance draws using it). The +0x28/+0x2c scratch arrays hold +0x38 entries of 8 bytes each; undersizing them corrupts memory.
+- **BNDS (PSP)** = `'BNDS', size, 0x80000001, ninst` + per instance `{world centre xyz, radius, |half| xyz, 1.0}` from the object's trailer bounds × INST.
+- Draws within an instance are sorted by material (matches TT). The +0x2c table's first float is 20.0.
+- PPSSPP is now on the OpenGL backend (`GraphicsBackend = 0`).
+- **Remaining visual issue:** surfaces look mostly untextured or flat-shaded compared with the original hub. Check the texture binding (0x87 slots / material GE list), UV scale, and the TST0 downscale budget next.
+
+### Milestone: first LSW1 scene runs on the PSP engine (2026-12-01)
+`python -I tools/gen_disp.py work/lsw1/levels/episode_i/chapter_01/negotiations_a/negotiations_a.gsc work/lsw2psp/levels/map/map/map.psc build/lsw1_neg_a.psc`, packed in place of the LSW2 hub (`tools/runtest.ps1`), boots and renders LSW1's Negotiations ship interior in PPSSPP (`build/shots/lsw1_neg_a.png`): 562 objects, 1,219 parts, 1,009 instances, 538 specials, 114 materials.
+Fixes that made the generated scenes render correctly:
+- **Float positions** (VTYPE 0x19e / 0x1a2, matrix = INST directly), as TT's hub uses. My s16-normalized path (0x116) renders wrong. `GEN_FLOAT=0` restores it for debugging.
+- **PS2 `V4-16 @4` UVs** = (u, v, u2, v2): the second pair is a lightmap UV. Before this was decoded, ~320 hub parts got UV (0,0).
+- **Black-prelit PS2 parts** (all vertex colours 0,0,0) are engine-lit on PSP: VTYPE 0x1a2 with normals computed from the strip winding (`GEN_LIT=1`, now the default).
+- **8888 vertex colour** (0x19e) everywhere in float mode, so partial alpha survives.
+- Template chunks the PS2 scene lacks (ALA3, DNO2, …) are now **removed**. Leaving the hub's in place crashed the loader. LSW1 has ALIB instead of ALA3: no scene animation yet.
+- **Still open:** LSW1 textures look mostly grey/untextured and lighting is dark (check LSW1's TST0 decode and lightmap materials). Also open: ALIB → ALA3, LSW1 level scripts/txt in LSW2's level slots, the level-table patch, characters.
+
+### LSW1 textures, lighting and next step (level areas)
+- All 60 LSW1 Negotiations textures decode. Most LSW1 materials there are untextured (index -1), so the grey look is largely genuine. LSW1 material flag values (0x16c = 0x3ed6…, 0x170 = 19) also occur in LSW2, and TT copies them unchanged for PSP.
+- Normals for engine-lit parts are now oriented by object centre (`GEN_NORMALS=heur`): props outward, shells (max half-extent > `GEN_SHELL` = 4) inward. The hub looks closest to TT's this way.
+- Remaining darkness in the LSW1 test is mostly because it runs in the **hub's slot with the hub's lights (.rtl)**. LSW1 areas ship their own .rtl/.ter/.ptl/.for/.cns/.anm/.txt.
+- **Level-area files are older versions in LSW1** (first u32 / version field): rtl 3 vs 5, ter 3 vs 8, ptl 0x22 vs 0x23, cns 9 vs 1, for 0x12 vs 6, anm 4 vs 6. LSW1 also has `.pad` (LSW2: `.par`, `.sfx`, `.bur`). Next: test whether LSW2's engine accepts the old versions; otherwise write converters, starting with `.ter` (collision, needed to walk) and `.rtl` (lights).
+
+### LSW1 area files load unchanged in LSW2's engine (2026-12-01)
+Packing LSW1 Negotiations A's area files into the hub slot (`levels/map/map/map.*`): generated `.psc` plus LSW1's own `.rtl .ter .txt .ptl .for .anm .cns`, with the hub-only `.bur .par .sfx` removed. Tested with `tools/runtest2.ps1 -Pairs name=path,...`, which uses `tools/pack.py`.
+- **No crash.** LSW1 lights (.rtl) work: the black silhouettes are gone. LSW1 collision (.ter) works: the player walks on LSW1 floors and stops at walls. LSW1's camera/area script is used.
+- The `.ter` "version" word guessed earlier is really a per-file count, so the formats match.
+- **Open:** the player and the AI partner spawn on the same spot and overlap; the spawn point comes from the hub's entry, not an LSW1 door. Character models look stretched in places (needs a closer look: overlap vs a real rendering issue). No scene animations yet (ALIB → ALA3).
+- **Next:** level integration. Put LSW1 Episode I areas into LSW2 level folders (level .txt, streaming list, characters), patch BOOT.BIN's level table, and enter the level through the normal flow.
+
+### LSW1 area playable as a real level (2026-12-01)
+- **Level tables (BOOT.BIN .data):** area table at file 0x24c1d8 (vaddr 0x24c164), 0x80-byte records `{path*, name*, …}`, 198 entries. 0 = BlockadeRunner_Intro1, 2 = BlockadeRunner_A, 176 = Map\Map (hub, with callbacks at +0x10…; relocations on +0,+4,+0xc,+0x10,+0x14,+0x1c,+0x20). Level table at file 0x252450 (vaddr 0x2523dc), 0x70-byte records `{u16 area-list*, path*, name*, code ("e4_01"), control*, minicam*, …}`, 28 levels (0 = blockaderunner … 27 = bonus).
+- **Globals:** `gp = 0x8a66868` (PPSSPP). `gp-0x644c` = current area index, `gp-0x6448` = next area (-1 = none). **Writing an area index into gp-0x6448 warps there**, through the level's normal crawl/intro (`tools/warp.py <area>`). Patching the four `li 0xb0` stores (0x10c7c0, 0x118090, 0x1472bc, 0x15413c) did *not* change where a new game starts.
+- **Result:** LSW1 Negotiations A's area files (generated .psc + LSW1 .anm .cns .for .ptl .rtl .ter .txt + its ai/*.scp/.ai2, with LSW2-only .par/.sfx and LSW2 ai removed) placed in `levels/episode_iv/blockaderunner/blockaderunner_a/`, then `warp 2` + START×3 → **in-level gameplay in LSW1's ship with the level HUD (studs) and LSW2's Chapter IV-1 party.** Swap list: `build/br_a_pairs.txt`.
+- **Next:** the level .txt (characters, streaming) → LSW1's party (needs ghg→phg character conversion); the remaining Negotiations areas B/C, intro and outro; ALIB → ALA3 scene animations; a permanent level-table/start patch instead of the debugger warp.
+
+### Character files (.ghg PS2 / .phg PSP), first map (amidala, LSW2)
+Not NU20 chunks: one header with absolute offsets (offsets relative to the file start).
+- Header: +0 file size, +4 version (0 PS2 / 2 PSP), +0x14 → material offset table, +0x18 = #materials (0x1a), +0x1c/+0x20/+0x24/+0x2c/+0x3c/+0x44 → skeleton/bone sections (**identical on both platforms**, only shifted), +0x38/+0x40 = 8 (= #textures), +0x4c → part/mesh table.
+- **Textures at 0x90:** PS2 = `u32 0, u32 fileSize, u32 off[nTex]` → standard PS2 per-texture blocks (`size, padLen` then desc + GS packets; `tools/tst0._parse_ps2_tex` works). PSP = `u32, u32, u32 off[nTex]` → 40-byte TST0 records (same format as scenes) + data. TT keeps 16×16 etc. sizes.
+- **Materials:** PS2 0x1d0 (464) per record, PSP 0x2e0 (736 = 724 rounded up to 16). Same tail mapping as scene MS00 (`tools/ms00.py`).
+- **Part table at +0x4c:** 5-word groups `{?, block*, block+0x10*, tail+0x68*, tail*}` on PS2. On PSP the blocks point to GE data (BASE/VADDR/PRIM, weights) near the end of the file. Most of the pointed-to structs are runtime scratch (zeros). **Next:** disassemble the engine's .phg loader (same approach as DISP: find it via the file extension / header version check) to get the exact part/mesh struct, then decode the skinned PS2 VIF batches (weights + bone indices) and emit GE skinned meshes.
+
+### Character loader behaviour (from a RAM dump of the running hub)
+Tools: `tools/ramdump.py` (dumps PSP user RAM through the debugger). Leia's .phg is loaded at 0x090cdc30 (Antilles at 0x0911f090).
+- **Only 99 fields** are plain pointers converted from file-relative to absolute: 36 in the skeleton sections, 63 in the part table and mesh area (list in `work/leia_ptrfields.txt`). Header offsets (+0x14, +0x4c, …) stay file-relative and are used as base+offset. Texture records use field-relative pointers, as in TST0.
+- Material records get their GE lists built at runtime (as in scenes).
+- **Mesh blocks are the scene mesh format:** `[header][vertices][u32 size][TEXSCALE…, VTYPE, BASE/VADDR/PRIM…, RET]`, rewritten in place by the same handler (0x34914). Vertex types are skinned: 0x4322 / 0x10322 / 0x18322 = s16 uv, s8 normal, s16 pos, **u8 weights ×2/×5/×7**; also 0x122 (unskinned). The handler's header +0x20 struct `{+4 s16 count, +8 →u32[count+1]}` is almost certainly the **bone palette** for the mesh's weights.
+- **Next:** decode the PS2 skinned VIF batches (bone indices/weights per vertex), map each batch to a palette of ≤8 bones, and emit skinned PSP meshes. Then rebuild a .phg from a .ghg, reusing its header, skeleton and part tables, relocating offsets via the pointer map.
+
+### Character loader decoded (BOOT.BIN 0x3224c), structure so far
+Found with a memory-write watchpoint on Leia's part table (`tools/ppwatch.py <addr> 4 2`, which skips memcpy hits). Header fields (file-relative; the loader adds the load address):
+- +8 = #textures, +0xc → texture offset table (each texture → 0x2e384). +0x10 = #materials, +0x14 → material offset table (fixes material 0x2a8 texture index via a lookup; 0x26c). +0x90 → texture block.
+- +0x18 = #bones (u8), +0x1c → bones (0x60 each, +0x4c ptr). +0x20, +0x24 ptrs; +0x28 u8; +0x2c ptr; +0x30 ptr, +0x34 value; +0x38 u8 count, +0x3c ptr; +0x40 u8 count, +0x44 → 0x50-byte records (+0x40 ptr).
+- **+0x48 = #parts, +0x4c → parts, 0x14 each:** `{ptr, ptr→[#bones] geom ptrs, geom ptr, ptr→[#bones] geom ptrs, geom ptr}` (probably rigid-per-bone vs skinned × 2 LODs). Each geom object goes through 0x32218: `{ptr, 0 (runtime), ptr}` with the target 0xd0-byte matrix records.
+- Floats +0x54…+0x7c → bounds and radius; +0x80 → `{count, ptr→[count]{u32, ptr}}`; +0x88 …
+- **Characters contain their own master render list** in the DISP record format (at ~0xfb84 in Leia): 0x85/0x87/0x80/0x8b material blocks and 0x83/0x82 draw records, but with **file offsets** instead of record-relative ones. Mesh blocks use the scene mesh format with skinned VTYPEs, plus a per-strip pointer table and a per-vertex pointer table after each list (CPU-side skinning or morph data). The 0x83 targets are packed s16 data (bone palette/skin blocks, not GE matrix lists).
+- Plan for **ghg → phg**: keep header/skeleton/parts (identical layout on PS2), convert textures (tst0) and materials (ms00 → 0x2e0), and rebuild the render list plus skinned mesh blocks from the PS2 skin batches. Use LSW2 ghg/phg pairs (~260) to validate byte layouts the same way as scenes.
+
+### Characters = header + skeleton + parts + an embedded DISP (2026-12-02)
+- The loader (0x32cfc) calls the **scene DISP fix-up 0x30970** on `file + header[0x90]`. So every .phg contains a full DISP block (Leia: s0 = 0xfaf8; 15 instances, 5 materials, 2 groups, 15 specials, 32 meshes, 93 records). `disp.records/decode_mesh` work on `p[s0-8:]`. 0x83 targets are normal matrix lists; the part table's geometry objects are the DISP **specials** (0xd0).
+- **PSP skinned mesh:** VTYPE with u8 weights (128 = 1.0), s8 normal, s16 uv/pos. **The bone palette is inline in the mesh header at +0x30**: u32 bone indices terminated by 0xffffffff.
+- **PS2 (.ghg) has no DISP** (header[0x90] = 0). Part entries `{ptr, →[#bones] geom*, geom*, →[#bones] geom*, geom*}` point to geometry objects: a 0x5c header (bounds floats), +0xc → mesh struct `{?, ?, ?, →DMA chain, …}`.
+- **PS2 DMA chain** (`tools/dmachain.py`): `cnt STCYCL`, then one `ref` tag per palette bone (addr/0x40 = bone index; uploaded with `UNPACK V4-32×4 @24,25,…`), then `call` tags whose addresses are **relative to the chain start**, each landing on a `ret` tag carrying one batch: `V4-32@210` (GIF tag), `V4-16×(2n)@3` = per vertex q0 = (x,y,z, hi8 normal-x | lo8 flags) and q1 = (u, v, ?, hi8 normal | lo8 ?), `V4-8×n@5` (per-vertex bytes, often 255,127,127,0), `V4-8×k@131` (VU address list, multiples of 3), `V4-8@56` per sub-batch.
+- **Next:** match PS2 batches to LSW2 PSP meshes (Leia) to pin down position scale, normals, UV scale and the weight/bone-slot encoding. Then write ghg→phg: generate the embedded DISP (instances = geometry objects, specials = part geometry objects, skinned meshes with inline palettes), and patch header[0x90].
+
+### PS2 character geometry fully decoded (`tools/chargeom.py`), verified against LSW2 Leia (PS2 vs PSP)
+- **Skinned mesh struct** (+0xc → DMA chain): `ref` tags load bone matrices into VU slots 24, 25, … (bone = ref addr / 0x40). **Active palette = the last ≤4 refs loaded before the batch's call.** Batch (`ret` payload): `V4-32@210` GIF tag (NLOOP = #indices); `V4-16×2n@3`: per vertex q0 = (x, y, z, w) and q1 = (u, v, z1, w1); `V4-8×n@5`: weights; `V4-8@131`: strip index list.
+  - position (PSP s16 units) = q0.xyz / 2 (verified mean error < 1)
+  - uv = q1.xy / 4096
+  - normal ≈ (q0.w>>8, q1.z>>8, q1.w>>8) / 16
+  - bone slot 0 = q0.w & 0xff, slot 1 = q1.z & 0xff (index into the active palette)
+  - weights = b8[0] − 127, b8[1] − 127 (128 = 1.0) → exactly TT's PSP u8 weights
+  - strips: index list `L[1 : 1+NLOOP]`, vertex = (x & 0x7f) / 3, bit 0x80 = restart (first two vertices of a strip). Reproduces TT's PSP strip lengths and bone palettes exactly.
+- **Rigid mesh struct** (+0xc = 0): +8 → an ordinary scene-style VIF packet → `geom.decode_packet` (`chargeom.rigid_batches`).
+- **Next: the ghg → phg writer.** Header (version 2, offsets), PSP texture records (tst0), materials (ms00, 0x2e0 stride), skeleton sections copied with pointer relocation (loader semantics: bones 0x60 +0x4c ptr; 0x50-records +0x40 ptr; +0x80 struct), part table → geometry objects as DISP specials, and the embedded DISP (instances / matrix lists / skinned meshes with the inline palette at header +0x30, terminated by -1).
+
+### Characters working in engine (ghg → phg, `tools/ghg2phg.py`) — 2026-12-02
+- **Bone palette:** the mesh header's +8 pointer is relative to *header+8* (TT palettes sit at +0x24..+0x30). TT palettes are the **full** PS2 ref list, and the PS2 vertex slot index is the VU matrix slot (ref UNPACK dst − 24). The earlier "last ≤4 refs / suffix" rule was a misreading. `chargeom.skinned_batches` now tracks slot→bone per batch from the UNPACK destination.
+- **Inverse-bind matrices (skeleton +0x24):** PSP = PS2 with only the **3×3 rotation part ×16**. Translation row and w stay unchanged. Scaling all 16 floats was what stretched the limbs.
+- **Rigid (per-bone) PS2 meshes** are emitted as skinned meshes in bind space. They must be drawn through the part's bone-less (skinned) geometry object, not the per-bone one, or the bone transform is applied twice. If a part has no skinned geometry, a synthetic one is created (lod-0 "single" slot).
+- **Textures:** material texture indices are 1-based (0 = none) on both PS2 and PSP. **Character textures are PSP-swizzled** (16-byte × 8-row blocks; `tst0.encode_psp(..., swz=True)`). TT uses 128×128 for characters.
+- **Header +0x88/+0x8c** = `{count, ptr}` block (only Padme and Qui-Gon in LSW2). On PS2 the pointer targets runtime space past the file end. Copying it unrelocated corrupted the heap: the main thread spun in the list walk at 0x186e4 with a black screen. It is now cleared (count 0).
+- Meshes that share a material inside one geometry object are merged while the palette union stays ≤ 8 (fewer draws).
+- **Result:** LSW2's Leia rebuilt from its PS2 file matches TT's PSP model (skinning, hair, textures).
+
+### LSW1 characters on LSW2's engine
+- LSW1 and LSW2 minifig skeletons have **identical bind poses** for bones with the same name; only the order and count differ. `ghg2phg.convert(g, name, target)` re-binds an LSW1 mesh onto an LSW2 skeleton by bone name (`bone_map`; unmatched bones go to the nearest bind position). The skeleton, locators and joints come from the target, and the part table is padded to the target's part count (txt `layers_*=…,5`, `hair_layer=5`).
+- `.an3` animation files are **identical on LSW2 PS2 and PSP**. The engine only loads `.an3`/`.bsa` (no `.ani`), so retargeted characters use LSW2's animation sets. Walking/idle animate correctly.
+- **Character registry = `chars/charstxt.fpk`** (FPK bundle of every character .txt: `chars\Folder\name.txt`, sorted descending). Each character folder also has `<name>.fpk` (its anim pack; variants carry identical copies). FPK format in `tools/fpk.py` (round-trips byte-exact: 0x10 header, 28-byte entries, names, 0xCC-padded 16-aligned data).
+- Variant .txt = `txt_file="<Template>"` + the LSW1 `layers_*` lines.
+- `tools/char_templates.py` picks a template per LSW1 character. `tools/install_lsw1_chars.py` builds `build/lsw1chars/install/` + `pairs.txt` (pack list) + the new charstxt.fpk: **77 installed (65 replace their LSW2 namesakes, 12 variants)**. 68 are pending (`pending.json`): vehicles, pods, creatures and droids whose skeleton has no LSW2 match, plus names held by a differently-rigged LSW2 character. These need their own skeleton + converted LSW1 `.ani` animations.
+- **Level test:** `levels/episode_iv/blockaderunner/blockaderunner.txt` with LSW1's party (QuiGonJinn, ObiWanKenobi, TC14 + BattleDroid*, Destroyer) + all converted characters (`build/neg_chars_pairs.txt`), `warp 2` → **LSW1 Negotiations played with LSW1's converted Qui-Gon/Obi-Wan models.**
+
+### All LSW1 characters in the engine (2026-12-02) — current pipeline
+- **LSW2 PSP already contains TT's own PSP versions of 74 LSW1 characters** (Qui-Gon, Grievous, Jedi, droids, clones, Padmé…, with ANI4 `.an3` animations). `tools/install_lsw1_native.py` keeps those untouched and never overwrites an existing LSW2 file (only `chars/charstxt.fpk` is rebuilt).
+- **LSW1-only characters (61 with a .txt)** are installed by the same tool:
+  - in a folder that LSW2 also uses with animations (Bob → GenericJedi, PadmeUpTheDuff → Padme, Mawhonic → RoyalGuard): the mesh is re-bound onto that folder's LSW2 skeleton (template by bone-name match), with `txt_file="<template>"` + LSW1 layers and a copy of the template's `.fpk`;
+  - otherwise **natively**: own skeleton, LSW1's `.ani` copied under `.an3` names (LSW2's loader accepts version-2 `.ani`, check at BOOT 0x1a148), LSW1 `.bsa`, LSW1 `.txt`, `<name>.fpk` anim pack (entries `chars\<Folder>\<anim>.an3`);
+  - `variant=<group>` characters without own animations (PadmePilot) borrow `chars/<group>` animations and are re-bound onto that group's skeleton;
+  - trailing model bones the animations never drive are cut (`ghg2phg.convert(keep=n)`, `trunc_map` rebinds their vertices by name/nearest bone); animations with extra trailing bones get `nb` (u16 @0x10) lowered to the model's count.
+- **LSW1 `.ani` layout (corrected):** records start at `ptr0 − 8` and cover bones **1..nb−1** (bone 0 implicit), 36 bytes = `[sx sy sz tx ty tz rx ry rz]`, each a float or a tagged track pointer. 44 bytes of defaults follow, then a 9·nb byte table at ptr1 (meaning unknown). `tools/ani1.py` still reads records one bone off and fails on some files: fix before any re-encoding.
+- **The engine only loads characters listed in a static table in BOOT.BIN** (.data 0x245414, 240 × 0x48: +0 id, +8 folder*, +0xc name*, +0x14/+0x18 behaviour callbacks = class; loader loop at 0x1967fc, `slti 0xf0`). charstxt.fpk entries outside the table are ignored, which is why new characters never spawned. 45 code sites use the table, so it is not grown. Instead `tools/charslots.py` gives each LSW1-only character the slot of an LSW2-only character of a compatible class (humanoid, Jedi, small, droid, flyer, speeder, walker, creature, prop). The slot's folder/name pointers are redirected to new strings written over long debug/error messages in .rodata (908 bytes used). The pointer fields have R_MIPS_32 relocations (`.rel.data`), so they are rebased at load. Output `build/eboot_lsw1.bin` (run as `PSP_GAME/SYSDIR/EBOOT.BIN`) + `build/charslots.json`.
+  - Donors include all OT-only characters/vehicles/minikits (Luke/Han/Lando variants, troopers, X-wing, TIE…). LSW1-era minikits, `hanincarbonite`, hub grabber/magnet objects are kept.
+  - **Names/portraits (`tools/charnames.py`, run by charslots.py):** slot +0 = text id, halfword +0x3e = index into the icon-name table (BOOT .data 0x24acd8, 8-byte `{flags, name*}`; the HUD loads `stuff\icons\<name>.psc`, which holds `<name>` and `<name>1`, loader at 0xf7290). The donor's name id is reused with its text rewritten; donors without one (id −1) get LSW2-only bounty-hunter/OT-hint text ids (301…330, 95–97). Names come from LSW1's own language files where LSW1 named the character, else English. Output: `build/lsw1text/*.txt` + `build/lsw1text/pairs.txt` (pack them with the character pairs). LSW1 drew portraits only for playable characters, which LSW2 already ships, so the slotted ones use the neutral silhouette (index 293). Darth Sidious gets LSW2's own `darth_sidious_icon` (the donor's icon entry is repointed). Verified: silhouette for Tarpals/Watto, Sidious portrait, new names in RAM.
+  - **Open:** LSW2 levels that spawn a donor (e.g. the cantina band in the hub) will lack that character.
+- Verified in Negotiations (party test, `tools/party_test.ps1 -Chars … [-Extra list] [-Seq …]`): LSW2-native Grievous animates and attacks; Bob, Captain Tarpals, Gungan, Padmé Pilot, Zam Wesell spawn and play.
+- **Sweep of all 67 slotted characters** (`build/shots/sweep_*.png`): every one loads and spawns as the player in Negotiations without a crash — humanoids, droids, Kaminoans, starfighters, pods, speeders, walkers, creatures and props. The big ones (AAT, republic gunship, jumbo homing droid) put the camera inside the model in this small room. Vehicles still use the character controller of their donor class; driving/flying behaviour comes with the vehicle levels.
+- Test-rig note: a hard kill of PPSSPP during start-up leaves `memstick/PSP/SYSTEM/FailedGraphicsBackends.txt`, after which no game starts (black window). `runtest2.ps1` now deletes it before every launch.
+
+### All LSW1 levels in LSW2's level slots (2026-12-02) — `tools/install_lsw1_levels.py`
+- **One build:** `python tools/build_lsw1.py [out.dat]` = install_lsw1_native → charslots → install_lsw1_levels → pack, and copies the EBOOT into `build/textest`. Emulator check: `tools/level_test.ps1 -Areas <area idx,...> -Tag x [-NoPack] [-Extra list]` (boots, opens the hub, warps, screenshots).
+- **LSW1 level table** (SLUS ELF, 0x68-byte records from vaddr 0x368678): +0 u16 area list*, +4 u16 character list*, +8 resident list*, +0x10 path*, +0x20 code ("e1_01"), +0x2c text id (low 16 bits; same ids as LSW2's level names). Character entries = `0x100 | LSW1 char index` (flagged and in the resident list = resident, flagged otherwise = player, unflagged = cutscene). Vehicle levels have no resident list: first two flagged = players.
+- **LSW1 character table:** 0x60-byte records {+4 folder*, +8 name*}, 133 entries (`tools/lsw1_chartab.py`).
+- **LSW2 already contains PSP builds of LSW1's Darth Maul, Count Dooku and Darth Vader levels** (`levels/maul|dooku|vader`, area records 177–193, plus unreferenced u16 lists after the bonus list). Those slots just point at them (level path/name strings "Maul"/"Dooku"/"Vader"). Maul plays fully.
+- **Slots:** Ep I → e4 slots 0–5, Ep II → e5 slots 9–13, Ep III → e6 slots 18–23, Bonus → 27. Slot 14 (Cloud City Escape) stays LSW2.
+- **Area records:** each LSW1 area takes a record of its slot (then spare bonus-level records, then other slots' leftovers); files go to `levels\<record path>\<record name>.*` (generated .psc + LSW1 .anm .cns .for .ptl .rtl .ter .txt + ai). Area names inside .txt/.scp (other_level=, level=) are renamed to the record names. LSW2 leftovers in those dirs and the level root are deleted.
+- **BOOT patch:** the packed u16 area lists (0x24bedc–0x24c136) are rebuilt and w0 repointed; reused records get flags (0xe play, 0x2e before a cutscene, 0x40 last, 0x40e status) and their per-area code hooks (+8..+0x20) cleared. **Gotcha:** non-null hook fields carry R_MIPS_32 relocations (.rel.data 0x2c78f8); zeroing the field alone makes it the module base and the game jumps into garbage, so the relocation entries are set to R_MIPS_NONE (info 0).
+- Level .txt: LSW1 party/residents/cutscene characters, streaming chain from the area order, slot music (Negotiations uses LSW2's surviving `ep1_1_quiet`). Slot level-name text ids get LSW1's names in all languages.
+- **Results (warp to each level's first play area):** in-game with LSW1's parties: Negotiations, Gungan, Rescue, Retake, Maul (native), Factory, Jedi Battle, Gunship, Dooku (native), Dogfight, Cruiser, Grievous, Kashyyyk, Temple, Vader (native). The Negotiations intro loads as static geometry (no cutscene animation yet). **Not working:** Podrace A crashes (BOOT 0x113fc, null+0xec03 write in user_main; even with a 2-pod party), Kamino A shows only a starfield, Bonus A is a black screen.
+
+## Alternative found by the user: PS2RC (github.com/SandstoneDev/PS2RC)
+A source-available PS2→PSP static recompiler: R5900→C translator, EE kernel/library HLE, IOP module recompiler, VU0 translator, and a PSP runtime. It ships a GTA:SA game pack at about 13–16 fps on a PSP-3000.
+- It **requires a PSP-2000/3000/Go (64 MB) with ARK extra memory on**; the PSP-1000 is not supported.
+- **Rendering is written by hand per game/engine:** VU1 is not emulated. The game's renderer is replaced at its lowest stable boundary with GE code, converting VIF mesh streams and textures to GE once and caching them. That is exactly what `geom.py`/`tst0.py` already do for TT's formats. Audio (a custom sound driver: NUSND3G.IRX) needs pack glue. Their guide estimates "weeks to months".
+- License: free / no distribution of game data or generated code; credit required.
+- Trade-off: PS2RC runs LSW1's *own* game code (faithful gameplay, a true recomp) but likely at lower fps and only on 64 MB PSPs. The data port runs on LSW2's native PSP engine (full speed, any PSP), but LSW1's scripts/AI/characters must work inside LSW2's engine, and every data format has to be converted.
+
+## Roadmap
+1. TST0 texture converter, validated against all ~500 LSW2 gsc/psc pairs.
+2. Geometry: OBJ0/INST/SPEC → DISP, validated the same way.
+3. `ghg→phg` (done), LSW1 `.ani` used as-is (done), character slots in BOOT.BIN (done).
+4. Convert one LSW1 level (Negotiations), swap it in for a LSW2 level, then repack and rebuild the ISO.
+5. Patch the `BOOT.BIN` level table to add all LSW1 episodes (done: all 17 story levels + bonus in LSW2 slots; still to do: cutscene animation, vehicle levels, endings, Dexter's Diner hub). Run the plain BOOT.BIN as EBOOT (works on CFW).
+6. Test in PPSSPP, then on hardware (ARK-5).
+
+## Cutscenes, audio, loading screens, broken-level fixes (2026-12-02)
+- Cutscenes: LSW1 `.cut` files play unchanged; each area's `.txt` gets a `cutscenes_start` block (`lsw1\<name>`),
+  the first cut of a cut-type area gets `level_intro`. 78 cutscenes installed, 48 with audio.
+- Cutscene audio: `tools/cutaudio.py` -> ATRAC3plus (patched atracdenc, 744-byte frames, LSW2 RIFF header),
+  shipped outside pspdat.dat as `audio\_cutscenes\<Track>.at3` (`build/lsw1levels/audio_files.txt`).
+- Level crawl (loading text): LSW2 level record word 6 high half = crawl text id (5 paragraphs); LSW1 level
+  record +0x30 = its crawl id. `level_text()` copies LSW1 crawls into the slot ids (blank paragraphs as bare ids).
+- New-game "story so far" movie (LSW2 prequel recap) disabled: BOOT 0xf5fdc `beq a0,a1` -> `b`.
+- Level type: LSW2 level word 11 high half (0x10 on foot, 0x11 vehicle, 0x31 flying, 0x18 chase). Set from the
+  LSW1 level's flags (+0x30 high half, & 0x08, 0x02 -> 0x31); the plain vehicle bit is NOT used (Podrace crashed).
+  Native Maul/Vader slots were 0x31 (from Death Star battles) -> now 0x10.
+- gen_disp: instances with no draws get a private 0x83 matrix record (+0x87 filler) before the 0x8e end; BOOT
+  0x3404c reads record recarr[0]-1 as the matrix record and writes through it (Podrace null-write crash).
+  Records after 0x8e are not relocated by the loader.
+- Podrace: 8 pods overran character memory (render list corruption at BOOT 0x113fc); vehicle levels keep <= 7
+  players+residents (AnotherMiscPod2 dropped). Podrace Intro/A/B now load (track rendering still rough).
+- PS2 PORT chunks are now dropped from generated scenes (no effect seen either way).
+- (Superseded below: Kamino A and Bonus A are fixed.)
+
+### Broken-level fixes, round 2 (2026-12-02)
+- **Area record layout:** the real 0x80-byte record starts 8 bytes BEFORE the path word (table base 0x24c15c, not
+  0x24c164). Its own flags word is at path-4 (= the last word of the previous block as `lsw2_levels.py` slices it).
+  True flags: 0x40 level-complete stud screen (starfield + yellow stud tally), 0x2e cutscene, 0x0e play (LSW2
+  midtros too), 0x40e gallery ("_Art"). The installer used to write them one record late, so any record following
+  a "last area" became a stud screen (Retake F on 61, Temple C on 171, Kamino A on 68 - the "countdown" was the
+  stud tally). `patch_boot` now writes each record's own flag at path-4. The runtime level index of an area is the
+  byte at real record +0x30 (filled at boot from the level lists).
+- **Stale scenes:** the psc cache only compared against the .gsc, so later gen_disp fixes (empty-instance matrix
+  records, PORT removal) never reached cached areas (Retake F rendered nothing). The cache now also depends on
+  gen_disp.py / tst0.py / nu20.py.
+- **Bonus slot (27) type 0x0c:** BOOT 0x127ae8 -> 0x127a84 picks a runtime party list by level type; for 0x0c it is
+  never filled, and 0xf71e0 walked the unterminated list into heap pointers (crash at 0xf72a4 reading "s BA").
+  The slot is now typed like a story level (0x10).
+- `anakin_vader` (LSW1 Vader) was never ported; level text maps it to LSW2's `darthvader` (`CHAR_ALIAS`).
+- Borrowed records are re-homed under the owning level's folder, and borrowed `_Status` records are renamed
+  `_Sts` (cosmetic now that flags are right). Record 68 stays reserved (harmless; the 0x44 checks are Hoth code).
+- `.anm` files are filtered (`anm_filter`): records whose object is missing from the scene, or whose effects are in
+  neither the area .ptl nor LSW2's general/char .ptl, are dropped (null deref at BOOT 0x7513c otherwise).
+  Kamino A loses all of its effects (FLOORDUST etc. are LSW1 shared effects).
+- ppsspp.ini `IgnoreBadMemAccess` = False so bad reads crash visibly.
+- Verified by warp: Podrace, Negotiations, Maul, Kamino A, Retake F/G, Temple C, Bonus Intro, Bonus A.
+- **Remaining:** Bonus A's camera starts hugging the corridor walls with Vader off-screen (playable, moves);
+  LSW1 shared particle effects; episode endings; Dexter's Diner hub; final ISO with new disc ID / save name.
+- New debug tools: `tools/ppdump.py` (memory dump), `tools/ppcond.py` (conditional breakpoint + dump).
+
+### Episode endings and the hub (2026-12-02)
+- **Endings:** LSW2 reaches an ending slot by index after each episode's six levels (slots 6, 15, 24, type 0x02).
+  LSW1 `episode_i\ending` -> slot 6 (record 59), `episode_ii\ending` -> 15 (118 + a spare), `episode_iii\ending`
+  -> 24 (168, 169 + a spare); `ENDING_AREAS` pins each slot's own ending records. The areas are cut-type (0x2e) and
+  carry their LSW1 ending cutscenes. Verified by warp: Ep1 celebration, Ep2 Dooku outro, Ep3 medical room.
+- **Relocation gotcha (black screen at boot):** slots 6/15's area-list pointers are R_MIPS_32 against section 1
+  (reloc info 0x10002); the packed lists are section 0 (0x2). Repointing without fixing the reloc made the boot
+  scan (BOOT 0x114418, u8 list index) loop forever. `patch_boot` now clears the reloc's address-base byte.
+- **Hub:** `install_hub()` puts LSW1's Dexter's Diner (map\map_e) on area 176 (map\map), both copies LSW2 ships
+  (levels\map\map\ and levels\map\). Door `level=` targets name areas; every LSW1 area name is renamed to the
+  record its level now uses (e.g. negotiations_a -> blockaderunner_a). Door locking is generic (target area's
+  level), no script changes. The cantina's own scripts/sfx/burnout files are deleted; tube.psc kept. LSW2's hub
+  code hooks on record 176 are unchanged and haven't crashed so far. Scene psc is 7.0 MB (cantina 5.2 MB) - loads.
+- Hub status: walkable with the HUD; some big black triangles and camera clipping. Not yet checked: walking
+  through each episode door, Dexter's counter (LSW2's hub code expects "Counter"/"CounterA_%d" objects).
+
+### Geometry decode and party-falls-through-floor fixes (2026-12-02)
+- **Offset-mode VIF positions** (`tools/geom.py`): the "V4-16 @3 + V2-16 @4" part format uses STMOD 1, so VIF adds the
+  STROW float *bits* to each s16 as an integer: pos = float(bits(row)+q) - C[1:4] (C = V4-32 @2). It was decoded as
+  q/2048, which left those parts 8-12x too large: big floating, badly mapped textures. This affects 4,386 LSW1 parts,
+  665 of them in the hub. Packed V3-16 @262 now uses the same exact integer add. On BR_A this format now matches
+  native PSP for both positions and UVs (5,044/5,044 vertices; `build/ab/pervert.py`).
+- Still not decoded: VU program 774 single-vertex sprites (V3-32 @4 + V2-32 @5, 264 parts: glows/billboards).
+- **Party falls forever, enemies stand** (Retake_F, partly the hub): LSW2's terrain loader (terrain.c, BOOT 0x55c88)
+  puts every terrain group into a 7x7 grid cell using five scratch arrays sized by the area record's u16 at +0x4c
+  ("maxterlist", 256 in every LSW2 area). Retake_F has 263 groups and map_e has 400, so groups 256+ overwrote the
+  cell indices of the first groups and the big floor (group 2) was in no cell. The player's terrain cache
+  (0x58a9c) only checks listed groups; AI uses nav data, so enemies were fine. Fix: `install_lsw1_levels.set_terlist`
+  raises +0x4c to the group count rounded up to 16 (`tools/terfix.py`). Retake_F: 272, hub: 400. The arrays are
+  carved from the level heap's free end, so the cost is small.
+- Debug helpers: `tools/ppmem.py` (memory read/write breakpoints, `PPSKIP` env var to skip PCs), `tools/fall_test.ps1`
+  (screenshots without the pause menu), `build/ab/sectors.py` (live sector coverage).
+
+### Title screen logo (2026-12-02)
+- LSW2-PSP's `levels/titles/titles*.psc` and LSW1's `levels/titles/titles*.gsc` each hold exactly one 512x256 texture:
+  the logo, framed the same way. `tools/title.py` swaps LSW1's logo (8-bit CLUT, written as swizzled PSP CLUT8) into
+  LSW2's scene. TST0 is padded to its original size, so the rest of the file is byte-identical; DISP refers to MS00
+  by relative offsets. `install_lsw1_levels.install_title` does all 6 scenes: French/German/Italian/Spanish use LSW1's
+  matching logo, English and Danish use LSW1's English one. Verified in PPSSPP (English).
+- Still LSW2: the PARAM.SFO title shown by the emulator/XMB, plus the disc ID and save name (planned for the ISO step).
+
+## Final ISO (2026-12-03)
+
+Build: `python -I tools/install_lsw1_levels.py`, then `tools/level_test.ps1 -Areas @()` (packs build/textest), then
+`python -I tools/build_iso.py` -> `build/LSW1_PSP.iso` (~1.31 GB). Targets CFW (ARK-5): BOOT.BIN and EBOOT.BIN are both
+the patched plain ELF.
+
+- Disc ID `LSWT00001` (`DISC_ID` in install_lsw1_levels.py). PARAM.SFO DISC_ID/TITLE ("LEGO Star Wars: The Video Game")
+  and the UMD_DATA.BIN id ("LSWT-00001") are patched by build_iso.py.
+- Save name: BOOT's region table entry "ULUS10155" (2 copies, next to "ULES00479") is the sceUtilitySavedata
+  gameName. patch_boot rewrites it, so saves go to `PSP/SAVEDATA/LSWT00001...`. Verified live: the savedata param
+  block (size 0x600) holds gameName LSWT00001 and fileName SAVEDATA.DAT. Text id 20 (save title) = "LEGO Star Wars".
+- build_iso.py writes ISO9660 itself. Exact-case names with no ";1" are required: an earlier pycdlib build
+  (`PSPDAT.DAT;1`) crashed at boot with an invalid memory access because the game could not open its files. The
+  PVD is copied from the original LSW2 ISO.
+- Verified in PPSSPP: the window shows "LSWT00001 : LEGO Star Wars: The Video Game". The ISO boots to the LSW1 title
+  menu, New Game loads the hub, and Load Game opens the save dialog ("There is no data" on a fresh memstick).
+  A real save write was not done; that needs a level to be finished.
+
+## Hardware feedback round 1 (2026-12-03)
+User report from a real PSP: LSW2 XMB art, LSW2 hub party, many misplaced textures, broken hub collisions (chairs,
+shop spot), hub doors don't open, fewer menu options than LSW1.
+- **XMB art:** `tools/xmb_art.py` makes ICON0 (144x80) and PIC1 (480x272) from LSW1's own title logo texture;
+  build_iso.py uses them and drops SND0.AT3 (LSW2's theme).
+- **Hub party:** LSW2 hard-codes Leia (18) + Captain Antilles (202) as the default party. Found by write breakpoint on
+  the player's char-table pointer (player create = BOOT 0xfa5d0, called from the party loop at 0x101264 over a u16
+  list). `install_lsw1_levels.hub_party` patches all sites (see HUB_PARTY_SITES) to Qui-Gon (99) + Obi-Wan (0).
+  Verified by warp: hub spawns Qui-Gon + Obi-Wan.
+- **Hub floor:** the diner floor draws black/missing and the engine's reflection (mirrored characters) shows through:
+  LSW1's floor is a reflective/transparent material. Not fixed yet.
+- **Emulator observation:** the first "New Game" press after boot can drop back to the logos/attract movie; a second
+  attempt reaches the hub. Not investigated.
+- Patch sizes measured: xdelta vs LSW2 PSP ISO only = 92 MB; vs LSW2 PSP + LSW1 PS2 concatenated = 38 MB.
+  Release scripts in `release/` (apply.bat / apply.sh / README.md); the patch has to be regenerated for each new ISO.
+- **Rendering fixes (all converted scenes, gen_disp.py / emit.py):** compared against a PS2 reference frame of the diner.
+  1. PS2 has no back-face culling, and LSW1's world winding isn't consistent (floors had triangle holes). LSW1 also
+     draws floor reflections as 184 mirrored instances (y scale -1) of the room. Converted mesh GE lists now start
+     with CULLFACEENABLE 0 and restore it (1) before RET (`GEN_CULL=1` restores the old behaviour). The earlier
+     "mirror twin" approach (reversed-winding object copies) is kept behind `GEN_MIRROR_TWINS=1` (it costs about
+     1 MB of hub scene).
+  2. All-black prelight means engine-lit (material colour), even when LSW1 stores vertex alpha 0 with it. Those
+     meshes used to take the partial-alpha path and were invisible: large walls/floors, cups, stools, door-sign
+     backgrounds (the pink signs).
+  3. LSW2's engine drops vertices with partial alpha (alpha 226 invisible, 254 drawn; not material 0x1a0, 0x1c4,
+     group or the 0x16d bits, all tested). Alpha >= `GEN_OPAQUE_A` (0x60 on the PS2 scale) is now made opaque.
+     So the diner floor draws, but without LSW1's see-through reflection.
+  - Remaining: a couple of floor patches near the counter still show through (not at y=0; not identified). True
+    translucency (PS2 material blend) is not mapped yet. Material field PSP 0x2c8 (0x9d00/0x9100 in LSW2, derived)
+    isn't produced by ms00.convert.
+
+## Hub doors (2026-12-03)
+- **Scene animations:** LSW2-PSP still loads LSW1's PS2 `ALIB` chunk (tag handler BOOT 0x31398 → 0x2ff8c, same anim
+  table scene+0x54 as ALA3). Its curve format (32-frame blocks, per-frame key bitmasks, Hermite keys
+  `{time, 1/dt, tangent, value}`) is what the legacy evaluator (0x1fd48 → 0x1c184 → 0x1a7b8) reads, so ALIB is
+  copied as-is (after IABL). Channels per element: 0-2 translate, 3-5 rotate (flag 1), 6-8 scale (flag 8).
+- **IABL:** one 96-byte record per animated instance (INST tail word 2 != 0), in instance order. Last word = anim
+  index | special index << 16 (+0x5e; LSW1 leaves 0; the engine indexes the 0xd0-byte specials with it, 0x317b4).
+  The DISP special's tail word 5 is its IABL index (loader 0x25b78 binds the record, copies the special matrix,
+  writes +0x5e). gen_disp fills both and sets the header version to 1.
+- **Alignment:** IABL records are read with VFPU `lv.q`: every chunk must start 16-aligned. DISP is now padded to
+  16 bytes (an 8-byte-odd DISP put IABL at …8 → "Invalid memory access" in 0xfa20).
+- **Door collision:** LSW1 doors are terrain platforms (.ter tail entries, 0x34 bytes: size @4, pos @8, type @0x14,
+  PS2 instance @0x16, remapped through INID = old→new instance map; ours is empty = identity). LSW1 moved them with
+  the IABL animation; LSW2 never does (its platform specials have no IABL), so the open door stayed solid.
+  `terfix.door_unlink` disables (type -1) the platform entries of IABL-animated `door*` specials in every LSW1 area.
+- **Result:** hub Episode I door opens on approach and walking in moves the party to the Episode I corridor
+  (spline `door_to_E1`). Caveat: a door that LSW1 keeps closed (locked) is now passable too.
+- **Animation budget:** the full ALIB is shipped when it is ≤ 128 KB (the hub: jukebox, taps, lights, doors…).
+  Bigger ones (Negotiations A: 462 KB → load-time allocation failure, memset on null) keep only the animations of
+  `door*` specials (`tools/alib.py` prunes and compacts; every LSW1 ALIB block is self-contained) and only those
+  specials are bound. Tested: hub (Episode I door → corridor), Negotiations A, Temple A (240 door specials, 210 KB).
+- **ISO rebuilt:** build/LSW1_PSP.iso 1,315,710,976 bytes, MD5 fc52b29fa7b252facdb8e23b010d2dbc; release scripts updated.
+- **Still open from hardware feedback:** chair/stool and shop-counter collisions, white objects / two floor patches,
+  hub captions when walking (LSW1 shows them from ELF code, not the hub scripts), menu options vs LSW1.
+
+## Hardware feedback round 2 (2026-12-03)
+- **Menus:** the main menu (New Game / Load Game / Options / Trailers) already has everything PS2 LSW1's has. Pause
+  Options holds only "Music" and Extras lists LSW2's extras: both are LSW2-PSP engine menus (fixed tables in code),
+  not data. Not changed; LSW2 extras are not relabelled with LSW1 names (they would do the wrong thing).
+- **Hub captions:** LSW1 draws its hub hints (text 680-682) from ELF code; LSW2's hub never does. The hub now gets a
+  `level1.scp` (listed in script.txt) that calls `SetHint "id=631"` once; text ids 631/632/634 (unused by LSW2 code)
+  carry LSW1's three hub hints, and every hint id LSW1 level scripts use (601-606, 628, 630, 633, 639) gets LSW1's
+  wording in all languages. `HintAvailable` is 0 in the hub for these ids, so the script calls SetHint
+  unconditionally. Hints 632/634 (minikit display, after level 1) have no trigger yet.
+- **Dark floor patches = blob shadows:** materials with tex -1, colour (0,0,0,0) and the alpha-blend flag (0x16c low
+  nibble 1) under stools, booths and tables have black vertices with alpha 0..40. The all-black rule sent them down
+  the engine-lit path, which drew them opaque black. gen_disp now emits them as 8888 translucent black
+  (`GEN_SHADOW=drop` removes them instead).
+- **White objects:** salt/pepper shakers etc. use untextured prelit vertex colours up to 0xfe (PS2 scale 0x80 = 1.0;
+  textured meshes never exceed 0x7f), so they are deliberately overbright and white on PS2 as well. Material
+  colour has no effect on prelit meshes on PSP (tested). Left as is.
+- **Collisions:** the area record's u16 +0x4a is `max_ter_platforms` (BOOT 0x192630 parses it from the .txt; default
+  128 in every record, LSW2's own hub .txt sets 160). LSW1 .txt files never set it, and Dexter's Diner has 184
+  platform entries (stools, stool seats, benches, cups, counter doors), so the rest had no collision.
+  `install_lsw1_levels.set_terlist` now raises +0x4a to the platform count (`terfix.platform_count`), rounded up
+  to 16: hub 192, Retake F 160. Probed in the emulator with `tools/ppheight.py` (drop the player on a grid, read the
+  landing height): stool seats 0.18, benches 0.25, counter top 0.84.
+- **Shop:** LSW2's code (0x152188) looks up LSW1-style `CounterA_%d` / `CounterB_%d` locators (4 pairs); LSW1's
+  map.ai2 has 3 pairs, which are found.
+- **ISO rebuilt:** build/LSW1_PSP.iso 1,315,713,024 bytes, MD5 ece7207cb2cf2d7189941032081f116f; release scripts and
+  xdelta updated.
+
+## Hub doors, round 3 (2026-12-03)
+- **Chapter doors didn't start levels:** each LSW2 level-table entry (0x2523dc, 0x70 bytes) names its hub door
+  obstacle at +0xc ("e4_01".."e6_07"; +0x10 control_e4_1, +0x14 mini_cam_e4_1, +0x1c lock_4_1). The hub sets
+  gp-0x4798 = the level whose obstacle has the player in range (0x157538); a level door writes the next area
+  (0x125e3c), maps it to the level's first area (0x125e94) and resets it to -1 unless its level == gp-0x4798
+  (0x126028). LSW1's hub names the obstacles E<ep>_<nn> in chapter order, and its "E4_01" is the Episode IV
+  teaser door in the diner, so every chapter door cancelled. `install_lsw1_levels.set_hub_door_names` points
+  each slot's +0xc at "e<ep>_<nn>". Verified: corridor door 1 -> Story/Free Play/Challenge -> Negotiations crawl.
+  Locked levels (red sign lights) still refuse, as intended.
+- **Episode titles:** LSW2 text ids 500/501, 520/521, 540/541 (+510/530/550 "complete") now carry LSW1's
+  Episode I-III titles (EPISODE_TEXT), so the crawl no longer says "Episode IV / A NEW HOPE".
+- **Party partner:** not reproduced in PPSSPP: the partner follows through the episode doors and stops.
+- **Door look:** LSW1 hub obstacles use `type=door`, which LSW2 doesn't parse (it knows play_openclose etc.).
+  Converting them to play_openclose made the sign lights react but didn't change the panels' resting pose
+  (swung-out slabs, same with animations off). Not fixed.
+- Tools: `tools/ppparty.py` (character objects + positions), `tools/ppmove.py` (teleport any of them),
+  `tools/ppheight.py` (collision height probe). winshot.ps1 is now DPI-aware (full window).
+
+## Hub doors, round 4: first strip of every mesh was lost
+- The hub loads `levels/map/map/map.psc` (area subfolder) as well as `levels/map/map.psc`; experiment pair files must override both.
+- The engine treats a DISP mesh list as fixed-layout: size word, 0x48-0x4b, VTYPE at origin+0x14, first BASE/VADDR/PRIM at +0x18..+0x20,
+  and at load it zeroes the first strip's three commands (checked in RAM with tools/ppfind.py). emit.encode_mesh used to put the
+  cull-off command (0x1d000000) in front, which shifted the layout; then the real first strip was wiped from every converted mesh. Door panels
+  lost their front faces (the "angled, half see-through" doors), and other meshes lost pieces too (diner neon sign).
+- Fix: keep the native layout and emit a dummy first strip (vertices 0-2) for the engine to consume; state commands follow it.
+- Reference: PCSX2 v2.8.2 portable in emu/pcsx2 (BIOS supplied by the user, not distributed); tools/pcsx2key.ps1 drives it, winshot.ps1 -Proc pcsx2-qt captures it.
+
+## Party partner after hub doors (2026-12-03)
+- **Symptom:** after an episode door (in-area teleport) the AI partner ran in place into a wall.
+- **Cause:** each character's nav tracker (obj+0x2b8) keeps a "reachable spot" at obj+0x40c: the character's own
+  position if inside the current path node's radius, else a point clamped onto that node. The node only advances to
+  linked neighbours, so a door teleport leaves it in the hub and the spot pins to a hub point; the partner's
+  FollowPlayer (0xdb124) copies the leader's spot as its target (partner AI +0xD8 = obj+0x390).
+- **Fix:** `install_lsw1_levels.partner_follow_fix` rewrites the three clamp blocks in place (0xd7030/0xd7054,
+  0xd72ec/0xd7310, 0xd754c/0xd7570; `_clamp_patch`): if the distance to the node is over 4.0 the node is stale,
+  so take the "own position" path; otherwise clamp as before. The first version patched only the middle block,
+  which fixed Episode II but not Episode I (another block fired there). A fourth spot writer (0xd7934, edge case)
+  is untouched.
+- **Verified in PPSSPP:** Episode II door -> partner arrives beside the player; return to the hub; Episode I door ->
+  the spot follows the player and the partner follows down the corridor to the chapter pad.
+
+- **ISO rebuilt (partner fix):** build/LSW1_PSP.iso 1,316,388,864 bytes, MD5 119a238738b21a90a1beacc86a20d165;
+  release scripts and xdelta (91 MB, `xdelta3 -e -9 -B 2147483648` against LSW2 PSP + LSW1 PS2 joined) updated.
+
+## Audio: silent levels, music and cutscene streams (2026-12-03)
+Reported on hardware: only menus, crawls and the title had sound. Reproduced in PPSSPP (`DumpAudio = True`,
+ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
+- **Level music names not in music.txt:** the engine resolves `music="X"` through `audio\music.txt`; LSW2-PSP ships
+  ep1_1_* and credits2m as loose files but never lists them, and every other LSW1 slot named a missing track.
+  A level whose track does not resolve was silent apart from a few SFX. `install_music` now appends LSW1's tracks
+  (`music`, plus `quiambpair` quiet/ambience; no `quiactpair`, LSW1 stores no switch points) and gives each slot
+  its own LSW1 track (MUSIC, chapter order: Ep1_7 Maul, Ep2_5 Dooku, Ep3_6 Vader per LSW2's labels); hub
+  `music="DexInside"` / `music_other="DexOutside"`. Files the original disc already has (lsw2_disc_audio(),
+  cached in build/lsw2_disc_audio.json) are never replaced.
+- **Cutscene streams need `cutscene "X"` entries** in the same file: the 78 LSW1 cuts' `sfx=` lines were ignored.
+  Now added for every cut track.
+- **ATRAC3plus header:** sceAtracSetData returns ATRAC_BAD_CODEC_PARAMS (0x80630008) when fact's sample count +
+  start delay + 368 runs past the encoded frames. Our files declared every sample. `cutaudio.riff`: music =
+  frames*2048 - 0x800 - 368 with a whole-track `smpl` loop (LSW2 music layout); cutscenes = (frames-2)*2048
+  (LSW2 cutscene layout). `cutaudio.py [--music] --rewrap` fixes headers without re-encoding.
+- LSW1 music: `cutaudio.py --music` -> build/musicaudio (59 tracks, 79 MB), shipped in audio\_music.
+- Verified in PPSSPP: title, Negotiations (ep1_1_quiet), Tatooine slot (our Ep1_2_Quiet) and the Negotiations
+  intro cutscene stream all pass SetData and decode.
+- All conversion happens at build time; the ISO holds only native PSP formats.
+- **Still open:** 366 LSW1-only SFX sample names (e.g. NegA_ChairDance) are not in LSW2's audio.cfg, so those
+  object sounds stay silent. The hardware crash ~1 s into the Negotiations intro is not reproduced in PPSSPP;
+  that cutscene's audio stream previously failed SetData, which may be the trigger (unconfirmed).
+
+## LSW1 sound effects, global AI scripts, Negotiations intro hang (2026-12-03)
+- **SFX (`install_sfx`):** 333 LSW1-only `Sample` lines appended to `audio\audio.cfg` (5.5 MB of PS2 VAGs, same
+  ADPCM as PSP, shipped as-is at their `fname` path), plus LSW1 `Group` lines led by a new sample. GLOBAL is
+  stripped (per-level loading). The sample table is a fixed .bss array (0x40-byte slots, no bounds check, parser
+  BOOT 0x9e0ec): 939 samples overflowed it and crashed at boot (0x9e46c). LSW1 GLOBAL variants that no shipped
+  level file names are skipped; total 906, cap `SFX_MAX = 920`.
+- **Globals (`install_globals`):** 21 LSW1 `scripts\*.scp` / `ats\*.ats` that LSW2 lacks, and `scripts\script.txt`
+  gains NonJedi, Droid, FreePlayDefend, GenericDefend, DisguisedClone, CommanderPatrol (called by LSW1 .ai2/.scp).
+  Shared names keep LSW2's copy.
+- **Negotiations intro hang (the hardware "crash" ~1 s in):** reproduced in PPSSPP (starfield, user_main spinning
+  at BOOT 0x6b4a8). The emitter update wraps its timer with `while (t > limit) t -= interval`. LSW1's
+  negotiations_a/b .ptl define sound-only particle types (PlasmaSFX, Copy161) with particle count 0; LSW2's
+  loader (BOOT 0x98e50) sets interval = min(interval, 1/count) = +inf, so the loop spins on inf/NaN forever.
+  `ptl_zero_count_fix`: 8 words rewritten in place (same count), count 0 keeps the file's interval. Verified:
+  hub -> warp 3 -> crawl -> intro -> Negotiations gameplay, droids attack, audio present.
+- Test-harness note: a new game now takes longer to reach the hub, so `level_test.ps1`'s fixed waits can land on
+  the attract movie; drive "cross wait:40" from the title, then warp.
+- **Particle atlas (not fixed):** LSW1 `stuff/particle.raw` (256x256 RGBA) and LSW2-PSP `stuff/particle.ppt` (256x256
+  CLUT8, swizzled, palette after the pixels) share the smoke/glow/sparkle/ring/sphere cells at the same
+  positions; the rest differ (LSW1 bubble, lightning, footprints, snowflake, crack grid; LSW2 star, bubbles, birds,
+  planet). LSW1 effects using those cells draw LSW2's image. 120 of LSW1's 171 shared general/char effects are not
+  in LSW2's files; only 10 are named by LSW1 .anm files (spark1, tree_dust, mttdust, soil_1, rock1, floordust,
+  js_thrust, podexplode, mac3_steam, cnt_steam1), and character files name zipup/theforce. v34 records are 984
+  bytes (`{ver, n}` + n records + emitter list); v37 inserts one byte after +0x2c.
+- **Shared effects in area .ptl (`ptl_add_shared`):** LSW1 general/char effects an area's .anm names but LSW2 lacks
+  are inserted (as LSW1 v34 records, 984 bytes each) right after the area .ptl header, n raised; `anm_filter`
+  then keeps those attachments. Added: gungan_a (spark1, tree_dust, mttdust), gungan_c (spark1, rock1),
+  kamino_a (floordust), kamino_c (js_thrust), dogfight_a (podexplode), cruiser_c (spark1), cruiser_e (mac3_steam).
+  Still dropped: stamp_01, magnet (defined nowhere) and 18 empty (k = 0, all-zero) .anm records.
+- **Legal screen (`tools/legal.py`, `install_legal`):** LSW2-PSP's boot legal scenes `stuff/psp_legal*.psc`
+  (512x512 CLUT8, full screen) get LSW1's `stuff/legal_<lang>.gsc` image (1024x1024, same framing), Lanczos-resampled
+  and re-quantized at build time; German uses LSW1's English one.
+- `build_lsw1.install_disc_files` removes an existing loose file before copying (Windows keeps the old name's case).
+- **Podrace -> hub crash (found by `tools/area_sweep.py`):** Podrace loaded 22 character models; the last two
+  (RoyalNabooStarship, Mawhonic) ran past the character memory into the area heap, the status screen's scene
+  (loaded at 0x94cec00) overwrote them, and freeing Mawhonic's model when leaving for the hub read a garbage list
+  pointer (BOOT 0x31cc4 via 0x320b4 / 0xe1a94, model table gp-0x69a0). Mawhonic is a real actor (mushroom0 cut),
+  so instead player 2 uses player 1's AnakinsPod (`P2_SHARE`): the green pod was a second 888 KB copy of the same
+  model. Verified: 21 models, all intact after the status screen, hub loads, race runs.
+- **Area sweep:** `tools/area_sweep.py [idx ...]` warps through areas in one PPSSPP session and flags a user_main
+  thread stuck in one code range (hang) or a crash. Passed so far: Negotiations, Gungan, Rescue, Podrace, Retake intro.
+- **Gunship_A crash / converted-vehicle +0x50 list (`ghg2phg.convert`):** the PSP character loader (BOOT 0x3224c,
+  list block 0x32bbc-0x32c8c) reads header +0x50 as the offset of a 16-byte `{ptr, ptr, ptr, flags[3], 0xff-end}`
+  relocation list and adds the load base to every flagged pointer until a 0xff byte at +0xf. LSW2's own files keep
+  it inside the file (snowspeeder, tiefighter, xwing...). `ghg2phg` copied the PS2 header verbatim, so every
+  converted model kept a PS2 offset that is never relocated: usually past the file end (pods, MTT, STAP, ATTE,
+  Naboo fighters, Hailfire, Jumbo droid, gunship_green, speeder_dooku), otherwise into unrelated data
+  (republicgunship). The loader then "relocated" whatever memory followed the model: silent corruption, and on
+  Gunship_A speeder_dooku's walk hit a float pair read as a pointer (Invalid read 0x404aa9bc at 0x32bf4,
+  bgProc thread). Fix: converted files get +0x50 = 0 (no list).
+- **Bonus_A / Bonus_B crash: area arena too small / mesh dedup (`gen_disp` `put_mesh`):** entering Bonus_A
+  crashed in memset_jak (null dest) from BOOT 0x1326e0 (via 0x12f958). Area init (0x12edf8, 0x12f6a0) allocates the
+  level object at level+0x264 with 0xe00d4: 0x218 header + 64 slots x 0xf68 = 0x3da00 from the **area arena**
+  (level+0x104 cur / +0x108 end, ~5.3 MB, 0x9a1f3c4-0x9f6fc00). The array allocation fails quietly (+4 stays null)
+  when the area's own data leaves too little room: Bonus_A left 0x2ff98, ~56 KB short; Negotiations_A had only
+  ~2.9 KB to spare. Streaming neighbours do not share that arena (Bonus_A/B left the same free space with or
+  without each other streamed). Cause: LSW1 scenes repeat byte-identical meshes under different parts
+  (Bonus_A: 321 duplicates, 497 KB). `gen_disp` now writes each mesh once and points every part at it
+  (`GEN_DEDUP=0` disables). All LSW1 scenes: -9.25 MB in total (bonus_a 4.33 -> 3.83 MB, negotiations_a
+  4.02 -> 3.72 MB, hub map_e 7.57 -> 7.28 MB). Shared meshes render correctly (Negotiations consoles, Bonus bricks
+  and canisters). `NO_STREAM` (install_lsw1_levels) can drop a streaming pair if ever needed; it is empty.
+- Debug notes: a breakpoint in a branch delay slot (e.g. 0xe013c) is hit even when the branch skips it; read the
+  allocator's s0-4/s0 (cur/end) to see the arena. `scratchpad allocfail.py` style: conditional bp on the exit.
+
+- Full regression sweep (2026-12-03) after the ghg2phg +0x50 fix and the gen_disp mesh dedup: all 85 areas load and run, no hangs (build\sweep_full.txt). The release ISO/xdelta has NOT been rebuilt with these fixes yet.
+
+
+## Hub feedback round 3 (2026-12-04): black props, Dexter/WA-7, shop pad - investigated, NOT fixed
+- **Black props** (shelf items top-left, drinks dispenser right of the counter): all 150 hub textures decode. Not
+  the engine-lit path either: GEN_LIT=0 (prelit grey) turned the stool bases grey but left these black. gen_disp now
+  draws blend-nibble-2 (additive) glass with black prelight as translucent material colour (`GEN_GLASS`, default on;
+  e.g. the dispenser cover obj 839 / mat 222, cup glass mat 30) - no visible change to the black props. The
+  dispenser shows coloured from some angles and black from others, so suspect an env-map/special material next.
+- **Dexter / WA-7:** LSW2 spawns its barman at "Barman_Origin" (BOOT 0x1526ec, char 16, script "barman") only when
+  char 16's model is loaded (table gp-0x69a0 -> +0x1c, s16 per char id). The hub loads only the party: it never
+  parses a characters_start block (parsers 0x19ccdc / 0x19d1f8 never hit). dexter (slot 154) and wa7 (slot 170) are
+  packed. `HUB_DEXTER=1` adds them as .ai2 creatures + a .txt character list, but without a loaded model nothing
+  spawns. Next: find the hub's model-load path (party list) and add 154/170, or repoint the barman spawn
+  (0x152718 char id, 0x231568 locator, 0x231578 script) once the model loads.
+- **Shop pad "slope":** on the studded rectangle in front of the counter (x -8.0..-6.8, z 0.2..1.2) the player is
+  walked off within ~1 s: player +0x295 = 0x1b and action +0xd7d = 0x34 while moving, heading and speed change like
+  a walk, target-ish point at +0x178 = (-6.67, 0, 2.19). Ruled out: terrain (flat quads, same quads at a point that
+  doesn't drift), stool platforms (`HUB_TER_EXP=stool`), .ai2 seat records (`HUB_SEAT_EXP=1`), the AI partner,
+  LSW2 counter locators (CounterA/B lookups renamed), every per-frame hub call in 0x157800..0x157a5c (NOPed).
+  Next: find who sets action 0x34 (writers of +0xd7d, e.g. 0x103174) with a CPU breakpoint while standing on the pad.
+
+### Dexter / WA-7 in the hub (2026-12-04, done)
+- The hub's model list is a 10-byte .bss buffer (seg-1 0x1271b8, `{party0,1,party1,1,-1}`) filled by BOOT 0x10006c and
+  handed to the loader 0xf742c by 0x127a84. It cannot grow in place (0x1271c8 is another variable).
+- `hub_residents` retargets the 8 HI16/LO16 relocations that address it (0x100074/7c/84/9c, 0x127a8c/90/ac8/acc) to an
+  18-byte list in the .rodata pool pre-filled with `{_,1,_,1,154,1,170,1,-1}` and nops the filler's -1 store (0x1000a0).
+- `hub_creatures` (now always on) adds Dexter (DEXTER_ORIGIN, dexter.scp) and WA-7 (COUNTERA_1, waitress.scp) as .ai2
+  creatures. Verified in PPSSPP: both models load and both spawn. WA-7 seen on screen; Dexter stands at his origin
+  behind the diner counter, out of the camera angles tried.
+- Removed: the 0x117d64 builder patch (0x117b20 is never called for the hub) and the .txt characters_start block.
+
+### Hub black decals (2026-12-04, in progress)
+- Not textures, mipmaps (mip count 1 like LSW2), lighting leakage (GEN_LIT=0 no change) or UV scroll (no change).
+- The black episode roundels sit on `lock_N_on` (obj 220, material 94, tex 54) / `lock_N_off` (obj 226, mat 95,
+  tex 55) specials stacked on the numeral roundel (static). Chapter lights are `lock_E_C_on/off` pairs. LSW1's hub
+  code hides one of each pair by progress; we draw all, so they z-fight per camera position.
+- `hub_special_names` renames them to LSW2's names (lock_1/2/3_C -> lock_4/5/6_C, lock_2/3 -> lock_5/6,
+  lock_4 -> lock_b). Verified: LSW2's hub init (BOOT 0x152798) finds them and 0x15f78 sets the right on/off by
+  progress (special +0xb8 bit 2).
+- But the generated DISP ignores that unless header +0x74 has 0x10000 (instance visibility bytes, t48). Setting
+  it (HUB_SPECIAL_VIS=1) hides the chapter lights correctly but also hides door panels, tube lights, neon sign -> off.
+- The `lock_N_on` cover disc (material 94, PS2 0x1af bit 1, engine writes 0x2b4/0x2c8 at runtime) renders solid
+  black even when shown alone; adding normals (GEN_ENV_NORMALS=1) did not help.
+- Shop shelf items likely the same mechanism (shop_toolN / shop_toolNb, shop_%c, Dex_icon specials).
+- Debug switches: GEN_DEBUG_TINT=1|shadow|lit|alpha|prelit, GEN_SKIP_INST=i,j,...
+
+### Runtime PRX (2026-12-04)
+- `prx/` (pspsdk, built in WSL: `make -C prx`) -> `prx/lsw1.prx`, copied to `USRDIR/lsw1.prx` by build_lsw1.
+- Loader: `install_lsw1_levels.prx_loader` points the start-up `jal main` (BOOT 0x214, R_MIPS_26 reloc kept) at a
+  cave in the .rodata debug-message pool (5 pieces chained with `b`, the pool has no piece >88 bytes). The cave
+  computes the load base with `bal`, calls the game's own ModuleMgrForUser stubs sceKernelLoadModule (0x2188f8) /
+  sceKernelStartModule (0x2188e8, args = 4-byte base), then jumps to main with the original a0/a1/ra. No PRX ->
+  game starts as before. Verified in PPSSPP: LSW1PORT loads at 0x8bb1700, game still at 0x8804000.
+- module_start hooks BOOT 0x15f78 (show/hide by handle) with a C copy that also collapses a hidden DISP special's
+  draw matrix (+0x40 rows 0-2 zeroed; restored from +0x00, identical for every visible special) when the DISP header
+  has no 0x10000 flag. Fixes the stacked on/off progress lights in the hub without touching doors/tube lights.
+- Still open: the episode roundels show `lock_5/6/b_off` (engine says locked), which sits coplanar with the static
+  numeral roundel and goes dark from the diner side (env-mapped mats 94/95; 0x2b4 = 0 only dims the green lights).
+- Shop textures (tex 131 digits, 132 letters, 139 tool icons, 146-148) decode correctly; 131/132/139 are atlases
+  downscaled 4x by the 64x64 budget (e.g. 512x128 -> 128x32), so the icons are coarse. `build/shoptex/compare.png`.
+- Shop pad: no longer frozen-state; sampled player while on the pad: action +0xd7d = 0x34 with target +0x178
+  alternating (-6.87,0,0) and (-8.0,0,0.19) - the player is walked between two points.
+
+### Texture resolution + decal depth (2026-12-04)
+- `gen_disp.TEX_FACTOR` keeps chosen textures above the 64x64 budget per scene (`GEN_TEX_FACTOR=0` disables):
+  hub neon sign 12 at 128x128, shop digits 131 256x64, letters 132 256x64, tool icons 139 256x128. Same-spot
+  captures with and without it are identical apart from detail (no memory/black-texture side effect).
+- `gen_disp.push_decals` (`GEN_DECAL_PUSH=0` disables, `GEN_DECAL_GAP`, default 0.03): flat parts lying within 3 cm
+  of an overlapping parallel part of the same object are moved along their own facing to a 3 cm gap (stacked
+  decals cascade, e.g. window unit obj 204: inlay mat 9 +4.3 cm, neon mat 17 +6 cm). LSW1 puts them 0-1.3 cm off,
+  fine on PS2's 24-bit depth, z-fights on PSP's 16-bit depth (GE has no depth bias). `tools/zfight.py` (slow,
+  cross-instance only) lists near-coplanar overlaps between instances.
+- Hub tour (fresh boot, teleports): diner window neon signs clean. Still wrong:
+  - specials go black depending on where the player/camera is: episode roundels (lock_N_off, mats 94/95), shop
+    shelf items (mat 248, alpha, tex 139: black silhouettes with correct alpha), drinks dispenser. Fine from the
+    hall (-10.5,0,1.5), black from the diner (-9,0,3). Not env mapping (mat 248 has no 0x1af bit), not special flags
+    (+0xb8 = 6 / header 0 like 40k LSW2 specials), not prelight (GEN_LIT=0). Next: GE frame capture of the same
+    special in both spots and diff the lighting/material state.
+  - Episode I room (60,0,52): huge stretched pink neon in front of the camera (window unit neon, alpha part, likely
+    a near-plane crossing triangle the opaque parts' culling avoids).
+
+### Force objects (2026-12-04) - `tools/forcefile.py`
+- **Bug:** no Force object worked anywhere. LSW2's .for loader (BOOT 0x1ac1d0) returns early for version > 6; every
+  LSW1 .for is v0xb..0x12 (60 of 68 are v0x12), so each area loaded 0 Force objects.
+- **Formats:** LSW1 reader SLUS 0x2b9038 (100-byte v0x12 records, fields gated by version, see the module docstring);
+  LSW2 v6 = 91-byte records. Field/type mapping from 339 name-matched records of the LSW1 levels LSW2 ships in both
+  formats (Maul, Dooku, Vader; LSW2 also keeps `vader_a/old_vader_a.for` v0x12). TT hand-retuned many floats in
+  that port, so the converter uses LSW2's per-type flag templates and default floats and carries name, type, group,
+  studs and the f3 pair (C10).
+- **Type map:** 0->0x4 throw, 5->0x2 wobble, 8->0x1 build (group+8), 9->0x400 hinge (stools/benches/levers),
+  10->0x40 stack, 11->0x8 lights, 25->0x1000 lift, 26->0x2000 break. All 68 LSW1 files convert; v0xb/0xc files
+  have 192 unused trailing bytes.
+- Installer converts at build time (levels + hub). Verified in PPSSPP: hub loads 250 Force objects (was 0); the
+  diner stools glow and tip over under the Force. Not yet checked: build piles/lights in the hub, Force in levels.
+- **Hub check (2026-12-04, PPSSPP):** stools tip over; diner salt/pepper shake and pop silver studs; girders B (bonus
+  room, chain 29) glow and assemble in the hatch; hall light `light_a3` changes runtime state when Forced. Girders A
+  and both `gird_*_pop` start hidden by their obstacle chain (map_e.txt chain 28/29: build, then blow up the pop) -
+  engine logic, not a conversion bug. Runtime: Force table = level+0x7ec (0x40-byte entries), level+0x7f8 (0xc8-byte
+  live entries, +0x6c world bbox centre); special +0xb8 bit 0x200 = listed in an obstacle, not Force state.
+- **Force anims (gen_disp.anim_plan):** big ALIBs (> ALIB_FULL_MAX) only bound/kept `door*` anims, so in
+  Negotiations A every Force object's anim was dropped (the door frame snapped instead of shaking). A `keep_names`
+  parameter was threaded through but the test never used it; now Force-object names (`force_names`, from the .for)
+  are bound and kept too. Runtime model (BOOT 0x1a5400 group update, anim player 0x317f0): Force sets the anim
+  instance's play bit (+0x50 |= 1) and speed +0x40 = +0x54 * weight (weight +0x1c ramps 0->1 at 5/s); current time
+  +0x4c advances at 60 frames/s and the object completes when it reaches the anim length (float at anim +0).
+- **Eject (LSW1 .for b5[1], `alib.eject`, `gen_disp.eject_plan`):** LSW1 objects with this flag fly off along the
+  record's direction (`vA`, v0xa+) at its speed (`vB`, v0xb+) when done - e.g. the Negotiations A vent panels
+  pan20/pan21 (z +-0.9). LSW2 has no such behaviour
+  (its blow-apart Force objects are all hand-animated; type 0x1000 = break by attack, not Force; static bit 0x8000 only
+  marks completion in the save, 0x1a3538). So the flight is baked at build time: the object's anim gets 45 frames of
+  world-space translation keys (direction*speed, gravity 20) plus spin, then a key that drops it to y-200. LSW1 anim
+  format: 1 node, 1 element, 9 channels tx ty tz rx ry rz sx sy sz (defaults; FLT_MAX = animated), channel
+  {flags 0x8001, keys, count}, key (time, 1/dt to next, slope, value), linear; translations are world offsets from
+  the instance position, rotations absolute Euler. Shared anims (6 panels use one swing) get a copy each, appended to
+  the ALIB table, IABL record repointed. Only LSW1 type 5 for now (chairs/coin_door/barrels also carry the flag).
+  Testing tip: Force only picks targets in front of the player - turn after teleporting.
+- **Levels:** Negotiations A loads 238 Force objects; a code breakpoint on the
+  Force-start store (BOOT 0x1726e8, s0 = live entry being Forced; it sets entry +0x20 |= 2 and player +0xd7d) picked
+  a target beside 8 of 9 test spots: build pieces (form*, pick_col1a, lift_01a6), wobble (pan16, arm_cog2a), stack
+  (stack_box_02). The miss was the corridor lever handle_LOD29, a one-shot gadget trigger that the earlier test had
+  already used (its live +0x20 enable bit 0x4000 is then clear). On screen: Force pose, the door mechanism glows, and
+  the tutorial hint shows. Test helper: scratchpad ftarget.py pattern (teleport, press circle, break at 0x1726e8).
+  Player +0x295/+0xd7d sampling is unreliable for this - use the breakpoint.
+
+## Setup distribution (2026-12-05)
+- **Player Setup** (`tools/lsw1_setup.py` core, `tools/setup_main.py` window, packaged by `tools/build_setup_exe.py`
+  -> `build/setup_exe/LSW1-PSP-Setup-<ver>.zip`): the player picks their own discs, Setup checks size + MD5,
+  extracts what the build reads into a scratch folder, runs the normal build there and writes `LSW1_PSP.iso`. No game
+  data or xdelta is shipped. Discs are read in place (`tools/iso9660.py`; `TTDat(path, base)` reads GAME.DAT inside
+  the ISO). LSW2 PS2 is optional (3 characters borrow its skeletons). Needs FFmpeg; ships the patched atracdenc +
+  MSVC runtime. Full run from the three raw discs: ~26 min, `psc: 91 errors 0`, boots and plays (Negotiations).
+- Setup.exe runs each build tool as a bundled module (`Setup.exe <tool>.py args`) and multiprocessing workers come
+  back through freeze_support; tool errors go to the log (exit 1), never a dialog.
+- **Stale dev extraction:** the dev `work/lsw1` holds 1,176 files at wrong paths (byte-identical duplicates from an
+  early extractor run, e.g. `levels/bonus/script.txt` = `levels/bonus/bonus_b/ai/script.txt`,
+  `_soundfx/...` = `audio/_soundfx/...`). The dev build (and the published xdelta) installs ~450 of them into borrowed
+  LSW2 level folders. A clean extraction (Setup) does not; otherwise the disc trees match file for file, except 16
+  .phg characters (dev builds used `--skip-chars`, i.e. older conversions). Re-extract `work/lsw1` before the next
+  dev build.
+
+## Symbols from the Crash: Wrath of Cortex demo (USA, SLUS-29010)
+- Its ELF is a debug build: 3,997 named functions, 3,514 globals, .mdebug (232 source files: nuanim.c, nugscn.c,
+  nuhgobj.c, nufpar.c, nu2api.h ...). Same engine family as LSW1 (GSC/GHG/TER/PTL/AI/CUT files).
+- `tools/symmatch.py` (exact normalised-body matches) + `tools/symprop.py` (call-graph spread): 243 names in LSW1 PS2,
+  229 in LSW2 PS2, 0 in LSW2 PSP directly (different CPU/compiler). Mostly maths, lists, texture/font/camera helpers,
+  GCut cutscene start-up, script parser, Sony SDK. Results: `ext/crashdemo/prop_*.json`.
+
+## LSW2 Mac symbols: blow-ups and stud payouts (2026-12-05)
+- **Source:** LSW2 Mac (user's copy), the i386 slice of the Universal Mach-O at `ext/lsw2mac/game_i386.bin`, has 21,021
+  named symbols. `tools/macdis.py dis|callers|find`. Its world/force structs match LSW2 PSP field for field (world
+  +0x7f8 live Force array, entries 0xc8; +0x870/+0x878 blow-up records), so Mac code reads as a commented PSP build.
+- **.for flag bytes:** the 16 flag chars of a v6 record pack into static+0xc (u16), char i -> bit i (edforLoadPage).
+  The final record byte is the payout multiplier (static+9 low nibble); payout = multiplier x studs (static+0x1c).
+  - **bit 15 (char 15):** FinishForceObject calls BlowUpForceObject: hide the object, pay studs, then (if the area
+    .txt has a `blowup_start` record whose `force_name=` matches) debris, sfx, explosion, camera shake. No record = just
+    hide + pay (FindForceBlowUp result is null-checked).
+  - **bit 7 (char 7):** read only by AddForcePickups: random coin types (set) vs largest-first (clear).
+- **Force targeting (TargetForce):** needs static char 2 (bit 4), live entry byte0 bit 0, f20 & 0x101 clear, and passes
+  obstacle checks (Obstacle_AtStart). Type 0x1000 (LSW1 type 25, barrels) is never Force-targetable: it blows up when
+  hit (SmashForce, which also calls Obstacle_Finished). 0x2 wobble + char 15 is Forceable and blows up, but does not
+  jitter and does not finish the obstacle.
+- **Negotiations A first door (chain "firstdoor"):** phase 1 (5,1) is terr_cube + form, form1..55: 56 LSW1 type-8
+  build pieces (group 0 -> LSW2 group 8, .for v18 field `fd` = 0.0, flags 0x101 = already built). Phase 2 (5,2) is
+  fall1..33, the fly-apart copies (animated instances, sfx NegA_DoorExpl, auto_start); phase 3 (5,3) the pick* piles.
+  Kept as a build group so the pieces jitter under the Force and finishing it ends phase 1 (collision off: walk-through).
+  `forcefile.smash_groups` (fd 0.0 type-8 groups whose master is in SMASH_NAMES = {form}) gets char 15 on every piece;
+  `forcefile.blowups` adds a `blowup_start` for the master (EXPLO_01, cam_shake) with `obj="formN",off` for the other
+  55, since the group finishes them without FinishForceObject. Phase 2's pieces then play their LSW1 animation:
+  `gen_disp.obstacle_names` keeps obstacle obj= animations in the pruned ALIB (Negotiations A: 382 bound instances,
+  230 anims). LSW1's list names "fall19", but the scene's piece is "fall58", so it never moved and stood in the doorway;
+  `gen_disp.obstacle_fix` repairs such names (one missing name + one unreferenced special in a numbered family of 8+)
+  in the installed .txt and in obstacle_names. fall21/fall28 (the round centre: upper and lower arcs) still stayed:
+  their IABL +0x50 (anim instance play flags, bit 0 = play) is 0 where the other 31 pieces have 5, and LSW2's
+  obstacle code does not start them. `gen_disp.obstacle_play_fix` gives 0-flag pieces their obstacle's common flags
+  (obstacles of 8+ animated pieces, same numbered family only; switches/lights elsewhere are left alone).
+  pan20/pan21 are vent panels, not the door. Testing: build_lsw1.py repacks build/textest; install_lsw1_levels.py
+  alone does not.
+- **Stud payouts:** AddPickups (BOOT 0x1d2b10, Mac _AddPickups) pays a value either with random coin types
+  (GetRandomCoinType 0x1d2a94, retried until it fits: many small studs) or largest-first (0x1d2aec: fewest objects),
+  chosen by $t3. 12 of 14 PSP callers asked for random (11 hard-coded, AddForcePickups from the .for flag, ObjHitObj
+  from data). `install_lsw1_levels.greedy_studs` sets $t3 = 0 at all 12 (`GREEDY_STUD_SITES`), and forcefile.convert
+  clears char 7, so every payout uses the fewest stud objects. Same total value; cap 0x7d000 unchanged.
+- **Blow-up text keys** (ConfigureBlowUps): use_type= set_type= force_name= obj= (,off ,on ,obstacle_trigger
+  ,force_trigger ,always_back_on ,collide ,damage) sfx= deb_name= part_effect_name= effect_on= effect_off=
+  player_speed= magnitude= gravity= lifetime= no_terrain sphere obj_bounce_mul= add_within_bounds= add_explosion
+  (flag 4) add_push_explosion (0x14) explode_radius= explosion_ignoredroids minikit hit_points= cam_shake[=]
+  camshake_normal/double/half rumble_full/half vehicle_only ... respawn_time= respawn_deb=. LSW1 area .txt files
+  already carry their own blowup blocks (barrels) and are installed as-is.
+- **work/lsw1 re-extracted** (4,223 files, clean); the old tree with the 1,176 stray duplicates was discarded.
+
+## Silver cubes: clear helper blocks (2026-12-05)
+- **Cause:** LSW1 collision/helper blocks (terr_cube, pick_col*, *_col, dummy*, terrnull*, *_terr...) use an
+  untextured alpha-blend material (MS00 +0x16c low nibble 1, e.g. Negotiations A material 87, colour 0.5 grey, alpha 0)
+  and vertex colour (0,0,0,0): nothing is drawn on PS2. Converted, they drew as solid silver cubes.
+  `gen_disp.gen` drops untextured blend-1 parts whose vertices all have alpha 0: 442 parts in 56 scenes
+  (GEN_KEEP_CLEAR=1 keeps them). 15 textured parts with zero vertex alpha are kept (their alpha might change at runtime).
+  Collision is unaffected (it comes from the .ter / special, not the mesh).
+- **Tried and reverted:** LSW1 INST flags (gsc INST +0x44) bit 0 = shown at start, 0x20 = special. Starting the 0x24
+  specials hidden emptied the Negotiations A table (lodGroup9..12 are LOD objects LSW1 shows up close), and the 76
+  hidden statics include ones with no visible twin, so both are left as before. Adding pick_col* to the firstdoor
+  phase 3 obstacle would also have removed their collision until phase 3.
+- Debug helpers (session scratch, not in the repo): hide/show a live special by clearing/setting +0xb8 bit 1 via the
+  PPSSPP websocket `memory.write`; specials are 0xd0 bytes apart, base = blow-up sub instance - 0xd0 * SPEC index.

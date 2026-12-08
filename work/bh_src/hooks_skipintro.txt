@@ -1,0 +1,6 @@
+#debug hook 0x001919a0 si_movie_skip   # SI1 entry of FUN_001919a0 (PMF movie player; callers 000f5d14/000f600c/0010c530/0010c6f8/0010f0a0), displaced `addiu sp,sp,-0x160 ; sw s1,0x14c(sp)`: a1 := 0 -> game's own "no movie" exit (beq s1,zero,0x00191b9c)
+#debug wrap 0x001e5374 si_notice_skip,-   # SI2 in 001e4ee0 state 2: was `jal 0x000c2738` (menu_push(0x3fa,0,-1), delay `li a2,-1` kept): the Memory-Stick/autosave notice menu is not pushed (PRE sets W_SKIP)
+#debug hook 0x001e5444 si_legal_done   # SI3 in 001e4ee0 state 3, right after the 0x127208 asset load, displaced `c.lt.s f22,f30 ; nop`: f22 (legal timer) := cf40+0.2 -> game's own "done" branch next frame
+#debug hook 0x001e523c si_lang_confirm   # SI4 in 001e4ee0 state 1 (language chooser, only when DAT_0025ce00 != 0), displaced `li t1,0 ; lw t2,-0x49e0(gp)`: if s5==2 (waiting) then s0 := 1 (confirm)
+#debug hook 0x0010c73c si_title_start   # SI5 title "Press START" menu 0 update 0010c6bc (0x10c738 has a LO16 reloc), displaced `lui a0,0x4040 ; mtc1 a0,f13`: after timer>=3.0 set menu+0x80 (s0) = pressed word, once per boot
+#debug hook 0x0012e338 si_crawl_len0   # SI6 entry of 0012e338 (level-load crawl loop), displaced `addiu sp,sp,-0xa0 ; lw a0,-0x6424(gp)`: crawl length 0x25c484 := 0 (ends when loaded, same as START)

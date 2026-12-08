@@ -1,0 +1,11 @@
+# A1: game symbols inside the moved tables. They are defined in the blob instead (gen/lsw1_tables.c aliases:
+# GAME_area_table = lsw1_area_table + 8, GAME_level_table = lsw1_level_table), so blob code that uses them
+# (work/diner/src/fr_mode.c) reads/writes the live tables. Checked every game_syms file for other names in
+# 0x24c15c..0x2531dc: none (GAME_start_spline_name 0x2531dc is just past the level table and stays).
+GAME_area_table
+GAME_level_table
+# C (characters): the character table and the per-character state array move into the blob (src/moves_chars.txt);
+# BH code reads them by these names, defined as aliases in the blob (GAME_char_table = lsw1_chars_table in
+# gen/chars_lsw1_table.c, GAME_char_runtime = lsw1_chars_state + 0xec in src/chars_lsw1.c).
+GAME_char_table
+GAME_char_runtime

@@ -1,0 +1,6 @@
+GAME_char_table        0x00245414   # character table, stride 0x48, +4 flag word (bit 0x01000000 = bounty_hunter) (spec_chars)
+GAME_char_runtime      0x003708dc   # per-char runtime record base (stride 0x11c), s16 model slot at +0 (spec_chars)
+GAME_model_table_ptr   0x0024a480   # pointer var: model table, entries 0x10 bytes, byte +2 = type (spec_chars)
+GAME_char_list_A       0x00388128   # player char list A, {u16 id,u16 flag}[8] + terminator slot (spec_chars)
+GAME_char_list_A_n     0x0025e048   # list A count, gp-0x4820 (spec_chars)
+GAME_rand              0x0010fdd8   # LCG rand, s=(s*0x24cd+1)&0xffff, returns s (spec_chars)

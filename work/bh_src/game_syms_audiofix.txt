@@ -1,0 +1,2 @@
+GAME_sceAtracGetAtracID 0x00218570  # import stub sceAtrac3plus NID 0x780F88D1 sceAtracGetAtracID(codec 0x1000 AT3plus / 0x1001 AT3)
+GAME_sceAtracReleaseAtracID 0x00218560  # import stub sceAtrac3plus NID 0x61EB33F5 sceAtracReleaseAtracID(id)

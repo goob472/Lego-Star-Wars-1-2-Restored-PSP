@@ -1,0 +1,4 @@
+word 0x00218b18 bh_power_nids          # [power] scePower import entry +0xc: NID array -> 2 NIDs (RegisterCallback, SetClockFrequency)
+word 0x00218b1c bh_power_stubs         # [power] scePower import entry +0x10: stub array -> 2 stubs in the blob
+jal  0x00206bcc bh_power_register      # [power] boot power setup: register callback (new stub) + set 333/333/166
+jal  0x0004d67c bh_power_register      # [power] CheckPowerFn thread: same

@@ -1,0 +1,1 @@
+replace 0x001000c0 bh_crowd_tick   # [crowd] PSP stub of PS2 FUN_002571d0 (hub crowd streamer, called from 001569e8): full port

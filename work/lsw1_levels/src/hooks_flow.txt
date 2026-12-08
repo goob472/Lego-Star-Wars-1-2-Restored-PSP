@@ -1,0 +1,61 @@
+# Workstream A2: LSW1 save block, SAVE index guards, Diner flow. See notes/A2.md (displaced instructions there).
+# --- save block (lsw1_save.c)
+wrap 0x001140a4 lsw1_sd_init_pre,-          # savedata init 0x4d694(.., a2=0x408): a2 += 0x400 (dataBufSize 0x810)
+wrap 0x000c6c50 lsw1_staging_alloc_pre,-    # staging alloc 0x4898(a0=0x40c): += 0x400
+wrap 0x000c7150 lsw1_save_req_pre,-         # save request 0x4de2c(slot,staging,0x40c,hdr): pack tail at staging+0x40c, a2 += 0x400
+wrap 0x000c6f10 lsw1_load_req_pre,-         # load request 0x4dde0(slot,staging,0x40c): clear dataBuf + tail, a2 += 0x400
+hook 0x000c6fbc lsw1_load_hook              # load ok, before memcpy(SAVE,staging,0x408); `lw a0,-0x6c20(gp) ; or a1,t1,zero`
+wrap 0x001100e4 -,lsw1_newgame_post         # new game memset(SAVE,0,0x408): reset the LSW1 block
+# --- SAVE+0x1a0+12*level guards (results 0x1475cc, fp = SAVE)
+hook 0x00147b54 lsw1_g147b54   # addu a2,a2,fp ; mtc1 zero,f12
+hook 0x00147c04 lsw1_g147c04   # addu a2,a2,fp ; lwc1 f12,0x54(s4)
+hook 0x00147c28 lsw1_g147c28   # addu a0,a0,fp ; lbu a1,0x1a1(a0)
+hook 0x00147d80 lsw1_g147d80   # addu a0,a0,fp ; lbu t0,0x1a7(a0)
+hook 0x00147dd0 lsw1_g147dd0   # addu a1,a1,fp ; ori s0,zero,1
+hook 0x0014821c lsw1_g14821c   # addu a0,a0,fp ; lbu a1,0x1a1(a0)
+hook 0x00148370 lsw1_g148370   # addu a0,a0,fp ; sb s0,0x1a0(a0)   unlock next (res+0xf5 = -1 hazard -> dummy)
+hook 0x00148458 lsw1_g148458   # addu a0,a0,fp ; lbu a0,0x1a6(a0)
+hook 0x00148494 lsw1_g148494   # addu a0,a0,fp ; sb a1,0x1a6(a0)
+hook 0x001486a4 lsw1_g1486a4   # addu a0,a0,a2 ; lbu a3,0x95(s4)
+hook 0x00148798 lsw1_g148798   # addu a1,a1,fp ; lbu a3,0x1a4(a1)
+hook 0x001481e0 lsw1_g1481e0   # addu a3,a3,fp ; addiu a0,a0,1     area bits write (SAVE+0x12+2*area)
+# --- current level / status / menu / pickups
+hook 0x001108e8 lsw1_g1108e8   # addu a0,a0,a2 ; lbu a0,0x1a5(a0)
+hook 0x001424bc lsw1_g1424bc   # addu a0,a0,a1 ; lbu a0,0x1a6(a0)
+hook 0x001441b4 lsw1_g1441b4   # addu a0,a0,a1 ; lwc1 f14,0x1a8(a0)
+hook 0x0014924c lsw1_g14924c   # addu a2,a1,a1 ; addu a1,a1,a2     raw level index
+hook 0x0014bd6c lsw1_g14bd6c   # addu a3,a0,a0 ; addu a0,a0,a3     raw level index
+hook 0x0014be40 lsw1_g14be40   # addu a2,a0,a0 ; addu a0,a0,a2     raw level index
+hook 0x0014bc2c lsw1_g14bc2c   # addu a0,a0,a2 ; lui a2,0x3f80
+hook 0x0014c114 lsw1_g14c114   # addu a0,a0,s1 ; lbu a0,0x1a5(a0)
+hook 0x0014c14c lsw1_g14c14c   # addu a0,a0,s1 ; lbu a0,0x1a5(a0)
+hook 0x0014f5ac lsw1_g14f5ac   # addu a1,a1,a2 ; lbu a1,0x1a1(a1)  door menu 0x10 init (free play allowed)
+hook 0x0014f5fc lsw1_g14f5fc   # addu a1,a1,a2 ; lbu a1,0x1a1(a1)
+hook 0x0014fb44 lsw1_g14fb44   # addu s3,s3,a0 ; lbu a1,0x1a1(s3)
+hook 0x001d14cc lsw1_g1d14cc   # addu a0,a0,a2 ; lbu a2,0x1a6(a0)
+hook 0x001d1ddc lsw1_g1d1ddc   # addu a0,a0,s1 ; lbu a0,0x1a6(a0)
+hook 0x001dee90 lsw1_g1dee90   # addu a1,a0,a1 ; lbu a0,0x1a5(a1)
+# --- SAVE+0x12+2*area readers
+hook 0x001268e8 lsw1_g1268e8   # addu a1,a1,s1 ; lhu a1,0x12(a1)
+hook 0x001a3a60 lsw1_g1a3a60   # addu a1,a1,a3 ; lhu a1,0x12(a1)
+hook 0x001a45fc lsw1_g1a45fc   # addu a2,a2,s5 ; lhu a2,0x12(a2)
+hook 0x002028f4 lsw1_g2028f4   # addu a1,a1,a2 ; lhu a1,0x12(a1)
+hook 0x00202a94 lsw1_g202a94   # addu a0,a0,a2 ; lhu a0,0x12(a0)
+hook 0x00202dcc lsw1_g202dcc   # addu a2,a2,a3 ; lhu a2,0x12(a2)
+hook 0x00203170 lsw1_g203170   # addu a2,a2,a3 ; lhu a2,0x12(a2)
+# --- level-start snapshot 0x384678
+wrap 0x00126a30 lsw1_snap_take_pre,-        # after SAVE -> 0x384678 copy in level start 0x126848
+wrap 0x000f6b14 lsw1_snap_restore_pre,-     # 0x1265c0(level,1) restore: LSW1 level -> ours, a1 = 0
+# --- flow (lsw1_flow.c)
+hook 0x000f6b1c lsw1_commit_hook            # level loop commit: `lw a0,-0x644c(gp) ; lw a1,-0x6448(gp)`
+hook 0x0012d9d4 lsw1_area_start_hook        # area start 0x12d9c0: `sw s7,0x88(sp) ; sw fp,0x8c(sp)`, s6 = area
+hook 0x0012dbe4 lsw1_diner_setup_hook       # area start hub test: `lw a0,0x120(s6) ; ori a1,zero,0x1c`
+hook 0x00125fe4 lsw1_door_hook              # door handler: `lw a1,-0x63c8(gp) ; lw a2,0x11c(a1)`, a0 = next area
+wrap 0x000f603c lsw1_results_pre,lsw1_results_post   # results 0x1475cc(level, 1)
+wrap 0x000f6c74 lsw1_results_pre,lsw1_results_post   # results 0x1475cc(level, 0)
+# --- E2 (notes/E2.md)
+hook 0x001d8eb0 lsw1_g1d8eb0   # Challenge time limit 0x1d8cf0: addu a1,a0,a0 ; addu a0,a0,a1  raw level, s0 = SAVE (BH HK4 at 0x1d8ec0 composes)
+hook 0x000c2738 lsw1_menu_push_hook         # menu_push entry `addiu sp,sp,-48 ; lw t2,-0x6ee0(gp)`: mode 0xe (shop open) -> LSW1 block hash
+jal  0x0010d57c lsw1_save_cmp               # shop close: was jal 0x20d218 memcmp(shadow,SAVE,0x408): + LSW1 block changed since open
+jal  0x0010de8c lsw1_coop_bulk              # co-op join sync 0x10dca0: was jal 0x209144(SAVE,0x408,0): + second transfer of the LSW1 block
+hook 0x00206ac0 lsw1_lobby_hook             # after strcpy(session+0x6c, lobby group) `sb zero,0x74(s0) ; or a0,s0,zero`: "ST.." -> "L1.."

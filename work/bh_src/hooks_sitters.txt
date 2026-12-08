@@ -1,0 +1,5 @@
+hook 0x00152798 bh_sit_hub_init   # [sitters] hub level init entry (00152798), displaced addiu sp,sp,-0xa0 ; sw s3,0x78(sp): arm spawn-once flag
+# removed 2026-12-07 (owner: no force-load; sit only once unlocked): hook 0x00127d14 bh_sit_load_pre   # [sitters] 00127ae8 before jal 000f742c (list = *(sp+0x20)), displaced lw a0,0x20(sp) ; li a1,0 (branch target of beq 00127d00 is ADDR itself, ok): hub only, append 28/165 to the LOAD list
+# removed 2026-12-07 (owner: no force-load; sit only once unlocked): hook 0x00127d94 bh_sit_load_post  # [sitters] 00127ae8 tail (all paths), displaced sw a0,-0x63f8(gp) ; lw s0,0x28(sp): restore original 0xffff terminator so unlock/ambient lists are unchanged
+hook 0x0018bb00 bh_sit_door       # [sitters] obstacle loop 0018b1f4 (addiu a0,a0,-1 ; sltiu a1,a0,8): one-shot spawn when a player enters the BH room (bounty door obstacle s3)
+# removed 2026-12-07 (owner: no force-load; sit only once unlocked): wrap 0x001cced4 -,bh_sit_randommap_post  # [sitters] hub RandomMap picker call in 001cc8b0: re-roll/skip locked Han(28)/Greedo(165) so force-loaded sitters never wander until unlocked

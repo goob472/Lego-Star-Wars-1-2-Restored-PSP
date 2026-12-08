@@ -1,0 +1,11 @@
+# Workstream C: character table and per-character arrays (240 entries each) -> blob, 242 + N entries (gen_chars.py; E1: 359)
+# table 0x245414 240 x 0x48 (44 refs)
+0x245414:0x4380=lsw1_chars_table
+# state array seg1 0x115f78 240 x 0x11c (14 refs)
+0x3707f0:0x10a40=lsw1_chars_state
+# model pointers seg1 0x1269b8 240 x 4 (5 refs)
+0x381230:0x3c0=lsw1_chars_models
+# pointer array seg1 0x1430c8 240 x 4 (4 refs)
+0x39d940:0x3c0=lsw1_chars_ptrs
+# E1: free-play grid draw positions vec2[128] (0xffb78 writes, 0x14c6a4/0x151080/0x1553a0 read) -> one per grid record
+0x381630:0x400=lsw1_grid_pos

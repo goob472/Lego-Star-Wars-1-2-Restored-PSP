@@ -1,0 +1,19 @@
+# Workstream A2 (save block + LSW1 flow), see notes/A2.md. Addresses verified against BOOT.BIN (gp = 0x262868).
+GAMEA2_save            0x0036e880   # LSW2 SAVE block (0x408)
+GAMEA2_save_pct        0x0036ec50   # SAVE+0x3d0 u16 completion % (also the save-slot header)
+GAMEA2_save_bricks     0x0036ec52   # SAVE+0x3d2 u8 gold bricks
+GAMEA2_sd_param        0x002a2780   # SceUtilitySavedataParam (+0x74 dataBuf*, +0x78 dataBufSize)
+GAMEA2_sd_state        0x0025d350   # gp-0x5518 savedata state, 0xf = idle (0x4dde0/0x4de2c accept a request only then)
+GAMEA2_cur_area_id     0x0025c41c   # gp-0x644c current area index
+GAMEA2_cur_level       0x0025c444   # gp-0x6424 current level index
+GAMEA2_hub_pick        0x0025e0d4   # gp-0x4794 area picked by the hub door menu (0x126044)
+GAMEA2_hub_f1          0x0025e0d8   # gp-0x4790 f32 cleared by the hub door (0x126048)
+GAMEA2_hub_f2          0x0025e0dc   # gp-0x478c f32 (0x12604c)
+GAMEA2_hub_f3          0x0025deac   # gp-0x49bc f32 (0x126054)
+GAMEA2_hub_menu_flag   0x0025cfac   # gp-0x58bc = 1 before the door menu push (0x126070)
+GAMEA2_hub_cam_reset   0x001e7390   # void(void) called by the hub door (0x126050)
+GAMEA2_obstacle_find   0x00187a1c   # u8*(area struct, name) obstacle by name (+0x1cc count, +0x250 list)
+# E2 (notes/E2.md)
+GAMEE2_save_shadow     0x00383e48   # SAVE copy taken at shop open (0x156d84 / D1 shop_open), compared at 0x10d57c
+GAMEE2_memcmp          0x0020d218   # int(a, b, n) game memcmp (shop close compare)
+GAMEE2_net_bulk        0x00209144   # u32(buf, size, flag) -> 0x208264(session 0x3acdf8, ...): barrier-synced bulk transfer, flag 0 = host sends

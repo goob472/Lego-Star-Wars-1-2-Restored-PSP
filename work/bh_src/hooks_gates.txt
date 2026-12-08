@@ -1,0 +1,7 @@
+hook 0x000f991c bh_g02_spawn_gate    # G02 (chars' address; spec had 000f9960), displaced sw s1,0x24(sp) ; sw s2,0x28(sp); a0=0 -> beq a0,zero exit at 000f993c in BH
+hook 0x000fab10 bh_g03_slots_gate    # G03 (chars' address; spec had 000fab08), displaced sw s0,0x28(sp) ; sw s1,0x2c(sp); a0=0 -> s5=0 -> exit at 000fab3c in BH
+wrap  0x00127cbc bh_g06_list_wrap_pre,bh_g06_list_wrap_post      # G06a, was jal 0x00127a84 (delay slot move a0,s3); lists := D in BH (D built here, absorbs G17)
+wrap  0x00127ce8 bh_g06_list_wrap_pre,bh_g06_list_wrap_post      # G06a, second call site, same
+hook 0x00127d68 bh_g06b_reload_list  # G06b (integrator: moved from 00127c94, whose addiu carries a LO16 reloc), displaced lw a0,0x24(sp) ; sw a0,-0x63ec(gp); handler stores *(sp+0x24)=*(sp+0x20) so list2 := list1 before the displaced lw reads it
+hook 0x00159048 bh_g15a_title        # G15a, displaced add.s f12,f12,f20 ; c.lt.s f12,f24; BH title: name/description text regs
+hook 0x0015942c bh_g15b_lines        # G15b, displaced li s0,0 ; mtc1 zero,f20; description lines = 3 (s5)

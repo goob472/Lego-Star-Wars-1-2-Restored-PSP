@@ -1,0 +1,4 @@
+# name address(hex)   - game functions/data usable as labels in blob.asm (addresses are module-relative, as in Ghidra)
+game_func_3628 0x3628
+game_bh_flag 0x25c324          # u32 BH/minikit-mode flag (spec_coexist)  -> seg1 (addr >= 0x25a878)
+game_restart_110730 0x110730   # FUN_00110730, called by the jal at 0x147364 (spec_winlose H6)

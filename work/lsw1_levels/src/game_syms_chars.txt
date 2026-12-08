@@ -1,0 +1,15 @@
+GAMEC_save            0x0036e880   # C: LSW2 save block (0x408): +0x1a0 level recs (12 B), +0x380/+0x3a0 char bits A/B, +0x3cc studs
+GAMEC_unlock_list     0x0024a37c   # C: s16[128] list of unlocked/bought character ids, -1 terminated (0xff964 appends)
+GAMEC_unlock_count    0x0025df18   # C: gp-0x4950 int, entries in GAMEC_unlock_list (0x80 = full)
+GAMEC_grid_ptr        0x0024a480   # C: grid struct: +0 record ptr (word, repointed to lsw1_grid), +6 count, +8 non-type-4 count, +0xa first shop index
+GAMEC_bonus_state     0x00381f60   # C: u8 flag at +0 (0xff7a0: bonus/demo -> 0), +0x113 + 8*i, +0x1d8 bits
+GAMEC_extra_chars     0x0024a4b8   # C: u8[133] character ids unlocked by bits GAMEC_bonus_state+0x1d8 (0xff7a0 result 4)
+GAMEC_minikit_level   0x00126c88   # C: int(int char) level whose all-minikits flag (rec +4) unlocks this vehicle, or -1
+GAMEC_bonus_index     0x00126cc0   # C: int(int char) index into GAMEC_bonus_state+0x113 records, or -1
+GAMEC_episode_done    0x001270f4   # C: int(int episode, int) episode complete (grid type 3)
+GAMEC_type5_check     0x001de6cc   # C: int(void) grid type 5 (slave1) condition
+GAMEC_shop_buy_ret    0x001dfa54   # C: return address of the shop's `jal 0xff964` (purchase -> lsw1_char_set_bought)
+GAMEC_shop_items      0x00382180   # C: shop page items, stride 0x5c: +0x48 s16 char, +0x4a type, +0x4b bought, +0x4c price
+GAMEC_code_none       0x00228c10   # C: "------" grid code string
+GAMEC_shop_item_count 0x0025e28c   # C: gp-0x45dc int, shop page item count (0x1e2794 caps it at 64)
+GAMEC_text_ptrs       0x0036ef68   # C: u32[] text id -> loaded string (shop builder 0x1e26bc)

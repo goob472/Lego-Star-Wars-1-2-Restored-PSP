@@ -1,0 +1,15 @@
+{
+ "game": "C:\\Users\\User\\Documents\\Mod Projects\\Lego Star Wars II\\work\\testgame_rel\\LSW2_BH_release",
+ "players": [
+  {
+   "n": 1,
+   "pid": 11380,
+   "port": 45001
+  },
+  {
+   "n": 2,
+   "pid": 11636,
+   "port": 45002
+  }
+ ]
+}

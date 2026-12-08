@@ -1,0 +1,1 @@
+hook 0x0019d378 bh_chars_loader_hook  # spec_chars #1; displaced `move a0,s1; move a1,s5`; loader 0019d1f8 before level .txt parse: build+shuffle hunter pool, prefill list A (branch target is ADDR itself via b at 0019d320, ADDR+4 not targeted)

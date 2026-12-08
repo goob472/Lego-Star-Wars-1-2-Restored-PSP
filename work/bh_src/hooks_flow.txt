@@ -1,0 +1,13 @@
+word 0x00255ac4 flow_get_MissionMode  # G1 script var table slot (was 0x001b83c0 stub mtc1 zero,f0); 1.0 while bh_on()
+word 0x00255ad0 flow_get_MissionWon   # G2 script var table slot (was 0x001b83c8 stub); 1.0 when bh_flag_state()==2
+wrap  0x00147364 flow_restart_pre,-          # R1 in 00147288 (was jal 0x00110730; delay slot lb a0,0xf4(s1) kept): restart same mission via bh_start, else stock start
+hook 0x00147720 flow_results_copy     # R2 in 001475cc, displaced `sb a0,0xa7(s4); sb zero,0xa2(s4)`: DAT_00253b38 = BH flag state (PS2 003f2940)
+hook 0x0010acec flow_hub_select       # H1 in 0010ac90, displaced `lw s0,0(sp); lw s1,4(sp)` (0x10acec is a branch target, 0x10acf0 is not): set hub-return marker
+wrap  0x0012dd84 flow_start_spline_apply_pre,- # H2 in 0012d9c0 (was jal 0x00125a44, no args): copy "mission_door" into start spline name before it is used
+hook 0x0012de8c flow_hub_clear        # H3 in 0012d9c0, displaced `lw s0,0x6c(sp); lw s1,0x70(sp)`; regs[4]=a0=area type: clear marker + bh_clear() on hub
+wrap  0x0012f420 flow_start_splines_pre,flow_start_splines_post    # P1 in 0012edf8 (was jal 0x001109f0(area)): bounty_start spline override (EndorBattle_A)
+hook 0x00128d80 flow_music_gate       # M1 in 00128d14, displaced `lw a0,0x130(a0); lbu a0,0x2e(a0)`: fake area so existing `bne` exits (no music change in BH)
+wrap  0x0012f360 flow_cutscene_gate_pre,-    # C1 in 0012edf8 (was jal 0x001a0e98): no level cutscenes in BH
+hook 0x0012dfec flow_seg_hook         # B1 in 0012debc, displaced `lbu a1,0x83(s1); andi a1,a1,4` (loop head; 0x12dff0 not a target): asm shim forwards $s1; mark foreign-level segments skipped
+wrap  0x00114d5c flow_player_ai_init_pre,flow_player_ai_init_post   # A1 in 001149cc (was jal 0x000f8cd0): force freeplay=1 for the two freeplay reads (party AI script)
+wrap  0x000f632c -,flow_party_ai_init_post    # A2 in 000f58e0 (was jal 0x001149cc): restores freeplay after the AI init

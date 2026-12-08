@@ -1,0 +1,3 @@
+# Workstream D1 (Dexter's counter shop trigger): see notes/C.md "Shop trigger (D1)" and src/lsw1_shop2.c.
+hook 0x0012fd74 lsw1_shop_area_init      # area start 0x12f958 before the area-init callback: `lw a0,0x12c(s2) ; lw a0,0x14(a0)`; Diner -> area 59 record+0x1c = lsw1_diner_tick
+hook 0x0010d478 lsw1_shop_exit_hook      # shop exit routine entry (mode 0xe): `addiu sp,sp,-0x20 ; ori a0,zero,1`; -> lsw1_shop_leave()

@@ -1,0 +1,4 @@
+# Workstream F1 (notes/F1.md). Addresses verified against BOOT.BIN (gp = 0x262868).
+GAMEF1_pct_total       0x0025c2e0   # gp-0x6588 s32 % maximum (points), summed once at boot in 0x113ef4; every % reader divides by it
+GAMEF1_pct_recompute   0x00110338   # void(void) rebuild SAVE+0x3d0 points / +0x3d2 gold bricks from the save (callers 0x10d4e0, 0x1466ec)
+GAMEF1_results         0x00253a90   # results struct (0x1475cc s4): +0x94 free play, +0x95 True Jedi reached this run, +0xf4 level

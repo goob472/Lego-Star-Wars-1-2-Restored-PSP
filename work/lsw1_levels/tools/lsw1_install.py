@@ -1,0 +1,458 @@
+r"""LSW1 levels, ADDITIVELY (workstream B of work/lsw1_levels; SPEC.md).
+
+Converts every LSW1 level listed in build/manifest.json into NEW files under the manifest's files_dir (levels\lsw1\...),
+for new level/area ids that sit after LSW2's. Nothing of LSW2 is replaced, deleted or re-slotted; no title/legal/hub
+screens, no LSW2 text ids, no character slots.
+
+Run from the LSW1-PSP folder on the PC, after LSW1-PSP's extract steps (work\lsw1, work\lsw2psp, build\musicaudio,
+build\lsw2_disc_audio.json) and AFTER work\diner's steps (see notes\B.md for the exact order):
+
+  cd LSW1-PSP
+  python -I ..\work\lsw1_levels\tools\lsw1_install.py --diner ..\work\diner\build\diner [options]
+
+Options (all paths relative to the cwd = LSW1-PSP, or absolute):
+  --manifest F     default ..\work\lsw1_levels\build\manifest.json (else build\sample_manifest.json, with a warning)
+  --build D        where pairs_lsw1.txt / area_caps.json go, default ..\work\lsw1_levels\build
+  --out D          converted files + scratch, default <build>\lsw1  (files\ = the new archive files)
+  --elf F          LSW1 PS2 ELF, default work\lsw1_SLUS_210.83.elf (anchors are SEARCHED, see l1elf.py)
+  --diner D        the Diner's output dir (diner_install.py's <out>): its files are scanned for sound samples and its
+                   map_e door targets are retargeted to the manifest area names (see diner_retarget.py)
+  --chars-fpk F..  extra charstxt.fpk files (workstream C, Diner's is found through --diner) to merge into ONE registry
+  --text-add F..   JSON {"<new text id>": "string" | {"english": "..", ..}} additions from other workstreams (merged
+                   into stuff\text\<lang>.txt in the same pass)
+  --boot F         LSW2 BOOT.BIN (area names collision check), default ..\work\inject\in\BOOT.BIN if it exists
+  --only e1_01,..  only these level codes (testing)      --jobs N     gen_disp worker processes
+  --no-psc         skip the (slow) .gsc -> .psc conversion (testing only)
+  --template F     PSP scene template for gen_disp, default work\lsw2psp\levels\episode_iv\blockaderunner\...
+  --no-hint-remap  keep SetHint ids as LSW1 wrote them (they would show LSW2 hint texts)
+  --cutaudio       convert the cutscene audio tracks that are missing (needs ffmpeg + patched atracdenc)
+
+Outputs:  <out>\files\...   <build>\pairs_lsw1.txt (add_files.py list)   <build>\area_caps.json   <out>\audio_files.txt
+          <out>\report.json  <out>\text_add.json
+
+Reused from LSW1-PSP/tools/install_lsw1_levels.py by import (already parameterised): gen_psc, ptl_add_shared, anm_filter,
+install_globals, install_sfx (scan dir swapped), install_music, level MUSIC table, CUTS / CUT_AUDIO (searched anchors),
+plus forcefile.convert/blowups, terfix.door_unlink/terlist_needed/platform_count, gen_disp.obstacle_fix.
+Copied + modified (they hard-code LSW2 slots / LSW2 files): main() (area-record assignment, `dels`, ldir = LSW2 slot
+path, level_txt, level_text). Every one of those differences is listed in notes\B.md.
+"""
+import os, sys, re, json, glob, shutil, struct, warnings
+sys.dont_write_bytecode = True
+warnings.filterwarnings('ignore', category=SyntaxWarning)
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.getcwd(), 'tools'))
+BS = chr(92)
+CR, LF = chr(13), chr(10)
+CHAR_ALIAS = {'anakin_vader': 'darthvader'}      # as install_lsw1_levels.CHAR_ALIAS
+P2_SHARE = {'e1_04'}                             # Podrace: player 2 shares player 1's pod; total flagged chars <= 7
+LEVEL_TEMPLATE = 'work/lsw2psp/levels/episode_iv/blockaderunner/blockaderunner.txt'   # any ONE LSW2 story level txt
+LANGS = ['english', 'french', 'german', 'italian', 'spanish', 'danish', 'dutch', 'japanese', 'polish', 'russian']
+# archive files this tool may write although LSW2 has them (shared, merged supersets of LSW2's file)
+SHARED = {'audio/audio.cfg', 'audio/music.txt', 'scripts/script.txt', 'chars/charstxt.fpk'} | \
+         {'stuff/text/%s.txt' % l for l in LANGS}
+
+
+def arg(argv, name, default=None, multi=False):
+    if name not in argv: return [] if multi else default
+    i = argv.index(name); out = []
+    j = i + 1
+    while j < len(argv) and not argv[j].startswith('--'):
+        out.append(argv[j]); j += 1
+        if not multi: break
+    return out if multi else (out[0] if out else default)
+
+
+def kind_of(a):
+    if a.get('kind') in ('play', 'cut', 'status'): return a['kind']      # manifest says so (A1)
+    f = a.get('flags', 0xe); n = a['name'].lower()
+    if f & 0x40 or n.endswith('_status'): return 'status'
+    if f == 0x2e or (f & 0x20): return 'cut'
+    return 'play'
+
+
+def lsw1_src(rel):
+    return 'work/lsw1/' + rel
+
+
+def main():
+    argv = sys.argv[1:]
+    if not argv and False: raise SystemExit(__doc__)
+    if '-h' in argv or '--help' in argv: raise SystemExit(__doc__)
+    build = os.path.abspath(arg(argv, '--build', os.path.join(HERE, '..', 'build')))
+    out = os.path.abspath(arg(argv, '--out', os.path.join(build, 'lsw1')))
+    mf = arg(argv, '--manifest', os.path.join(build, 'manifest.json'))
+    if not os.path.exists(mf):
+        mf = os.path.join(build, 'sample_manifest.json')
+        print('WARNING: manifest.json missing, using the hand-written sample', mf)
+    man = json.load(open(mf))
+    elf = arg(argv, '--elf', 'work/lsw1_SLUS_210.83.elf')
+    only = set(arg(argv, '--only', '').split(',')) - {''}
+    jobs = int(arg(argv, '--jobs', os.cpu_count() or 1))
+    no_psc = '--no-psc' in argv; hint_remap = '--no-hint-remap' not in argv
+    diner = arg(argv, '--diner'); chars_fpk = arg(argv, '--chars-fpk', multi=True); text_add = arg(argv, '--text-add', multi=True)
+    boot = arg(argv, '--boot', os.path.join('..', 'work', 'inject', 'in', 'BOOT.BIN'))
+
+    import l1elf
+    AT, CT, ST, CH = l1elf.install(elf)               # BEFORE importing install_lsw1_levels (patches its anchors)
+    import install_lsw1_levels as I
+    import forcefile, terfix, gen_disp
+    if arg(argv, '--template'): I.TEMPLATE = arg(argv, '--template')
+    ELV = l1elf.levels()
+    elv = {l['path'].lower(): l for l in ELV}
+    elf_area = {a['name'].lower(): a for a in AT}
+
+    files = os.path.join(out, 'files')
+    if os.path.isdir(files): shutil.rmtree(files)
+    os.makedirs(files); pairs = {}; report = {'warnings': [], 'levels': []}
+
+    def warn(m): print('  WARNING:', m); report['warnings'].append(m)
+
+    def put(rel, data):
+        rel = rel.lower().replace(BS, '/')
+        p = os.path.join(files, rel); os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, 'wb').write(data); pairs[rel] = os.path.abspath(p)
+
+    def put_file(rel, srcf):
+        put(rel, open(srcf, 'rb').read())             # copied (not referenced): the scan dir and Windows paths stay simple
+
+    # ---- manifest checks -------------------------------------------------------------------------------------------
+    areas = {a['id']: a for a in man['areas']}
+    levels = [l for l in man['levels'] if not l.get('native') and (not only or l['code'] in only)]
+    if len({a['name'].lower() for a in man['areas']}) != len(man['areas']): raise SystemExit('manifest: duplicate area names')
+    if os.path.exists(boot):
+        import lsw2_levels as L2
+        lsw2names = {(a['name'] or '').lower() for a in L2.areas(L2.load(boot))}
+        bad = [a['name'] for a in man['areas'] if a['name'].lower() in lsw2names]
+        if bad: raise SystemExit('manifest area names collide with LSW2 area names (need the L1 prefix): %s' % bad)
+        print('manifest names: no collision with %d LSW2 area names' % len(lsw2names))
+    else: warn('no BOOT.BIN (%s): LSW2 area-name collision check skipped' % boot)
+    ren = {a['lsw1_name'].lower(): a['name'].lower() for a in man['areas'] if a['lsw1_name'].lower() != a['name'].lower()}
+    rx = re.compile(r'(?<![A-Za-z0-9_])(' + '|'.join(re.escape(n) for n in sorted(ren, key=len, reverse=True)) + r')(?![A-Za-z0-9_])', re.I) if ren else None
+
+    def fix(data):
+        return data if rx is None else rx.sub(lambda m: ren[m.group(1).lower()], data.decode('latin-1')).encode('latin-1')
+
+    # ---- source locations (ELF area record -> LSW1 dir) ------------------------------------------------------------
+    plan = []
+    for l in levels:
+        e = elv.get((l.get('lsw1_path') or (l['dir'].split(BS, 1)[1] if l['dir'].lower().startswith('lsw1' + BS) else l['dir'])).lower())
+        if e is None: raise SystemExit('level %s: no LSW1 level record for dir %s' % (l['code'], l['dir']))
+        alist = []
+        for aid in l['areas']:
+            a = areas[aid]; ea = elf_area.get(a['lsw1_name'].lower())
+            if ea is None: raise SystemExit('area %s: not in the LSW1 ELF area table' % a['lsw1_name'])
+            sd = ('work/lsw1/' + a['src_dir'].lower().replace(BS, '/')) if a.get('src_dir') else 'work/lsw1/levels/' + ea['path'].lower().replace(BS, '/')
+            alist.append(dict(a=a, ea=ea, sd=sd, an=a['lsw1_name'].lower(), rn=a['name'].lower(), kind=kind_of(a),
+                              rdir=a['files_dir'].lower().replace(BS, '/')))
+            if alist[-1]['rdir'].rsplit('/', 1)[-1] != alist[-1]['rn']:
+                raise SystemExit('area %s: files_dir must end with the area name' % a['name'])
+            if not alist[-1]['rdir'].startswith('levels/lsw1/'): raise SystemExit('area %s: files_dir outside levels\\lsw1' % a['name'])
+        plan.append(dict(l=l, e=e, areas=alist, chap='work/lsw1/levels/' + e['path'].lower().replace(BS, '/')))
+
+    pl = {p['l']['code']: p for p in plan}
+
+    # ---- psc (gen_disp, parallel) ----------------------------------------------------------------------------------
+    os.makedirs(out + '/psc', exist_ok=True)
+    jl = []
+    for p in plan:
+        for x in p['areas']:
+            if x['kind'] == 'status': continue
+            g = os.path.join(x['sd'], x['an'] + '.gsc')
+            if not os.path.exists(g):
+                if no_psc: warn('no .gsc for %s (%s)' % (x['a']['name'], g)); continue
+                raise SystemExit('no .gsc for %s (%s): LSW1 extract incomplete' % (x['a']['name'], g))
+            jl.append((g, '%s/psc/%s.psc' % (out, x['rn'])))
+    if no_psc: print('psc: skipped (--no-psc)')
+    else:
+        from multiprocessing import Pool
+        bad = 0
+        with Pool(jobs) as pool:
+            for o, s in pool.imap_unordered(I.gen_psc, jl):
+                if s.startswith('error'): print('  psc', o, s); bad += 1
+        print('psc: %d scenes, %d errors' % (len(jl), bad))
+        if bad: raise SystemExit('psc conversion errors')
+
+    # ---- SetHint remap: LSW1 hint ids 600-659 are LSW2 hints' ids; give LSW1's hints NEW text ids ------------------
+    hint_ids = set()
+    hrx = re.compile(rb'SetHint\s+"id=(\d+)"', re.I)
+    for p in plan:
+        for src in [x['sd'] + '/ai' for x in p['areas']] + [p['chap'] + '/ai']:
+            for f in glob.glob(src + '/*.scp'):
+                hint_ids |= {int(v) for v in hrx.findall(open(f, 'rb').read())}
+    # ---- text additions (computed here: needs LSW2 english ids to find free ids) ----------------------------------
+    lsw2_ids = {}
+    for lang in LANGS:
+        pth = 'work/lsw2psp/stuff/text/%s.txt' % lang
+        ids = set()
+        if os.path.exists(pth):
+            for ln in open(pth, 'rb').read().decode('utf-8-sig', 'replace').split(LF):
+                m = re.match(r'\s*(\d+)\b', ln)
+                if m: ids.add(int(m.group(1)))
+        lsw2_ids[lang] = ids
+    used_new = set()
+    for l in levels:
+        if l['name_text'] >= 0: used_new.update([l['name_text']])
+        if l['crawl_text'] >= 0: used_new.update(range(l['crawl_text'], l['crawl_text'] + 5))
+    extra_add = {}
+    for f in text_add:
+        for k, v in json.load(open(f)).items(): extra_add[int(k)] = v
+    used_new |= set(extra_add)
+    hint_map = {}
+    if hint_remap and hint_ids:
+        taken = lsw2_ids['english'] | used_new
+        top = max(taken | {999}) + 1; nxt = iter(i for i in range(600, 700) if i not in taken)
+        for h in sorted(hint_ids):
+            try: hint_map[h] = next(nxt)           # free ids inside LSW2's 600-699 hint block first
+            except StopIteration: hint_map[h] = top; top += 1
+    hint_text = {}
+    text_add_all = {}                              # id -> {lang: str}
+    en1 = I.charnames.lsw1_text('english')
+    for lang in LANGS:
+        l1 = I.charnames.lsw1_text(lang) or {}
+        for l in levels:
+            e = pl[l['code']]['e']
+            o_name = l['lsw1_name_text'] if l.get('lsw1_name_text', -1) >= 0 else e['text']
+            o_crawl = l['lsw1_crawl_text'] if l.get('lsw1_crawl_text', -1) >= 0 else e['crawl']
+            pairs_t = ([(l['name_text'], o_name)] if l['name_text'] >= 0 else []) + \
+                      ([(l['crawl_text'] + k, o_crawl + k) for k in range(5)] if l['crawl_text'] >= 0 else [])
+            for new, old in pairs_t:
+                v = l1.get(old) if old in l1 else en1.get(old)
+                text_add_all.setdefault(new, {})[lang] = v if v is not None else ''
+        for h, n in hint_map.items():
+            v = l1.get(h) if h in l1 else en1.get(h)
+            text_add_all.setdefault(n, {})[lang] = v if v is not None else ''
+    for k, v in extra_add.items():
+        text_add_all[k] = {lang: (v if isinstance(v, str) else v.get(lang, v.get('english', ''))) for lang in LANGS}
+    existing = {i for i in text_add_all if i in lsw2_ids['english']}
+    if existing and lsw2_ids['english']:
+        raise SystemExit('text ids %s already exist in LSW2 stuff/text/english.txt: they would show LSW2 text. Re-run '
+                         'lsw1_manifest.py with --text <LSW2 english.txt> so it allocates ids above LSW2\'s max' % sorted(existing)[:12])
+    json.dump({str(k): v for k, v in sorted(text_add_all.items())}, open(out + '/text_add.json', 'w'), indent=1, ensure_ascii=False)
+    hrepl = (lambda d: re.sub(rb'(SetHint\s+"id=)(\d+)(")', lambda m: m.group(1) + str(hint_map.get(int(m.group(2)), int(m.group(2)))).encode() + m.group(3), d, flags=re.I)) \
+        if hint_map else (lambda d: d)
+
+    # ---- per level / area files -------------------------------------------------------------------------------------
+    cut_used = {}; level_intro = set(); audio = {}; caps = {}
+    cuts_table = I.CUTS
+    for p in plan:
+        l = p['l']; ldir = 'levels/' + l['dir'].lower().replace(BS, '/')
+        rep = dict(code=l['code'], dir=l['dir'], areas=[x['a']['name'] for x in p['areas']])
+        for x in p['areas']:
+            a = x['a']; sd = x['sd']; an = x['an']; rn = x['rn']; rdir = x['rdir']
+            cuts = [cuts_table[i]['name'].split(BS)[-1].lower() for i in l1elf.area_cuts(x['ea']['raw'])] if cuts_table else []
+            if x['kind'] == 'status': continue                        # the global status scene is used; no files
+            for c in cuts: cut_used.setdefault(c, True)
+            if cuts and x['kind'] == 'cut': level_intro.add(cuts[0])  # auto-play on area entry (LSW2 keyword)
+            psc = '%s/psc/%s.psc' % (out, rn)
+            if os.path.exists(psc): pairs['%s/%s.psc' % (rdir, rn)] = os.path.abspath(psc)   # referenced in place (big)
+            rd = lambda e: open(os.path.join(sd, an + '.' + e), 'rb').read() if os.path.exists(os.path.join(sd, an + '.' + e)) else b''
+            ptl_aug, added = I.ptl_add_shared(rd('ptl'), rd('anm'))
+            if added: print('  %s.ptl: +LSW1 shared %s' % (an, b', '.join(added).decode()))
+            gscp = os.path.join(sd, an + '.gsc')
+            gsc = open(gscp, 'rb').read() if os.path.exists(gscp) else b''
+            for ext in ('anm', 'cns', 'for', 'ptl', 'rtl', 'ter', 'txt'):
+                f = os.path.join(sd, an + '.' + ext)
+                d = open(f, 'rb').read() if os.path.exists(f) else (b'' if ext == 'txt' and cuts else None)
+                if d is None: continue
+                if ext == 'ptl': d = ptl_aug
+                if ext == 'for': d, _ = forcefile.convert(d)       # LSW2 rejects .for newer than v6
+                if ext == 'anm':
+                    d = I.anm_filter(d, gsc, an, ptl_aug)
+                    if d is None: continue
+                if ext == 'ter' and gsc: d, _ = terfix.door_unlink(d, gsc)
+                if ext == 'txt':
+                    d = fix(d)
+                    if gsc:
+                        d2 = gen_disp.obstacle_fix(d.decode('latin-1'), gsc).encode('latin-1')
+                        if d2 != d: print('  %s.txt: obstacle obj names repaired' % an); d = d2
+                    ff = os.path.join(sd, an + '.for')
+                    if os.path.exists(ff):
+                        bu = forcefile.blowups(open(ff, 'rb').read(), an, d.decode('latin-1'))
+                        if bu:
+                            print('  %s.txt: +blowup %s' % (an, re.findall(r'force_name="([^"]+)"', bu)))
+                            d = d.rstrip() + b'\r\n\r\n' + bu.encode('latin-1')
+                    if cuts:      # LSW2 declares an area's cutscenes in its .txt (LSW1 kept them in the ELF)
+                        d = ('cutscenes_start' + CR + LF + ''.join(chr(9) + 'cutscene="lsw1' + BS + c + '"' + CR + LF for c in cuts) +
+                             'cutscenes_end' + CR + LF + CR + LF).encode('latin-1') + d
+                put('%s/%s.%s' % (rdir, rn, ext), d)
+            # terrain capacities for the area record (A1 reads area_caps.json)
+            tf = os.path.join(sd, an + '.ter')
+            if os.path.exists(tf):
+                tb = open(tf, 'rb').read()
+                caps[a['name']] = dict(terlist=terfix.terlist_needed(tb),
+                                       platforms=max(128, (terfix.platform_count(tb, gsc) + 15) // 16 * 16) if gsc else 128)
+            aid = os.path.join(sd, 'ai')
+            if os.path.isdir(aid):
+                have = set()
+                for f in sorted(glob.glob(aid + '/*')):
+                    b = os.path.basename(f).lower()
+                    if b == an + '.ai2': b = rn + '.ai2'
+                    d = open(f, 'rb').read()
+                    if b.endswith(('.scp', '.txt')): d = hrepl(fix(d))
+                    put('%s/ai/%s' % (rdir, b), d); have.add(b)
+                for f in sorted(glob.glob(p['chap'] + '/ai/*')):      # chapter-level scripts as fallback
+                    b = os.path.basename(f).lower()
+                    if b.endswith('.ai2'):
+                        if b != an + '.ai2' or rn + '.ai2' in have: continue
+                        b = rn + '.ai2'
+                    if b in have: continue
+                    d = open(f, 'rb').read()
+                    if b.endswith(('.scp', '.txt')): d = hrepl(fix(d))
+                    put('%s/ai/%s' % (rdir, b), d)
+            cai = os.path.join(p['chap'], 'ai', an + '.ai2')
+            if os.path.exists(cai): put('%s/ai/%s.ai2' % (ldir, rn), open(cai, 'rb').read())
+        # level root: chapter scripts, then the generated level txt (ONE LSW2 story level txt is the template)
+        for f in sorted(glob.glob(p['chap'] + '/*.scp') + glob.glob(p['chap'] + '/script.txt')):
+            put('%s/%s' % (ldir, os.path.basename(f).lower()), hrepl(fix(open(f, 'rb').read())))
+        for f in sorted(glob.glob(p['chap'] + '/ai/*.scp') + glob.glob(p['chap'] + '/ai/script.txt')):
+            put('%s/ai/%s' % (ldir, os.path.basename(f).lower()), hrepl(fix(open(f, 'rb').read())))
+        lt = arg(argv, '--level-template', LEVEL_TEMPLATE)
+        lt = open(lt, 'rb').read().decode('latin-1') if os.path.exists(lt) else None
+        if lt is None: warn('level template missing: level txt built without LSW2 base keys (PC has it)'); lt = 'characters_start\r\ncharacters_end\r\n'
+        put('%s/%s.txt' % (ldir, l['file'].lower()), level_txt(lt, l, p['areas'], I).encode('latin-1'))
+        report['levels'].append(rep)
+
+    # ---- cutscenes (.cut identical format; txt filtered; audio converted by tools/cutaudio.py on the PC) ------------
+    cut_tracks = set()
+    need_audio = {}
+    for c in sorted(cut_used):
+        src = lsw1_src('cut/' + c)
+        if not os.path.exists(src + '.cut'): print('  missing cut', c); continue
+        put_file('cut/lsw1/%s.cut' % c, src + '.cut')
+        t = open(src + '.txt', 'rb').read().decode('latin-1') if os.path.exists(src + '.txt') else ''
+        lines = [ln for ln in t.replace(CR, '').split(LF) if not re.match(r'\s*(actor=|fpsec=|draw_world)', ln, re.I)]
+        if c in level_intro: lines.insert(0, 'level_intro')
+        track, hold = I.CUT_AUDIO.get(c, (None, False))
+        if hold: lines.append('holdaudio')               # the next chained cut keeps this cut's audio playing
+        if track: need_audio[track] = True
+        t = (CR + LF).join(lines)
+        t = fix(t.encode('latin-1')).decode('latin-1')
+        put('cut/lsw1/%s.txt' % c, t.encode('latin-1')); report.setdefault('cut_tracks', {})[c] = track
+    if '--cutaudio' in argv:
+        missing = [tr for tr in need_audio if not os.path.exists('build/cutaudio/%s.at3' % tr.lower())]
+        try:
+            import cutaudio                                # LSW1-PSP: ffmpeg + patched atracdenc (ATRACDENC / FFMPEG env)
+            os.makedirs(cutaudio.OUT, exist_ok=True)
+            for tr in missing: print('  cutaudio', cutaudio.convert(tr.lower()))
+        except Exception as ex: warn('cutscene audio conversion skipped: %r' % ex)
+    for c in sorted(cut_used):
+        track, _ = I.CUT_AUDIO.get(c, (None, False))
+        if not os.path.exists(lsw1_src('cut/' + c) + '.cut'): continue
+        if track and os.path.exists('build/cutaudio/%s.at3' % track.lower()):
+            ct = open(os.path.join(files, 'cut/lsw1/%s.txt' % c), 'rb').read().decode('latin-1')
+            if 'sfx=' not in ct: ct = ct.rstrip() + CR + LF + 'sfx="%s"' % track + CR + LF; put('cut/lsw1/%s.txt' % c, ct.encode('latin-1'))
+            cut_tracks.add(track)
+            if track.lower() not in I.lsw2_disc_audio()['_cutscenes']:   # keep LSW2's own streams
+                audio['audio/_cutscenes/%s.at3' % track] = os.path.abspath('build/cutaudio/%s.at3' % track.lower())
+        elif track: warn('no cutscene audio for %s (%s): cut plays silent (run cutaudio.py)' % (c, track))
+
+    # ---- shared files, ONE pass: music.txt, audio.cfg (+ .vag), script.txt (+ global scp/ats) ----------------------
+    scan = out + '/_scan'
+    if os.path.isdir(scan): shutil.rmtree(scan)
+    for root in [files] + ([os.path.join(diner, 'files')] if diner and os.path.isdir(os.path.join(diner, 'files')) else []):
+        for f in glob.glob(root + '/**/*', recursive=True):
+            if os.path.isfile(f) and f.lower().endswith(('.txt', '.scp', '.ai2', '.sfx', '.pad', '.par')):
+                q = os.path.join(scan, os.path.relpath(f, root)); os.makedirs(os.path.dirname(q), exist_ok=True); shutil.copyfile(f, q)
+    I.FILES = scan                                           # install_sfx scans this dir for the sample names used
+    if os.path.exists('work/lsw2psp/audio/audio.cfg') and os.path.isdir('work/lsw1/audio'):
+        I.install_sfx(put, put_file)
+        I.install_music(put, audio, cut_tracks)
+        I.install_globals(put, put_file)
+    else: warn('work/lsw2psp or work/lsw1/audio missing: audio.cfg / music.txt / script.txt NOT merged (test tree)')
+    with open(out + '/audio_files.txt', 'w') as f:
+        for k in sorted(audio): f.write('%s=%s\n' % (k, audio[k]))
+
+    # ---- charstxt.fpk (one registry) and stuff/text (one set of language files) -----------------------------------
+    import merge_shared
+    fpks = list(chars_fpk)
+    if diner and os.path.exists(os.path.join(diner, 'pairs_chars.txt')):
+        for ln in open(os.path.join(diner, 'pairs_chars.txt')):
+            k, _, v = ln.strip().partition('=')
+            if k.lower().replace('/', BS) == 'chars' + BS + 'charstxt.fpk' and os.path.exists(v): fpks.append(v)
+    if fpks:
+        base = 'work/lsw2psp/chars/charstxt.fpk'
+        if os.path.exists(base):
+            data, rp = merge_shared.merge_fpk(base, fpks); put('chars/charstxt.fpk', data)
+            report['charstxt'] = rp; print('charstxt.fpk: %s' % rp)
+        else: warn('work/lsw2psp/chars/charstxt.fpk missing: registry not merged')
+    if text_add_all:
+        n = merge_shared.write_text(text_add_all, 'work/lsw2psp/stuff/text', LANGS, put)
+        print('text: %d ids appended to %d language files' % (len(text_add_all), n))
+
+    # ---- the Diner's doors -> manifest area names ------------------------------------------------------------------
+    if diner:
+        import diner_retarget
+        for rel, data, rp in diner_retarget.retarget_dir(diner, man, ren):
+            put(rel, data); report.setdefault('diner_retarget', []).append(rp); print('diner:', rp)
+        # The Diner scene again, with this run's gen_disp (2026-12-07 decal fix: decals kept in place by draw order
+        # instead of lifted 3 cm, e.g. the floating table-top squares). Same steps as work\diner\tools\diner_install.py;
+        # pairs_lsw1.txt is added last, so this replaces the copy in the Diner archive / Diner pair list.
+        if not no_psc:
+            dpsc, st = I.gen_psc((I.HUB_SRC + '/map_e.gsc', out + '/psc/diner_episode4ending_a.psc'))
+            if st.startswith('error'): raise SystemExit('Diner psc: ' + st)
+            dtmp = out + '/psc/diner_episode4ending_a.named.psc'
+            shutil.copyfile(dpsc, dtmp); I.hub_special_names(dtmp)
+            put('levels/episode_iv/ending/episode4ending_a/episode4ending_a.psc', open(dtmp, 'rb').read())
+            print('diner: scene regenerated (%s)' % st)
+
+    # ---- checks + outputs -------------------------------------------------------------------------------------------
+    lsw2_files = set()
+    if os.path.exists('work/lsw2psp_files.txt'):
+        lsw2_files = {ln.split()[0].lower() for ln in open('work/lsw2psp_files.txt', encoding='latin-1') if ln.strip()}
+    diner_pairs = set()
+    if diner and os.path.exists(os.path.join(diner, 'pairs_diner.txt')):
+        diner_pairs = {ln.split('=')[0].lower().replace(BS, '/') for ln in open(os.path.join(diner, 'pairs_diner.txt')) if '=' in ln}
+    keep_lsw2 = sorted(k for k in pairs if k in lsw2_files and k.startswith('audio/_soundfx/') and k not in SHARED and k not in diner_pairs)
+    for k in keep_lsw2: del pairs[k]
+    if keep_lsw2:
+        report['sfx_kept_lsw2'] = keep_lsw2
+        print('sfx: %d LSW1 samples share a path with LSW2 samples: LSW2 kept' % len(keep_lsw2))
+    clash = sorted(k for k in pairs if k in lsw2_files and k not in SHARED and k not in diner_pairs)
+    if clash: raise SystemExit('REFUSING: would overwrite LSW2 files: %s' % clash[:10])
+    os.makedirs(build, exist_ok=True)
+    with open(os.path.join(build, 'pairs_lsw1.txt'), 'w') as f:
+        for k in sorted(pairs): f.write('%s=%s\n' % (k.replace('/', BS), pairs[k]))
+    json.dump(caps, open(os.path.join(build, 'area_caps.json'), 'w'), indent=1)
+    json.dump(report, open(out + '/report.json', 'w'), indent=1)
+    print('LSW1 levels: %d levels, %d areas, %d files -> %s (no deletes, %d shared files merged)'
+          % (len(plan), sum(len(p['areas']) for p in plan), len(pairs), os.path.join(build, 'pairs_lsw1.txt'),
+             len([k for k in pairs if k in SHARED])))
+
+
+def level_txt(lt, l, alist, I):
+    """Level .txt: ONE LSW2 story-level txt as template; characters_start/streaming_start blocks regenerated from the
+    manifest (names, not LSW1 table indices); music= LSW1's track when its .at3 exists. Copied from
+    install_lsw1_levels.level_txt, which resolves LSW1 char indices and LSW2 slot area names."""
+    nm = lambda n: CHAR_ALIAS.get(n.lower(), n)
+    party = list(l.get('party', [])); res = list(l.get('residents', [])); cut = list(l.get('cutscene', []))
+    if l['code'] in P2_SHARE and len(party) > 1:
+        print('  %s: player 2 %s -> %s (shared model)' % (l['code'], party[1], party[0])); party[1] = party[0]
+    over = (len(party) + len(res)) - 7
+    if l['code'] in P2_SHARE and over > 0:
+        print('  %s: dropping residents %s (7-character limit)' % (l['code'], res[-over:])); res = res[:-over]
+    lines = ['characters_start']
+    lines += ['\tcharacter="%s",player' % nm(c) for c in party] + ['']
+    lines += ['\tcharacter="%s",resident' % nm(c) for c in res] + ['']
+    lines += ['\tcharacter="%s",cutscene' % nm(c) for c in cut]
+    lines.append('characters_end')
+    seq = [x['rn'] for x in alist]
+    st = ['streaming_start']
+    for i, n in enumerate(seq[:-1]):
+        nxt = [seq[i + 1]]
+        prev = [seq[i - 1]] if i > 0 and alist[i]['kind'] == 'play' and alist[i - 1]['kind'] == 'play' else []
+        st.append('\tstreaming=' + ','.join('"%s"' % x for x in [n] + prev + nxt))
+    st.append('streaming_end')
+    lt = re.sub(r'characters_start.*?characters_end', lambda m: (CR + LF).join(lines), lt, flags=re.S)
+    lt = re.sub(r'streaming_start.*?streaming_end', lambda m: (CR + LF).join(st), lt, flags=re.S)
+    if 'streaming_start' not in lt: lt += CR + LF + (CR + LF).join(st) + CR + LF
+    if 'characters_start' not in lt: lt += CR + LF + (CR + LF).join(lines) + CR + LF
+    code = l['code']
+    if code in I.MUSIC and os.path.exists('%s/%s.at3' % (I.MUSIC_DIR, I.MUSIC[code].lower())):
+        m = 'music="%s"' % I.MUSIC[code]
+        lt = re.sub(r'(?m)^music=.*$', m, lt) if re.search(r'(?m)^music=', lt) else m + CR + LF + lt
+    return lt
+
+
+if __name__ == '__main__':
+    main()

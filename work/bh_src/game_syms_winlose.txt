@@ -1,0 +1,12 @@
+GAME_bh_timer        0x00384668   # float[4] mission timer, ticked by 001d8c90 (PS2 DAT_005f5530) (spec_winlose)
+GAME_players         0x002498dc   # u32[8] player slot pointers (PS2 DAT_003e9278)
+GAME_cur_screen      0x0010ac38   # int(void) id of top screen, -1 none (PS2 FUN_002629e8)
+GAME_queue_screen    0x00146700   # void(u32 res,int id,int a2) queue results screen id
+GAME_preload_sound   0x0015a3cc   # void(const char*,list,count) add sound by name to preload list
+GAME_award           0x00008ea0   # void(int id) unlock award (PS2 FUN_0010b7b0)
+GAME_results         0x00253a90   # results struct base (+0x54 timer, +0x64 score, +0xf8 popup)
+GAME_score_cap_lo    0x00253a88   # u32 score saturation low (0013dc30)
+GAME_score_cap_hi    0x00253a8c   # u32 score saturation high
+GAME_save_count16    0x0036ec50   # u16 save block +0x3d0 progress counter
+GAME_save_count8     0x0036ec52   # u8 save block +0x3d2 bricks counter
+GAME_bh_award_id     0x00253bbc   # int, value 7 = award "all BH done"

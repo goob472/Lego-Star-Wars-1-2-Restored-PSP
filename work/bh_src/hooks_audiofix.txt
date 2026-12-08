@@ -1,0 +1,2 @@
+wrap 0x00050aac -,bh_audiofix_created  # [audiofix] in __CreateStream FUN_00050a90: was `jal 0x00218570` (sceAtracGetAtracID(0x1000), delay slot li a0,0x1000 kept); POST records codec 0x1000 in stream+0x28148
+wrap 0x00050e44 bh_audiofix_setdata,-  # [audiofix] in __WaitResetStream FUN_00050d8c: was `jal 0x00218550` (sceAtracSetData(id,buf,size), delay slot lw a2 kept); PRE reads RIFF fmt codec of buf, swaps atracID to ATRAC3 (0x1001) if needed

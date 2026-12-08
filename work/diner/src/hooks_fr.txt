@@ -1,0 +1,7 @@
+hook 0x00125d40 fr_door_hook    # FR1 door handler 00125d3c entry, displaced `sw s3,0x1c(sp) ; move s3,a0`; a0 = door record
+hook 0x0012d9c4 fr_area_hook    # FR2 area start 0012d9c0 entry, displaced `sw s6,0x84(sp) ; move s6,a0`; a0 = area struct
+hook 0x001b4620 fr_spawn_gate   # FR3 creature ctor 001b45e8, displaced `or v0,a1,t3 ; move s1,a0`; a3 = AI script name
+wrap 0x001d1524 fr_minikits_pre,-   # FR5 in 001d12c8 (area pickup reset), was jal 0x001d0e9c(area,0): clear minikit active bytes while FR is on
+hook 0x001180b8 fr_levelend_hook   # FR6 level end 00118088: displaced `lw a0,-0x6790(gp) ; sw a1,-0x6448(gp)`; a1 = next area (Status) -> outro / Diner
+hook 0x0019d65c fr_residents_hook   # FR7 level txt parser 0019d1f8 after the characters block: displaced `lw a0,-0x4820(gp) ; lw a2,-0x4818(gp)`; a1 = resident count
+wrap 0x0012fb78 -,fr_studinit_post   # FR8 area start: after the player stud counter init 00101098, FR's first area takes the Cantina studs

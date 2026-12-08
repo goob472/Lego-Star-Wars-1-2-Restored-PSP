@@ -1,0 +1,33 @@
+# menu module (bh_menu.c): GAME symbol -> Ghidra address of BOOT.BIN. Source: spec_menu.md section 2.
+GAME_dt              0x0025de28   # float frame dt
+GAME_mode_b          0x0025c334   # s32 (PS2 DAT_003eba44)
+GAME_select_mask     0x0025de88   # u32 runtime select button mask
+GAME_back_mask       0x0025de8c   # u32 runtime back button mask
+GAME_pads            0x0036d080   # pad state array, 0x60 bytes per pad (w2 = +8, w4 = +0x10)
+GAME_slot_char       0x003839f8   # s16[2] per-player char icon id (filled by GAME_ui_enter)
+GAME_slot_active     0x003839fc   # u8[2]
+GAME_slot_ready      0x00383a00   # u8[2] (cleared by GAME_ui_enter)
+GAME_dim_flag        0x0025de24   # s32 dim selected portrait (PS2 DAT_005a41b0)
+GAME_menu_creating   0x0025b984   # s32 1 while the draw cb runs for item counting
+GAME_menu_depth      0x0025b988   # s32 menu stack depth
+GAME_menu_count      0x0025b990   # s32 entries in the runtime menu table
+GAME_menu_fade       0x0025b9d0   # float 0..1 menu fade-in
+GAME_menu_alpha      0x0025b9d4   # s32 0..128
+GAME_menu_stack      0x0034aac0   # menu stack, 0xe4 bytes per entry
+GAME_menu_table      0x002430b8   # runtime menu table, 0x1c per entry, capacity 100
+GAME_hub_gates       0x00387e80   # u32[4] hub gate obstacle pointers; [3] = "bounty" (set by 00152798)
+GAME_sound           0x0009c9fc   # void(const char *name, int 0)
+GAME_menu_push       0x000c2738   # void(int id, int, int)
+GAME_item_menu_top   0x000c639c   # int(void), framework menu id 1000..0x401 on top
+GAME_menu_save_cur   0x000c26d0   # void(void *stack_entry)
+GAME_menu_clear      0x000c268c   # void(void) drop the whole menu stack
+GAME_ui_enter        0x0014ed50   # void(void) fills the 2 player slots, clears ready bytes
+GAME_ui_leave        0x00140d20   # void(void)
+GAME_char_unlocked   0x000ff7a0   # int(int char_id) non-zero = unlocked/purchased
+GAME_hub_tick_call   0x001fb934   # void(void) call displaced by hook H1 (0x00156f40)
+GAME_approach        0x00132688   # float(float cur,float tgt,float rate)  EABI
+GAME_text_draw       0x000c8350   # text draw, 7 floats + 9 ints
+GAME_hud_icon        0x0014ee14   # spinning HUD icon, 3 floats + 3 ints (EABI)
+GAME_prompts         0x001428fc   # button prompts, 2 floats + 10 ints (EABI)
+# reused names from other modules (same address, not repeated here): GAME_next_level, GAME_freeplay (flow),
+# GAME_players, GAME_cur_screen = 0x0010ac38 (winlose), GAME_text_table (gates), GAME_hud_char_icon = 0x0013eb5c (hud)

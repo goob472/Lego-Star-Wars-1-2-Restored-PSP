@@ -1,0 +1,21 @@
+# Allowlist: only source, scripts and docs. Game discs, extracted data, builds,
+# emulators and the xdelta patch (published as a release asset) stay out.
+/*
+!/.gitignore
+!/README.md
+!/PORT_NOTES.md
+!/tools/
+!/prx/
+!/release/
+
+/tools/__pycache__/
+*.pyc
+/prx/*.o
+/prx/*.elf
+/prx/*.prx
+/release/*.xdelta
+/release/*.exe
+*.iso
+*.zip
+*.bin
+*.BIN

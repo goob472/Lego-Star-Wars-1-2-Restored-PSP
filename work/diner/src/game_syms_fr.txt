@@ -1,0 +1,12 @@
+GAME_area_table   0x0024c164   # area records, 198 x 0x80 (+0 path*, +4 name*, +0x28 s8 level idx)
+GAME_level_table  0x002523dc   # level records, 28 x 0x70 (+0 u16 area list*, +4 path*, +8 name*)
+GAME_seg0 0x00000000
+GAME_seg1 0x0025a878
+GAME_party_setup  0x00117b20   # party setup (char1, char2, level idx, -1, 1); the Free Play menu start 001542d8 calls it
+GAME_fp_mode      0x0025c114   # = 2 on a Free Play start (001542d8); 0 after the level (000fa314)
+GAME_res_count    0x0025e04c   # gp-0x481c level residents list A count (0019d1f8)
+GAME_res2_count   0x0025e050   # gp-0x4818 list B count
+GAME_res_list     0x00388150   # u16 id, u16 flag pairs (0x30 max)
+GAME_res2_list    0x00388218
+
+GAME_stud_carry   0x003707d0   # u32[8] per-player stud counter carried across areas (000fa314 save, 00101098 restore within a level)

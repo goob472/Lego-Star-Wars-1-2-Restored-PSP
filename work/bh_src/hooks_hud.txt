@@ -1,0 +1,2 @@
+wrap  0x001442a4 -,bh_hud_after_timer  # hud P1: was `jal 0x000c7c2c` (HUD timer text) in 00143bc4, delay slot add.s f13 stays; tramp calls original with regs intact then draws target icon (bh_hud_after_timer)
+# dropped (higher priority): 00144200 / 0010ee44 -> coexist HK6/HK5; 001def28 -> coexist HK7; 0012ec9c title -> gates G15a

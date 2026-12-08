@@ -1,0 +1,3 @@
+# D3, see notes/D3.md. Addresses verified against BOOT.BIN (gp = 0x262868).
+GAMED3_fp_list         0x00381a70   # free-play model list {s16 id, u16 flag} (0x117a80 adds, max 48, -1 end; count gp-0x6530)
+GAMED3_level_chars     0x0025c47c   # gp-0x63ec pointer: level char list for scripts (0x127d6c stores 0x388150)

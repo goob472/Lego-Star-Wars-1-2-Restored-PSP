@@ -1,0 +1,15 @@
+GAME_hud_text        0x000c7c2c  # HUD text draw (EABI f12-f17,a0-a3,t0), PS2 FUN_00211398 (spec_hud)
+GAME_hud_char_icon   0x0013eb5c  # icon frame + char face, PS2 FUN_00295090 (spec_hud)
+GAME_sin16           0x0000e250  # float sin(u16 angle), result f0
+GAME_char_base       0x0025c558  # character array base ptr, stride 0xf68
+GAME_char_count      0x0025de9c  # character count
+GAME_player1         0x0025c0fc  # first active human char ptr
+GAME_player2         0x0025c100  # second active human char ptr
+GAME_hud_slot_a      0x0025c010  # PS2 DAT_003e4b48
+GAME_hud_slot_b      0x0025c2c4  # PS2 DAT_003ea444
+GAME_hud_slot_c      0x0025deb0  # PS2 DAT_005a8ef8
+GAME_hud_fade        0x0025e130  # float HUD slide-in 0..1
+GAME_hud_y_top       0x0025c630  # float
+GAME_hud_y_bot       0x0025c634  # float
+GAME_clock_05        0x0036ecc8  # float wrap clock (pulse)
+GAME_hud_icon_alt    0x0025c65c  # DAT_0025c65c: 0 = icon sprite table (area+0x1148) path

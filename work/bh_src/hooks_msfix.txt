@@ -1,0 +1,1 @@
+hook 0x0004ca00 bh_msfix_free  # [msfix] in FUN_0004c98c, displaced `mflo a0 ; addiu a0,a0,-2`; LO := min(freeClusters*clusterBytes (64-bit), 0x7fffffff) so the 32-bit free-space calc cannot wrap (spec_msfree.md)

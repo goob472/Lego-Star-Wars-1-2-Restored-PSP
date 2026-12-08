@@ -1,0 +1,12 @@
+# Fix notes: ATRAC warning + BH menu completed marker
+
+## 1. ATRAC WRONG_CODECTYPE
+Not caused by our code.
+- HK11 (coexist) is not music. FUN_00140874 walks the 0x14-byte table at 0x253540 and FUN_00140bac displays the entry. That is the on-screen HINT table (hint "seen" bits at 0x36ec44). 0x2b9 = text id 697 "Some Bounty Hunters can use droid access panels" (PS2 shows that hint at BH start). 0x288 = text id 648 "Collect all 10 canisters before time runs out." (PSP minikit hint). No audio file is involved, so HK11 stays as is (faithful to PS2).
+- winlose H5 "Victory": FUN_0015a3cc adds the id from the sound-name lookup and ignores -1. "Victory" resolves to audio/_soundfx/picknew/victory1.vag, which exists in both builds (27824 bytes each) and is the same sound the stock non-BH branch loads. It is a VAG sfx, not ATRAC. Valid, no change.
+- Real cause (static evidence): the PSP stream code (FUN_00050a90, __CreateStream) always calls sceAtracGetAtracID(0x1000), which is ATRAC3plus. Scanning the RIFF fmt chunk of every file in audio/_music and audio/_cutscenes: all 110 music + 66 cutscene files are codec 0xFFFE (AT3plus), except audio/_music/StatusScreen.at3, which is codec 0x0270 (plain ATRAC3). The error fires with the results screen music (TEST_MISSIONS.md: "when the results screen music starts"), which is StatusScreen. The mission-1 time-out likewise goes to the status screen. So this is a stock PSP data quirk (the stream's atracID is AT3+, StatusScreen.at3 is AT3). Any win on any level should show it. PS2 played statusscreen_l/r.vag, which has no PSP counterpart, and no other-id track substitutes for it.
+- Effect: the results jingle does not play. Harmless. No source change made. Only the file would need transcoding to AT3plus (a data change; not done since the PSP folder is read-only).
+- Comment-only edits: bh_src/bh_coexist.c (HK11 comments) and bh_src/BUILD.md note 5 now say HK11 is a hint, not music. No code change.
+
+## 2. BH menu completed marker
+PS2 FUN_0036d478 draws it only once: `if (DAT_005bba14[selected] != 0 && 0.0 < DAT_005f5540*alpha) FUN_002ad3d8(0, DAT_003f2be8+0.1, ..., 499, ...)`, i.e. a single spinning icon 499 above the SELECTED portrait. The portrait loop (FUN_00295090, 10 iterations) has no per-portrait done marker. So PS2 also marks only the selected one. bh_menu_draw already matches (`if (bh_is_done(bh_menu_sel)) draw_done();`). No change.

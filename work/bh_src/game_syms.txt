@@ -1,0 +1,5 @@
+# GAME symbol -> Ghidra address of BOOT.BIN (segment-relative). One name per address.
+GAME_bh_flag        0x0025c324   # shared BH/Challenge flag (spec_coexist)
+GAME_save_bh_bits   0x0036ec1e   # save block u16, BH done bits 0..9 (spec_save)
+GAME_bh_flag_start  0x00110730   # sets flag 1 (batch1, spec_flow)
+GAME_bh_flag_set    0x00110764   # sets flag state (batch1, spec_winlose)

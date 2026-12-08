@@ -1,0 +1,159 @@
+"""PS2 OBJ0 part -> PSP DISP mesh (GE list, VTYPE 0x116), and DISP mesh replacement."""
+import struct, os,sys,os
+sys.path.insert(0,os.path.dirname(__file__))
+import geom,disp
+
+def f24(x): return struct.unpack('<I',struct.pack('<f',x))[0]>>8
+
+def part_vertices(part):
+    """-> list of strips; each strip = list of (x,y,z,u,v,(r,g,b,a)) floats (positions in PS2 raw int units)."""
+    strips=[]
+    for bt in part['batches']:
+        if 'pos' in bt:   # program 768
+            P=bt['pos']; UV=bt.get('uv',[(0,0)]*len(P)); C=bt.get('col',[(64,64,64,128)]*len(P))
+            V=[(p[0],p[1],p[2],UV[i][0]/4096,UV[i][1]/4096,C[i],bool(p[3]&0x8000)) for i,p in enumerate(P)]
+        else:             # program 786: V3-16 pos, packed uv word (hi=u*4096, lo15=v*2048, bit15=ADC)
+            P=bt['pos3']; W=bt.get('uvw',[0]*len(P)); C=bt.get('col',[(64,64,64,128)]*len(P))
+            V=[]
+            for i,p in enumerate(P):
+                w=W[i]; lo=w&0xffff; hi=(w>>16)&0xffff
+                if hi&0x8000: hi-=0x10000
+                vv=lo&0x7fff
+                if vv&0x4000: vv-=0x8000
+                V.append((p[0],p[1],p[2],hi/4096,vv/2048,C[i],bool(lo&0x8000)))
+        # split at ADC: a strip starts where two consecutive verts have ADC set
+        i=0; n=len(V)
+        while i<n-2:
+            if V[i][6] and V[i+1][6]:
+                j=i+2
+                while j<n and not V[j][6]: j+=1
+                if j-i>=3:
+                    s=V[i:j]
+                    if i%2: s=[s[0]]+s   # keep winding parity
+                    strips.append(s)
+                i=j
+            else: i+=1
+    return strips
+
+def col5551(c):
+    r,g,b,a=[min(255,x*2) for x in c]
+    return (r>>3)|((g>>3)<<5)|((b>>3)<<10)|((1 if a>=128 else 0)<<15)
+
+def build_mesh(strips, header, axis_map):
+    """header: bytes copied from the original mesh (s1..vstart). axis_map(x,y,z)->(sx,sy,sz) s16.
+    returns (block bytes, origin offset within block)"""
+    us=[v[3] for s in strips for v in s] or [0]; vs=[v[4] for s in strips for v in s] or [0]
+    u0,u1,v0,v1=min(us),max(us),min(vs),max(vs); su=(u1-u0) or 1.0; sv=(v1-v0) or 1.0
+    vb=bytearray(); counts=[]
+    for s in strips:
+        for x,y,z,u,v,c,_ in s:
+            X,Y,Z=axis_map(x,y,z)
+            vb+=struct.pack('<hhHhhh',int(round((u-u0)/su*32767)),int(round((v-v0)/sv*32767)),col5551(c),X,Y,Z)
+        counts.append(len(s))
+    blk=bytearray(header)+vb
+    origin=len(blk); size=origin  # size word = origin - header start
+    L=[0x48<<24|f24(su),0x49<<24|f24(sv),0x4a<<24|f24(u0),0x4b<<24|f24(v0),0x12000116]
+    va=len(header)
+    for n in counts:
+        rel=(va-origin)&0xffffff
+        L+=[0x10ff0000,0x01000000|rel,0x04040000|n]; va+=n*12
+    L.append(0x0b000000)
+    blk+=struct.pack('<I',size)+struct.pack(f'<{len(L)}I',*L)
+    return bytes(blk),origin
+
+def set_record_target(d,rec_at,tgt):
+    v=(tgt-rec_at)&0xffffffff
+    d[rec_at+2]=v>>24; d[rec_at+4]=v&0xff; d[rec_at+5]=(v>>8)&0xff; d[rec_at+6]=(v>>16)&0xff
+
+def ps2_strips(part):
+    """PS2 part -> strips of float verts (x,y,z,u,v,(r,g,b,a)), split at ADC, winding preserved.
+    ADC on vertex k means triangle (k-2,k-1,k) is not drawn. Every maximal run of drawn triangles k0..k1 becomes the
+    strip V[k0-2..k1]. (Splitting only at ADC pairs dropped everything after a lone ADC vertex - half-missing doors.)"""
+    out=[]
+    for bt in part['batches']:
+        V=bt['v']; n=len(V); k=2
+        while k<n:
+            if V[k][6]: k+=1; continue
+            k0=k
+            while k<n and not V[k][6]: k+=1
+            i=k0-2
+            s=[v[:6] for v in V[i:k]]
+            if i%2: s=[s[0]]+s   # keep winding parity
+            out.append(s)
+    return out
+
+def _normals(strips, orient=None):
+    import math
+    acc={}
+    def key(v): return (round(v[0],4),round(v[1],4),round(v[2],4))
+    for s in strips:
+        for k in range(2,len(s)):
+            a,b,c=(s[k-2],s[k-1],s[k]) if k%2==0 else (s[k-1],s[k-2],s[k])
+            ux,uy,uz=b[0]-a[0],b[1]-a[1],b[2]-a[2]; vx,vy,vz=c[0]-a[0],c[1]-a[1],c[2]-a[2]
+            n=(uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx)
+            for v in (a,b,c):
+                t=acc.setdefault(key(v),[0,0,0]); t[0]+=n[0]; t[1]+=n[1]; t[2]+=n[2]
+    import os
+    sgn=-1.0 if os.environ.get('GEN_FLIPN')=='1' else 1.0
+    def get(v):
+        t=acc.get(key(v),[0,1,0]); l=math.sqrt(sum(x*x for x in t)) or 1
+        n=[sgn*x/l for x in t]
+        if orient:   # orient=(centre, +1 outward / -1 inward)
+            c,d=orient; to=[v[i]-c[i] for i in range(3)]
+            if sum(n[i]*to[i] for i in range(3))*d<0: n=[-x for x in n]
+        return tuple(n)
+    return get
+
+def encode_mesh(strips, vtype, header, xform, orient=None, notex=False):
+    """Build a PSP mesh block in the given vtype (0x116 / 0x19e / 0x1a2 family).
+    xform(x,y,z)->(X,Y,Z) in target units (s16 for pos fmt 2, float for pos fmt 3)."""
+    import disp
+    vsz,F=disp.vlayout(vtype)
+    us=[v[3] for s in strips for v in s] or [0]; vs_=[v[4] for s in strips for v in s] or [0]
+    u0,u1,v0,v1=min(us),max(us),min(vs_),max(vs_); su=(u1-u0) or 1.0; sv=(v1-v0) or 1.0
+    nrm=_normals(strips, orient) if 'n' in F else None
+    blk=bytearray(header); va0=len(blk); counts=[]
+    for s in strips:
+        for x,y,z,u,v,c in s:
+            rec=bytearray(vsz)
+            if 'uv' in F:
+                o,f,_=F['uv']
+                if f=='h': struct.pack_into('<hh',rec,o,int(round((u-u0)/su*32767)),int(round((v-v0)/sv*32767)))
+                elif f=='f': struct.pack_into('<ff',rec,o,u,v)
+            if 'c' in F:
+                o,f,_=F['c']
+                if f=='H': struct.pack_into('<H',rec,o,col5551(c))
+                else:
+                    r,g,b,a=[min(255,q*2) for q in c]; struct.pack_into('<I',rec,o,r|(g<<8)|(b<<16)|(a<<24))
+            if 'n' in F:
+                o,f,_=F['n']; n=nrm((x,y,z))
+                if f=='b': struct.pack_into('<bbb',rec,o,*[max(-127,min(127,int(q*127))) for q in n])
+                elif f=='h': struct.pack_into('<hhh',rec,o,*[int(q*32767) for q in n])
+                else: struct.pack_into('<fff',rec,o,*n)
+            o,f,_=F['p']; X,Y,Z=xform(x,y,z)
+            if f=='h': struct.pack_into('<hhh',rec,o,*[max(-32768,min(32767,int(round(q)))) for q in (X,Y,Z)])
+            else: struct.pack_into('<fff',rec,o,X,Y,Z)
+            blk+=rec
+        counts.append(len(s))
+    blk+=b'\x00'*((-len(blk))%4)
+    origin=len(blk)
+    # The engine patches a mesh list at fixed offsets from its origin (size word, 0x48-0x4b, VTYPE at +0x14, first
+    # BASE/VADDR/PRIM at +0x18..+0x20; BOOT zeroes +0x1c..+0x24 when they are not where it expects). Keep that native
+    # layout: extra state commands go after the first strip, which is a degenerate dummy when there are any
+    # (they used to sit in front, so every converted mesh lost its first strip: half-drawn door panels).
+    pre=[]; post=[]
+    if os.environ.get('GEN_CULL','0')!='1':
+        # PS2 has no back-face culling and LSW1's world winding is not consistent (holes in floors, mirrored
+        # reflection instances): draw converted meshes two-sided, then restore the engine's cull state (on).
+        pre.append(0x1d000000); post.append(0x1d000001)
+    if notex:
+        pre.append(0x1e000000); post.append(0x1e000001)
+    L=[0x48<<24|f24(su),0x49<<24|f24(sv),0x4a<<24|f24(u0),0x4b<<24|f24(v0),0x12000000|vtype]
+    va=va0
+    for k,n in enumerate(counts):
+        if k==0 and pre: L+=[0x10ff0000,0x01000000|((va-origin)&0xffffff),0x04040003]+pre   # dummy: 3x vertex 0
+        L+=[0x10ff0000,0x01000000|((va-origin)&0xffffff),0x04040000|n]; va+=n*vsz
+    L+=post
+    L.append(0x0b000000)
+    blk+=struct.pack('<I',origin)+struct.pack(f'<{len(L)}I',*L)
+    return bytes(blk),origin

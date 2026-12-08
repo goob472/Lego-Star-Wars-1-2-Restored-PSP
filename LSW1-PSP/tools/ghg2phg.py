@@ -1,0 +1,348 @@
+"""Convert a PS2 TT character model (.ghg, LSW1/LSW2) to the PSP format (.phg, LSW2 PSP engine).
+
+PSP .phg layout produced (all offsets file-relative unless noted):
+  0x00 header (0x90, PS2 header with version 2 and re-laid offsets)
+  0x90 u32 DISP s0 (file offset), 0x94 field-relative -> DISP master list
+  0x98 u32 texture offsets[nTex] -> 40-byte PSP texture records (TST0 format) + data
+  materials (0x2e0 each, ms00 tail mapping) + offset table (+0x14)
+  skeleton block copied from the .ghg (names .. part table) with pointers relocated, sec +0x24 inverse-bind 3x3 parts x16 (translation row unchanged)
+  part table (+0x4c) + per-part scratch and per-bone geometry-object arrays
+  embedded DISP (gen_disp core): one instance + special per geometry object that has meshes,
+      skinned meshes (VTYPE u8 weights, s8 normal, s16 uv/pos, inline bone palette at mesh header +0x30)
+  0x1f4 scratch, geometry objects {ptr scratch, 0, ptr special|0}
+See PORT_NOTES.md "Characters".
+"""
+import os, struct, sys, os, math
+sys.path.insert(0, os.path.dirname(__file__))
+import chargeom, tst0, ms00, gen_disp, emit, disp
+
+U = lambda b, o: struct.unpack_from('<I', b, o)[0]
+
+
+def f24(x): return struct.unpack('<I', struct.pack('<f', x))[0] >> 8
+
+
+def encode_skinned(strips_all, palette):
+    """strips of vertex dicts (pos PSP units, uv, n, w{bone:weight}) -> (block bytes, origin offset)."""
+    nw = max(1, len(palette))
+    vt = 0x322 | ((nw - 1) << 14)
+    vsz, F = disp.vlayout(vt)
+    us = [v['uv'][0] for s in strips_all for v in s] or [0]; vs_ = [v['uv'][1] for s in strips_all for v in s] or [0]
+    u0, u1, v0, v1 = min(us), max(us), min(vs_), max(vs_); su = (u1 - u0) or 1.0; sv = (v1 - v0) or 1.0
+    pts = [v['pos'] for s in strips_all for v in s]
+    rad = max(math.sqrt(sum(c * c for c in p)) for p in pts) / 2048.0 if pts else 0.1
+    hdr = bytearray(0x30)
+    struct.pack_into('<I', hdr, 8, 0x28)            # +8 -> palette at +0x30 (field relative)
+    struct.pack_into('<f', hdr, 0xc, rad)
+    for b in palette: hdr += struct.pack('<i', b)
+    hdr += struct.pack('<i', -1)
+    hdr += bytes((-len(hdr)) % 16)
+    blk = bytearray(hdr); va0 = len(blk); counts = []
+    for s in strips_all:
+        for v in s:
+            rec = bytearray(vsz)
+            o, f, cnt = F['w']
+            ws = [min(128, v['w'].get(b, 0)) for b in palette]
+            tot = sum(ws)
+            if tot and tot != 128: ws = [int(round(x * 128 / tot)) for x in ws]
+            if not tot: ws[0] = 128
+            struct.pack_into(f'<{cnt}B', rec, o, *ws)
+            o, f, _ = F['uv']
+            struct.pack_into('<hh', rec, o, int(round((v['uv'][0] - u0) / su * 32767)), int(round((v['uv'][1] - v0) / sv * 32767)))
+            o, f, _ = F['n']
+            n = v['n']; l = math.sqrt(sum(c * c for c in n)) or 1.0
+            struct.pack_into('<bbb', rec, o, *[max(-127, min(127, int(round(c / l * 127)))) for c in n])
+            o, f, _ = F['p']
+            struct.pack_into('<hhh', rec, o, *[max(-32768, min(32767, int(round(c)))) for c in v['pos']])
+            blk += rec
+        counts.append(len(s))
+    blk += bytes((-len(blk)) % 4)
+    origin = len(blk)
+    L = [0x48 << 24 | f24(su), 0x49 << 24 | f24(sv), 0x4a << 24 | f24(u0), 0x4b << 24 | f24(v0), 0x12000000 | vt]
+    va = va0
+    for n_ in counts:
+        L += [0x10ff0000, 0x01000000 | ((va - origin) & 0xffffff), 0x04040000 | n_]; va += n_ * vsz
+    L.append(0x0b000000)
+    blk += struct.pack('<I', origin) + struct.pack(f'<{len(L)}I', *L)
+    return bytes(blk), origin
+
+
+def encode_rigid(batches):
+    """Rigid per-bone PS2 batches -> TT-style unskinned PSP mesh (VTYPE 0x122: s16 uv, s8 normal, s16 pos
+    normalized to the part's box; header +4 -> +0x28 {half xyz, 0, centre xyz, 0})."""
+    strips = emit.ps2_strips(dict(batches=batches))
+    if not strips: return None
+    pts = [v[:3] for s in strips for v in s]
+    mn = [min(p[i] for p in pts) for i in range(3)]; mx = [max(p[i] for p in pts) for i in range(3)]
+    cen = [(mn[i] + mx[i]) / 2 for i in range(3)]; half = [max((mx[i] - mn[i]) / 2, 1e-5) for i in range(3)]
+    hdr = bytearray(0x48)
+    struct.pack_into('<I', hdr, 4, 0x24)
+    struct.pack_into('<f', hdr, 0xc, max(math.sqrt(sum(c * c for c in p)) for p in pts))
+    for i in range(3): struct.pack_into('<I', hdr, 0x28 + 4 * i, f24(half[i]) << 8)
+    for i in range(3): struct.pack_into('<I', hdr, 0x34 + 4 * i, f24(cen[i]) << 8)
+    xf = lambda x, y, z: tuple((q - cen[i]) / half[i] * 32442.0 for i, q in enumerate((x, y, z)))
+    return emit.encode_mesh(strips, 0x122, bytes(hdr), xf, (cen, 1))
+
+
+def bind_matrix(g, bone):
+    """Inverse of the bone's inverse-bind matrix (skeleton section +0x24, 4x4 row-vector) -> (R rows, t)."""
+    m = struct.unpack_from('<16f', g, U(g, 0x24) + 64 * bone)
+    R = [[m[r * 4 + c] for c in range(3)] for r in range(3)]; t = [m[12], m[13], m[14]]
+    Rt = [[R[c][r] for c in range(3)] for r in range(3)]                       # inverse rotation = transpose
+    ti = [-sum(t[k] * Rt[k][c] for k in range(3)) for c in range(3)]           # -t * R^T
+    return Rt, ti
+
+
+def rigid_to_skinned(g, batches, bone):
+    """Rigid per-bone PS2 batches (bone-local, real units) -> bind-space skinned strips bound 100% to `bone`."""
+    R, t = bind_matrix(g, bone)
+    xf = lambda p: [sum(p[k] * R[k][c] for k in range(3)) + t[c] for c in range(3)]
+    strips = emit.ps2_strips(dict(batches=batches))
+    pts = [xf(v[:3]) for s in strips for v in s]
+    cen = [sum(p[i] for p in pts) / len(pts) for i in range(3)] if pts else [0, 0, 0]
+    out = []
+    for s in strips:
+        q = []
+        for x, y, z, u, v, c in s:
+            p = xf((x, y, z)); n = [p[i] - cen[i] for i in range(3)]
+            q.append(dict(pos=tuple(c_ * 2048 for c_ in p), uv=(u, v), n=n, w={bone: 128}))
+        out.append(q)
+    return out
+
+
+def bone_names(g):
+    bo = U(g, 0x1c)
+    return [g[U(g, bo + i * 0x60 + 0x4c):g.index(b'\x00', U(g, bo + i * 0x60 + 0x4c))].decode('latin-1') for i in range(U(g, 0x18))]
+
+
+def bone_map(src, tgt):
+    """src bone index -> tgt bone index: by name (last '|' component, case-insensitive), else the target bone
+    whose bind position is nearest."""
+    sn = [n.split('|')[-1].lower() for n in bone_names(src)]; tn = [n.split('|')[-1].lower() for n in bone_names(tgt)]
+    tpos = [bind_matrix(tgt, j)[1] for j in range(len(tn))]
+    m = {}
+    for i, n in enumerate(sn):
+        if n in tn: m[i] = tn.index(n); continue
+        p = bind_matrix(src, i)[1]
+        m[i] = min(range(len(tn)), key=lambda j: sum((p[k] - tpos[j][k]) ** 2 for k in range(3)))
+    return m
+
+
+def trunc_map(g, keep):
+    """bone -> bone for a skeleton cut to its first `keep` bones: dropped bones go to the kept bone with the same
+    name (last '|' component), else the nearest kept bone by bind position."""
+    n = [x.split('|')[-1].lower() for x in bone_names(g)]
+    pos = [bind_matrix(g, j)[1] for j in range(len(n))]
+    m = {i: i for i in range(keep)}
+    for i in range(keep, len(n)):
+        if n[i] in n[:keep]: m[i] = n[:keep].index(n[i]); continue
+        m[i] = min(range(keep), key=lambda j: sum((pos[i][k] - pos[j][k]) ** 2 for k in range(3)))
+    return m
+
+
+def convert(g, name='char', target=None, keep=None):
+    """target: optional .ghg whose skeleton (bones, inverse binds, locators) replaces g's; meshes are re-bound by bone name.
+    keep: cut g's own skeleton to its first `keep` bones (LSW2's engine needs the animation bone count to match)."""
+    nTex = U(g, 0x8); nMat = U(g, 0x10)
+    S = target if target is not None else g
+    bmap = bone_map(g, S) if target is not None else None
+    nBone = U(S, 0x18)
+    if target is None and keep and keep < nBone:
+        bmap = trunc_map(g, keep); nBone = keep
+    # ---------------- textures ----------------
+    texs = []
+    # PS2 texture blocks follow the offset table back to back: {u32 size, u32 padLen, pad, data[size]}
+    starts = [U(g, U(g, 0xc) + 4 * i) for i in range(nTex)]
+    p = U(g, 0xc) + 4 * nTex; blocks = {}
+    while len(blocks) < nTex and p + 8 <= len(g):
+        size, pad = struct.unpack_from('<II', g, p); st = p + 8 + pad
+        if size == 0 or size > len(g): break
+        blocks[st] = size; p = st + size
+    for i in range(nTex):
+        start = starts[i]; size = blocks.get(start, (starts[i + 1] - start) if i + 1 < nTex else 0x10000)
+        t = tst0.decode_ps2(tst0._parse_ps2_tex(g[start:start + size]))
+        if t is None: t = {'w': 8, 'h': 8, 'bpp': 4, 'idx': [0] * 64, 'clut': [(128, 128, 128, 255)] * 16}
+        texs.append(tst0.downscale(t, tst0.pick_factor(t['w'], t['h'], int(os.environ.get('CHAR_TEXBUDGET', 128 * 128)))))
+    # ---------------- materials ----------------
+    mats_raw = [g[U(g, U(g, 0x14) + 4 * i):U(g, U(g, 0x14) + 4 * i) + 464] for i in range(nMat)]
+    mats = [dict(tex=struct.unpack_from('<i', m, 0x1a4)[0], group=struct.unpack_from('<h', m, 0x1a8)[0]) for m in mats_raw]
+    # ---------------- geometry: one object per ghg geometry pointer with meshes ----------------
+    P = chargeom.parts(g)
+    geoms = []      # dict(ptr, part, slot, bone, meshes=[(mat, strips, palette)])
+    for pi, pt in enumerate(P):
+        for gm in pt['geoms']:
+            ms = []
+            for m in chargeom.geom_meshes(g, gm['ptr']):
+                mat = U(g, m + 4)
+                SB = chargeom.skinned_batches(g, m)
+                if SB:
+                    strips = [s for b in SB for s in b['strips']]
+                    if bmap:                    # vertex dicts are shared between strips: remap each once
+                        done_ = set()
+                        for s_ in strips:
+                            for v in s_:
+                                if id(v) in done_: continue
+                                done_.add(id(v)); w2 = {}
+                                for b_, x in v['w'].items(): w2[bmap[b_]] = w2.get(bmap[b_], 0) + x
+                                v['w'] = w2
+                    pal = sorted({b for s in strips for v in s for b in v['w']})
+                else:
+                    RB = chargeom.rigid_batches(g, m)
+                    bone = gm['bone'] if gm['bone'] is not None else 0
+                    strips = rigid_to_skinned(g, RB, bone) if RB else []
+                    if bmap: bone = bmap[bone]; [v.update(w={bone: 128}) for s_ in strips for v in s_]
+                    pal = [bone]
+                if strips and len(pal) <= 8: ms.append((mat if mat < nMat else 0, strips, pal))
+            geoms.append(dict(gm, part=pi, meshes=ms))
+    # rigid (per-bone) meshes are emitted as skinned in bind space; drawing them through a per-bone geometry
+    # would apply the bone matrix twice, so they join their part's skinned (bone-less) geometry instead.
+    if os.environ.get('RIGID_MERGE', '1') == '1':
+        for pi in range(len(P)):
+            host = [gx for gx in geoms if gx['part'] == pi and gx['bone'] is None]
+            if not host:      # part has only per-bone geometry: give it a synthetic skinned geometry (lod 0 single)
+                if not any(gx['part'] == pi and gx['meshes'] for gx in geoms): continue
+                host = [dict(lod=0, bone=None, ptr=('synth', pi), part=pi, meshes=[])]; geoms.append(host[0])
+            for gx in geoms:
+                if gx['part'] == pi and gx['bone'] is not None and gx['meshes']:
+                    host[0]['meshes'] += gx['meshes']; gx['meshes'] = []
+    # merge meshes of one geometry that share a material while the bone palette stays <= 8 (fewer draws;
+    # the engine misbehaves with ~64 draws per character)
+    if os.environ.get('MESH_MERGE', '1') == '1':
+        for gx in geoms:
+            merged = []
+            for mat, strips, pal in gx['meshes']:
+                for k, (m2, s2, p2) in enumerate(merged):
+                    u = sorted(set(p2) | set(pal))
+                    if m2 == mat and len(u) <= 8:
+                        merged[k] = (m2, s2 + strips, u); break
+                else:
+                    merged.append((mat, list(strips), list(pal)))
+            gx['meshes'] = merged
+    live = [gx for gx in geoms if gx['meshes']]
+    # scene inputs for the DISP generator: object k = geometry k, instance k = object k (dynamic), special k -> inst k
+    objs = []; parts = []; obj_parts = []; norm = []
+    for k, gx in enumerate(live):
+        lst = []
+        pts = []
+        for me in gx['meshes']:
+            if me[1] == 'rigid':
+                mat, _, blk, RB = me
+                lst.append(len(parts)); parts.append(dict(obj=k, mat=mat, strips=[[0]], block=blk))
+                pts += [tuple(c * 2048 for c in v[:3]) for b in RB for v in b['v']]
+            else:
+                mat, strips, pal = me
+                lst.append(len(parts)); parts.append(dict(obj=k, mat=mat, strips=[[0]], block=encode_skinned(strips, pal)))
+                pts += [v['pos'] for s in strips for v in s]
+        obj_parts.append(lst); objs.append(dict(parts=[None] * len(lst)))
+        mn = [min(p[i] for p in pts) / 2048 for i in range(3)]; mx = [max(p[i] for p in pts) / 2048 for i in range(3)]
+        norm.append(([(mn[i] + mx[i]) / 2 for i in range(3)], [max((mx[i] - mn[i]) / 2, 1e-4) for i in range(3)]))
+    ident = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+    insts = [dict(m=ident, obj=k, flags=0x25) for k in range(len(live))]
+    specs = [dict(m=ident, tail=(k, None, 0, 0)) for k in range(len(live))]
+    old_float = gen_disp.FLOATPOS; gen_disp.FLOATPOS = True
+    try:
+        dblk, mat_recs, info = gen_disp.gen(None, name, scene=dict(objs=objs, insts=insts, mats=mats, parts=parts,
+                                                                  obj_parts=obj_parts, norm=norm, specs=specs))
+    finally:
+        gen_disp.FLOATPOS = old_float
+    # ---------------- assemble file ----------------
+    out = bytearray(g[:0x90]); struct.pack_into('<I', out, 4, 2)
+    out[0x18:0x48] = S[0x18:0x48]                           # skeleton / locator fields come from the skeleton source
+    struct.pack_into('<I', out, 0x18, nBone)
+    struct.pack_into('<II', out, 0x88, 0, 0)               # {count, ptr} block: PS2 builds it at runtime past the file end; unused here
+    # +0x50: offset of a {ptr,ptr,ptr,flags} relocation list (0xff at +0xf ends it) that the PSP loader (BOOT 0x32bbc)
+    # walks and relocates. The PS2 value points into the PS2 file layout (often past its end) and is never carried
+    # over, so it would make the loader relocate random memory after the model (Gunship_A crash, speeder_dooku).
+    struct.pack_into('<I', out, 0x50, 0)
+    out += bytes(8)                                          # 0x90/0x94 patched later
+    struct.pack_into('<I', out, 0xc, len(out)); tab = len(out); out += bytes(4 * nTex); out += bytes((-len(out)) % 16)
+    tchunk = tst0.encode_psp(texs, len(out) - 12, swz=True)   # character textures are swizzled (TT)              # records start at chunk+12
+    rec0 = len(out); out += tchunk[12:]
+    for i in range(nTex): struct.pack_into('<I', out, tab + 4 * i, rec0 + 40 * i)
+    out += bytes((-len(out)) % 16)
+    mat_off = []
+    full = ms00.convert(struct.pack('<4sII', b'MS00', 0, nMat) + bytes(4) + b''.join(mats_raw), 0)
+    for i in range(nMat):
+        mat_off.append(len(out)); out += full[16 + i * 724:16 + (i + 1) * 724] + bytes(0x2e0 - 724)
+    struct.pack_into('<I', out, 0x14, len(out))
+    for o in mat_off: out += struct.pack('<I', o)
+    out += bytes((-len(out)) % 16)
+    # skeleton block: [min(names, bones) .. part table) copied with relocation
+    sk0 = min(U(S, 0x30), U(S, 0x1c)); sk1 = U(S, 0x4c)
+    delta = len(out) - sk0
+    skel = bytearray(S[sk0:sk1])
+    def reloc(off_in_g):
+        a = off_in_g - sk0; v = U(skel, a)
+        if v: struct.pack_into('<I', skel, a, v + delta)
+    for b in range(nBone): reloc(U(S, 0x1c) + b * 0x60 + 0x4c)
+    for r in range(U(S, 0x40)): reloc(U(S, 0x44) + r * 0x50 + 0x40)
+    s24, s24e = U(S, 0x24), U(S, 0x2c)
+    for a in range(s24, min(s24e, sk1), 4):
+        if ((a - s24) % 64) // 4 not in (0, 1, 2, 4, 5, 6, 8, 9, 10): continue   # only the 3x3 rotation part
+        x = struct.unpack_from('<f', skel, a - sk0)[0]
+        if x: struct.pack_into('<f', skel, a - sk0, x * 16.0)
+    out += skel
+    for k in (0x1c, 0x20, 0x24, 0x2c, 0x30, 0x3c, 0x44):
+        if U(S, k): struct.pack_into('<I', out, k, U(S, k) + delta)
+    # part table + scratch + per-bone arrays (geometry objects come after the DISP)
+    out += bytes((-len(out)) % 4)
+    nP = max(len(P), U(S, 0x48)) if target is not None else len(P)   # pad to the template's part count (txt layers)
+    struct.pack_into('<I', out, 0x48, nP); struct.pack_into('<I', out, 0x4c, len(out)); ptab = len(out)
+    out += bytes(20 * nP)
+    gobj_slots = []          # (field offset, geom index or None)
+    pt_entries = [struct.unpack_from('<5I', g, U(g, 0x4c) + i * 20) for i in range(len(P))] + [(0, 0, 0, 0, 0)] * (nP - len(P))
+    live_ids = {id(gx) for gx in live}
+    by_ptr = {}
+    for gx in geoms: by_ptr.setdefault(gx['ptr'], gx)
+    for i, e in enumerate(pt_entries):
+        base = ptab + 20 * i
+        scratch = len(out); out += bytes(16); struct.pack_into('<I', out, base, scratch)
+        for slot, (arr, single) in enumerate(((e[1], e[2]), (e[3], e[4]))):
+            if arr:
+                a = len(out); out += bytes(4 * nBone); struct.pack_into('<I', out, base + 4 + 8 * slot, a)
+                for b in range(nBone):
+                    gp = U(g, arr + 4 * b)
+                    gx = by_ptr.get(gp) if gp else None
+                    if gx is not None and id(gx) in live_ids:      # TT leaves empty bone slots null
+                        gobj_slots.append((a + 4 * b, gx))
+            if not single and slot == 0 and ('synth', i) in by_ptr: single = ('synth', i)
+            if single and by_ptr.get(single) is not None and id(by_ptr.get(single)) in live_ids:
+                gobj_slots.append((base + 8 + 8 * slot, by_ptr.get(single)))
+    out += bytes((-len(out)) % 16)
+    # DISP
+    dstart = len(out); out += dblk
+    s0 = dstart + 8
+    struct.pack_into('<I', out, 0x90, s0)
+    master = dstart + 8 + 8 + struct.unpack_from('<I', dblk, 8 + 8)[0]
+    struct.pack_into('<I', out, 0x94, master - 0x94)
+    # character-specific DISP header values (TT): +0x88 table word 0x7fff, +0x2c first float 0, instance 0 class 6
+    def drp(o):
+        v = struct.unpack_from('<i', out, s0 + o)[0]; return s0 + o + v
+    struct.pack_into('<I', out, drp(0x88), 0x7fff)
+    struct.pack_into('<I', out, drp(0x2c), 0)
+    out[drp(0x48)] = 6
+    if os.environ.get('CHAR_T7C'): struct.pack_into('<I', out, drp(0x7c) + 4, int(os.environ['CHAR_T7C']))
+    for r in disp.records(bytes(out[dstart:])):   # character matrix records carry flag 0xcd (TT)
+        if r['type'] == 0x83: out[dstart + r['at'] + 1] = 0xcd
+    for at, mi in mat_recs:          # material CALLs -> character material records (record-relative)
+        T = mat_off[mi]; a = dstart + at; v = (T - a) & 0xffffffff
+        out[a + 2] = v >> 24; out[a + 4] = v & 0xff; out[a + 5] = (v >> 8) & 0xff; out[a + 6] = (v >> 16) & 0xff
+    # scratch + geometry objects
+    scr = len(out); out += bytes(0x1f4)
+    sp_tab = dstart + 8 + 0x70 + struct.unpack_from('<i', dblk, 8 + 0x70)[0]
+    live_index = {id(gx): k for k, gx in enumerate(live)}
+    for field, gx in gobj_slots:
+        go = len(out)
+        spec = (sp_tab + 0xd0 * live_index[id(gx)]) if (gx is not None and id(gx) in live_index) else 0
+        out += struct.pack('<III', scr, 0, spec)
+        struct.pack_into('<I', out, field, go)
+    struct.pack_into('<I', out, 0, len(out))
+    return bytes(out), dict(info, geoms=len(geoms), live=len(live), textures=nTex, materials=nMat, bones=nBone)
+
+
+if __name__ == '__main__':
+    g = open(sys.argv[1], 'rb').read()
+    tg = open(sys.argv[3], 'rb').read() if len(sys.argv) > 3 else None
+    b, info = convert(g, os.path.basename(sys.argv[1]), tg)
+    open(sys.argv[2], 'wb').write(b)
+    print(info, 'bytes', len(b))

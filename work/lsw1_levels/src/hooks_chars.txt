@@ -1,0 +1,6 @@
+# Workstream C (characters): see notes/C.md. Format as work/bh_src/hooks_all.txt.
+replace 0x000ff61c lsw1_char_avail      # grid record if the char may be picked/bought; ids >= 242 -> LSW1 save API
+replace 0x000ff7a0 lsw1_char_usable     # usable (1..4) or 0; ids >= 242 -> lsw1_char_unlocked/bought (BH calls it too)
+replace 0x000ff964 lsw1_char_unlock     # unlock: LSW2 bits/list for < 242, lsw1_char_set_unlocked/bought for >= 242
+word 0x0024a480 lsw1_grid               # grid record pointer -> 126 LSW2 records + LSW1 records (type 4)
+wrap 0x001dfc24 lsw1_shop_buy_pre,lsw1_shop_buy_post   # purchase pay/mark call 0x1df78c: no LSW2 shop bit in Dexter's shop

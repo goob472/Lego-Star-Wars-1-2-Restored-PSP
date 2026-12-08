@@ -1,0 +1,6 @@
+GAME_randommap_pick  0x001523e0   # u32(void) hub RandomMap char id picker (001cc8b0 type=randommap), 0xff = none (sitters)
+GAME_create_creature 0x001b45e8   # int(id,pos*,angle,script*,loc*,zip,onsurface,p8,s0,s1,s2) creature constructor used by CreateCreatures (sitters)
+GAME_chardb_ptr      0x0025bec8   # pointer var gp-0x69a0 (iGpffff9660/DAT_0025bec8): char db, +0x20 table stride 0x48 (sitters)
+GAME_level_ptr       0x0025c4a0   # pointer var gp-0x63c8 (iGpffff9c38): current level struct, +0x11c level id (sitters)
+GAME_char_bits_a     0x0036ec00   # save char bitfield A (unlocked), 8 words (sitters)
+GAME_char_bits_b     0x0036ec20   # save char bitfield B, 8 words (sitters)

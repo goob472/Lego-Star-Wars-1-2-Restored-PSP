@@ -1,0 +1,4 @@
+# D3 (Dexter/WA-7 models, ids >= 256 name lookups): see notes/D3.md and src/lsw1_d3.c.
+wrap 0x00127d1c lsw1_models_pre,lsw1_models_post   # level char load 0x127ae8: `jal 0xf742c(list,0,level)`; FR: + 240/241 in the free-play list
+replace 0x001ad810 lsw1_ai2_char_id                 # .ai2 creature name -> id (stock u8 loop index: ids >= 256 never found, unknown name = endless loop)
+replace 0x001ad7c4 lsw1_script_char_id              # script char slot -> id (stock `andi 0xff` truncates ids >= 256)

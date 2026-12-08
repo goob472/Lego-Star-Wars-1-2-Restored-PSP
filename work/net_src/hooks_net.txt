@@ -1,0 +1,6 @@
+# hooks_net.txt - KIND ADDR SYMBOL  # why  (same format as work/bh_src/hooks_*.txt; no address overlaps the BH hooks)
+jal   0x00207574 net_adhoc_poll              # N3 in 0x207554: was jal 0x550a0 (adhocctl poll, no args); calls it, then times out a stuck connect/disconnect
+wrap  0x000f0074 net_advert_clamp_pre,-      # N5 in 0xeff98: jal memcpy(sp+0x2c, pkt, len) of a host advert; clamp len to 128 (rare: adverts only)
+jal   0x002080a4 net_sleep_watch             # N6 in 0x208034 (frame-sync barrier, host side): was jal sceKernelDelayThread(100)
+jal   0x002080d8 net_sleep_watch             # N6 in 0x208034 (frame-sync barrier, client side): was jal sceKernelDelayThread(100)
+jal   0x000f6608 net_sleep_watch             # N6 in 0xf58e0 main loop: per-frame wait for the other player's input, was jal sceKernelDelayThread(5)

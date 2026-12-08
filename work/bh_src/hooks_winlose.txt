@@ -1,0 +1,8 @@
+hook 0x0013c298 bh_h1_win_check      # H1/G16, displaced lwc1 f20,0x20c(sp) ; lwc1 f22,0x210(sp); end of 0013a5c4 (only jr ra at 0013c2d8), target-caught check -> GAME_bh_flag_set(2)
+hook 0x00147d58 bh_h3_results_arm    # H3a, displaced li s1,0 ; sw a1,0x60(s4) in 001475cc; flag copy==2 && bh_saved: bookkeeping, a0:=0 so bne at 00147d64 skips chapter block
+wrap  0x00147e6c bh_h3_queue_screen_pre,-   # H3b, was jal 0x00146700 (delay slot move a2,s0); adds time bonus and passes first-time flag as a2
+hook 0x0015c31c bh_h5_victory        # H5/G14, displaced sw s2,0x1090(sp) ; lw a0,0x10(a3) in 0015b84c (common tail, 0015c2d0 is a beq); adds "Victory" sound in BH
+wrap  0x0014166c bh_h7_set_state_guard_pre,- # H7, was jal 0x00110764 (delay slot li a0,2) in 00141384; BH not ended by 10 minikits
+hook 0x000f5fd4 bh_h8_level_change   # H8/G20, displaced lw a0,-0x5fc8(gp) ; li a1,-1 in 000f58e0; flag==0 after load logic -> bh_clear()
+hook 0x0014754c bh_h9_award          # H9, displaced lw a1,-0x6588(gp) ; sll a2,a0,5 in 00147440; all 10 done -> award
+# dropped (higher priority): H4 getters -> flow G1/G2; H6 restart 00147364 -> flow R1; H2 time-out -> coexist HK4

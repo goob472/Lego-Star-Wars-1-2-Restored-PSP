@@ -1,0 +1,43 @@
+# Workstream D1 (Dexter's counter shop trigger, src/lsw1_shop2.c). gp = 0x262868. See notes/C.md "Shop trigger (D1)".
+GAMED1_cur_screen       0x0010ac38   # int(void) top screen/menu id, -1 none (Cantina 0x156d70)
+GAMED1_item_menu_top    0x000c639c   # int(void) framework menu on top (Cantina 0x156d4c)
+GAMED1_ui_enter         0x0014ed50   # void(void) (Cantina 0x156dc0)
+GAMED1_ui_leave         0x00140d20   # void(void) (Cantina 0x156dc8)
+GAMED1_menu_push        0x000c2738   # void(int mode, int, int) (Cantina 0x156dd8: mode 0xe = shop)
+GAMED1_loc_find         0x000d85b4   # u8*(ai world = area+0x26c, name) AI locator by name (stricmp 0x532c), +0x10 vec3
+GAMED1_players          0x002498dc   # u32[8] player characters (+0x90 pos, +0x20c flags, +0x291, +0xd7d action)
+GAMED1_save             0x0036e880   # LSW2 SAVE block (0x408)
+GAMED1_save_shadow      0x00383e48   # SAVE copy taken when the shop opens ("save changes?" compare 0x10d57c)
+GAMED1_dt               0x0025de28   # gp-0x4a40 float frame dt
+GAMED1_shop_open        0x0025ce80   # gp-0x59e8 int, shop open (set 0x156dc4, cleared 0x10d54c)
+GAMED1_shop_rearm       0x0025de2c   # u8: set by shop exit 0x10d488, cleared when nobody stands on the pad (0x156d34)
+GAMED1_shop_cooldown    0x0034bf58   # float 0x34b3e8+0xb70: 0.6 s after shop exit (0x10d4d0), decremented 0x156d6c
+GAMED1_hud_hide         0x0025dfa4   # gp-0x48c4 float: 1.0 while the shop is open (0x156c24)
+GAMED1_g65d0            0x0025c298   # gp-0x65d0 int: "exit after save prompt" (0x10d4f8), cleared at open (0x156de0)
+GAMED1_g65d4            0x0025c294   # gp-0x65d4 int: cleared at open (0x156de4)
+GAMED1_f48c0            0x0025dfa8   # gp-0x48c0 float = 0.0 at open (0x156de8)
+GAMED1_f466c            0x0025e1fc   # gp-0x466c float = 1.0 at open (0x156dec)
+GAMED1_shopcam_a        0x0025df78   # gp-0x48f0 "shop_cam" position ptr (hub init 0x1e2c70); camera 0xa at 0x108344
+GAMED1_shopcam_b        0x0025df7c   # gp-0x48ec "shop_cam" + 0xc (0x1e2c78)
+GAMED1_menu_handler     0x0025d844   # gp-0x5024 shop menu handler (0x1e0528 main, 0x1e2fdc item grid); 0 = init main
+GAMED1_menu_depth       0x0025d848   # gp-0x5020 handler stack depth (stack 0x2c8d94)
+GAMED1_menu_draw1       0x0025d84c   # gp-0x501c draw 1 (0x1e45bc for the grid)
+GAMED1_menu_draw2       0x0025d850   # gp-0x5018 draw 2 (0x1e223c for the grid)
+GAMED1_menu_depth2      0x0025d854   # gp-0x5014 draw stack depth (stack 0x2c8da0)
+GAMED1_menu_f5010       0x0025d858   # gp-0x5010 float input delay (main menu writes 0.2 every frame, 0x1e05a4)
+GAMED1_menu_f4ff4       0x0025d874   # gp-0x4ff4 float (0.0 at page select 0x1e0b10)
+GAMED1_menu_i4fd4       0x0025d894   # gp-0x4fd4 int (1 at page select 0x1e0b0c)
+GAMED1_menu_f4fcc       0x0025d89c   # gp-0x4fcc float (0.125 at page select 0x1e0b14)
+GAMED1_menu_sel         0x0025ced8   # gp-0x5990 main-menu selected page
+GAMED1_menu_exitflag    0x0025cedc   # gp-0x598c main-menu "back" flag
+GAMED1_menu_g5968       0x0025cf00   # gp-0x5968 (0 at page select 0x1e0a28)
+GAMED1_menu_page        0x0025e294   # gp-0x45d4 page shown by the grid: 0 hints, 1 characters (0x382180), 2 extras
+GAMED1_menu_stack       0x002c8d94   # u32[] handler stack
+GAMED1_menu_stack2      0x002c8da0   # u32[] draw stack
+GAMED1_grid_item        0x001e2fdc   # item grid handler
+GAMED1_grid_draw1       0x001e45bc   # item grid draw 1
+GAMED1_grid_draw2       0x001e223c   # item grid draw 2
+GAMED1_car_pos_src      0x003ab370   # vec3[7] carousel slot positions (hub init source, 0x1e2c90)
+GAMED1_car_idx          0x003ab488   # page 1 s32[7] carousel item indices (+0xc = selected)
+GAMED1_car_pos          0x003ab4a8   # page 1 vec3[7] carousel positions
+GAMED1_shop_count       0x0025e28c   # gp-0x45dc page 1 item count (= C's GAMEC_shop_item_count)
