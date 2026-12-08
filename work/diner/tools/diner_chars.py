@@ -25,8 +25,10 @@ def main():
     miss = [w for w in WANT if w not in got]
     if miss: raise SystemExit('diner_chars: not installed: %s (see build/lsw1native/report.json)' % miss)
     for w in WANT:
-        if got[w].get('native_lsw2') or got[w].get('replaced'):
-            raise SystemExit('diner_chars: %s collides with an LSW2 character (%s)' % (w, got[w]))
+        # native_lsw2 = LSW2's disc already has this character (Dexter: chars\Dexter): its own files are used and
+        # nothing is overwritten (the shipped Diner archive v8 uses LSW2's Dexter). Only a replaced entry is an error.
+        if got[w].get('replaced'):
+            raise SystemExit('diner_chars: %s would replace an LSW2 character (%s)' % (w, got[w]))
     pairs = []
     for ln in open('build/lsw1native/pairs.txt'):
         if '=' not in ln: continue

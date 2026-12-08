@@ -47,7 +47,12 @@ DISCS = {
     'lsw1_ps2': dict(title='LEGO Star Wars PS2 (SLUS-21083)', files={
         'SLUS_210.83': (3170744, None), 'GAME.DAT': (605460408, None)}),
 }
-STAGES = ['discs', 'base', 'extract']
+STAGES = ['discs', 'base', 'extract', 'code', 'audio', 'diner']
+CODE = ['LSW1-PSP/tools', 'work/diner/tools', 'work/diner/src', 'work/diner/build_diner.sh', 'work/lsw1_levels/tools',
+        'work/lsw1_levels/src', 'work/lsw1_levels/build_lsw1.sh', 'work/bh_src', 'work/net_src', 'work/hubmod', 'tools/rt']
+CODE_FILES = ['tools/inject.py', 'tools/ttdat.py', 'tools/sfo.py', 'tools/pspelf.py', 'tools/apply_msfix.py',
+              'tools/apply_power.py', 'tools/allegrex_check.py', 'tools/mipsdis.py', 'tools/build_pspdat.py']
+DINER_MUSIC = ['dexinside', 'dexinside_ambience', 'dexoutside', 'dexoutside_ambience']
 
 
 class BuildError(Exception):
@@ -184,14 +189,82 @@ class Build:
         d.f.close()
         return len(names)
 
+
+    # ---------------------------------------------------------------- code
+    def st_code(self):
+        """Our own code into the staging root (same layout as the project, so the tested scripts run unchanged)."""
+        n = 0
+        for rel in CODE:
+            src = os.path.join(PROJ, rel); dst = os.path.join(self.root, rel)
+            if not os.path.exists(src): continue
+            if os.path.isdir(src):
+                shutil.rmtree(dst, ignore_errors=True)
+                shutil.copytree(src, dst, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '*.bak', '*.bak_*', 'build'))
+                n += sum(len(f) for _, _, f in os.walk(dst))
+            else:
+                os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copy2(src, dst); n += 1
+        for rel in CODE_FILES:
+            if os.path.isfile(os.path.join(PROJ, rel)):
+                os.makedirs(os.path.dirname(os.path.join(self.root, rel)), exist_ok=True)
+                shutil.copy2(os.path.join(PROJ, rel), os.path.join(self.root, rel)); n += 1
+        return dict(files=n)
+
+    def tools_env(self):
+        ff = os.environ.get('FFMPEG') or os.path.join(PROJ, 'tools', 'downloads', 'ffmpeg', 'ffmpeg-n9.1-latest-win64-gpl-9.1', 'bin', 'ffmpeg.exe')
+        at = os.environ.get('ATRACDENC') or os.path.join(PROJ, 'tools', 'atracdenc_build', 'build', 'atracdenc.exe')
+        for x, what in ((ff, 'FFmpeg'), (at, 'atracdenc')):
+            if not os.path.isfile(x): raise BuildError('%s not found (%s)' % (what, x))
+        return dict(FFMPEG=ff, ATRACDENC=at, PYTHONIOENCODING='utf-8')
+
+    # ---------------------------------------------------------------- audio
+    def st_audio(self):
+        """LSW1 music the Diner uses (Dexter's Diner inside/outside + ambience), VAG -> ATRAC3plus .at3."""
+        L1 = os.path.join(self.root, 'LSW1-PSP')
+        self.run([sys.executable, '-I', 'tools/cutaudio.py', '--music'] + DINER_MUSIC, cwd=L1, env=self.tools_env())
+        out = os.path.join(L1, 'build', 'musicaudio')
+        got = sorted(x for x in os.listdir(out) if x.endswith('.at3'))
+        if sorted(m + '.at3' for m in DINER_MUSIC) != got: raise BuildError('audio: got %s' % got)
+        return dict(music={g: sha256(os.path.join(out, g))[:12] for g in got})
+
+    # ---------------------------------------------------------------- diner
+    def st_diner(self):
+        """Dexter's Diner + bridge/walkway + free-roam Mos Eisley, as the dev chain (work/diner/README.md run order,
+        PROJECT_NOTES.md walkway): Dexter/WA-7 chars, FR data, bridge deck/door, walkway mesh (verified), Diner
+        install, then the archive = base + chars + FR + hub map + Diner files."""
+        R = self.root; L1 = os.path.join(R, 'LSW1-PSP'); py = sys.executable
+        X = 'LSW1-PSP/work/lsw2psp'; D = 'work/diner/build'
+        for d in ('diner', 'fr3', 'bridge5', 'walkway'): shutil.rmtree(os.path.join(R, D, d), ignore_errors=True)
+        os.makedirs(os.path.join(R, D), exist_ok=True)
+        self.run([py, '-I', '../work/diner/tools/diner_chars.py', '../work/diner/build/diner'], cwd=L1, env=self.tools_env())
+        self.run([py, '-I', 'work/diner/tools/make_fr_data.py', X, D + '/fr3', '--chars=' + D + '/diner/chars.json'])
+        self.run([py, '-I', 'work/diner/tools/add_bridge.py', X + '/levels/map/map/map.psc', X + '/levels/map/map/map.ter',
+                  X + '/levels/map/map/map.txt', D + '/bridge5'])
+        os.makedirs(os.path.join(R, D, 'walkway'), exist_ok=True)
+        self.run([py, '-I', 'work/diner/tools/add_walkway_inst.py', D + '/bridge5/map.psc',
+                  X + '/levels/episode_vi/endorbattle/endorbattle_a/endorbattle_a.psc', D + '/walkway/map.psc',
+                  '--ter', D + '/bridge5/map.ter'])
+        v = self.run([py, '-I', 'work/diner/tools/verify_walkway_inst.py', D + '/bridge5/map.psc', D + '/walkway/map.psc'])
+        if 'ALL CHECKS PASSED' not in v: raise BuildError('walkway verify:\n' + v[-800:])
+        os.makedirs(os.path.join(R, D, 'diner', 'psc'), exist_ok=True)       # diner_install writes the scene there
+        self.run([py, '-I', '../work/diner/tools/diner_install.py', '../work/diner/build/diner'], cwd=L1, env=self.tools_env())
+        hub = os.path.join(R, D, 'walkway', 'pairs_hub.txt')
+        with open(hub, 'w') as f:
+            for name, path in (('map.psc', D + '/walkway/map.psc'), ('map.ter', D + '/bridge5/map.ter'), ('map.txt', D + '/bridge5/map.txt')):
+                f.write('levels\\map\\map\\%s=%s\n' % (name, os.path.join(R, path)))
+        arc = os.path.join(R, D, 'pspdat_diner.dat')
+        if os.path.exists(arc): os.remove(arc)
+        self.run([py, '-I', 'work/diner/tools/add_files.py', 'LSW1-PSP/work/lsw2_pspdat.dat', arc,
+                  '@' + D + '/diner/pairs_chars.txt', '@' + D + '/fr3/pairs_fr.txt', '@' + hub, '@' + D + '/diner/pairs_diner.txt'])
+        return dict(archive=sha256(arc)[:12], size=os.path.getsize(arc))
+
     # ---------------------------------------------------------------- driver
     def go(self):
         os.makedirs(self.root, exist_ok=True)
         start = STAGES.index(self.a.stage) if self.a.stage else 0
         stop = STAGES.index(self.a.until) if self.a.until else len(STAGES) - 1
         for i, st in enumerate(STAGES[:stop + 1]):
-            if i < start and self.done(st): continue
-            if i >= start or not self.done(st):
+            if self.done(st) and (self.a.stage is None or i < start): continue     # finished: skip unless restarted
+            if True:
                 t = time.time(); self.log('== stage %s' % st)
                 info = getattr(self, 'st_' + st)()
                 self.mark(st, dict(info or {}, seconds=round(time.time() - t, 1)))
