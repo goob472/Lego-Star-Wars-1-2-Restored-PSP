@@ -76,11 +76,14 @@ def gui():
     ttk.Label(frm, text='Output folder').grid(row=4, column=0, sticky='w', pady=2)
     ttk.Entry(frm, textvariable=out).grid(row=4, column=1, sticky='ew', padx=6)
     ttk.Button(frm, text='Browse...', command=lambda: out.set(filedialog.askdirectory() or out.get())).grid(row=4, column=2)
+    hd = tk.BooleanVar(value=False)
+    ttk.Checkbutton(frm, variable=hd, text='PS2 HD textures (PSP-2000/3000/Go or PPSSPP only, not the PSP-1000; both '
+                    'co-op players need the HD build)').grid(row=5, column=0, columnspan=3, sticky='w', pady=(8, 0))
     status = tk.StringVar(value='Choose your three disc folders, then press Install.')
-    ttk.Label(frm, textvariable=status).grid(row=5, column=0, columnspan=3, sticky='w', pady=(8, 0))
-    bar = ttk.Progressbar(frm, maximum=1.0); bar.grid(row=6, column=0, columnspan=3, sticky='ew', pady=4)
+    ttk.Label(frm, textvariable=status).grid(row=6, column=0, columnspan=3, sticky='w', pady=(8, 0))
+    bar = ttk.Progressbar(frm, maximum=1.0); bar.grid(row=7, column=0, columnspan=3, sticky='ew', pady=4)
     logbox = tk.Text(frm, height=14, wrap='none', state='disabled', font=('Consolas', 9))
-    logbox.grid(row=7, column=0, columnspan=3, sticky='nsew'); frm.rowconfigure(7, weight=1)
+    logbox.grid(row=8, column=0, columnspan=3, sticky='nsew'); frm.rowconfigure(8, weight=1)
     q = queue.Queue(); state = dict(busy=False)
 
     def worker(argv):
@@ -89,7 +92,7 @@ def gui():
             ap = argparse.ArgumentParser()
             for x in ('--lsw2-psp', '--lsw2-ps2', '--lsw1-ps2', '--out', '--work', '--stage', '--until', '--reference'):
                 ap.add_argument(x)
-            ap.add_argument('--dev', action='store_true')
+            ap.add_argument('--dev', action='store_true'); ap.add_argument('--hd', action='store_true')
             a = ap.parse_args(argv)
             FB.Build(a, log=lambda m: q.put(('log', m)), progress=lambda f, t: q.put(('prog', f, t))).go()
             q.put(('done', None))
@@ -125,10 +128,10 @@ def gui():
         if miss: messagebox.showerror('Setup', 'Choose: ' + ', '.join(miss)); return
         state['busy'] = True; btn.state(['disabled']); bar['value'] = 0
         argv = ['--lsw2-psp', var['lsw2_psp'].get(), '--lsw2-ps2', var['lsw2_ps2'].get(), '--lsw1-ps2', var['lsw1_ps2'].get(),
-                '--out', out.get(), '--work', out.get() + ' (temp)']
+                '--out', out.get(), '--work', out.get() + ' (temp)'] + (['--hd'] if hd.get() else [])
         threading.Thread(target=worker, args=(argv,), daemon=True).start()
 
-    btn = ttk.Button(frm, text='Install', command=start); btn.grid(row=8, column=2, sticky='e', pady=(8, 0))
+    btn = ttk.Button(frm, text='Install', command=start); btn.grid(row=9, column=2, sticky='e', pady=(8, 0))
     root.after(100, pump); root.mainloop()
 
 

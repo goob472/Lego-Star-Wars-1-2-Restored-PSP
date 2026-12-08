@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -47,9 +48,11 @@ DISCS = {
     'lsw1_ps2': dict(title='LEGO Star Wars PS2 (SLUS-21083)', files={
         'SLUS_210.83': (3170744, None), 'GAME.DAT': (605460408, None)}),
 }
-STAGES = ['discs', 'base', 'extract', 'code', 'audio', 'diner', 'lsw1', 'assemble']
+STAGES = ['discs', 'base', 'extract', 'code', 'audio', 'hd', 'diner', 'lsw1', 'assemble']
+VARIANT_STAGES = STAGES[STAGES.index('hd'):]   # redone when --hd changes
 CODE = ['LSW1-PSP/tools', 'work/diner/tools', 'work/diner/src', 'work/diner/build_diner.sh', 'work/lsw1_levels/tools',
-        'work/lsw1_levels/src', 'work/lsw1_levels/build_lsw1.sh', 'work/bh_src', 'work/net_src', 'work/hubmod', 'tools/rt']
+        'work/lsw1_levels/src', 'work/lsw1_levels/build_lsw1.sh', 'work/bh_src', 'work/net_src', 'work/hubmod', 'tools/rt',
+        'work/hd_tex/tools']
 CODE_FILES = ['tools/inject.py', 'tools/ttdat.py', 'tools/sfo.py', 'tools/pspelf.py', 'tools/apply_msfix.py',
               'tools/apply_power.py', 'tools/allegrex_check.py', 'tools/mipsdis.py', 'tools/build_pspdat.py',
               'work/lsw1_levels/build/chars_lsw1.json']   # stable LSW1 character ids (gen_chars writes it once; never regenerate)
@@ -96,10 +99,16 @@ class Build:
         self.root = os.path.join(self.work, 'root')
         self.discs = {k: os.path.abspath(v) for k, v in (('lsw2_psp', a.lsw2_psp), ('lsw2_ps2', a.lsw2_ps2), ('lsw1_ps2', a.lsw1_ps2))}
 
-    def done(self, st): return os.path.isfile(os.path.join(self.work, 'stage_%s.done' % st))
+    def done(self, st):
+        p = os.path.join(self.work, 'stage_%s.done' % st)
+        if not os.path.isfile(p): return False
+        if st in VARIANT_STAGES and bool(json.load(open(p)).get('hd')) != bool(getattr(self.a, 'hd', False)): return False
+        return True
 
     def mark(self, st, info):
-        json.dump(dict(info, t=time.strftime('%Y-%m-%d %H:%M:%S')), open(os.path.join(self.work, 'stage_%s.done' % st), 'w'), indent=1)
+        info = dict(info, t=time.strftime('%Y-%m-%d %H:%M:%S'))
+        if st in VARIANT_STAGES: info['hd'] = bool(getattr(self.a, 'hd', False))
+        json.dump(info, open(os.path.join(self.work, 'stage_%s.done' % st), 'w'), indent=1)
 
     def run(self, cmd, cwd=None, env=None):
         self.log('>> ' + ' '.join(str(c) for c in cmd))
@@ -256,6 +265,39 @@ class Build:
         if sorted(m + '.at3' for m in todo) != got: raise BuildError('audio: got %s' % got)
         return dict(music={g: sha256(os.path.join(out, g))[:12] for g in got})
 
+    # ---------------------------------------------------------------- hd (optional)
+    def st_hd(self):
+        """--hd: PS2 HD textures (work/hd_tex, the tested variant): LSW2's UI, level and character textures upgraded
+        from the player's PS2 disc, appended to the base archive, which the Diner and LSW1 stages then build on.
+        Without --hd the plain base archive is used."""
+        L1 = os.path.join(self.root, 'LSW1-PSP'); W = os.path.join(L1, 'work')
+        base = os.path.join(self.work, 'base', 'pspdat.dat'); arc = os.path.join(W, 'lsw2_pspdat.dat')
+        if not getattr(self.a, 'hd', False):
+            shutil.copyfile(base, arc)
+            return dict(archive=sha256(arc)[:12])
+        ps2 = os.path.join(self.root, 'work', 'lsw2ps2')
+        n = self.unpack(find(self.discs['lsw2_ps2'], 'game.dat'), 0, ps2, only=('levels/', 'stuff/'))
+        hd = os.path.join(self.work, 'hd'); shutil.rmtree(hd, ignore_errors=True); os.makedirs(hd)
+        empty = os.path.join(hd, 'no_base_mods'); os.makedirs(empty)  # lsw2psp is extracted from the modded base already
+        self.run([sys.executable, '-I', 'work/hd_tex/tools/build_hd.py', '--ps2', ps2, '--psp', os.path.join(W, 'lsw2psp'),
+                  '--out', hd, '--base-mods', empty, '--psp-chars', os.path.join(W, 'lsw2psp'), '--ps2-chars', ps2])
+        inst = os.path.join(PROJ, 'LSW1-2-restored-psp')
+        tt = os.path.join(inst, 'tools', 'ttdat.py')
+        self.run([sys.executable, '-I', tt, 'replace', base, arc, os.path.join(hd, 'hd_mods')], cwd=inst)
+        self.run([sys.executable, '-I', tt, 'verify', arc, os.path.join(hd, 'hd_mods')], cwd=inst)
+        ratio = float(open(os.path.join(hd, 'pool_ratio.txt')).read().strip())
+        return dict(ps2_files=n, archive=sha256(arc)[:12], pool_ratio=ratio)
+
+    def hd_scene(self, psc_path, ps2_rel):
+        """--hd: the same texture upgrade for a scene a later stage rebuilt (the Cantina map with the bridge)."""
+        if not getattr(self.a, 'hd', False): return
+        sys.path.insert(0, os.path.join(self.root, 'work', 'hd_tex', 'tools'))
+        import hd_tex
+        g = os.path.join(self.root, 'work', 'lsw2ps2', *ps2_rel.split('/'))
+        new, nt, grow = hd_tex.build(open(psc_path, 'rb').read(), open(g, 'rb').read(), 256, log=lambda *x: None)
+        if nt: open(psc_path, 'wb').write(new)
+        self.log('hd: %s %d textures upgraded, +%d bytes' % (os.path.basename(psc_path), nt, grow))
+
     # ---------------------------------------------------------------- diner
     def st_diner(self):
         """Dexter's Diner + bridge/walkway + free-roam Mos Eisley, as the dev chain (work/diner/README.md run order,
@@ -275,6 +317,7 @@ class Build:
                   '--ter', D + '/bridge5/map.ter'])
         v = self.run([py, '-I', 'work/diner/tools/verify_walkway_inst.py', D + '/bridge5/map.psc', D + '/walkway/map.psc'])
         if 'ALL CHECKS PASSED' not in v: raise BuildError('walkway verify:\n' + v[-800:])
+        self.hd_scene(os.path.join(R, D, 'walkway', 'map.psc'), 'levels/map/map/map.gsc')
         os.makedirs(os.path.join(R, D, 'diner', 'psc'), exist_ok=True)       # diner_install writes the scene there
         self.run([py, '-I', '../work/diner/tools/diner_install.py', '../work/diner/build/diner'], cwd=L1, env=self.tools_env())
         hub = os.path.join(R, D, 'walkway', 'pairs_hub.txt')
@@ -326,6 +369,20 @@ class Build:
         if hashlib.sha256(res).hexdigest() != rd['sha256']: raise BuildError('EBOOT delta check failed')
         return res
 
+    def hd_eboot(self, eb):
+        """--hd: the HD variant's two data changes (work/hd_tex/tools patch_pool.py / patch_lobby.py): a larger fixed
+        character pool (ratio from build_hd.py) and its own co-op lobby names."""
+        import pspelf
+        d = bytearray(eb); va, stock = 0x25bf74, 0x559999
+        off = next(p['off'] + va - p['vaddr'] for p in pspelf.parse(d)['ph'] if p['type'] == 1 and p['vaddr'] <= va < p['vaddr'] + p['filesz'])
+        if struct.unpack_from('<I', d, off)[0] != stock: raise BuildError('hd: character pool word is not stock')
+        ratio = float(open(os.path.join(self.work, 'hd', 'pool_ratio.txt')).read().strip())
+        struct.pack_into('<I', d, off, (int(stock * ratio) + 15) & ~15)
+        for old, new in ((b'STARWARS\x00', b'STARWHD0\x00'), (b'STARWDL2\x00', b'STARHDL2\x00')):
+            if d.count(old) != 1: raise BuildError('hd: lobby string %r found %d times' % (old, d.count(old)))
+            i = d.index(old); d[i:i + len(new)] = new
+        return bytes(d)
+
     def st_assemble(self):
         """The output game folder: the disc's files + EBOOT/BOOT, PARAM.SFO (base: MEMSIZE=1), pspdat.dat and the loose
         music/cutscene .at3 streams. The firmware UPDATE folder is left as on the disc (like the released installer)."""
@@ -340,6 +397,7 @@ class Build:
         shutil.copytree(psp, out, ignore=ign)
         open(os.path.join(out, '.lsw_full_build'), 'w').write('created by tools/full_build.py %s\n' % time.ctime())
         eb = self.final_eboot()
+        if getattr(self.a, 'hd', False): eb = self.hd_eboot(eb)
         sysdir = os.path.dirname(find(psp, 'PSP_GAME/SYSDIR/BOOT.BIN')).replace(psp, out)
         for n in ('EBOOT.BIN', 'BOOT.BIN'): open(os.path.join(sysdir, n), 'wb').write(eb)
         shutil.copyfile(os.path.join(self.work, 'base', 'PARAM.SFO'), os.path.join(out, 'PSP_GAME', 'PARAM.SFO'))
@@ -363,8 +421,10 @@ class Build:
         os.makedirs(self.root, exist_ok=True)
         start = STAGES.index(self.a.stage) if self.a.stage else 0
         stop = STAGES.index(self.a.until) if self.a.until else len(STAGES) - 1
+        redo = False
         for i, st in enumerate(STAGES[:stop + 1]):
-            if self.done(st) and (self.a.stage is None or i < start): continue     # finished: skip unless restarted
+            if not redo and self.done(st) and (self.a.stage is None or i < start): continue   # finished: skip unless restarted
+            redo = True                                                    # a redone stage invalidates the later ones
             if True:
                 t = time.time(); self.log('== stage %s' % st); self.progress(i / len(STAGES), 'Step %d of %d: %s' % (i + 1, len(STAGES), st))
                 info = getattr(self, 'st_' + st)()
@@ -378,6 +438,7 @@ def main(argv=None):
     ap.add_argument('--lsw1-ps2', required=True); ap.add_argument('--out', required=True)
     ap.add_argument('--work'); ap.add_argument('--stage', choices=STAGES); ap.add_argument('--until', choices=STAGES)
     ap.add_argument('--dev', action='store_true'); ap.add_argument('--reference')
+    ap.add_argument('--hd', action='store_true', help='PS2 HD textures variant (PSP-2000/3000/Go)')
     a = ap.parse_args(argv)
     try:
         Build(a).go()

@@ -33,6 +33,7 @@ import pspelf
 
 AT, NA, ASZ = 0x24c15c, 197, 0x80        # LSW2 area table (record start; path word at +8)
 LT, NL, LSZ = 0x2523dc, 32, 0x70         # LSW2 level table (ends at 0x2531dc = GAME_start_spline_name)
+HOOK_SLOTS = {5: 'start', 6: 'init', 7: 'frame', 8: 'f20', 9: 'f24', 10: 'hud'}   # word index -> name (record +4*k)
 TPL_AREA = 0                             # template record for new areas (no hooks; +0x2c.. as every record)
 R32 = 2
 
@@ -89,12 +90,12 @@ def main(boot, out):
     # ---- new area records
     tpl = [word(AT + TPL_AREA * ASZ + 4 * k) for k in range(ASZ // 4)]
     if any((AT + TPL_AREA * ASZ + 4 * k) in ptr for k in range(4, 11)): sys.exit('template area has hooks')
-    arows = []
+    arows = []; weak = []
     for a in areas:
         w = list(tpl)
         w[0] = 0xffffffff                                   # +0 (boot 0x11467c clamps it to 1)
         w[1] = a['flags']                                   # +4 flags 0x40 / 0x2e / 0x0e
-        for k in range(4, 11): w[k] = 0                     # +0x10..+0x28 per-area code hooks: none
+        for k in range(4, 11): w[k] = 0                     # +0x10..+0x28 per-area code hooks: see below
         c = caps.get(a['name'].lower(), {})
         plat, ter = int(c.get('platforms', a['platforms'])), int(c.get('terlist', a['terlist']))
         if not (0 < plat < 0x10000 and 0 < ter < 0x10000): sys.exit('bad capacities for ' + a['name'])
@@ -102,6 +103,9 @@ def main(boot, out):
         w[19] = (w[19] & 0xffff0000) | ter                 # +0x4c u16 maxterlist
         ws = ['(void *)0x%xu' % x for x in w]
         ws[2] = sname(a['path']); ws[3] = sname(a['name'])  # +8 path*, +0xc name*
+        # per-area code (LSW1's area callbacks ported to C, src/lsw1_area_*.c): weak references, 0 when not defined
+        for k, slot in HOOK_SLOTS.items():
+            nm = 'lsw1_a%d_%s' % (a['id'], slot); weak.append(nm); ws[k] = '(void *)%s' % nm
         arows.append('  /* area %3d %s */ %s,' % (a['id'], a['name'], ', '.join(ws)))
 
     # ---- new level records
@@ -148,6 +152,8 @@ def main(boot, out):
          '/* A2 (src/lsw1_save.c) defines the real per-level records; this weak default only links when it does not. */',
          '__attribute__((weak)) unsigned char lsw1_save_levels[32][12];', '']
     for s, n in S.items(): c.append('static char %s[] = %s;' % (n, cstr_c(s)))
+    c.append('/* per-area code hooks (record +0x14 start, +0x18 init, +0x1c frame, +0x20, +0x24, +0x28 hud): weak */')
+    for nm in weak: c.append('extern void %s(void) __attribute__((weak));' % nm)
     c.append('')
     c += lists
     c.append('')

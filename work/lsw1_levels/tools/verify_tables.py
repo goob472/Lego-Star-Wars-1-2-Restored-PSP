@@ -12,7 +12,8 @@ Checks (exit 1 on any failure):
  2. copies: the first 197 area / 32 level records of the blob tables equal the originals after relocation: a word
     with an R_MIPS_32 in the original has one in the copy with the same target segment and value; every other
     word is byte-identical and carries no relocation.
- 3. new records: area +8/+0xc strings = manifest path/name, flags, hooks 0 without relocation, caps;
+ 3. new records: area +8/+0xc strings = manifest path/name, flags, hooks 0 without relocation unless a ported
+    lsw1_a<id>_<slot> exists (then a seg2-relocated pointer to it), caps;
     level +0 list = manifest areas (-1 end), +4/+8 strings, type, +0x3b count, +0x3e status area, +0x40 points
     into the blob (12-byte save record, distinct per level), runtime part as pre-filled.
  4. count sites (post_counts.py) carry the new totals; kept sites (0x12fde4, 0x15bd00, 0x114664) are unchanged.
@@ -158,7 +159,13 @@ def main():
         if p is None or O.cstr(2, p) != x['path']: bad('area %d path' % x['id'])
         if n is None or O.cstr(2, n) != x['name']: bad('area %d name' % x['id'])
         if w[0] != 0xffffffff or w[1] != x['flags']: bad('area %d +0/+4' % x['id'])
-        if any(w[k] or (2, o + 4 * k) in O.r32 for k in range(4, 11)): bad('area %d has hooks/relocs' % x['id'])
+        if w[4] or (2, o + 0x10) in O.r32: bad('area %d +0x10 hook' % x['id'])
+        for k, slot in ((5, 'start'), (6, 'init'), (7, 'frame'), (8, 'f20'), (9, 'f24'), (10, 'hud')):
+            want = syms.get('lsw1_a%d_%s' % (x['id'], slot))      # ported LSW1 area code (src/lsw1_area_*.c)
+            if want is None:
+                if w[k] or (2, o + 4 * k) in O.r32: bad('area %d hook +0x%x set without a port' % (x['id'], 4 * k))
+            elif O.r32.get((2, o + 4 * k)) != 2 or w[k] + s2v != want and w[k] != want:
+                bad('area %d hook +0x%x != %s' % (x['id'], 4 * k, 'lsw1_a%d_%s' % (x['id'], slot)))
         c = caps.get(x['name'].lower(), {})
         if w[18] >> 16 != int(c.get('platforms', x['platforms'])) or w[19] & 0xffff != int(c.get('terlist', x['terlist'])):
             bad('area %d capacities' % x['id'])

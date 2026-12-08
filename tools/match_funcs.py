@@ -6,6 +6,7 @@ signature (relative size, string set, callee count) is closest and unambiguous.
 
 Writes work/func_map.tsv: ps2_entry, psp_entry, method, confidence, ps2_size, psp_size
 Usage: python match_funcs.py [ps2_entry ...]   (prints the mapping for those entries)
+Env MF_SRC / MF_DST / MF_OUT: other dump folders / output (e.g. dump_lsw1 -> dump_psp, func_map_lsw1.tsv).
 """
 import csv, os, sys
 from collections import defaultdict
@@ -47,7 +48,7 @@ def sim(a, b):
 
 
 def main():
-    ps2, psp = load("dump_ps2"), load("dump_psp")
+    ps2, psp = load(os.environ.get("MF_SRC", "dump_ps2")), load(os.environ.get("MF_DST", "dump_psp"))
     m, rev, how = {}, {}, {}
 
     def add(a, b, method, conf):
@@ -91,7 +92,7 @@ def main():
                             if not cb:
                                 break
 
-    with open(os.path.join(W, "func_map.tsv"), "w", encoding="utf-8") as f:
+    with open(os.path.join(W, os.environ.get("MF_OUT", "func_map.tsv")), "w", encoding="utf-8") as f:
         f.write("ps2\tpsp\tmethod\tconfidence\tps2_size\tpsp_size\n")
         for a, b in sorted(m.items()):
             f.write(f"{a}\t{b}\t{how[a][0]}\t{how[a][1]}\t{ps2[a]['size']}\t{psp[b]['size']}\n")
