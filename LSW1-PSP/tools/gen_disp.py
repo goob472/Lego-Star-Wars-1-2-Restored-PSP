@@ -271,6 +271,25 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=()):
                 obj_parts.append(lst)
             ins['obj'] = twin[k]
 
+    # The "parallax" special is the sky: both engines draw it centred on the camera. LSW1 builds it 0.1 units across,
+    # inside the PSP's near-clip plane (podrace nearclip 0.121), so the GE clipped it into a wall over the view. LSW2
+    # builds its parallax skies 10 units across; a camera-centred mesh looks the same at any scale, so it is scaled
+    # x100 here to the LSW2 size (its own object only: the scale is applied once per object).
+    if 'SPEC' in c and 'NTBL' in c:
+        np0 = c['NTBL'][0]; sp0 = c['SPEC'][0]
+        for i in range(struct.unpack_from('<I', gsc_bytes, sp0 + 8)[0]):
+            r = sp0 + 16 + i * 80; no = struct.unpack_from('<I', gsc_bytes, r + 68)[0]
+            if gsc_bytes[np0 + 0xc + no:gsc_bytes.index(b'\x00', np0 + 0xc + no)].lower() != b'parallax': continue
+            ii = struct.unpack_from('<I', gsc_bytes, r + 64)[0]
+            if ii >= len(insts): continue
+            k = insts[ii]['obj']
+            if any(q['obj'] == k for j, q in enumerate(insts) if j != ii): continue
+            pts = [v for pi in obj_parts[k] for s in parts[pi]['strips'] for v in s]
+            if not pts or max(abs(v[a]) for v in pts for a in range(3)) >= 1.0: continue
+            for pi in obj_parts[k]:
+                parts[pi]['strips'] = [[type(v)((v[0] * 100.0, v[1] * 100.0, v[2] * 100.0) + tuple(v[3:])) for v in s]
+                                       for s in parts[pi]['strips']]
+
     # object normalization (centre, half extent) from actual vertices (fallback: trailer bounds)
     norm = []
     for k, ob in enumerate(objs):
