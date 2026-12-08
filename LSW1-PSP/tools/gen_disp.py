@@ -240,13 +240,32 @@ def decal_relations(ps):
             close = np.abs(sd) < DECAL_GAP
             if not close.any(): continue
             fac = np.sign(nb[par] @ n0)                          # +1 same facing, -1 back-to-back (thin slab)
-            gmin = None; fsum = 0.0
-            for t, g, f in zip(tb[close], sd[close], fac[close]):
-                if any(_inside(q, t, n0) for q in list(ca) + list(ta.reshape(-1, 3))) or \
-                        any(_inside(q, tt, n0) for tt in ta for q in list(t) + [t.mean(0)]):
-                    gmin = g if gmin is None or abs(g) < abs(gmin) else gmin; fsum += f
-            if gmin is not None: out.append((a, b, float(gmin), n0, 1 if fsum >= 0 else -1))
+            tc, gc, fc = tb[close], sd[close], fac[close]
+            # a's centroids/corners inside t, or t's corners/centroid inside one of a's triangles (all at once)
+            qa = np.concatenate([ca, ta.reshape(-1, 3)])
+            hit = _inside_any(qa[None, :, :], tc, n0).any(1)
+            qt = np.concatenate([tc, tc.mean(1)[:, None, :]], 1)              # (k, 4, 3)
+            hit |= _inside_any(qt.reshape(-1, 3)[None, :, :], ta, n0).any(0).reshape(len(tc), 4).any(1)
+            if hit.any():
+                g = gc[hit]; i = int(np.argmin(np.abs(g)))                    # first smallest |gap|, as before
+                out.append((a, b, float(g[i]), n0, 1 if fc[hit].sum() >= 0 else -1))
     return out
+
+
+def _inside_any(P, T, n):
+    """P (1, m, 3) points, T (k, 3, 3) triangles -> (k, m): point strictly inside the triangle (projected on n).
+    Same sums as _inside, written out per component."""
+    import numpy as np
+    a, b, c = T[:, 0][:, None, :], T[:, 1][:, None, :], T[:, 2][:, None, :]
+
+    def s(u, v):        # dot(cross(u, v), n), np.cross component formulas
+        x = u[..., 1] * v[..., 2] - u[..., 2] * v[..., 1]
+        y = u[..., 2] * v[..., 0] - u[..., 0] * v[..., 2]
+        z = u[..., 0] * v[..., 1] - u[..., 1] * v[..., 0]
+        return x * n[0] + y * n[1] + z * n[2]
+    s0, s1, s2 = s(b - a, P - a), s(c - b, P - b), s(a - c, P - c)
+    e = 1e-7
+    return ((s0 > e) & (s1 > e) & (s2 > e)) | ((s0 < -e) & (s1 < -e) & (s2 < -e))
 
 
 def order_decals(parts, obj_parts, mats):

@@ -467,6 +467,7 @@ def step_assemble(c):
     for dp, dn, fn in os.walk(src):
         for f in fn:
             r = os.path.relpath(os.path.join(dp, f), src)
+            if 'update' in [p.lower() for p in r.split(os.sep)[:-1]]: continue   # disc firmware updater: never ours
             if f.lower() == 'eboot.bin': rel_eb.append(r)
             elif f.lower() == 'boot.bin': rel_boot.append(r)
             elif f.lower() == 'pspdat.dat': rel_pd.append(r)

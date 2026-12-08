@@ -47,7 +47,7 @@ DISCS = {
     'lsw1_ps2': dict(title='LEGO Star Wars PS2 (SLUS-21083)', files={
         'SLUS_210.83': (3170744, None), 'GAME.DAT': (605460408, None)}),
 }
-STAGES = ['discs', 'base', 'extract', 'code', 'audio', 'diner', 'lsw1']
+STAGES = ['discs', 'base', 'extract', 'code', 'audio', 'diner', 'lsw1', 'assemble']
 CODE = ['LSW1-PSP/tools', 'work/diner/tools', 'work/diner/src', 'work/diner/build_diner.sh', 'work/lsw1_levels/tools',
         'work/lsw1_levels/src', 'work/lsw1_levels/build_lsw1.sh', 'work/bh_src', 'work/net_src', 'work/hubmod', 'tools/rt']
 CODE_FILES = ['tools/inject.py', 'tools/ttdat.py', 'tools/sfo.py', 'tools/pspelf.py', 'tools/apply_msfix.py',
@@ -58,6 +58,17 @@ DINER_MUSIC = ['dexinside', 'dexinside_ambience', 'dexoutside', 'dexoutside_ambi
 
 class BuildError(Exception):
     pass
+
+
+def _unpack_part(job):
+    """Worker: write these archive members (compressed ones) under out."""
+    path, base, out, names = job
+    d = TTDat(path, base)
+    for nm in names:
+        p = os.path.join(out, *nm.split('/')); os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, 'wb') as f: f.write(d.read(nm))
+    d.f.close()
+    return len(names)
 
 
 def sha256(path):
@@ -79,8 +90,8 @@ def find(root, rel):
 
 
 class Build:
-    def __init__(self, a, log=print):
-        self.a = a; self.log = log
+    def __init__(self, a, log=print, progress=None):
+        self.a = a; self.log = log; self.progress = progress or (lambda frac, text: None)
         self.work = os.path.abspath(a.work or os.path.join(a.out, '..', 'lsw_build_tmp'))
         self.root = os.path.join(self.work, 'root')
         self.discs = {k: os.path.abspath(v) for k, v in (('lsw2_psp', a.lsw2_psp), ('lsw2_ps2', a.lsw2_ps2), ('lsw1_ps2', a.lsw1_ps2))}
@@ -184,10 +195,20 @@ class Build:
     def unpack(self, path, base, out, only=None):
         d = TTDat(path, base)
         names = sorted(x for x in d.files if not only or x.startswith(only))
+        packed = [nm for nm in names if d.entries[d.files[nm]][3]]          # RNC: decoded in Python, slow
         for nm in names:
+            if nm in packed: continue
             p = os.path.join(out, *nm.split('/')); os.makedirs(os.path.dirname(p), exist_ok=True)
             with open(p, 'wb') as f: f.write(d.read(nm))
         d.f.close()
+        if packed:                                                          # spread over the CPU cores
+            packed.sort(key=lambda nm: -d.entries[d.files[nm]][1])
+            jobs = max(1, min(8, os.cpu_count() or 1))
+            parts = [(path, base, out, packed[i::jobs]) for i in range(jobs)]
+            if jobs == 1: _unpack_part(parts[0])
+            else:
+                import multiprocessing
+                with multiprocessing.Pool(jobs) as pool: pool.map(_unpack_part, parts)
         return len(names)
 
 
@@ -219,12 +240,20 @@ class Build:
 
     # ---------------------------------------------------------------- audio
     def st_audio(self):
-        """LSW1 music the Diner uses (Dexter's Diner inside/outside + ambience), VAG -> ATRAC3plus .at3."""
+        """LSW1's music, VAG -> ATRAC3plus .at3: every track LSW1 has that the LSW2 disc does not already ship
+        (the Diner's inside/outside + ambience, and each LSW1 level's music). LSW2's own copies (ep1_1_*, credits2m,
+        Maul/Dooku/Vader) stay as Sony encoded them."""
         L1 = os.path.join(self.root, 'LSW1-PSP')
-        self.run([sys.executable, '-I', 'tools/cutaudio.py', '--music'] + DINER_MUSIC, cwd=L1, env=self.tools_env())
+        src = os.path.join(L1, 'work', 'lsw1', 'audio', '_music')
+        have = sorted({x[:-6].lower() for x in os.listdir(src) if x.lower().endswith('_l.vag')})
+        disc = set(json.load(open(os.path.join(L1, 'build', 'lsw2_disc_audio.json')))['_music'])
+        todo = [m for m in have if m not in disc]
+        missing = [m for m in DINER_MUSIC if m not in todo]
+        if missing: raise BuildError('audio: LSW1 music source lacks %s' % missing)
+        self.run([sys.executable, '-I', 'tools/cutaudio.py', '--music'] + todo, cwd=L1, env=self.tools_env())
         out = os.path.join(L1, 'build', 'musicaudio')
         got = sorted(x for x in os.listdir(out) if x.endswith('.at3'))
-        if sorted(m + '.at3' for m in DINER_MUSIC) != got: raise BuildError('audio: got %s' % got)
+        if sorted(m + '.at3' for m in todo) != got: raise BuildError('audio: got %s' % got)
         return dict(music={g: sha256(os.path.join(out, g))[:12] for g in got})
 
     # ---------------------------------------------------------------- diner
@@ -279,6 +308,56 @@ class Build:
         if os.path.isfile(eb): out['eboot'] = sha256(eb)[:12]
         return out
 
+
+    # ---------------------------------------------------------------- assemble
+    def final_eboot(self):
+        """--dev: the EBOOT the pipeline just compiled. Otherwise: the shipped delta against the disc's BOOT.BIN
+        (release_data/eboot_full.json: tools/make_release_data.py; holds only our code and patched words)."""
+        if self.a.dev:
+            eb = os.path.join(self.root, 'work', 'inject', 'out_lsw1', 'EBOOT.BIN')
+            if not os.path.isfile(eb): raise BuildError('dev EBOOT missing (stage lsw1 with --dev)')
+            return open(eb, 'rb').read()
+        sys.path.insert(0, os.path.join(PROJ, 'LSW1-2-restored-psp', 'tools'))
+        import delta, base64                                            # noqa: E401
+        rd = json.load(open(os.path.join(HERE, 'release_data', 'eboot_full.json')))
+        src = open(find(self.discs['lsw2_psp'], 'PSP_GAME/SYSDIR/BOOT.BIN'), 'rb').read()
+        if hashlib.sha256(src).hexdigest() != rd['src_sha256']: raise BuildError('BOOT.BIN is not the original')
+        res = delta.apply(src, base64.b64decode(rd['delta']))
+        if hashlib.sha256(res).hexdigest() != rd['sha256']: raise BuildError('EBOOT delta check failed')
+        return res
+
+    def st_assemble(self):
+        """The output game folder: the disc's files + EBOOT/BOOT, PARAM.SFO (base: MEMSIZE=1), pspdat.dat and the loose
+        music/cutscene .at3 streams. The firmware UPDATE folder is left as on the disc (like the released installer)."""
+        out = os.path.abspath(self.a.out); psp = self.discs['lsw2_psp']
+        if os.path.exists(out):
+            if not os.path.isfile(os.path.join(out, '.lsw_full_build')): raise BuildError('%s exists and is not ours' % out)
+            shutil.rmtree(out)
+        skip = {'psp_game/sysdir/eboot.bin', 'psp_game/sysdir/boot.bin', 'psp_game/param.sfo', 'psp_game/usrdir/pspdat.dat'}
+        def ign(d, names):
+            rd = os.path.relpath(d, psp).replace(os.sep, '/').lower()
+            return [n for n in names if ('%s/%s' % (rd, n.lower())).lstrip('./') in skip]
+        shutil.copytree(psp, out, ignore=ign)
+        open(os.path.join(out, '.lsw_full_build'), 'w').write('created by tools/full_build.py %s\n' % time.ctime())
+        eb = self.final_eboot()
+        sysdir = os.path.dirname(find(psp, 'PSP_GAME/SYSDIR/BOOT.BIN')).replace(psp, out)
+        for n in ('EBOOT.BIN', 'BOOT.BIN'): open(os.path.join(sysdir, n), 'wb').write(eb)
+        shutil.copyfile(os.path.join(self.work, 'base', 'PARAM.SFO'), os.path.join(out, 'PSP_GAME', 'PARAM.SFO'))
+        usr = os.path.join(out, 'PSP_GAME', 'USRDIR')
+        shutil.copyfile(os.path.join(self.root, 'work', 'lsw1_levels', 'build', 'pspdat.dat'), os.path.join(usr, 'pspdat.dat'))
+        n = 0; seen = {}
+        for lst, rel_base in ((os.path.join(self.root, 'work', 'diner', 'build', 'diner', 'audio_files.txt'), self.root),
+                              (os.path.join(self.root, 'work', 'lsw1_levels', 'build', 'lsw1', 'audio_files.txt'), os.path.join(self.root, 'LSW1-PSP'))):
+            for ln in open(lst, encoding='utf-8'):
+                if '=' not in ln: continue
+                k, v = ln.strip().split('=', 1)
+                v = v if os.path.isabs(v) else os.path.join(rel_base, v)
+                seen[k.replace(os.sep, '/').replace(chr(92), '/')] = v                        # later list wins (same as pc_run_all)
+        for k, v in sorted(seen.items()):
+            if not os.path.isfile(v): raise BuildError('audio source missing: %s (%s)' % (v, k))
+            d = os.path.join(usr, *k.split('/')); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copyfile(v, d); n += 1
+        return dict(eboot=hashlib.sha256(eb).hexdigest()[:12], pspdat=sha256(os.path.join(usr, 'pspdat.dat'))[:12], audio=n)
+
     # ---------------------------------------------------------------- driver
     def go(self):
         os.makedirs(self.root, exist_ok=True)
@@ -287,7 +366,7 @@ class Build:
         for i, st in enumerate(STAGES[:stop + 1]):
             if self.done(st) and (self.a.stage is None or i < start): continue     # finished: skip unless restarted
             if True:
-                t = time.time(); self.log('== stage %s' % st)
+                t = time.time(); self.log('== stage %s' % st); self.progress(i / len(STAGES), 'Step %d of %d: %s' % (i + 1, len(STAGES), st))
                 info = getattr(self, 'st_' + st)()
                 self.mark(st, dict(info or {}, seconds=round(time.time() - t, 1)))
                 self.log('== stage %s done in %.0f s' % (st, time.time() - t))

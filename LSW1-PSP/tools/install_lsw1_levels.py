@@ -56,10 +56,16 @@ def music_names():
     """LSW1 track names as LSW1 spells them (its ELF's Audio\_Music\<name>_L table), for converted tracks."""
     D = open('work/lsw1_SLUS_210.83.elf', 'rb').read()
     out = {}
+    disc = lsw2_disc_audio()['_music']            # LSW1 tracks the LSW2 disc already ships (ep1_1_*, credits2m, ...)
     for m in re.finditer(rb'Audio\\_Music\\([A-Za-z0-9_]+)_L\x00', D):
         n = m.group(1).decode()
-        if os.path.exists('%s/%s.at3' % (MUSIC_DIR, n.lower())): out[n.lower()] = n
+        if os.path.exists('%s/%s.at3' % (MUSIC_DIR, n.lower())) or n.lower() in disc: out[n.lower()] = n
     return out
+
+
+def music_available(name):
+    """A track the game can play: converted by cutaudio, or already on the LSW2 disc."""
+    return os.path.exists('%s/%s.at3' % (MUSIC_DIR, name.lower())) or name.lower() in lsw2_disc_audio()['_music']
 
 
 def lsw2_disc_audio():

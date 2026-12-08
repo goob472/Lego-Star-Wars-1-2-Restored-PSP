@@ -1,0 +1,69 @@
+r"""Package the Windows Setup (tools/setup_app.py + tools/full_build.py) with PyInstaller.
+
+    tools\venv\Scripts\python.exe tools\build_setup.py          -> dist\LSW1-2-Restored-PSP-Setup\Setup.exe (+ zip)
+
+One-folder build: Setup.exe starts itself again for every build script and multiprocessing worker, and a one-folder
+app starts those without unpacking. Bundled:
+  code/   our build scripts, laid out like the project (full_build.CODE + CODE_FILES + the installer repo's delta/ttdat
+          and its LSW2 mod data installer/data/main.js) and tools/release_data (EBOOT delta)
+  bin/    ffmpeg.exe (GPL; LICENSE + SOURCE.txt) and atracdenc.exe (LGPL-2.1; LICENSE) for the LSW1 audio
+No game data: tools/release_data and main.js hold only our code/bytes (audited by make_release_data.py/audit_data.py).
+"""
+import os, shutil, subprocess, sys, zipfile
+HERE = os.path.dirname(os.path.abspath(__file__)); PROJ = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import full_build as FB                              # noqa: E402
+
+DIST = os.path.join(PROJ, 'dist'); NAME = 'LSW1-2-Restored-PSP-Setup'
+STAGE = os.path.join(PROJ, 'build_setup', 'stage')
+FFMPEG_DIR = os.path.join(PROJ, 'tools', 'downloads', 'ffmpeg', 'ffmpeg-n9.1-latest-win64-gpl-9.1')
+ATRAC = os.path.join(PROJ, 'tools', 'atracdenc_build')
+
+
+def stage():
+    shutil.rmtree(STAGE, ignore_errors=True)
+    code = os.path.join(STAGE, 'code'); ign = shutil.ignore_patterns('__pycache__', '*.pyc', '*.bak', '*.bak_*', 'build')
+    for rel in FB.CODE:
+        s = os.path.join(PROJ, rel)
+        if os.path.isdir(s): shutil.copytree(s, os.path.join(code, rel), ignore=ign)
+        elif os.path.isfile(s): os.makedirs(os.path.dirname(os.path.join(code, rel)), exist_ok=True); shutil.copy2(s, os.path.join(code, rel))
+    for rel in FB.CODE_FILES + ['tools/full_build.py', 'tools/setup_app.py', 'tools/compare_trees.py',
+                                'LSW1-2-restored-psp/tools/delta.py', 'LSW1-2-restored-psp/tools/ttdat.py',
+                                'LSW1-2-restored-psp/installer/data/main.js']:
+        d = os.path.join(code, rel); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(os.path.join(PROJ, rel), d)
+    shutil.copytree(os.path.join(HERE, 'release_data'), os.path.join(code, 'tools', 'release_data'))
+    b = os.path.join(STAGE, 'bin'); os.makedirs(b)
+    shutil.copy2(os.path.join(FFMPEG_DIR, 'bin', 'ffmpeg.exe'), b)
+    shutil.copy2(os.path.join(FFMPEG_DIR, 'LICENSE.txt'), os.path.join(b, 'ffmpeg-LICENSE.txt'))
+    open(os.path.join(b, 'ffmpeg-SOURCE.txt'), 'w').write(
+        'ffmpeg.exe is an unmodified FFmpeg 9.1 build (BtbN/FFmpeg-Builds, "n9.1-latest-win64-gpl-9.1"), GPL.\n'
+        'Source: https://github.com/FFmpeg/FFmpeg (tag n9.1) and the build scripts at https://github.com/BtbN/FFmpeg-Builds\n')
+    shutil.copy2(os.path.join(ATRAC, 'build', 'atracdenc.exe'), b)
+    shutil.copy2(os.path.join(ATRAC, 'LICENSE'), os.path.join(b, 'atracdenc-LICENSE.txt'))
+    if os.path.isfile(os.path.join(ATRAC, 'README.md')): shutil.copy2(os.path.join(ATRAC, 'README.md'), os.path.join(b, 'atracdenc-README.md'))
+    return code, b
+
+
+def main():
+    code, b = stage()
+    sep = ';'
+    cmd = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir', '--windowed', '--name', 'Setup',
+           '--distpath', os.path.join(DIST, NAME), '--workpath', os.path.join(PROJ, 'build_setup', 'pyi'),
+           '--specpath', os.path.join(PROJ, 'build_setup'),
+           '--add-data', code + sep + 'code', '--add-data', b + sep + 'bin',
+           '--hidden-import', 'numpy', '--hidden-import', 'PIL.Image', '--collect-submodules', 'numpy',
+           '--paths', os.path.join(code, 'tools'), '--paths', os.path.join(code, 'LSW1-PSP', 'tools'),
+           os.path.join(HERE, 'setup_app.py')]
+    print(' '.join(cmd), flush=True)
+    subprocess.run(cmd, check=True)
+    out = os.path.join(DIST, NAME)
+    z = out + '.zip'
+    with zipfile.ZipFile(z, 'w', zipfile.ZIP_DEFLATED) as zf:
+        for dp, dn, fn in os.walk(out):
+            for n in fn:
+                p = os.path.join(dp, n); zf.write(p, os.path.relpath(p, DIST))
+    print('built %s and %s (%.1f MB)' % (out, z, os.path.getsize(z) / 2 ** 20))
+
+
+if __name__ == '__main__':
+    main()

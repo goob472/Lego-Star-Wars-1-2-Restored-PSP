@@ -334,7 +334,9 @@ def main():
         try:
             import cutaudio                                # LSW1-PSP: ffmpeg + patched atracdenc (ATRACDENC / FFMPEG env)
             os.makedirs(cutaudio.OUT, exist_ok=True)
-            for tr in missing: print('  cutaudio', cutaudio.convert(tr.lower()))
+            from concurrent.futures import ThreadPoolExecutor    # ffmpeg/atracdenc are processes: threads suffice
+            with ThreadPoolExecutor(max(1, jobs)) as ex:
+                for r in ex.map(cutaudio.convert, [tr.lower() for tr in missing]): print('  cutaudio', r)
         except Exception as ex: warn('cutscene audio conversion skipped: %r' % ex)
     for c in sorted(cut_used):
         track, _ = I.CUT_AUDIO.get(c, (None, False))
@@ -448,7 +450,7 @@ def level_txt(lt, l, alist, I):
     if 'streaming_start' not in lt: lt += CR + LF + (CR + LF).join(st) + CR + LF
     if 'characters_start' not in lt: lt += CR + LF + (CR + LF).join(lines) + CR + LF
     code = l['code']
-    if code in I.MUSIC and os.path.exists('%s/%s.at3' % (I.MUSIC_DIR, I.MUSIC[code].lower())):
+    if code in I.MUSIC and I.music_available(I.MUSIC[code]):
         m = 'music="%s"' % I.MUSIC[code]
         lt = re.sub(r'(?m)^music=.*$', m, lt) if re.search(r'(?m)^music=', lt) else m + CR + LF + lt
     return lt

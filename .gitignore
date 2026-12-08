@@ -80,4 +80,6 @@ build/
 *.log
 *.bak
 *.bak_*
-/work/fullbuild/
+/work/fullbuild*/
+/dist/
+/build_setup/
