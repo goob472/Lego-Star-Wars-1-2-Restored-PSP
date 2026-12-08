@@ -557,6 +557,20 @@ NOINL static void mush_tick(u8 *area)
     }
 }
 
+/* LSW1 restarts the area when the death cut is over. The PSP sets the finished bit (inst +0x88 & 0x1000) only for a
+ * cut held at its end (inst +0x8c & 0x40, 0x48d0c); ep1_podrace_outoftime (50 frames, no audio) instead stays at its
+ * last frame with the play bit set, so: over = finished bit, or time >= frames - 1 (the end test of 0x48d0c:
+ * *(float *)(*(inst + 0x58) + 8) - 1.0), once the cut has run 0.5 s (a stale time from an earlier play is not read). */
+static float g_death_t;
+static int death_cut_over(u8 *rec)
+{
+    u8 *in = rec ? *(u8 *volatile *)(rec + 4) : 0, *hd;
+    if (!in) return 1;
+    if (g_death_t < 0.5f) return 0;
+    if (*(volatile u32 *)(in + 0x88) & 0x1000) return 1;
+    hd = *(u8 *volatile *)(in + 0x58);
+    return hd && *(volatile float *)(hd + 8) - 1.0f <= *(volatile float *)(in + 0x90);
+}
 /* ---------------------------------------------------------------- deaths (LSW1 0x25abb8, level 3 + vehicle flag) */
 NOINL static void death_tick(u8 *area)
 {
@@ -566,12 +580,13 @@ NOINL static void death_tick(u8 *area)
             u8 *p = GAMEL1_players[i];
             if (p && C_PLAYER(p) && C_DEAD(p)) {
                 g_death_cut = g_failed ? CUT(0x1f) : CUT(0x1e);
-                g_death_st = cut_play(area, g_death_cut) ? 1 : 2;
+                g_death_st = cut_play(area, g_death_cut) ? 1 : 2; g_death_t = 0.0f;
                 break;
             }
         }
     }
-    if (g_death_st == 1 && L1_CUT_FINISHED(GAMEL1_cut_find(area, g_death_cut))) g_death_st = 2;
+    if (g_death_st == 1) g_death_t += GAME_dt;
+    if (g_death_st == 1 && death_cut_over(GAMEL1_cut_find(area, g_death_cut))) g_death_st = 2;
     if (g_death_st == 2) { g_death_st = 3; g_restarting = 1; GAMEP_restart(GAMEP_restart_area); }
 }
 
