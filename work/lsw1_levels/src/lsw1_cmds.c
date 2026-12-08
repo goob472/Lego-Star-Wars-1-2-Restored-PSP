@@ -154,10 +154,18 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
     }
     t->resv[s->pad] = 0.25f;
     GAMEL1_gizmo_pos(t->pad[s->pad], s->tgt);
-    {   /* PSP movers stop at the foot of a raised pad (LSW1 creatures stepped onto it): within 0.55 (xz) press it */
+    {   /* LSW1 creatures walk up onto the pad (its stand-on test presses it); PSP movers stall at the foot of a raised
+         * pad: within 0.55 (xz) step the creature's char onto the pad top so the engine's own stand-on test fires */
         float *c = CR_POS(cr), dx = c[0] - s->tgt[0], dz = c[2] - s->tgt[2];
         u8 *p = t->pad[s->pad];
-        if (dx * dx + dz * dz < 0.55f * 0.55f && !GZ_OPEN(p)) { GAMEL1_obstacle_play(0, p, 1, 0); GZ_OPENER(p) = me; }
+        if (me && dx * dx + dz * dz < 0.55f * 0.55f && !GZ_OPEN(p)) {
+            static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };   /* char pos + previous/physics copies */
+            int k;
+            for (k = 0; k < 4; k++) {
+                float *q = (float *)(me + off[k]);
+                q[0] = s->tgt[0]; q[1] = s->tgt[1] + 0.2f; q[2] = s->tgt[2];
+            }
+        }
     }
     {
         bh_args a = BH_ARGS0; bh_ret r;
