@@ -85,6 +85,9 @@ void lsw1_a245_frame(u8 *area) { (void)area; l1_reveal_when_done(kd_lev, 6, 15);
  * P7: level.scp spawns Jango after ep2_jedibattle_midtro; beaten -> 0.1 s -> story Jedi_Outro (263), free play end.
  * Free play: the three rescuees (FreePlay_Rescuee) are spawned by the area code; LSW1 places them at the visible
  *       pillar part - here at locators JUMP1..3 (PLACEHOLDER spot, unverified).
+ * Story: party.scp's story branch (FreePlay == 0, IAm PadmeClawed / Anakin_Padawan / ObiWanKenObi_JediMaster) ties
+ *       the same three to Jump1..3 and sets PhaseComplete once freed; on the PSP the story party is the .txt "player"
+ *       list (r2d2, Mace, Luminara, Shaak Ti), so nothing runs that branch: they are spawned here with script party.
  * Not ported: generic battle (Jedi / Luminara / Shaak Ti / Geonosians), 5 s forced hunt, prisoners pinned to their
  * pillars (Restrain* vars), HUD portraits, Jango hearts, column minikit 9 (0x2b6d10). */
 #define JB_MAX 8
@@ -174,10 +177,11 @@ void lsw1_a262_frame(u8 *area)
 {
     int i;
     (void)area;
-    if (GAME_freeplay) for (i = 0; i < 3; i++) if (!jb_resc[i]) {
+    for (i = 0; i < 3; i++) if (!jb_resc[i]) {
         char nm[6] = { 'J', 'U', 'M', 'P', (char)('1' + i), 0 };
         u8 *loc = l1_locator(nm);
-        if (loc) jb_resc[i] = l1_spawn_ai(l1_type_id(jb_rname[i]), L1_LOC_POS(loc), 0, "FreePlay_Rescuee", 0, 1);
+        if (loc) jb_resc[i] = l1_spawn_ai(l1_type_id(jb_rname[i]), L1_LOC_POS(loc), 0,
+                                          GAME_freeplay ? "FreePlay_Rescuee" : "party", 0, 1);
     }
     if (jb_state == 0) {
         if (jb_phase >= 7) return;
