@@ -183,17 +183,22 @@ void lsw1_commit_hook(u32 *regs)
  * "no automated hints" bit (+0x2e & 4, tested at the top of 0x1444e0) set, so the engine takes its own no-hint path
  * (which also clears a hint already on screen); the byte is restored right after. LSW2 levels are unchanged. */
 extern u8 *volatile GAME_cur_area;            /* 0x0025c4a0 current area struct (+0x130 level record)      */
+extern s16 *volatile GAME_hint_cur;           /* 0x0025c6fc active hint record (+0 s16 text id), 0 = none  */
+volatile s32 lsw1_autohint_off = 1;     /* 1 = fix active (default); tests write 0 through the debugger for an A/B */
 static volatile u8 *hint_rec;
 static u8 hint_saved;
 void lsw1_autohint_pre(u32 *regs)
 {
     u8 *area = GAME_cur_area, *rec;
     (void)regs; hint_rec = 0;
-    if (!area || bh_on()) return;
+    if (!lsw1_autohint_off || !area || bh_on()) return;
     if (ctx_level < 0 && !diner_now(area)) return;
     rec = *(u8 *volatile *)(area + 0x130);
     if (!rec) return;
     hint_rec = rec + 0x2e; hint_saved = *hint_rec; *hint_rec = (u8)(hint_saved | 4);
+    /* the engine's no-hint path keeps a hint that is already active (only timed hints expire): drop an automated
+     * one (600-611); LSW1's scripted hints (remapped ids 698, 699, 1550..) stay */
+    if (GAME_hint_cur && *GAME_hint_cur >= 600 && *GAME_hint_cur <= 611) GAME_hint_cur = 0;
 }
 void lsw1_autohint_post(u32 *regs)
 {

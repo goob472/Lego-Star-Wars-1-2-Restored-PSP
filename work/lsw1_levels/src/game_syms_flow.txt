@@ -18,3 +18,4 @@ GAMEE2_save_shadow     0x00383e48   # SAVE copy taken at shop open (0x156d84 / D
 GAMEE2_memcmp          0x0020d218   # int(a, b, n) game memcmp (shop close compare)
 GAMEE2_net_bulk        0x00209144   # u32(buf, size, flag) -> 0x208264(session 0x3acdf8, ...): barrier-synced bulk transfer, flag 0 = host sends
 GAME_surface_tab       0x002533b8   # terrain surface types, 32 x {f32, u16, u16 flags}; flag 2 = reflective floor (read at 0x13364c)
+GAME_hint_cur          0x0025c6fc   # gp-0x616c active hint record pointer (+0 s16 text id), 0 = none (0x140bac sets, 0x14095c clears)
