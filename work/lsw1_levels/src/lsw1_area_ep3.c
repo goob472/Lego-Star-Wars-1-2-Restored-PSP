@@ -66,3 +66,28 @@ void lsw1_a300_frame(u8 *area)
     (void)area;
     if (L1_VAR(ba_var) == 1.0f && GAME_next_level == -1) GAMEL1_goto_area(302);
 }
+
+/* ---- minikit reveals ---- */
+/* Kashyyyk_A (282; LSW1 100): mach_form_a1 finished -> group 0. Not ported: Yoda byte after the Order 66 cut,
+ * wookie icon HUD. */
+static u8 *ka_m;
+void lsw1_a282_start(u8 *area) { ka_m = GAMEL1_special_find(area, "mach_form_a1", 0); }
+void lsw1_a282_frame(u8 *area) { (void)area; l1_reveal_when_done(&ka_m, 1, 0); }
+
+/* Kashyyyk_B (283; LSW1 101): scene object carrot_poop's anim stopped past time 1.0 -> group 0 (0x24bcd0).
+ * Not ported: mine effects. */
+static u32 kb_carrot[3];
+void lsw1_a283_start(u8 *area) { kb_carrot[0] = kb_carrot[1] = kb_carrot[2] = 0; GAMEL1_special_obj(*(u8 **)(area + 0x144), kb_carrot, "carrot_poop", 1); }
+void lsw1_a283_frame(u8 *area)
+{
+    u8 *an;
+    (void)area;
+    if (GAMEL1_revealed[0] || !(kb_carrot[1] || kb_carrot[2])) return;
+    an = GAMEL1_special_anim(kb_carrot);
+    if (an && !(*(volatile u32 *)(an + 0x50) & 1) && *(volatile float *)(an + 0x4c) > 1.0f) GAMEL1_reveal(0);
+}
+
+/* Kashyyyk_C (284; LSW1 102): raft1 finished -> group 2. */
+static u8 *kc_raft;
+void lsw1_a284_start(u8 *area) { kc_raft = GAMEL1_special_find(area, "raft1", 0); }
+void lsw1_a284_frame(u8 *area) { (void)area; l1_reveal_when_done(&kc_raft, 1, 2); }

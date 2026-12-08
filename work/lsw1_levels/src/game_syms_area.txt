@@ -10,3 +10,17 @@ GAMEL1_var_get         0x000dd17c   # (ctx, "name", 0): script variable handle (
 GAMEL1_var_ctx         0x0025c06c   # gp-0x67fc script-variable context word [TT]
 GAMEL1_hud_hearts      0x0013fc14   # (char): boss hearts HUD [TT Dooku_C hud 0x1250fc]
 GAMEL1_cut_find        0x0019e708   # (area, "name"): in-area cut record (area+0x8a8 + i*0x100); +4 instance, finished = inst+0x88 & 0x1000 (0x4b83c, used at 0x1a0c34)
+GAMEL1_gizmo_find      0x00187a1c   # (area, "name"): obstacle/gizmo (= LSW1 0x296028); locked = +0x8b & 2 (DoorLocked 0x1b5c34), opened = +0x24 == 2 (DoorOpened 0x1b5c80)
+GAMEL1_obstacle_play   0x00188408   # (0, gizmo, 1, 0): play an obstacle (script PlayObstacle 0x1c3cb8)
+GAMEL1_obstacle_done   0x00188118   # (gizmo): obstacle finished (script ObstacleFinished 0x1b5dcc)
+GAMEL1_players         0x002498dc   # player char slots [0], [1] (LSW1 0x35f4d0/d4)
+GAMEL1_reveal          0x00118368   # (group): minikit / pickup group appears (sets GAMEL1_revealed[group], calls 0x1d2770 "MK-Appear") [TT 0x121d24]
+GAMEL1_revealed        0x0012d578   # u8[128]: group already revealed (TT guards with it, 0x121d2c)
+GAMEL1_special_obj     0x00015808   # (scene = area+0x144, u32 handle[3], "name", 1): find scene special object [TT]
+GAMEL1_special_anim    0x000167d0   # (handle): its anim state (+0x50 & 1 playing, +0x4c time) (= LSW1 0x1153b8) [TT Maul_A]
+GAMEL1_spawn_ai_fn     0x001b45e8   # (type,pos*,yaw,script,locinfo,group,snap,spline,[sp0 ofs*,sp4 param,sp8 slot]) -> char; = LSW1 0x2bce18; CreateCreatures 0x1cc8b0 @0x1cd808 (11 args: bh_call)
+GAMEL1_locator_find    0x000d85b4   # (list = *(area+0x26c), "name") -> 0x3c-byte locator (+0x10 pos, +0x1c yaw, +0x20 info)
+GAMEL1_aitype_slot     0x001ad604   # ("name") -> level char slot or 0xff (CreateCreatures type= resolver)
+GAMEL1_aitype_id       0x001ad7c4   # (slot) -> char table id
+GAMEL1_char_remove     0x0013284c   # (char) remove (= LSW1 0x257b40)
+GAMEL1_remove_spawned  0x000fa55c   # () remove code-spawned chars (= LSW1 0x230b00)

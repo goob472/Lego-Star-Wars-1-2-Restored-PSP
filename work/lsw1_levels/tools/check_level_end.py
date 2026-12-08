@@ -102,6 +102,20 @@ def jango_fight(f, freeplay=False):
     return '; '.join(note)
 
 
+def gizmo_unlock(f, name):
+    """unlock an obstacle like the R2/R4 interface does: gizmo (area+0x250 ptr array, count +0x1cc, name inline)
+    +0x8b bit 2 = locked (PSP DoorLocked 0x1b5c34)"""
+    area = f.read_u32(lt.CUR_AREA); arr = f.read_u32(area + 0x250); n = f.read_u32(area + 0x1cc)
+    for k in range(min(n, 500)):
+        g = f.read_u32(arr + 4 * k)
+        if cstr(f, g, 32).lower() == name.lower():
+            w = f.read_u32(g + 0x88); b = (w >> 24) & 0xff
+            if not b & 2: return 'gizmo %s at %x was not locked (+0x8b %02x)' % (name, g, b)
+            f.write_u32(g + 0x88, w & ~(2 << 24))
+            return 'gizmo %s at %x unlocked (+0x8b %02x -> %02x)' % (name, g, b, b & ~2)
+    return 'no gizmo %s' % name
+
+
 def all_done(f, names):
     return '; '.join(set_special_done(f, n) for n in names)
 
@@ -116,7 +130,8 @@ CASES = {
                       want='factory_status', limit=300),
     'factory_g_fp': dict(area='factory_g', trigger=lambda f: all_done(f, ['prison1', 'prison2', 'prison3', 'prison4']),
                          want='factory_status', limit=120, freeplay=1),
-    'cruiser_f': dict(area='cruiser_f', trigger=lambda f: all_done(f, ['handle1', 'handle2']), want='cruiser_status', limit=300),
+    'cruiser_f': dict(area='cruiser_f', trigger=lambda f: all_done(f, ['handle1', 'handle2']), want='cruiser_status', limit=300,
+                      idle=3),  # spawn is next to the door back to 274; enemies can knock P1 through it
     'cruiser_f_fp': dict(area='cruiser_f', trigger=lambda f: all_done(f, ['handle1', 'handle2']), want='cruiser_status',
                          limit=120, freeplay=1),
     'grievous_a': dict(area='grievous_a', trigger=lambda f: boss_beaten(f, 55), want='grievous_status', limit=300),
@@ -126,6 +141,8 @@ CASES = {
     'gunship_b': dict(area='gunship_b', trigger=lambda f: all_done(f, ['cube_a1blow', 'cube_a2blow', 'cube_b1blow', 'cube_b2blow',
                       'cube_b3blow', 'cube_c1blow', 'cube_c2blow', 'cube_c3blow', 'cube_d1blow', 'cube_d2blow', 'cube_d3blow']),
                       want='gunship_status', limit=300),
+    'retake_g': dict(area='retake_g', trigger=lambda f: gizmo_unlock(f, 'R2_door_01'), want='retake_status', limit=300),
+    'retake_g_fp': dict(area='retake_g', trigger=lambda f: gizmo_unlock(f, 'R2_door_01'), want='retake_status', limit=120, freeplay=1),
 }
 
 
@@ -145,14 +162,21 @@ def start():
 def run(name, c):
     f = start()
     aid = AREA[c['area']]['id']; want = AREA[c['want']]['id']
-    if c.get('freeplay'): f.write_u32(FREEPLAY, 1)
     f.write_u32(lt.NEXT_LEVEL, aid)
     if not lt.wait_area(f, aid, 150, presses_max=0):
         log(case=name, result='PRECONDITION FAILED', now=lt.area(f)); return False
+    # the area id is set early in a load; the load is over once NEXT_LEVEL is cleared (Cruiser_F: ~40 s later)
+    t0 = time.time()
+    while time.time() - t0 < 120 and f.read_u32(lt.NEXT_LEVEL) != 0xffffffff: time.sleep(0.5)
+    if lt.area(f) != aid:
+        log(case=name, result='PRECONDITION FAILED', why='load did not finish', now=lt.area(f)); return False
+    # free play: the flag is set once the area is loaded (forcing it on a new save before the warp makes the loader
+    # spin looking for a free-play party). This tests the ports' free-play branch, not a real free-play session.
+    if c.get('freeplay'): f.write_u32(FREEPLAY, 1)
     f.wait_frames(60)
     t0 = time.time(); moved = None
-    while time.time() - t0 < 15:
-        if lt.area(f) != aid or f.read_u32(lt.NEXT_LEVEL) != 0xffffffff: moved = lt.area(f); break
+    while time.time() - t0 < c.get('idle', 15):
+        if lt.area(f) != aid or f.read_u32(lt.NEXT_LEVEL) not in (0xffffffff, aid): moved = (lt.area(f), f.read_u32(lt.NEXT_LEVEL), round(time.time() - t0, 1)); break
         time.sleep(0.5)
     if moved is not None:
         log(case=name, result='FAIL', why='area changed with no trigger', now=moved); return False
@@ -170,6 +194,10 @@ def run(name, c):
 
 if __name__ == '__main__':
     todo = sys.argv[1:] or list(CASES)
-    res = {n: run(n, CASES[n]) for n in todo}
+    res = {}
+    for n in todo:
+        try: res[n] = run(n, CASES[n])
+        except Exception as e:
+            log(case=n, result='FAIL', why='exception (emulator hung?): %s' % str(e)[:200]); res[n] = False
     os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1')
     print('RESULT: %s  %s' % ('PASS' if all(res.values()) else 'FAIL', ' '.join('%s=%s' % (k, 'ok' if v else 'FAIL') for k, v in res.items())))

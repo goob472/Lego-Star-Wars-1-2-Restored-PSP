@@ -200,10 +200,12 @@ void lsw1_autohint_pre(u32 *regs)
      * one (600-611); LSW1's scripted hints (remapped ids 698, 699, 1550..) stay */
     if (GAME_hint_cur && *GAME_hint_cur >= 600 && *GAME_hint_cur <= 611) GAME_hint_cur = 0;
 }
+void l1cmd_frame(void);                 /* lsw1_cmds.c: LSW1 door triggers + timed script commands */
 void lsw1_autohint_post(u32 *regs)
 {
     (void)regs;
     if (hint_rec) { *hint_rec = hint_saved; hint_rec = 0; }
+    l1cmd_frame();
 }
 
 /* ---------------------------------------------------------------- F2 area start */

@@ -37,6 +37,36 @@ u8 *l1_char_find(s32 char_id);            /* 0x1351f8(id, 1, 1, 1, 0) (5 args: b
 extern u8 *GAMEL1_var_get(u32 ctx, const char *name, u32 zero);
 extern volatile u32 GAMEL1_var_ctx;
 extern void GAMEL1_hud_hearts(u8 *chr);
+extern u8 *GAMEL1_gizmo_find(u8 *area, const char *name);              /* 0x187a1c = LSW1 0x296028 */
+#define L1_GIZMO_LOCKED(g) ((*(volatile s8 *)((u8 *)(g) + 0x8b) & 2) != 0)  /* LSW1 +0x18 & 8 */
+extern void GAMEL1_obstacle_play(u32 zero, u8 *gizmo, u32 play, u32 zero2); /* 0x188408 */
+extern s32 GAMEL1_obstacle_done(u8 *gizmo);                                 /* 0x188118 */
+extern u8 *volatile GAMEL1_players[2];                                       /* 0x2498dc */
+/* character on a path: spline index s8 +0x641, distance float +0x66c (LSW1 +0x5e1 / +0x60c). Verified in game
+ * (Gungan_B, build/test/check_columns.py): +0x66c grows along spline 1 (+0x644 = its fractional part). */
+#define L1_CHAR_PATH(c) (*(volatile s8 *)((u8 *)(c) + 0x641))
+#define L1_CHAR_PATHPOS(c) (*(volatile float *)((u8 *)(c) + 0x66c))
+extern void GAMEL1_reveal(s32 group);                                        /* 0x118368 */
+extern volatile u8 GAMEL1_revealed[128];                                      /* 0x12d578 */
+extern u8 *GAMEL1_special_obj(u8 *scene, u32 *handle, const char *name, u32 one); /* 0x15808 */
+extern u8 *GAMEL1_special_anim(u32 *handle);                                  /* 0x167d0 */
+/* reveal a minikit group once all objects of a set are finished (LSW1 pattern: FUN_002d1400 after the set) */
+void l1_reveal_when_done(u8 *const *objs, int n, s32 group);
+void l1_find_specials(u8 *area, u8 **out, const char *const *names, int n);
+extern u8 *GAMEL1_locator_find(u8 *list, const char *name);
+extern u32 GAMEL1_aitype_slot(const char *name);
+extern u32 GAMEL1_aitype_id(u32 slot);
+extern void GAMEL1_char_remove(u8 *chr);
+extern void GAMEL1_remove_spawned(void);
+#define L1_LOC_POS(l)  ((float *)((u8 *)(l) + 0x10))
+#define L1_LOC_YAW(l)  (*(volatile u32 *)((u8 *)(l) + 0x1c))
+#define L1_LOC_INFO(l) ((void *)((u8 *)(l) + 0x20))
+#define L1_CHAR_LOCATOR(c) (*(u8 *volatile *)((u8 *)(c) + 0x3e4))            /* LSW1 +0x384 */
+#define L1_CHAR_ONDEAD(c)  (*(void (*volatile *)(u8 *))((u8 *)(c) + 0xd90))  /* LSW1 +0xed0; game calls once */
+#define L1_CHAR_DEAD(c) (*(volatile s8 *)((u8 *)(c) + 0x29b) != 0 || *(volatile s8 *)((u8 *)(c) + 0xf35) == 0)
+u32 l1_type_id(const char *name);
+u8 *l1_locator(const char *name);
+u8 *l1_spawn_ai(u32 type, const float *pos, u32 yaw, const char *script, void *locinfo, int snap);
 extern u8 *GAMEL1_cut_find(u8 *area, const char *name);                /* 0x19e708 */
 /* in-area cut has played to its end: record +4 instance, +0x88 & 0x1000 (PSP 0x4b83c = LSW1 0x177340 +0x84) */
 #define L1_CUT_FINISHED(rec) ((rec) && *(u8 *volatile *)((u8 *)(rec) + 4) &&     (*(volatile u32 *)(*(u8 *volatile *)((u8 *)(rec) + 4) + 0x88) & 0x1000) != 0)

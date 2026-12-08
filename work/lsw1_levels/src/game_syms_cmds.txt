@@ -1,0 +1,13 @@
+GAMEL1_pchar           0x0025c0fc   # [0] P1 char, [1] P2 char (gp-0x676c/-0x6768; EitherPlayerPullingLever 0x1b689c)
+GAMEL1_gizmo_lock      0x001882d0   # (name|0, gizmo): +0x8b |= 2 (LockDoor 0x1c3aa4)
+GAMEL1_gizmo_unlock    0x00188330   # (name|0, gizmo): +0x8b &= ~2 (UnLockDoor 0x1c3ad8)
+GAMEL1_gizmo_close     0x001884ac   # (name|0, gizmo) (CloseDoor 0x1c3b0c)
+GAMEL1_gizmo_pos       0x002013b0   # (gizmo, float out[3])
+GAMEL1_dist2           0x0000b274   # (float*a, float*b, float*tmp) -> squared distance (f0)
+GAMEL1_stricmp         0x0000532c
+GAMEL1_stristr         0x00005230
+GAMEL1_char_by_name    0x001b4f60   # (aictx, "name") character= resolver (SetInvulnerable 0x1be200)
+GAMEL1_ai_moveto       0x000da018   # game ABI: f12 0, f13 goal range, a0 creature, a1 pos*, a2 pos2*, a3 1 (GoToOrigin 0xd11a4)
+GAMEL1_door_resolve    0x001b5c64   # condition resolve: 0x187a1c(cur_area, arg)
+GAMEL1_act_candefend   0x001b9ff0   # action CanDefend
+GAMEL1_act_adddebris   0x001c1954   # action AddDebris (same parser as LSW1 MakeExplosion)
