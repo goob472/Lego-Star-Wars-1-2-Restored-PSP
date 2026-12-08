@@ -163,7 +163,7 @@ def start():
     for _ in range(3):
         os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1'); time.sleep(2)
         try:
-            f = Fast.launch(game=lt.GAME, exe=lt.EXE, ini=os.path.join(lt.HERE, 'ptest.ini'))
+            f = Fast.launch(game=lt.GAME, exe=lt.EXE, ini=os.path.join(lt.HERE, os.environ.get('PTEST_INI', 'ptest.ini')))
             lt.attach = lambda: f
             lt.stage_newgame()
             if lt.area(f) == lt.HUB: return f

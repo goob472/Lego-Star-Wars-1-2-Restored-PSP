@@ -1,0 +1,5 @@
+# LSW1 podrace stream cue (pending/podmusic/lsw1_pod_music.c, lsw1_pod.c.patch). gp = 0x262868. Proof per line.
+GAMEPM_cue             0x0009d338   # (s32 id) cue stream = LSW1 0x1da668 (same body: audio-off gp-0x72ac/-0x72b0, id <= gp-0x72b8 - 1, state lh 0x2d00(0x240000) == 4 / 0xb..0xd, cued id +2, pending byte +0x10, < 0x40 throttle +8, load 0x9d0dc on voice 1-+4)
+GAMEPM_state           0x0009e05c   # () -> s16 music state = LSW1 0x1dbf28 (lui a0,0x24; jr ra; lh v0,0x2d00(a0)); 0x15a670 / 0x15abc8 test it == 0xb/0xc/0xd like LSW1 0x26e540
+GAMEPM_find            0x0015a52c   # ("name", table, -1) -> stream index, case-insensitive substring (0x5230) over 0x14-byte entries; the cut "sfx=" handler 0x19f298 stores its result in cut+0x66
+GAMEPM_table           0x0025ded8   # void* stream table built from audio\music.txt (0xf58e0: gp-0x4990 = 0x15cb44(...); 0x9d0a0 copies it to gp-0x72bc); 0x19f298 lw a1,-0x4990(gp)

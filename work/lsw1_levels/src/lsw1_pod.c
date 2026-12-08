@@ -20,6 +20,8 @@
 #include "lsw1_pod.h"
 #include "lsw1_hud.h"
 #include "lsw1_gen.h"   /* lsw1_levels[]: the podrace level index */
+/* LSW1 0x26e540 podrace stream cue (lsw1_pod_music.c) */
+void l1pod_music_tick(s32 area, s32 lap, float sd, float elapsed, float laptime, int mush_set, float mush_crash);
 
 /* ---------------------------------------------------------------- PSP engine (game_syms_pod.txt) */
 extern void GAMEP_sfx(const char *name, const float *pos);      /* 0x9c9fc  = LSW1 0x1db8f8                      */
@@ -879,6 +881,8 @@ void l1pod_frame(u8 *area)
     if (id == A_B) mush_tick(area);
     pace_tick();                                            /* 0x2e2510 */
     race_tick();                                            /* 0x2e1c70 */
+    l1pod_music_tick(id, l1pod_lap, GAMEL1_pchar[0] ? C_SOCKD(GAMEL1_pchar[0]) : 0.0f,   /* LSW1 0x26f070 -> 0x26e540 */
+                     R.elapsed, R.laptime, g_mush_set, g_mush_crash);                        /* 0x54765c, +0xb004/+0xb00c, 0x36ccc4/c8 */
     if (id == A_B && l1pod_lap == 1 && !g_hint_shown && !GAME_freeplay && 3.0f <= g_area_time) {
         l1_hint_show(0x27e, 0);                             /* 0x260b58(0x27e, 0); DAT_00547a41 as lsw1_hud.c (freeplay) */
         g_hint_shown = 1;
