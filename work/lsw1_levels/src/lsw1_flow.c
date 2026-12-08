@@ -50,6 +50,7 @@ extern volatile u8  GAMEF1_results[];         /* 0x00253a90 results struct (0x14
 void lsw1_pct_refresh(void);                  /* lsw1_pct.c (F1): rebuild the combined SAVE+0x3d0 */
 extern volatile u32 GAME_players[8];          /* 0x002498dc player slot pointers (+0xf22 s16 char id)      */
 extern volatile s16 GAME_slot_char[2];        /* 0x003839f8 per-player char ids (Free Play menu choice)    */
+extern volatile u16 GAME_surface_tab[128];   /* 0x002533b8 terrain surface table, 32 x 8 bytes (+6 u16 flags, bit 2 = shiny) */
 extern void GAME_party_setup(int c1, int c2, int level, int a, int b);   /* 0x00117b20 */
 #define LVL_MOSEISLEY 2                       /* fr_mode.c: the Diner runs as a Mos Eisley area             */
 #define AREA_FL_CUTSCENE 0x20                 /* area record +4 (fr_mode.c AREA_FLAGS)                      */
@@ -182,6 +183,12 @@ void lsw1_area_start_hook(u32 *regs)
     if (!area) return;
     idx = *(volatile s32 *)(area + 0x11c);
     lvl = *(volatile s32 *)(area + 0x120);
+    /* Issue 6 quick fix (the owner 2026-12-07): LSW1's Diner floor is terrain surface 2, which LSW2 flags "shiny" (u16 flag
+     * bit 2 at +6 of its 8-byte entry in the surface table), so the engine drew a solid upside-down copy of every
+     * character over the opaque converted floor. Clear the bit while in the Diner, restore it for every other area
+     * (LSW2's own shiny floors keep their reflections). */
+    if (diner_now(area)) GAME_surface_tab[2 * 4 + 3] &= (u16)~2;
+    else GAME_surface_tab[2 * 4 + 3] |= 2;
     if (pend_valid) {                    /* first area after the Diner door: FR2's fr_exit() reset the modes */
         pend_valid = 0;
         GAME_freeplay = pend_freeplay; GAME_mode_b = pend_mode_b;

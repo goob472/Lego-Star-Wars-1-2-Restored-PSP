@@ -422,6 +422,7 @@ def step_verify(c):
     rcs.append(c.run([sys.executable, '-I', os.path.join(L1, 'tools', 'verify_tables.py'), bo, eb], timeout=c.t))
     rcs.append(c.run([sys.executable, '-I', os.path.join(L1, 'tools', 'post_chars.py'), '--check', eb], timeout=c.t))
     rcs.append(c.run([sys.executable, '-I', os.path.join(L1, 'tools', 'post_ptl.py'), '--check', eb], timeout=c.t))
+    rcs.append(c.run([sys.executable, '-I', os.path.join(L1, 'tools', 'post_partner.py'), '--check', eb], timeout=c.t))
     # opcode scan of the whole EBOOT is done by inject.py during the build ("RESULT: all checks passed", see build log)
     if not c.dry:
         bl = P(os.path.join(LOGS, '06_build.log'))

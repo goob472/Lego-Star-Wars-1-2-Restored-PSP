@@ -132,8 +132,8 @@ def convert_ps2_to_psp(ps2chunk, file_off=0, dims=None, budget=64*64, factor=Non
         if d is None: d={'w':8,'h':8,'bpp':4,'idx':[0]*64,'clut':[(128,128,128,255)]*16}
         # A texture whose alpha is 0 on every used pixel is a colour-only texture: the PS2 ignores its alpha (draws
         # it with the vertex alpha). Converted as-is it was fully transparent on PSP (e.g. Negotiations A's green
-        # table-glow strips vanished, leaving the table top looking like it floats). Make such textures opaque.
-        elif os.environ.get('GEN_ZERO_ALPHA', 'opaque') == 'opaque' and all(d['clut'][k][3] == 0 for k in set(d['idx'])):
+        # table-glow strips vanished). Opt-in (GEN_ZERO_ALPHA=opaque): no visible change in the Negotiations A test, 2026-12-07.
+        elif os.environ.get('GEN_ZERO_ALPHA', 'keep') == 'opaque' and all(d['clut'][k][3] == 0 for k in set(d['idx'])):
             d=dict(d, clut=[(c[0],c[1],c[2],255) for c in d['clut']])
         if factor and i in factor: f=factor[i]
         elif dims: f=max(1,d['w']//dims[i][0])
