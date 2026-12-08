@@ -118,9 +118,30 @@ static void fr_enter(void)
     fr_active = 1;
 }
 
+extern volatile u32 GAME_stud_carry[8];   /* 0x003707d0 per-player stud counter carried across areas (000fa314 saves it
+                                              at area exit; 00101098 restores it only within the same level, else 0) */
+/* Studs collected in free roam (#5, 2026-12-08). Measured with real pickups (teleport onto entries of the area stud
+ * list, area+0x10d8 count area+0x1100 stride 0x34): in FR they go into the players' level counter (char +0x744), not
+ * into the saved total (SAVE+0x3cc = 0x36ec4c), and FR never reaches a Status screen, so leaving through the pause
+ * menu "Mos Eisley Cantina" exit or a Diner door dropped them. fr_take_cantina_studs records each counter's start
+ * value; on leaving FR the gain (counter carried out of the last FR area minus that start) is added to the total. */
+extern volatile u32 GAME_save_studs;      /* 0x0036ec4c SAVE+0x3cc persistent stud total (shop, HUD) */
+static u32 fr_stud_start[2];
+static s32 fr_stud_valid;
+static void fr_bank_studs(void)
+{
+    s32 i; u32 add = 0;
+    if (!fr_stud_valid) return;
+    for (i = 0; i < 2; i++)
+        if (GAME_stud_carry[i] > fr_stud_start[i]) add += GAME_stud_carry[i] - fr_stud_start[i];
+    GAME_save_studs = (GAME_save_studs + add < GAME_save_studs) ? 0xffffffffu : GAME_save_studs + add;
+    fr_stud_valid = 0;
+}
+
 static void fr_exit(void)
 {
     if (!fr_active) return;
+    fr_bank_studs();
     AREA_PATH(AREA_MOS_C)      = fr_saved_c_path;
     AREA_PATH(AREA_MOS_D)      = fr_saved_d_path;
     AREA_LEVEL_IDX(AREA_DINER) = fr_saved_diner_level;
@@ -217,8 +238,6 @@ void fr_minikits_pre(u32 *regs)
  * Falcon door (door_finish_in -> MosEisley_Outro1, a cutscene area) ends the level here. While FR is on the next
  * area becomes the Diner (59): the normal fade-to-black load, no outro (the owner 2026-12-07: too long), no Status
  * screen, so no stud tally and no level-complete credit for Mos Eisley. Runs only at a level end. */
-extern volatile u32 GAME_stud_carry[8];   /* 0x003707d0 per-player stud counter carried across areas (000fa314 saves it
-                                              at area exit; 00101098 restores it only within the same level, else 0) */
 /* Studs "straight to the total, like the Cantina" (the owner 2026-12-07): the Cantina HUD/total IS the player's
  * counter (char +0x744), carried in GAME_stud_carry when leaving. Entering Mos Eisley is a new level, so the game
  * starts the counter at 0 and only the Status screen would add it back. In FR the first area's counters start
@@ -229,10 +248,13 @@ static void fr_take_cantina_studs(void)
     s32 i;
     for (i = 0; i < 2; i++) {
         volatile u32 *c;
+        fr_stud_start[i] = 0;
         if (!GAME_players[i]) continue;
         c = *(volatile u32 *volatile *)(GAME_players[i] + 0x744);
         if (c) *c = GAME_stud_carry[i];
+        fr_stud_start[i] = c ? *c : 0;
     }
+    fr_stud_valid = 1;
 }
 void fr_levelend_hook(u32 *regs)
 {

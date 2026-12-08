@@ -10,3 +10,4 @@ GAME_res_list     0x00388150   # u16 id, u16 flag pairs (0x30 max)
 GAME_res2_list    0x00388218
 
 GAME_stud_carry   0x003707d0   # u32[8] per-player stud counter carried across areas (000fa314 save, 00101098 restore within a level)
+GAME_save_studs   0x0036ec4c   # SAVE+0x3cc u32 persistent stud total (shop price check 0x1df75c, pay 0x1df78c)
