@@ -1,0 +1,2 @@
+# l1gloss.c
+GAMEL1G_camera         0x002dbda0   # [P] camera matrix (16 floats; FUN_00021000 copies the camera struct here, inverts it into the view 0x23bfb0) = LSW1 0x410b80

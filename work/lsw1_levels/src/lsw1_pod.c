@@ -65,6 +65,7 @@ extern char GAMEP_glow_fn[];                                     /* 0x13e41c = L
 extern volatile s32 GAMEP_glow_kind;                             /* 0x25c5d8 = LSW1 0x367344                       */
 extern char GAMEP_hudmodel_fn[];                                 /* 0x13d984 (f12 alpha, a0 record, a1 mtx)        */
 extern volatile float GAMEP_hud_sx, GAMEP_hud_sy;                /* 0x25df6c / 0x25df70 = LSW1 0x557048 / 0x55704c */
+extern char GAMEP_breakapart_fn[], GAMEP_shake_fn[], GAMEP_shake_cam[];   /* 0x136834 / 0x1068e8 / 0x36ed00 (pod_hit) */
 extern char GAMEP_sfx_vol_fn[];                                  /* 0x9ca88  (f12 vol, a0 name, a1 pos) = 0x1db990 */
 extern volatile float GAMEP_cam_mtx[16];                         /* 0x2dbda0 = LSW1 0x410b80 render camera matrix  */
 extern volatile float GAMEP_planes[24];                          /* 0x3838b8 = LSW1 0x5477d0: 4 x (point, normal)  */
@@ -90,9 +91,9 @@ __attribute__((weak)) const int l1pod_fsp_n = 0;
 #define C_SPEEDF(c) CF(c, 0xd08)                                          /* LSW1 ec8+0x704 player speed factor (0x15e8dc) */
 #define C_SOCK(c)   ((u8 *)(c) + 0x640)                                   /* LSW1 +0x5e0 sock record (FinishedSpline/SockDistanceToOpponent) */
 #define C_SOCKIX(c) (*(volatile s8 *)((u8 *)(c) + 0x641))                 /* LSW1 +0x5e1                            */
-#define C_SOCKD(c)  CF(c, 0x66c)                                          /* LSW1 +0x60c distance along sock        */
-#define C_SOCKPOS   0x648                                                 /* LSW1 +0x5e8 sock point (UNVERIFIED, +0x60 rule) */
-#define C_SOCKYAW   0x666                                                 /* LSW1 +0x606 sock yaw (UNVERIFIED, +0x60 rule)   */
+#define C_SOCKD(c)  CF(c, 0x66c)                                          /* LSW1 +0x60c: rec+0x2c = segment + fraction (0xe785c) */
+#define C_SOCKPOS   0x648                                                 /* LSW1 +0x5e8: rec+8 sock point (0xe7a10 -> 0x2bf284 -> 0xe807c) */
+#define C_SOCKYAW   0x666                                                 /* LSW1 +0x606: rec+0x26 yaw (0xe785c, sock table +0x38) */
 #define C_SPLINE(c) (*(u8 *volatile *)((u8 *)(c) + 0x6ac))                /* LSW1 +0x67c (FinishedSpline 0x1b827c)  */
 #define C_SPLFIN(c) (*(volatile s8 *)((u8 *)(c) + 0x6b3))                 /* LSW1 +0x683                            */
 #define AREA_SOCKS(a) (*(u8 **)((u8 *)(a) + 0x260))                       /* LSW1 level+0x2dc                       */
@@ -1037,6 +1038,33 @@ static float plane_d(int k, u8 *c)            /* LSW1 0x257468(0, c+0x8c, plane 
     volatile float *pl = GAMEP_planes + 6 * k;
     return (CF(c, 0x90) - pl[0]) * pl[3] + (CF(c, 0x94) - pl[1]) * pl[4] + (CF(c, 0x98) - pl[2]) * pl[5];
 }
+/* LSW1 0x25bcc0(0, c, 1, 0) for a pod. A hit that leaves hit points (+0xf35 = LSW1 hits) goes through the PSP damage
+ * function 0x137694 (its twin: flash, invulnerability, sound). A lethal hit does LSW1's lethal path itself:
+ * 0x25b7f8(c, -1, -1, 1) break-apart (PSP twin 0x136834(0.0, c, -1, -1, 1): same signature, the 16 KB skin-matrix
+ * buffer, called from 0x137694's own lethal path), 0x25abb8(c, 3) (PSP 0x1341b4(c, 3), as the out-of-time kill) and,
+ * for a player, the 0.2 camera shake 0x235920 (PSP 0x1068e8(0.2, 0x36ed00, 0, 0), as 0x137694 does). Left to
+ * 0x137694 the pod took the rider branch (chardef +4 & 0x20000000): 0x134fa8's on-foot dying state with the death
+ * animation set, which the LSW1 pod model does not have -> matrix pointer -1 in 0xfab4 (PodRace_B crash after 4 wall
+ * hits). The tests before the hit are 0x137694's (+0xed0 invulnerable timer, +0xdd0 & 0x80000, state 0x16,
+ * +0xee8 > 0 recent-hit window). */
+NOINL static void pod_wallhit(u8 *c)
+{
+    bh_args a = BH_ARGS0; bh_ret r;
+    if (*(volatile s8 *)(c + 0xf35) > 1 || 0.0f < CF(c, 0xed0) || (*(volatile u32 *)(c + 0xdd0) & 0x80000)
+        || *(volatile s8 *)(c + 0xd7d) == 0x16 || 0.0f < CF(c, 0xee8) || C_DEAD(c)) {
+        GAMEP_damage(0, c, 1, 0);
+        return;
+    }
+    *(volatile s8 *)(c + 0xf35) = 0;
+    a.f[0] = 0.0f; a.i[0] = (u32)c; a.i[1] = 0xffffffffu; a.i[2] = 0xffffffffu; a.i[3] = 1;
+    bh_call((void *)GAMEP_breakapart_fn, &a, &r);
+    GAMEP_kill(c, 3);
+    if (C_PLAYER(c)) {
+        bh_args b = BH_ARGS0;
+        b.f[0] = 0.2f; b.i[0] = (u32)GAMEP_shake_cam; b.i[1] = 0; b.i[2] = 0;
+        bh_call((void *)GAMEP_shake_fn, &b, &r);
+    }
+}
 /* LSW1 0x28c1a8 speed factor, 0x2877e0 boost, 0x2710e0 catch-up, 0x28c2c0 wall hit */
 NOINL static void pod_char_update(u8 *c, l1pod_pl *q)
 {
@@ -1059,14 +1087,14 @@ NOINL static void pod_char_update(u8 *c, l1pod_pl *q)
     {
         u8 *o = GAMEL1_players[0] == c ? GAMEL1_players[1] : GAMEL1_players[1] == c ? GAMEL1_players[0] : 0;
         if (o && C_SOCKIX(c) != -1 && C_SOCKIX(o) == C_SOCKIX(c)) {
-            float d = CF(c, 0x670) - CF(o, 0x670);             /* LSW1 +0x610 (UNVERIFIED +0x60 rule) */
+            float d = CF(c, 0x670) - CF(o, 0x670);             /* LSW1 +0x610: rec+0x30 = (seg+frac)/segments */
             if (d < 0.0f) { q->catchup = -d / 0.025f; if (3.0f < q->catchup) q->catchup = 3.0f; }
         }
     }
     /* 0x28c2c0: wall hit (contact +0xf2e = LSW1 +0x1058, normal +0x688 = LSW1 +0x628) */
     if (1.0f <= g_area_time && *(volatile s8 *)(c + 0xf2e) && CF(c, 0x688) <= 0.574f && -0.574f <= CF(c, 0x688)
         && 0.0f < q->v_pre && q->v_post / q->v_pre < 1.0f) {
-        if (q->v_post / q->v_pre < 0.999f) GAMEP_damage(0, c, 1, 0);   /* DAT_0036920c */
+        if (q->v_post / q->v_pre < 0.999f) pod_wallhit(c);     /* DAT_0036920c: 0x25bcc0(0, c, 1, 0) */
         C_SPEEDF(c) *= 0.5f; if (C_SPEEDF(c) < 0.333f) C_SPEEDF(c) = 0.333f;
     }
 }
@@ -1138,11 +1166,12 @@ NOINL static void pod_steer(u8 *c, l1pod_pl *q, int follow)
     if (C_SOCKIX(c) != -1 && g_sockspeed != 0.0f) {
         float f[3], o[3];
         f[0] = 0.0f; f[1] = 0.0f; f[2] = q->catchup * g_sockspeed * g_race_scale + g_sockspeed * g_race_scale;
-        rot_x(o, f, (u16)CS16(c, 0x664));                     /* sock pitch +0x604 -> +0x664 (UNVERIFIED +0x60 rule) */
+        rot_x(o, f, (u16)CS16(c, 0x664));                     /* LSW1 +0x604: rec+0x24 pitch (0xe785c) */
         rot_y(f, o, (u16)CS16(c, C_SOCKYAW));
         for (i = 0; i < 3; i++) tv[i] += f[i];
     }
-    k = *(float *)(cd + 0x44) * GAME_dt; if (1.0f < k) k = 1.0f;   /* LSW1 def +0x4c */
+    k = *(float *)(cd + 0x40) * GAME_dt; if (1.0f < k) k = 1.0f;   /* LSW1 def +0x4c = PSP def +0x40: the velocity ease of
+                                                               * 0x180ee0 (line `lw +0x40` -> 0x132688) and 0x17e524; +0x44 is a speed */
     CF(c, 0x78) += (tv[0] - CF(c, 0x78)) * k;
     CF(c, 0x80) += (tv[2] - CF(c, 0x80)) * k;
     q->yaw = ang_approach(2.0f, q->yaw, (u16)p_atan(tv[0], tv[2]));   /* DAT_003690bc */
@@ -1197,6 +1226,16 @@ static l1pod_pl *partner_of(u8 *c)
     s32 i = c ? C_PIDX(c) : -1;
     if (!in_race() || i < 0 || i > 1 || C_PLAYER(c) || GAMEL1_players[i] != c) return 0;
     return &g_pl[i];
+}
+/* hook 0x13ace0 (0x13a5c4, after `sll a1,a1,6`; displaced `lwc1 f12,0xc90(s0) ; or a0,a0,a1`): the player-slot follow
+ * flag +0xd54 & 0x40 (= LSW1 ec8+0x7ac & 0x20, set by 0x259248 for the undriven player slot when level flag +0x2e & 1).
+ * The podrace level cannot carry the PSP level flag (0x25df20: vehicle bit crash), so the same test is made here and
+ * the bit goes in at the engine's own store. Its readers then treat the partner as LSW1 does: 0x139ecc leaves it out
+ * of character-vs-character collision (without this the partner, lerped onto P1, pushed P1 back to ~2.3 u/s).
+ * a1 is the new bit (0 or 0x40), s0 the character. */
+void l1pod_follow_flag(u32 *regs)
+{
+    if (partner_of((u8 *)regs[16])) regs[5] |= 0x40;
 }
 /* wrap 0x1030b0 / 0x1030c0 (jal 0x180ee0 / 0x17e524 in 0x102650): LSW1 0x22b868 dispatch, play type 1 + level 3 */
 void l1pod_steer_pre(u32 *regs)

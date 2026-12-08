@@ -48,3 +48,6 @@ GAMEP_planes           0x003838b8   # [P] 4 screen-edge planes (point, normal) x
 GAMEP_vthings          0x0025c080   # [P] gp-0x67e8: 0x127ae8 `sw v0,-0x67e8(gp)` after jal 0x31650("stuff\vehicle_things.gsc"); 0x110b5c type-3 HUD scene; 0x127db4 frees (jal 0x306a4) + zeroes it
 GAMEP_prev_level       0x0025debc   # [P] gp-0x49ac: 0x127ae8 `lw a0,-0x49ac(gp) ; beq s3,a0` (same level = data kept); 0x127db4 same test
 GAMEP_scene_load_fn    0x00031650   # [P] (u32 *pool_cur, pool_end, "name.gsc") -> scene or 0: 0x127ae8 a0 = gp-0x67c4, a1 = lw -0x67c0(gp); bh_call
+GAMEP_breakapart_fn    0x00136834   # [P] (f12 0.0, a0 chr, a1 -1, a2 -1, a3 1) model break-apart = LSW1 0x25b7f8 (16 KB skin buffer; 0x137694 lethal path); bh_call
+GAMEP_shake_fn         0x001068e8   # [P] (f12 0.2, a0 0x36ed00, 0, 0) camera shake = LSW1 0x235920(0.2, 0x5475b0, 0, 0) (0x137694 player death); bh_call
+GAMEP_shake_cam        0x0036ed00   # [S] camera-shake record passed by 0x137694 = LSW1 0x5475b0

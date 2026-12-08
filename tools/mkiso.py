@@ -1,0 +1,201 @@
+r"""Make a PSP UMD-style ISO9660 image from a game folder (UMD_DATA.BIN + PSP_GAME/...), and verify one.
+
+    python tools/mkiso.py make FOLDER OUT.iso [--volid NAME]
+    python tools/mkiso.py verify OUT.iso FOLDER          (reads the image back and compares every file's SHA-256)
+
+Plain ISO9660 (2048-byte sectors, one primary volume descriptor, no Joliet), as UMD dumps are: file names keep
+their case and carry no ';1' version, the system identifier is "PSP GAME". Files are stored in one extent each
+(every PSP file is < 4 GiB). Pure Python, no dependencies (bundled into Setup.exe).
+"""
+import hashlib
+import os
+import struct
+import sys
+import time
+
+SECTOR = 2048
+
+
+def both16(v): return struct.pack('<H', v) + struct.pack('>H', v)
+def both32(v): return struct.pack('<I', v) + struct.pack('>I', v)
+def secs(n): return (n + SECTOR - 1) // SECTOR
+
+
+def dir_date(t):
+    g = time.gmtime(t)
+    return bytes([g.tm_year - 1900, g.tm_mon, g.tm_mday, g.tm_hour, g.tm_min, g.tm_sec, 0])
+
+
+def vol_date(t):
+    g = time.gmtime(t)
+    return time.strftime('%Y%m%d%H%M%S', g).encode() + b'00' + b'\0'
+
+
+def record(name, lba, size, isdir, t):
+    n = len(name)
+    ln = 33 + n + (1 - n % 2)          # padding byte after an even-length name
+    r = bytes([ln, 0]) + both32(lba) + both32(size) + dir_date(t) + bytes([2 if isdir else 0, 0, 0]) + both16(1)
+    r += bytes([n]) + name + (b'\0' if n % 2 == 0 else b'')
+    assert len(r) == ln
+    return r
+
+
+class Node:
+    def __init__(self, name, path, isdir, parent=None):
+        self.name, self.path, self.isdir, self.parent = name, path, isdir, parent
+        self.kids = []; self.lba = 0; self.size = os.path.getsize(path) if not isdir else 0
+        self.t = os.path.getmtime(path)
+
+
+def scan(folder):
+    root = Node(b'\0', folder, True)
+    def walk(n):
+        for e in sorted(os.listdir(n.path), key=lambda s: s.upper()):
+            p = os.path.join(n.path, e)
+            k = Node(e.encode('ascii'), p, os.path.isdir(p), n)
+            if len(k.name) > 255 - 33: raise SystemExit('name too long: ' + p)
+            n.kids.append(k)
+            if k.isdir: walk(k)
+    walk(root)
+    return root
+
+
+def dir_bytes(n):
+    """the directory's records: '.', '..', then the children; a record never crosses a sector boundary."""
+    recs = [record(b'\0', n.lba, n.size, True, n.t), record(b'\1', (n.parent or n).lba, (n.parent or n).size, True, (n.parent or n).t)]
+    recs += [record(k.name, k.lba, k.size, k.isdir, k.t) for k in n.kids]
+    out = bytearray()
+    for r in recs:
+        if len(out) % SECTOR + len(r) > SECTOR: out += b'\0' * (SECTOR - len(out) % SECTOR)
+        out += r
+    return bytes(out)
+
+
+def make(folder, out, volid='LSW2_RESTORED'):
+    root = scan(folder)
+    dirs = []                                  # breadth-first (path-table order)
+    q = [root]
+    while q:
+        d = q.pop(0); dirs.append(d); q += [k for k in d.kids if k.isdir]
+    # sizes of directories (two passes: the size does not depend on the lbas)
+    for d in dirs: d.size = secs(len(dir_bytes(d))) * SECTOR
+    # path tables
+    num = {id(d): i + 1 for i, d in enumerate(dirs)}
+    def ptab(big):
+        b = bytearray()
+        for d in dirs:
+            nm = b'\1' if d is root else d.name; nm = b'\0' if d is root else nm
+            pk = '>' if big else '<'
+            b += bytes([len(nm), 0]) + struct.pack(pk + 'IH', 0, num[id(d.parent or d)]) + nm + (b'\0' if len(nm) % 2 else b'')
+        return b
+    ptsize = len(ptab(False))
+    lba = 16 + 2                               # PVD, terminator
+    pt_l = lba; lba += secs(ptsize)
+    pt_m = lba; lba += secs(ptsize)
+    for d in dirs: d.lba = lba; lba += d.size // SECTOR
+    files = []
+    def collect(d):
+        for k in d.kids:
+            if k.isdir: collect(k)
+            else: files.append(k)
+    collect(root)
+    # PSP_GAME/SYSDIR first (boot files near the start, as on a UMD), then the rest in directory order
+    files.sort(key=lambda k: 0 if os.sep + 'SYSDIR' + os.sep in k.path.upper() or k.path.upper().endswith('PARAM.SFO') else 1)
+    for k in files:
+        k.lba = lba; lba += max(1, secs(k.size)) if k.size else 0
+        if not k.size: k.lba = 0
+    total = lba
+    def ptab_real(big):
+        b = bytearray(); pk = '>' if big else '<'
+        for d in dirs:
+            nm = b'\0' if d is root else d.name
+            b += bytes([len(nm), 0]) + struct.pack(pk + 'IH', d.lba, num[id(d.parent or d)]) + nm + (b'\0' if len(nm) % 2 else b'')
+        return bytes(b)
+    now = time.time()
+    pad = lambda s, n: s.encode('ascii').ljust(n, b' ')[:n]
+    pvd = bytearray(SECTOR)
+    pvd[0:8] = b'\x01CD001\x01\x00'
+    pvd[8:40] = pad('PSP GAME', 32); pvd[40:72] = pad(volid, 32)
+    pvd[80:88] = both32(total); pvd[120:124] = both16(1); pvd[124:128] = both16(1); pvd[128:132] = both16(SECTOR)
+    pvd[132:140] = both32(ptsize); pvd[140:144] = struct.pack('<I', pt_l); pvd[148:152] = struct.pack('>I', pt_m)
+    pvd[156:190] = record(b'\0', root.lba, root.size, True, now)
+    pvd[190:318] = pad('', 128); pvd[318:446] = pad('', 128); pvd[446:574] = pad('', 128)
+    pvd[574:702] = pad('', 128); pvd[702:739] = pad('', 37); pvd[739:776] = pad('', 37); pvd[776:813] = pad('', 37)
+    d17 = vol_date(now); z17 = b'0' * 16 + b'\0'
+    pvd[813:830] = d17; pvd[830:847] = d17; pvd[847:864] = z17; pvd[864:881] = z17; pvd[881] = 1
+    term = bytearray(SECTOR); term[0:7] = b'\xffCD001\x01'
+    tmp = out + '.part'
+    with open(tmp, 'wb') as o:
+        o.write(b'\0' * SECTOR * 16); o.write(pvd); o.write(term)
+        for big in (False, True):
+            b = ptab_real(big); o.write(b + b'\0' * (secs(len(b)) * SECTOR - len(b)))
+        for d in dirs:
+            b = dir_bytes(d); assert o.tell() == d.lba * SECTOR; o.write(b + b'\0' * (d.size - len(b)))
+        for k in files:
+            if not k.size: continue
+            assert o.tell() == k.lba * SECTOR
+            with open(k.path, 'rb') as i:
+                while True:
+                    c = i.read(1 << 22)
+                    if not c: break
+                    o.write(c)
+            if k.size % SECTOR: o.write(b'\0' * (SECTOR - k.size % SECTOR))
+        assert o.tell() == total * SECTOR
+    os.replace(tmp, out)
+    return total * SECTOR, len(files)
+
+
+# ---- independent reader (verify) ----
+def read_tree(iso):
+    f = open(iso, 'rb')
+    def rd(lba, n): f.seek(lba * SECTOR); return f.read(n)
+    pvd = rd(16, SECTOR)
+    if pvd[0:6] != b'\x01CD001': raise SystemExit('no primary volume descriptor')
+    rlba, rsize = struct.unpack_from('<I', pvd, 156 + 2)[0], struct.unpack_from('<I', pvd, 156 + 10)[0]
+    out = {}
+    def walk(lba, size, pre):
+        d = rd(lba, size); p = 0
+        while p < size:
+            ln = d[p]
+            if ln == 0: p = (p // SECTOR + 1) * SECTOR; continue
+            elba, esz = struct.unpack_from('<I', d, p + 2)[0], struct.unpack_from('<I', d, p + 10)[0]
+            fl = d[p + 25]; nl = d[p + 32]; nm = d[p + 33:p + 33 + nl]
+            if nm not in (b'\0', b'\1'):
+                path = pre + nm.decode('ascii')
+                if fl & 2: walk(elba, esz, path + '/')
+                else: out[path] = (elba, esz)
+            p += ln
+    walk(rlba, rsize, '')
+    return f, out
+
+
+def verify(iso, folder):
+    f, tree = read_tree(iso)
+    want = {}
+    for dp, _, fs in os.walk(folder):
+        for n in fs:
+            p = os.path.join(dp, n); want[os.path.relpath(p, folder).replace(os.sep, '/')] = p
+    bad = sorted(set(want) ^ set(tree))
+    for rel, p in sorted(want.items()):
+        if rel not in tree: continue
+        lba, size = tree[rel]
+        if size != os.path.getsize(p): bad.append(rel + ' (size)'); continue
+        h1, h2 = hashlib.sha256(), hashlib.sha256(); f.seek(lba * SECTOR); left = size
+        with open(p, 'rb') as i:
+            while left:
+                c = f.read(min(left, 1 << 22)); h1.update(c); left -= len(c); h2.update(i.read(len(c)))
+                if not c: break
+        if h1.digest() != h2.digest(): bad.append(rel + ' (data)')
+    return len(tree), bad
+
+
+if __name__ == '__main__':
+    a = sys.argv[1:]
+    if len(a) >= 3 and a[0] == 'make':
+        vol = a[a.index('--volid') + 1] if '--volid' in a else 'LSW2_RESTORED'
+        size, n = make(a[1], a[2], vol); print('wrote %s: %d files, %.1f MB' % (a[2], n, size / 1048576))
+    elif len(a) == 3 and a[0] == 'verify':
+        n, bad = verify(a[1], a[2]); print('%d files in the image; %s' % (n, 'all match' if not bad else 'MISMATCH: ' + ', '.join(bad[:20])))
+        sys.exit(1 if bad else 0)
+    else:
+        print(__doc__); sys.exit(2)

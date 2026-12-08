@@ -83,19 +83,93 @@ def write_obj(meshes,path,scale=1/4096):
             for t in m['tris']: f.write('f %d %d %d\n'%tuple(base+i for i in t))
             base+=len(m['verts'])
 
-def ps2_objects(o, chunk_file_off=0):
-    """OBJ0 -> list of objects; each object = parts {material, batches} + bounds. Uses obj0.walk."""
+def _chain_ok(o,pk,size):
+    """a DMA chain of cnt (1) tags closed by a ret (6) / end (7) tag that is exactly `size` bytes long"""
+    q=pk; e=pk+size
+    if size<=0 or size%16 or e>len(o): return False
+    while q<e:
+        t=struct.unpack_from('<I',o,q)[0]; tid=(t>>28)&7
+        q+=16+(t&0xffff)*16
+        if tid in (6,7): return q==e
+        if tid!=1: return False
+    return False
+
+def walk_obj0(o):
+    """obj0.walk plus LSW1's second object layout (podrace/dogfight/cruiser vehicles): an 8-word header
+    {0,0,0,0, 2, nparts, 0,0}, then per part {material, flag, 0, size} + a DMA chain of `size` bytes with no
+    trailer between parts, and the bounds trailer after the last part. obj0.walk took the first {material,..}
+    record for a trailer and lost sync: whole objects vanished (podrace_intro 155 of 189, dogfight_a 429 of
+    666) or single parts were dropped and others got the wrong material/bounds (podrace_a/b, cruiser_g)."""
     import obj0
-    recs,ok,_=obj0.walk(o); objs=[]; cur=None; mat=None
+    p=0x10; recs=[]
+    while p<len(o)-0x20:
+        w=struct.unpack_from('<8I',o,p)
+        if w[:5]==(0,0,0,0,2) and 0<w[5]<1024 and w[6]==w[7]==0 and p+0x30<=len(o):
+            q=p+0x20; parts=[]
+            for k in range(w[5]):
+                m,f,z,sz=struct.unpack_from('<4I',o,q)
+                if z or f>1 or not _chain_ok(o,q+16,sz): parts=None; break
+                parts.append((q,m,sz)); q+=16+sz
+            if parts:
+                for k,(q0,m,sz) in enumerate(parts):
+                    hs=p if k==0 else q0
+                    recs.append(dict(hdr=hs,pk=q0+16,size=sz,hdrwords=struct.unpack_from(f'<{(q0+12-hs)//4}I',o,hs),
+                                     trailer=None,mat=m))
+                recs[-1]['trailer']=struct.unpack_from('<8I',o,q); p=q+0x20
+                continue
+        pk,size=obj0.find_packet(o,p)
+        if pk is None: return recs,False,p
+        recs.append(dict(hdr=p,pk=pk,size=size,hdrwords=struct.unpack_from(f'<{(pk-4-p)//4}I',o,p),trailer=struct.unpack_from('<8I',o,pk+size)))
+        p=pk+size+0x20
+    return recs,p==len(o),p
+
+def _fl(w): return struct.unpack('<f',struct.pack('<I',w&0xffffffff))[0]
+
+def _node_headers(h):
+    """16-word geometry-less object headers in front of a record header: LOD nodes {2,0,0,0,2,0, dist, dist^2,
+    bounds x6, 0,0} and null nodes {0,0,0,0,2,0, 0...}. Each is an object of its own in the OBJ0 count."""
+    out=[]; k=0
+    while len(h)-k>=16 and tuple(h[k:k+6]) in ((2,0,0,0,2,0),(0,0,0,0,2,0)):
+        out.append(dict(kind='lod' if h[k]==2 else 'null',dist=_fl(h[k+6]))); k+=16
+    return out,k
+
+def ps2_objects(o, chunk_file_off=0):
+    """OBJ0 -> list of objects; each object = parts {material, batches} + bounds. Uses walk_obj0.
+    An object is the run of records up to the one whose trailer holds the bounds (the others hold
+    {0, 0x70, next material}); LOD/null node headers in front of a record are objects without geometry
+    (with them the object count matches the OBJ0 header in all 138 LSW1 scenes; grouping by the part count
+    h[5] skipped them, so every later object index was shifted: gungan_a/b/c/e, gungan_intro2,
+    retake_intro1, dogfight_a drew other objects' geometry at their instances).
+    A LOD node takes the parts of its most detailed member (the closest view on PS2): members are the
+    following objects up to the first one without a switch distance."""
+    recs,ok,_=walk_obj0(o); objs=[]; cur=None; mat=None
     for r in recs:
         h=r['hdrwords']
-        if cur is None or (len(h)>5 and h[5]>0 and cur is not None and len(cur['parts'])>=cur['nparts']):
-            cur=dict(parts=[],nparts=h[5] if len(h)>5 and h[5] else 1,hdr=h); objs.append(cur)
-            mat=h[14] if len(h)>14 else 0
+        if cur is None:
+            nodes,k=_node_headers(h)
+            for nd in nodes: objs.append(dict(parts=[],nparts=0,hdr=(),node=nd['kind'],dist=nd['dist']))
+            hh=h[k:]
+            cur=dict(parts=[],nparts=hh[5] if len(hh)>5 and hh[5] else 1,hdr=hh,
+                     dist=_fl(hh[6]) if len(hh)>7 and hh[4]!=2 else 0.0); objs.append(cur)
+            mat=hh[14] if len(hh)>14 else 0
+        if 'mat' in r: mat=r['mat']
         cur['parts'].append(dict(material=mat,packet=(r['pk'],r['pk']+r['size']),batches=decode_packet(o,r['pk'],r['pk']+r['size'])))
         tr=r['trailer']
+        if tr is None: continue
         if tr[1]==0x70 and tr[0]==0: mat=tr[2]
-        else: cur['bounds']=struct.unpack('<6f',struct.pack('<6I',*tr[:6]))
+        else: cur['bounds']=struct.unpack('<6f',struct.pack('<6I',*tr[:6])); cur=None
+    ntri=lambda ob: sum(max(0,len(b['v'])-2) for p in ob['parts'] for b in p['batches'])
+    for k,ob in enumerate(objs):
+        if ob.get('node')!='lod': continue
+        mem=[]
+        for j in range(k+1,len(objs)):
+            if objs[j].get('node'): continue
+            mem.append(j)
+            if not objs[j]['dist']: break
+        if mem:
+            j=max(mem,key=lambda q: (ntri(objs[q]),q))
+            ob['parts']=objs[j]['parts']; ob['lod_member']=j
+            if 'bounds' in objs[j]: ob['bounds']=objs[j]['bounds']
     return objs
 
 def _ulp(x):
@@ -123,7 +197,10 @@ def decode_packet(o,s,e):
                     u,v=hi/4096,vv/2048; adc=adc or bool(lo&0x8000)
                 else: u=v=0.0
                 col=cur['col'][i] if 'col' in cur and i<len(cur['col']) else (64,64,64,128)
-                V.append((x,y,z,u,v,col,adc))
+                # MATFIX (2026-12-08): PS2 vertex normal (program 768 float format: q0.w = nx, q1.zw = ny,nz ITOF12),
+                # as the PS2 gloss/env VU program 0x3161c0 reads it; 8th element, only when the data carry it
+                nr=cur['nrm'][i] if 'nrm' in cur and i<len(cur['nrm']) else None
+                V.append((x,y,z,u,v,col,adc)+((nr,) if nr else ()))
             out.append(dict(v=V,prog=prog))
         cur={}
     while p<e:
@@ -147,20 +224,37 @@ def decode_packet(o,s,e):
                         if mode==1 and C: cur['pos'].append(tuple(bf(fb(row[t])+q)-C[t+1] for t,q in enumerate((x,y,z)))+(bool(w&0x8000),))
                         else: cur['pos'].append((x/2048,y/2048,z/2048,bool(w&0x8000)))
                 elif f=='V3-16' and a==262:
-                    c=C if C and C[0]>1 or (C and C[1]>1) else row
+                    # centre = the V4-32 @257 vector of the batch (VU 786 subtracts it). The old guess (row unless a
+                    # C component > 1) left 173 batches around the origin, off by up to the full C-row difference
+                    # (rescue_outro obj 257, cruiser_outro2, maul_d, ...): with C every vertex of all 58,284 LSW1
+                    # V3-16 batches lies inside its object's OBJ0 bounds, with the row 53,915 batches do not
+                    c=C if C else row
                     cur['pos']=[tuple(bf(fb(row[t])+q)-c[t] for t,q in enumerate(struct.unpack_from('<hhh',pl,k*6)))+(False,) for k in range(n)]
                 elif f=='V4-32' and a in (3,262) and n>1:
                     cur['pos']=[]
                     for k in range(n):
                         x,y,z=struct.unpack_from('<fff',pl,k*16); w=struct.unpack_from('<I',pl,k*16+12)[0]
                         cur['pos'].append((x,y,z,bool(w&0x8000)))
+                        if a==3: cur.setdefault('nx',[]).append(struct.unpack_from('<f',pl,k*16+12)[0])   # MATFIX: raw w = nx
                         if a==262: cur.setdefault('uvw',[]).append(w)
                 elif f=='V2-16' and a==4: cur['uv']=[(x/4096,y/4096) for x,y in (struct.unpack_from('<hh',pl,k*4) for k in range(n))]
                 elif f=='V4-16' and a==4:   # uv + second (lightmap) uv
                     q=[struct.unpack_from('<hhhh',pl,k*8) for k in range(n)]
                     cur['uv']=[(x/4096,y/4096) for x,y,_,_ in q]; cur['uv2']=[(z/4096,w/4096) for _,_,z,w in q]
+                    if 'nx' in cur:   # MATFIX: zw = ny,nz (VU ITOF12 after the VIF offset mode adds the row as integers)
+                        rz,rw=(struct.unpack('<2i',struct.pack('<2f',*row[2:4])) if mode==1 else (0,0))
+                        cur['nrm']=[(cur['nx'][k],(z+rz)/4096,(w+rw)/4096) for k,(_,_,z,w) in enumerate(q) if k<len(cur['nx'])]
                 elif f=='S-32' and a==262 and info['mask']: cur['uvw']=list(struct.unpack_from(f'<{n}I',pl,0))
                 elif f=='V4-8' and a in (5,261,6): cur['col']=[tuple(pl[k*4:k*4+4]) for k in range(n)]
+                # VU 772/774 sprites (STCYCL 0x103 triples): centre V3-32 @4, size V2-32 @5 (774: half width, half
+                # height; 772: clip-space half extents), RGBA V4-8 @6
+                elif f=='V3-32' and a==4: cur['spos']=[struct.unpack_from('<3f',pl,k*12) for k in range(n)]
+                elif f=='V2-32' and a==5: cur['ssz']=[struct.unpack_from('<2f',pl,k*8) for k in range(n)]
+            elif name=='MSCAL' and info['imm'] in (772,774) and 'spos' in cur:
+                # one VU call = one sprite batch (774 reuses the first sprite's r.y*w for the whole call)
+                P=cur['spos']; Z=cur.get('ssz',[(0.0,0.0)]*len(P)); C_=cur.get('col',[(128,128,128,128)]*len(P))
+                out.append(dict(v=[],prog=info['imm'],sprites=[(P[k],Z[k],C_[k]) for k in range(min(len(P),len(Z),len(C_)))]))
+                cur={}
             elif name in ('MSCAL','MSCNT'):
                 flush(info['imm'] if name=='MSCAL' else 'cnt')
         if qwc==0 or end<=p: break

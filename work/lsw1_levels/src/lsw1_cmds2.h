@@ -8,7 +8,7 @@ typedef struct { const char *name; void *fn; } l1c2_act;
 int l1cmd2_add_conds(void *tab, int n, int max);   /* appends; returns the new count (no terminator written) */
 int l1cmd2_add_acts(void *tab, int n, int max);
 void l1cmd2_frame(void);                           /* per frame, after the door triggers */
-/* Kashyyyk_D boulders (LSW1 DAT_0054a6f0[3]: objects with the position at +0x30). LSW1's area code (0x24c530) spawns
- * them; until that is ported they stay 0 and BoulderSection only follows the player (see the report). */
+/* Unused: the registered BoulderSection is kb2_boulder_section in lsw1_setpiece.c, which reads the real Kashyyyk_D
+ * boulder slots (LSW1 DAT_0054a6f0[3]). l1a2_boulder here is not registered. */
 extern unsigned char *volatile l1_kd_boulder[3];
 #endif

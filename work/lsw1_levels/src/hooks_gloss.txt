@@ -1,0 +1,8 @@
+# LSW1 gloss texgen (l1gloss.c, MATFIX 2026-12-08, NOT BUILT): rewrite the TGEN words LSW2 computes for 0x2c9 0x81
+# from its constant table 0x241040 with LSW1's camera half-vector matrix (FUN_00163cc8) in LSW1 areas.
+# Every site: the 0x81 branch (env table 0x241040), a0 = instance GE buffer (TGEN at words 0xd..0x19), a2 = matrix.
+wrap 0x000331ec l1gloss_pre,l1gloss_post   # FUN_00033104 (scene instance buffers): jal 0x3fad0, a3 = s6 = 0x241040
+wrap 0x000337a0 l1gloss_pre,l1gloss_post   # FUN_00033600 skinned (s5 != 0): jal 0x3ff9c, t0 = 0x241040
+wrap 0x000337c4 l1gloss_pre,l1gloss_post   # FUN_00033600 skinned: jal 0x3fd8c, t0 = 0x241040
+wrap 0x000338ec l1gloss_pre,l1gloss_post   # FUN_00033600 (s5 != 0): jal 0x3fcb0, a3 = 0x241040
+wrap 0x0003390c l1gloss_pre,l1gloss_post   # FUN_00033600: jal 0x3fad0, a3 = 0x241040

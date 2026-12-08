@@ -11,7 +11,7 @@ void lsw1_a301_start(u8 *a) { l1p_301_start(a); }  void lsw1_a301_frame(u8 *a) {
 /* ---- Kashyyyk_D (area 285; LSW1 index 103): +0x10 0x24bf28 start, +0x18 0x24c770 frame ----
  * Ending: the escape-pod gadget chain's object "pod_a1" finishes (+0x20 & 0x101), 2 s later story mode plays the
  * area's outro cut ep3_kashyyyk_outro (LSW1 cut 0x51 via 0x2ae670), free play ends the level (0x2412b0).
- * Not ported yet: the rolling-ball hazard every 8 s on splines ball1..3 (0x24c530). (+0x1c is stream-ahead: moot.) */
+ * The rolling-ball hazard every 8 s on splines ball1..3 (0x24c530) is l1s_285_* in lsw1_setpiece.c. (+0x1c is stream-ahead: moot.) */
 static u8 *k_pod; static l1_latch k_end;
 void lsw1_a285_start(u8 *area)
 {

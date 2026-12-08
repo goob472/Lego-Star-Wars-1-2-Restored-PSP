@@ -6,3 +6,4 @@ wrap 0x0013af24 l1pod_move_pre,-               # 0x13a5c4: second jal 0x102650
 wrap 0x0013b008 l1pod_coll_pre,l1pod_coll_post # 0x13a5c4: jal 0x1031e4 (= LSW1 0x22c6f8 collision): speed before/after (ec8+0x820/0x824)
 wrap 0x0013b364 l1pod_coll_pre,l1pod_coll_post # second jal 0x1031e4
 hook 0x00127b14 l1pod_level_hook             # 0x127ae8 (level char load, loader thread, level != -1): `sll a0,s3,7 ; sll a1,s3,4`; podrace level -> LSW1 stuff\lsw1_vehicle_things.gsc into 0x25c080 (LAP banner, arrow)
+hook 0x0013ace0 l1pod_follow_flag             # 0x13a5c4: `lwc1 f12,0xc90(s0) ; or a0,a0,a1` before `sw a0,0xd54(s0)`: podrace partner -> follow bit 0x40 (LSW1 ec8+0x7ac & 0x20)

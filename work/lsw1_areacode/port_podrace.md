@@ -221,7 +221,7 @@ For a player (`+0x20c&0x80`, number +0x290 = 0/1) in 224..226 the PRE runs, then
   above ground, rate 8); lateral = filtered stick x chardef+0x10 (LSW1 +0x18, -8 rule as 0x102650 vs 0x22b868);
   screen-edge push 0x271568 from the 4 planes 0x3838b8 (after 1 s); rotate by +0x742 (= ec8+0x14e: 0xe8548(c+0x740) =
   0x1f6848(ec8+0x14c)); forward = P1 sock current_speed (*(socks)+idx*0xf8+0x6c) x race scale x (1+catch-up) rotated
-  by sock pitch +0x664 / yaw +0x666; velocity +0x78/+0x80 eased by chardef+0x44 (LSW1 +0x4c); yaw +0x28a toward
+  by sock pitch +0x664 / yaw +0x666; velocity +0x78/+0x80 eased by chardef+0x40 (LSW1 +0x4c; phase-3 fix, was +0x44); yaw +0x28a toward
   atan(velocity) at rate 2.0.
 * Engine loop: Anakin's pod (players) "PodX_EngAnakin_Lp" via 0x9ca88 with LSW1's volume formula; rivals by type
   (Sebulba / Generic2 for Gasgano + AnotherMiscPod / Generic3 for AnotherMiscPod2 / Generic1), 0.7 behind the camera
@@ -324,3 +324,25 @@ template comparison); bolt type field +0x20 = LSW1's 3.0; bank sign; HUD scale g
 level-load hook on the loader thread (stack: 288-byte frame + 0x31650's 0x210); level-pool room for the 114 KB
 scene in the podrace level; partner char reaching the 0x1030b0 / 0x1030c0 jal sites (0x102650 for an AI slot char);
 hint gate = GAME_freeplay (as lsw1_hud.c).
+
+### 8.7 Sock record (proven, phase 3 follow-up) and the idle-pod drift fix
+Char sock record = c+0x640 (LSW1 +0x5e0), written by 0xe807c (copy of a 0x38-byte candidate built by 0xe7b0c,
+which 0xf9d2c / 0x13a5c4 / 0x1b45e8 call with c+0x640); same layout as LSW1, so the +0x60 rule holds:
++0x641 s8 sock index, +0x642 s16 segment (0xe7b0c), +0x644 fraction in the segment (0xe75ec / 0xe76cc),
++0x648 sock point (0xe7a10 -> 0x2bf284), +0x654 second point (0x2bf290), +0x660/+0x662 angles from sock table +0x34,
+**+0x664 pitch / +0x666 yaw from sock table +0x38** (0xe785c, interpolated by the fraction), +0x668 s16 next segment,
++0x66a candidate count, +0x66b flags, **+0x66c = segment + fraction** (0xe785c; not a distance - the distance is
+0xe89bc: segment +0x7c + segment +0x78 x fraction), +0x670 = (segment + fraction) / segment count, +0x674 sock mask.
++0x740/+0x742 = smoothed pitch/yaw (0xe8548 from the nearest candidate's +0x24/+0x26) = LSW1 ec8+0x14c/0x14e.
+Sock +0x6c = "current_speed=" (0xeaf98, the area txt's sock_start blocks; podrace_b: 40).
+The dump agrees: +0x666 0xcb9e -> forward (-0.96, 0.28) = the rivals' direction (-55, 10); +0x66c 8.38 = segment 8
+(+0x642) + 0.38 (+0x644). So the sock offsets were right; the drift came from the velocity ease: pod_steer eased
++0x78/+0x80 with chardef **+0x44**, which on the PSP is a speed (0x17e524 sets +0xde8 = sin * def+0x44), while
+the PSP moves ease with def+0x40 (0x180ee0: `lw +0x40(def)` -> 0x132688(vel, target, rate); 0x17e524 likewise).
+LSW1 +0x4c (0x2722b8, 0x271780, 0x274cd0, ...) = PSP +0x40. Fixed: pod_steer uses def+0x40.
+Memory tests (PodRace_B, single player, no input, after the countdown):
+14. P1 def = *(*(P1+0x64)+0x20): read f32 +0x40 (ease, expect > 0) and +0x44 (was used before).
+15. *(*(*(area+0x260)) + idx*0xf8 + 0x6c) with idx = s8 P1+0x641: 40.0 (current_speed).
+16. P1 velocity (+0x78, +0x80) converges to about 40 x g_race_scale x (1 + catchup) x (sin, cos)(+0x666), i.e.
+    ~13.3 x (-0.96, 0.28) at race scale 0.333 here; +0x66c rises (~13.3 units/s / segment length), position moves -x.
+17. P2 (follow) still converges on P1 (unchanged).

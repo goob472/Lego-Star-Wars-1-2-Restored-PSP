@@ -36,6 +36,13 @@ def _parse_ps2_tex(d):
     return {'desc':desc,'uploads':uploads}
 def decode_ps2(tex):
     ups=tex['uploads']; img=None
+    if len(ups)==1:   # MATFIX: direct-colour PSMCT32 texture (no CLUT upload; 17 small 8x8 ones in LSW1 scenes). It
+        (w,h),pd=ups[0]   # used to become a grey placeholder; re-palettise it (exact while it has <= 256 colours)
+        if w*h*4!=len(pd) or w*h==0 or (w,h)!=(struct.unpack_from('<H',tex['desc'],0)[0],struct.unpack_from('<I',tex['desc'],4)[0]): return None
+        px=[_rgba_from_ps2(pd[i*4:i*4+4]) for i in range(w*h)]; pal=sorted(set(px))
+        if len(pal)>256: return None
+        bpp=4 if len(pal)<=16 else 8; ix={c:k for k,c in enumerate(pal)}
+        return {'w':w,'h':h,'bpp':bpp,'idx':[ix[c] for c in px],'clut':pal}
     if len(ups)<2: return None
     (cw,ch),cd=ups[0]; (w,h),pd=ups[1]
     ncol=cw*ch; clut=[_rgba_from_ps2(cd[i*4:i*4+4]) for i in range(ncol)]
@@ -45,6 +52,19 @@ def decode_ps2(tex):
     elif bpp==8: idx=list(pd[:w*h])
     else: return None
     return {'w':w,'h':h,'bpp':bpp,'idx':idx,'clut':clut}
+def texel_alphas(ps2chunk):
+    """MATFIX: per PS2 texture, {texel alpha on the PS2 scale (0x80 = 1.0): pixel count} over the pixels actually
+    stored (palette entries no pixel uses are ignored). None for a texture that does not decode."""
+    G,_=parse_ps2(ps2chunk); out=[]
+    for g in G:
+        d=decode_ps2(g)
+        if d is None: out.append(None); continue
+        h={}
+        for k in d['idx']:
+            a=d['clut'][k][3]; a=0x80 if a>=255 else a//2   # undo _rgba_from_ps2's min(255, a*2)
+            h[a]=h.get(a,0)+1
+        out.append(h)
+    return out
 def parse_psp(chunk, base=0):
     n=struct.unpack_from('<I',chunk,base+8)[0]; out=[]
     for i in range(n):

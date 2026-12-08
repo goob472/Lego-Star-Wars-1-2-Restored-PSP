@@ -41,6 +41,136 @@ class Buf:
 def f24(x): return struct.unpack('<I', struct.pack('<f', x))[0] >> 8
 
 
+def f24r(x):
+    """GE 24-bit float (float bits >> 8) rounded to nearest instead of truncated: the instance matrix is uploaded with
+    0x3b commands, whose 15-bit mantissa truncation moved far-out instances by up to a whole step toward zero
+    (3 cm at 1024-2048 m: factory_intro2, temple_intro, kamino_outro2, podrace_arrival1 cut-scene sets)."""
+    b = struct.unpack('<I', struct.pack('<f', x))[0]
+    return min(b + 0x80, (b | 0xff) if (b >> 23) & 0xff == 0xfe else b + 0x80) >> 8
+
+
+# ---------------------------------------------------------------- SPRITES (LSW1 VU 772/774 billboards)
+SPRITE_MAGIC = 0x42423149          # 'I1BB' little endian: descriptor at matrix block +0xc0 (l1sprites.c)
+SPRITE_VTYPE = 0x19e               # s16 uv, 8888 colour, float position (20 bytes, position at +8)
+
+
+def sprite_r(m, c):
+    """VU1 resident entry 8 (SLUS_210.83 resident microcode 585-618): vf30_i = row_i(m) . (c.x, 0, c.z), r = vf30 / |vf30|
+    (m = instance matrix rows, c = VU mem 22 = (cos yaw, sx, -sin yaw, sy) from FUN_00163f58)"""
+    v = [m[i * 4] * c[0] + m[i * 4 + 2] * c[2] for i in range(3)]
+    n = math.sqrt(sum(q * q for q in v)) or 1.0
+    return [q / n for q in v]
+
+
+def sprite774_corners(P, w, h, r, first, w_first):
+    """VU 774 (prelit program 0x312d40, 1071-1142): the 4 strip corners (ST 00, 10, 01, 11) of one sprite, object space.
+    The first sprite of a VU call offsets with r (xyz); later ones with r.xz only, and their lower corners keep the
+    first sprite's r.y*w (vf10.y is never rewritten in the loop)."""
+    rx, ry, rz = r[0] * w, r[1] * w, r[2] * w
+    if first:
+        return [(P[0] - rx, P[1] - ry + h, P[2] - rz), (P[0] + rx, P[1] + ry + h, P[2] + rz),
+                (P[0] - rx, P[1] - ry - h, P[2] - rz), (P[0] + rx, P[1] + ry - h, P[2] + rz)]
+    dy = r[1] * w_first
+    return [(P[0] - rx, P[1] + h, P[2] - rz), (P[0] + rx, P[1] + h, P[2] + rz),
+            (P[0] - rx, P[1] - dy - h, P[2] - rz), (P[0] + rx, P[1] + dy - h, P[2] + rz)]
+
+
+def encode_sprite_mesh(strips, hdr, xf, pre_, post_):
+    """Billboard mesh (SPRITE_VTYPE) for the per-frame hook (work/lsw1_levels/pending/sprites/l1sprites.c).
+    Vertex area: 3 dummy vertices (copies of vertex 0) + buffer A (4 vertices per sprite, ST 00 10 01 11).
+    List: native fixed layout (TEXSCALE/OFFSET, VTYPE at +0x14, BASE/VADDR/PRIM at +0x18..+0x20) where the first VADDR
+    is the dummy strip, which the load handler zeroes (BOOT 0x34b80: first VADDR not 16-byte aligned, always so after
+    the 0x44 header); then one PRIM per sprite WITHOUT a VADDR. In game the vertex address therefore comes from the
+    instance's matrix block (the hook ends each double-buffered matrix copy with a jump to BASE/VADDR of buffer A or B),
+    or from the hook's BASE/VADDR appended to a 0x33600 matrix list. Read statically (no zeroing), the dummy strip is
+    degenerate and the PRIMs continue into buffer A, so the file stays a valid, decodable mesh."""
+    import disp
+    vsz, F = disp.vlayout(SPRITE_VTYPE)
+    allv = [strips[0][0]] * 3 + [v for s_ in strips for v in s_]
+    us = [v[3] for v in allv]; vs_ = [v[4] for v in allv]
+    u0, u1, v0, v1 = min(us), max(us), min(vs_), max(vs_); su = (u1 - u0) or 1.0; sv = (v1 - v0) or 1.0
+    blk = bytearray(hdr); va0 = len(blk)
+    for (x, y, z, u, v, c) in (q[:6] for q in allv):
+        rec = bytearray(vsz)
+        struct.pack_into('<hh', rec, F['uv'][0], int(round((u - u0) / su * 32767)), int(round((v - v0) / sv * 32767)))
+        r_, g_, b_, a_ = [min(255, q * 2) for q in c]; struct.pack_into('<I', rec, F['c'][0], r_ | g_ << 8 | b_ << 16 | a_ << 24)
+        struct.pack_into('<fff', rec, F['p'][0], *xf(x, y, z))
+        blk += rec
+    blk += bytes((-len(blk)) % 4)
+    origin = len(blk)
+    pre = ([] if os.environ.get('GEN_CULL', '0') == '1' else [0x1d000000]) + list(pre_)
+    post = ([] if os.environ.get('GEN_CULL', '0') == '1' else [0x1d000001]) + list(post_)
+    L = [0x48 << 24 | emit.f24(su), 0x49 << 24 | emit.f24(sv), 0x4a << 24 | emit.f24(u0), 0x4b << 24 | emit.f24(v0),
+         0x12000000 | SPRITE_VTYPE, 0x10ff0000, 0x01000000 | ((va0 - origin) & 0xffffff), 0x04040003] + pre
+    L += [0x04040000 | len(s_) for s_ in strips] + post + [0x0b000000]
+    blk += struct.pack('<I', origin) + struct.pack('<%dI' % len(L), *L)
+    return bytes(blk), origin, va0 + 3 * vsz
+
+
+def sprite_parts(objs, insts, mats, parts, obj_parts, norm):
+    """One billboard mesh per (instance, object part with VU 772/774 sprite batches), drawn by that instance only
+    (the per-frame hook rewrites its corner positions, so instances cannot share it). Static instances stay static: BOOT
+    0x13bc8 lists every visible static instance (t48 bit 0) for FUN_00033104, whose jal 0x3f590 the hook wraps; dynamic
+    ones (LSW1 INST flag 0x20) are drawn through 0x33600, whose call sites the hook also wraps.
+    VU 772 (screen-aligned GS sprites, 131 in the cruiser scenes) is not ported yet: only with GEN_SPRITES_772=1 (then
+    as degenerate meshes that the hook leaves alone)."""
+    byobj = {}
+    for ii, ins in enumerate(insts): byobj.setdefault(ins['obj'], []).append(ii)
+    n = 0; used = set()
+    for k, ob in enumerate(objs):
+        if k not in byobj: continue
+        for p in ob['parts']:
+            bts = [bt for bt in p['batches'] if bt.get('sprites')]
+            if not bts: continue
+            mi = p['material'] if p['material'] < len(mats) else 0
+            M = mats[mi]
+            if M.get('never') and os.environ.get('GEN_KEEP_CLEAR') != '1': continue
+            recs = []
+            for bt in bts:
+                w0 = bt['sprites'][0][1][0]
+                for j, (P, Z, col) in enumerate(bt['sprites']):
+                    recs.append((tuple(P), tuple(Z), j == 0, w0, tuple(col), bt['prog']))
+            for prog in sorted({r_[5] for r_ in recs}):
+                if prog == 772 and os.environ.get('GEN_SPRITES_772') != '1': continue
+                rr = [r_ for r_ in recs if r_[5] == prog]
+                if (M['blend'] == 1 and M['tex'] < 0 and all(r_[4][3] == 0 for r_ in rr)): continue   # clear helper
+                for ii0 in byobj[k]:
+                    m = insts[ii0]['m']; ii = ii0
+                    # one billboard mesh per static matrix block: the block's double-buffered copies end in a jump to
+                    # BASE/VADDR of that mesh's buffer A or B (l1sprites.c), so a further sprite part of a static
+                    # instance gets its own instance: a copy appended to INST, drawing only that part (33 instances,
+                    # podrace crowds and cruiser_g; dynamic ones get their VADDR per draw from the 0x33600 hook)
+                    if not insts[ii0]['flags'] & 0x20 and ii0 in used:
+                        ii = len(insts); insts.append(dict(insts[ii0], spr_clone=ii0))
+                    used.add(ii0)
+                    cen, half = norm[k]
+                    if FLOATPOS: sc, cen = [1.0, 1.0, 1.0], [0.0, 0.0, 0.0]
+                    else: sc = [h_ * 32768.0 / NORM for h_ in half]
+                    r = sprite_r(m, (1.0, 0.0, 0.0, 0.0))
+                    strips = []
+                    for P, Z, first, w0, col, _ in rr:
+                        if prog == 774: cs = sprite774_corners(P, Z[0], Z[1], r, first, w0)
+                        else: cs = [P] * 4            # 772: screen-aligned, placed by the hook every frame
+                        strips.append([c_ + (u_, v_, col) for c_, (u_, v_) in zip(cs, ((0, 0), (1, 0), (0, 1), (1, 1)))])
+                    ext = max(abs(Z[0]) + abs(Z[1]) for _, Z, *_ in rr) if prog == 774 else 1.0
+                    pts = [P for P, *_ in rr]
+                    bc = [(min(q[i] for q in pts) + max(q[i] for q in pts)) / 2 for i in range(3)]
+                    bh = [(max(q[i] for q in pts) - min(q[i] for q in pts)) / 2 + ext for i in range(3)]
+                    hdr = bytearray(0x44)
+                    struct.pack_into('<f', hdr, 0x0c, math.sqrt(sum(h_ * h_ for h_ in bh)))
+                    struct.pack_into('<3f', hdr, 0x24, *bc); struct.pack_into('<3f', hdr, 0x30, *bh)
+                    xf = lambda x, y, z, c=cen, s_=sc: ((x - c[0]) / s_[0], (y - c[1]) / s_[1], (z - c[2]) / s_[2])
+                    pre_, post_ = matfix_blend_cmds(M, SPRITE_VTYPE)
+                    blk, org, va = encode_sprite_mesh(strips, bytes(hdr), xf, pre_, post_)
+                    vb = blk[va:va + 80 * len(rr)]
+                    parts.append(dict(obj=k, mat=mi, strips=strips, block=(blk, org), only_inst=ii,
+                                      sprite=dict(prog=prog, recs=[(P, Z, first) for P, Z, first, *_ in rr],
+                                                  va=org - va, vbuf=vb, cen=list(cen), inv=[1.0 / q for q in sc])))
+                    obj_parts[k].append(len(parts) - 1)
+                    n += 1
+    if n: print('  sprites: %d billboard meshes' % n)
+
+
 def ge_rec(buf, rtype, cmd, target_label=None):
     """8-byte master-list record; target filled later via special fixup list"""
     at = buf.here()
@@ -50,6 +180,7 @@ def ge_rec(buf, rtype, cmd, target_label=None):
 
 
 def gen(gsc_bytes, name='generated', scene=None, keep_names=()):
+    gen.clones = []
     if scene is not None:
         return _gen_core(name=name, **scene)
     c = {t: (p, s) for t, p, s in chunks(gsc_bytes)[0]}
@@ -77,9 +208,14 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=()):
         # environment-mapped (PS2 0x1af bit 1: the hub's episode lock discs, drinks dispenser): the engine generates
         # their UVs from vertex normals at runtime (material 0x2c8 = 0xf), so they need normals in the vertex
         # experiment (GEN_ENV_NORMALS=1): did not fix the black lock discs, so off by default
-        env = bool(g[0x1af] & 2) and os.environ.get('GEN_ENV_NORMALS', '0') == '1'
+        # MATFIX (2026-12-08): 0x1af is UV animation, not env mapping. The PSP maps the texture from the normals only
+        # for 0x2c9 (PS2 0x1c5) 0x81/0x83 (BOOT 0x37eec, TMAP 0xc0000201): those meshes need normals. On by default.
+        env = g[0x1c5] in (0x81, 0x83) and os.environ.get('GEN_ENV_NORMALS', '1') == '1'
         mats.append(dict(tex=tex, group=grp, shadow=shadow, glass=glass, env=env, col=struct.unpack_from('<3f', g, 0x180),
-                         blend=g[0x16c] & 0xf))
+                         blend=g[0x16c] & 0xf,
+                         # MATFIX: texture-matrix UVs (0x1af != 0, BOOT 0x37f2c) and GS alpha test NEVER/KEEP
+                         uvmtx=g[0x1af] != 0,
+                         never=g[0x16c] & 0xf != 0 and (g[0x16e] >> 4) & 7 == 0 and g[0x170] & 3 in (0, 2)))
 
     # flatten parts -> global draw-able "mesh" index
     parts = []  # (obj index, part index, material, strips)
@@ -87,7 +223,7 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=()):
     for k, ob in enumerate(objs):
         lst = []
         for p in ob['parts']:
-            st = emit.ps2_strips(p)
+            st = emit.ps2_strips(p, normals=True)   # MATFIX: vertices carry the PS2 data normal (7th) when present
             if os.environ.get('GEN_TRIVIAL') and st:
                 v = st[0][0]; st = [[v, (v[0] + 0.01,) + v[1:], (v[0], v[1] + 0.01) + v[2:]]]
             mi = p['material'] if p['material'] < nmat else 0
@@ -96,7 +232,9 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=()):
             # and helper blocks (terr_cube, pick_col*, *_col, dummy*, terrnull*...). Converted they drew as solid
             # silver cubes. 442 parts in 56 scenes; textured ones (15) are kept in case their alpha changes at runtime.
             if (mats[mi]['blend'] == 1 and mats[mi]['tex'] < 0 and st and os.environ.get('GEN_KEEP_CLEAR') != '1'
-                    and all(v[-1][3] == 0 for s in st for v in s)): st = []
+                    and all(v[5][3] == 0 for s in st for v in s)): st = []   # MATFIX: v[5] (a normal may follow)
+            # MATFIX: GS alpha test NEVER with AFAIL KEEP (LSW1's helper-block material 0x40001) draws nothing on PS2
+            if mats[mi].get('never') and st and os.environ.get('GEN_KEEP_CLEAR') != '1': st = []
             lst.append(len(parts)); parts.append(dict(obj=k, mat=mi, strips=st))
         obj_parts.append(lst)
 
@@ -107,7 +245,12 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=()):
         n = sum(push_decals([parts[pi] for pi in lst]) for lst in obj_parts)
         if n: print('  decals pushed off their surfaces: %d parts' % n)
     else:
-        order_decals(parts, obj_parts, mats)
+        # decal thresholds are world sizes: per object, the smallest / largest scale its instances draw it at
+        osc = {}
+        for ins in insts:
+            m_ = ins['m']; sc = max((m_[r * 4] ** 2 + m_[r * 4 + 1] ** 2 + m_[r * 4 + 2] ** 2) ** .5 for r in range(3))
+            lo, hi = osc.get(ins['obj'], (sc, sc)); osc[ins['obj']] = (min(lo, sc), max(hi, sc))
+        order_decals(parts, obj_parts, mats, osc)
 
     # Mirrored instances (negative determinant, e.g. LSW1's reflected room under the shiny Dexter's Diner floor,
     # y scale -1) flip triangle winding, so the PSP's back-face culling drops them. Give them a private copy of
@@ -147,6 +290,10 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=()):
             specs.append(dict(m=struct.unpack_from('<16f', gsc_bytes, r), tail=struct.unpack_from('<4I', gsc_bytes, r + 64)))
         bound, _ = anim_plan(gsc_bytes, keep_names)
         for spc in specs: spc['bind'] = spc['tail'][0] in bound
+    gen.matfix = {}
+    if os.environ.get('GEN_MATFIX_PASSES', '1') == '1': matfix_passes(gsc_bytes, c, mats, parts, obj_parts)   # MATFIX
+    gen.clones = [(mi, M['src'], M['group']) for mi, M in enumerate(mats) if 'src' in M]
+    if os.environ.get('GEN_SPRITES', '1') == '1': sprite_parts(objs, insts, mats, parts, obj_parts, norm)
     return _gen_core(name=name, objs=objs, insts=insts, mats=mats, parts=parts, obj_parts=obj_parts, norm=norm, specs=specs)
 
 
@@ -209,12 +356,13 @@ def push_decals(ps):
 DECAL_MIN = float(os.environ.get('GEN_DECAL_MIN', '0.003'))
 
 
-def decal_relations(ps):
+def decal_relations(ps, gap=None):
     """Same tests as push_decals, without moving anything: [(decal a, base b, signed gap of a in front of b)]."""
     import numpy as np
     T = [_tris(p['strips']) for p in ps]
-    # bounding boxes: pairs that cannot overlap within DECAL_GAP are skipped (speed only; same result)
-    BB = [(t.reshape(-1, 3).min(0) - DECAL_GAP, t.reshape(-1, 3).max(0) + DECAL_GAP) if len(t) else None for t in T]
+    GAP = DECAL_GAP if gap is None else gap
+    # bounding boxes: pairs that cannot overlap within GAP are skipped (speed only; same result)
+    BB = [(t.reshape(-1, 3).min(0) - GAP, t.reshape(-1, 3).max(0) + GAP) if len(t) else None for t in T]
     out = []
     for a, pa in enumerate(ps):
         ta = T[a]
@@ -237,7 +385,7 @@ def decal_relations(ps):
             if not par.any(): continue
             tb = tb[par]
             sd = d0 - tb.mean(1) @ n0
-            close = np.abs(sd) < DECAL_GAP
+            close = np.abs(sd) < GAP
             if not close.any(): continue
             fac = np.sign(nb[par] @ n0)                          # +1 same facing, -1 back-to-back (thin slab)
             tc, gc, fc = tb[close], sd[close], fac[close]
@@ -268,99 +416,202 @@ def _inside_any(P, T, n):
     return ((s0 > e) & (s1 > e) & (s2 > e)) | ((s0 < -e) & (s1 < -e) & (s2 < -e))
 
 
-def order_decals(parts, obj_parts, mats):
+def order_decals(parts, obj_parts, mats, osc=None):
     """Decals (flat parts 0-3 cm off a parallel part of the same object: inlays, signs, labels, table-top squares)
     z-fight on the PSP's 16-bit depth buffer. The engine draws the world with depth test GEQUAL, so the FRONT part of
     a pair wins wherever it is drawn AFTER the back part. Old 'lift' mode moved every decal 3 cm off its surface
     (floating table-top squares, signs standing off walls, 4-6 cm when stacked). Here LSW1's positions are kept and the
     draw list is ordered: within a material group the front part's material follows the back part's (parts sharing a
-    material get a per-part rank). Pairs under DECAL_MIN apart are nudged to DECAL_MIN (3 mm). Only a pair whose
-    front part is drawn in an EARLIER group than its back part (or a material cycle) is separated by the old gap.
+    material get a per-part rank). Pairs under DECAL_MIN apart are nudged to DECAL_MIN (3 mm). A front part in an
+    EARLIER group than its back part gets a copy of its material in the back part's group; material order cycles are
+    broken by per-part material copies, part cycles by splitting those parts into triangles; only circular triangle
+    stacks are left to the depth buffer (unmoved, as on PS2). Nothing is lifted by DECAL_GAP any more.
     Back-to-back pairs (two faces of a thin slab) are left exactly as LSW1 has them."""
-    flat = {}                                   # flat part -> its facing normal
-    pairs = {}                                  # (front, back) -> (gap >= 0, normal pointing from back to front)
-    for lst in obj_parts:
-        for a, b, g, n0, s in decal_relations([parts[pi] for pi in lst]):
-            A, Bp = lst[a], lst[b]; flat[A] = n0
-            if s < 0: continue
-            if abs(g) < 0.0005:   # coplanar: PS2 resolves ties by draw order (later material wins); same rule here
-                ka, kb = (parts[A]['mat'], A), (parts[Bp]['mat'], Bp)
-                fr, bk = (A, Bp) if ka > kb else (Bp, A); n = n0   # same facing: n0 points to the viewer side
-                g = 0.0
-            else:
-                fr, bk, n = (A, Bp, n0) if g >= 0 else (Bp, A, n0)
-            k = (fr, bk)
-            if k not in pairs or abs(g) < pairs[k][0]: pairs[k] = (abs(g), n)
-    for (fr, bk) in list(pairs):                # mutual flat pairs show up twice; keep one direction
-        if (bk, fr) in pairs and pairs[(bk, fr)][0] < pairs[(fr, bk)][0]: del pairs[(fr, bk)]
+    osc = osc or {}
+    def scl(pi):                                # (smallest, largest) world scale of a part's object; floor 0.25
+        lo, hi = osc.get(parts[pi]['obj'], (1.0, 1.0)); return max(lo, 0.25), max(hi, 1e-6)
+
+    def relations(lsts):
+        flat = {}; pairs = {}                   # flat part -> facing normal; (front, back) -> (gap >= 0, normal)
+        for lst in lsts:
+            if not lst: continue
+            lo, hi = scl(lst[0])
+            for a, b, g, n0, s in decal_relations([parts[pi] for pi in lst], DECAL_GAP / lo):
+                A, Bp = lst[a], lst[b]; flat[A] = n0
+                if s < 0: continue
+                if abs(g) < 0.0005 / hi:   # coplanar: PS2 resolves ties by draw order (later material wins); same rule here
+                    ka, kb = (parts[A]['mat'], A), (parts[Bp]['mat'], Bp)
+                    fr, bk = (A, Bp) if ka > kb else (Bp, A); n = n0   # same facing: n0 points to the viewer side
+                    g = 0.0
+                else:
+                    fr, bk, n = (A, Bp, n0) if g >= 0 else (Bp, A, n0)
+                k = (fr, bk)
+                if k not in pairs or abs(g) < pairs[k][0]: pairs[k] = (abs(g), n)
+        for (fr, bk) in list(pairs):            # mutual flat pairs show up twice; keep one direction
+            if (bk, fr) in pairs and pairs[(bk, fr)][0] < pairs[(fr, bk)][0]: del pairs[(fr, bk)]
+        return flat, pairs
+
+    def part_cycles(pairs):
+        """strongly connected sets of parts in the front/back relation (Tarjan, iterative)"""
+        E = {}
+        for (fr, bk) in pairs: E.setdefault(bk, []).append(fr)
+        idx, low, on, st, out, c = {}, {}, set(), [], [], 0
+        for v0 in list(E):
+            if v0 in idx: continue
+            work = [(v0, 0)]
+            while work:
+                v, i = work.pop()
+                if i == 0: idx[v] = low[v] = c; c += 1; st.append(v); on.add(v)
+                nb = E.get(v, [])
+                if i < len(nb):
+                    work.append((v, i + 1)); w = nb[i]
+                    if w not in idx: work.append((w, 0))
+                    elif w in on: low[v] = min(low[v], idx[w])
+                    continue
+                if low[v] == idx[v]:
+                    comp = []
+                    while True:
+                        w = st.pop(); on.discard(w); comp.append(w)
+                        if w == v: break
+                    if len(comp) > 1: out.append(comp)
+                if work: u = work[-1][0]; low[u] = min(low[u], low[v])
+        return out
+
+    flat, pairs = relations(obj_parts)
+    # A part that is in front of one part and behind another, which is itself (indirectly) in front of the first -
+    # e.g. a ribbed panel with trim strips on some ribs and under others - has no draw position as a whole. Split
+    # the parts of such a cycle into single triangles (same vertices, LSW1 positions) and relate those instead.
+    nexpl = 0
+    for _ in range(4):
+        cyc = part_cycles(pairs)
+        if not cyc: break
+        objs_touched = set()
+        for comp in cyc:
+            for pi in comp:
+                P = parts[pi]; tris = []
+                for st in P['strips']:
+                    for j in range(len(st) - 2):
+                        t = [st[j], st[j + 1], st[j + 2]] if j % 2 == 0 else [st[j], st[j + 2], st[j + 1]]
+                        if len({v[:3] for v in t}) == 3: tris.append(t)
+                if len(tris) < 2: continue
+                P['strips'] = [tris[0]]; nexpl += 1; P.setdefault('orig', pi)
+                lst = obj_parts[P['obj']]
+                for t in tris[1:]:
+                    lst.append(len(parts)); parts.append(dict(P, strips=[t]))
+                objs_touched.add(P['obj'])
+        if not objs_touched: break
+        f2, p2 = relations([obj_parts[k] for k in sorted(objs_touched)])
+        keep = {k: v for k, v in pairs.items() if parts[k[0]]['obj'] not in objs_touched}
+        keep.update(p2); pairs = keep
+        flat = {k: v for k, v in flat.items() if parts[k]['obj'] not in objs_touched}; flat.update(f2)
     grp = lambda pi: mats[parts[pi]['mat']]['group']
-    split = set()                               # pairs that cannot be ordered: separated geometrically
-    while True:
-        edges = {}
+    # pairs whose draw order is circular (A over B over C over A: tilted single triangles a few mm apart) are left to
+    # the depth buffer exactly as on PS2: no geometry is moved for them; the constraint with the LARGEST gap is the one
+    # dropped, so what remains to the depth buffer is what it separates best
+    split = set()
+    nclone = [0]
+
+    def clone_mat(pis, group):
+        """the parts `pis` (all one material) get a copy of it in `group`: same PS2 record (texture, blend, colour),
+        only the draw position differs. build_scene appends the copies to MS00 (gen.clones)."""
+        src = parts[pis[0]]['mat']
+        M = dict(mats[src]); M['src'] = mats[src].get('src', src); M['group'] = group; M.pop('ord', None)
+        mats.append(M); nm = len(mats) - 1
+        for pi in pis: parts[pi]['mat'] = nm
+        nclone[0] += 1
+        return nm
+    # Draw schedule, group by group: a greedy topological pass over the parts that take part in a pair emits material
+    # "blocks" (one material, the parts that can be drawn at that point); a material's first block in its own group
+    # keeps the material, every further block gets a copy (clone_mat). A front part whose back part lives in a LATER
+    # group moves to that group (copy with the later group id). Each step takes the material with the most drawable
+    # parts, which keeps copies few. Same-material pairs inside a block are ordered by the per-part rank below.
+    # A circular triangle stack (no part drawable) drops its largest-gap constraint to the depth buffer.
+    preds, succs = {}, {}
+    for (fr, bk) in pairs:
+        preds.setdefault(fr, set()).add(bk); succs.setdefault(bk, set()).add(fr)
+    C = set(preds) | set(succs)
+    gp = {q: grp(q) for q in C}
+    for _ in range(len(C) + 1):                 # group of a constrained part: at least its back parts' groups
+        ch = False
         for (fr, bk) in pairs:
-            if (fr, bk) in split: continue
-            mf, mb = parts[fr]['mat'], parts[bk]['mat']
-            if mf != mb and grp(fr) == grp(bk): edges.setdefault(mb, set()).add(mf)
-        nodes = set(edges) | {m for s_ in edges.values() for m in s_}
-        indeg = {m: 0 for m in nodes}
-        for s_ in edges.values():
-            for m in s_: indeg[m] += 1
-        ready = [m for m in nodes if indeg[m] == 0]; seen = set()
-        while ready:
-            m = ready.pop(); seen.add(m)
-            for x in edges.get(m, ()):
-                indeg[x] -= 1
-                if indeg[x] == 0: ready.append(x)
-        cyc = nodes - seen
-        bad = [k for k in pairs if k not in split and (grp(k[0]) < grp(k[1]) or
-               (parts[k[0]]['mat'] in cyc and parts[k[1]]['mat'] in cyc and parts[k[0]]['mat'] != parts[k[1]]['mat']))]
-        if not bad: break
-        split |= set(bad[:1]) if not any(grp(k[0]) < grp(k[1]) for k in bad) else {k for k in bad if grp(k[0]) < grp(k[1])}
-    # material order inside each group: index order, except that a front material waits for its back materials
-    import heapq
-    for gid in sorted({M['group'] for M in mats}):
-        ms = [mi for mi, M in enumerate(mats) if M['group'] == gid]
-        indeg = {m: 0 for m in ms}
-        for m in ms:
-            for x in edges.get(m, ()):
-                if x in indeg: indeg[x] += 1
-        h = [m for m in ms if indeg[m] == 0]; heapq.heapify(h); k = 0
-        while h:
-            m = heapq.heappop(h); mats[m]['ord'] = k; k += 1
-            for x in edges.get(m, ()):
-                if x in indeg:
-                    indeg[x] -= 1
-                    if indeg[x] == 0: heapq.heappush(h, x)
-        assert k == len(ms), 'material order cycle in group %d' % gid
+            if (fr, bk) not in split and gp[fr] < gp[bk]: gp[fr] = gp[bk]; ch = True
+        if not ch: break
+    home = {}                                   # material -> its first block placed (keeps the material index)
+    seq = {}                                    # group -> [material of each block, in draw order]
+    done = set(); pend = set(C)
+    for g in sorted(set(gp.values())):
+        while True:
+            P = [q for q in pend if gp[q] == g]
+            if not P: break
+            byM = {}
+            for q in P: byM.setdefault(parts[q]['mat'], []).append(q)
+            best = None
+            for M, qs in byM.items():
+                S = set(); grow = True
+                while grow:
+                    grow = False
+                    for q in qs:
+                        if q in S: continue
+                        if all(b_ in done or b_ in S for b_ in preds.get(q, ()) if (q, b_) not in split):
+                            S.add(q); grow = True
+                if S and (best is None or len(S) > len(best[1]) or (len(S) == len(best[1]) and M < best[0])): best = (M, S)
+            if best is None:                    # circular stack: leave its largest-gap constraint to the depth buffer
+                cand = [(pairs[(q, b_)][0], (q, b_)) for q in P for b_ in preds.get(q, ()) if (q, b_) not in split and b_ in pend]
+                split.add(max(cand)[1]); continue
+            M, S = best
+            if M not in home and mats[M]['group'] == g:
+                home[M] = True; nm = M
+            else:
+                nm = clone_mat(sorted(S), g)
+            for q in S: parts[q]['mat'] = nm
+            seq.setdefault(g, []).append(nm)
+            done |= S; pend -= S
+    # material order inside each group: materials with no block first (index order), then the blocks in schedule order
+    inseq = {m for v in seq.values() for m in v}
+    for gid in sorted({M_['group'] for M_ in mats}):
+        k = 0
+        for mi, M_ in enumerate(mats):
+            if M_['group'] == gid and mi not in inseq: M_['ord'] = k; k += 1
+        for mi in seq.get(gid, []): mats[mi]['ord'] = k; k += 1
     # per-part rank for front parts sharing their back part's material (chain depth)
     rank = {}
-    for _ in range(16):
+    for _ in range(64):
         ch = False
         for (fr, bk) in pairs:
             if (fr, bk) in split or parts[fr]['mat'] != parts[bk]['mat']: continue
             r = rank.get(bk, 0) + 1
-            if rank.get(fr, 0) < r and r < 16: rank[fr] = r; ch = True
+            if rank.get(fr, 0) < r: rank[fr] = r; ch = True
         if not ch: break
     for pi, r in rank.items(): parts[pi]['drank'] = r
     # moves: move the flat FRONT part forward (or, if only the back part is flat, the back part backward)
     move = {}
     for (fr, bk), (gap, n) in pairs.items():
-        need = (DECAL_GAP if (fr, bk) in split else DECAL_MIN) - gap
+        if (fr, bk) in split: continue          # left to the depth buffer, as on PS2
+        need = DECAL_MIN / scl(fr)[1] - gap          # 3 mm in the world at the object's largest instance scale
         if need <= 0: continue
         pi, d = (fr, n * need) if fr in flat else (bk, -n * need)
         if pi not in move or (move[pi] ** 2).sum() < (d ** 2).sum(): move[pi] = d
     for pi, off in move.items():
         parts[pi]['strips'] = [[(v[0] + off[0], v[1] + off[1], v[2] + off[2]) + tuple(v[3:]) for v in st]
                                for st in parts[pi]['strips']]
+    # triangles split off one part that ended up with the same material and rank are one mesh again (same draw
+    # position, so their order among themselves never mattered); emptied parts draw nothing
+    merged = {}
+    for pi, P in enumerate(parts):
+        if 'orig' not in P or not P['strips']: continue
+        k = (P['orig'], P['mat'], P.get('drank', 0))
+        if k in merged: parts[merged[k]]['strips'] = parts[merged[k]]['strips'] + P['strips']; P['strips'] = []
+        else: merged[k] = pi
     if os.environ.get('GEN_DECAL_DEBUG'):
         for (fr, bk) in sorted(split):
             print('    split: front part %d (obj %d mat %d grp %d) back part %d (mat %d grp %d) gap %.1f mm' % (
                 fr, parts[fr]['obj'], parts[fr]['mat'], grp(fr), bk, parts[bk]['mat'], grp(bk), pairs[(fr, bk)][0] * 1000))
-    big = max([float((o ** 2).sum()) ** .5 for o in move.values()] or [0])
-    st = dict(pairs=len(pairs), ordered=len(pairs) - len(split), split=len(split),
-              nudged=sum(1 for k in pairs if k not in split and pairs[k][0] < DECAL_MIN), max_move_mm=round(big * 1000, 1))
+    big = max([float((o ** 2).sum()) ** .5 * scl(pi)[1] for pi, o in move.items()] or [0])   # world units
+    st = dict(pairs=len(pairs), ordered=len(pairs) - len(split), split=len(split), clones=nclone[0], exploded=nexpl,
+              free_max_mm=round(max([pairs[k][0] for k in split] or [0]) * 1000, 1), free_min_mm=round(min([pairs[k][0] for k in split] or [0]) * 1000, 1),
+              nudged=sum(1 for k in pairs if k not in split and pairs[k][0] < DECAL_MIN / scl(k[0])[1]), max_move_mm=round(big * 1000, 1))
     print('  decals: %(pairs)d pairs, %(ordered)d kept in place by draw order (%(nudged)d nudged to 3 mm), '
-          '%(split)d separated by the old gap; largest move %(max_move_mm)s mm' % st)
+          '%(split)d left to the depth buffer (max gap %(free_max_mm)s mm), %(clones)d material copies, %(exploded)d parts split into triangles; largest move %(max_move_mm)s mm' % st)
     order_decals.stats = st
 
 
@@ -403,9 +654,16 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         for pi in sorted(obj_parts[ins['obj']], key=lambda q: (mats[parts[q]['mat']].get('ord', parts[q]['mat']),
                                                                parts[q]['mat'], parts[q].get('drank', 0))):
             if (ii, parts[pi]['mat']) in skip_part: continue
+            if parts[pi].get('only_inst', ii) != ii: continue      # SPRITES: per-instance billboard meshes
+            if 'spr_clone' in ins and parts[pi].get('only_inst') != ii: continue   # SPRITES: clone draws its part only
             if parts[pi]['strips']:
                 draws.append(dict(inst=ii, part=pi, mat=parts[pi]['mat'],
                                   dyn=bool(ins['flags'] & 0x20) and ii not in nodyn))
+                # MATFIX: extra passes of the same mesh (TT's PSP layout: one more instance part, same 0x82 mesh,
+                # in the pass material's block): AFAIL pass B and the PS2 0x168-linked gloss/env material
+                base_draw = draws[-1]
+                for pm in mats[parts[pi]['mat']].get('passes', ()):
+                    draws.append(dict(base_draw, mat=pm))
 
     lim = int(os.environ.get('GEN_MAX_DRAWS', '0'))
     if lim: draws = draws[:lim]
@@ -583,7 +841,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
 
     def put_mesh(pi, blk, org):
         k = (bytes(blk), org)
-        if dedup and k in mesh_at: B.labels[('mesh', pi)] = mesh_at[k]; return
+        if dedup and k in mesh_at and not parts[pi].get('sprite'): B.labels[('mesh', pi)] = mesh_at[k]; return
         B.align(16); base = B.here(); B.raw(blk); B.labels[('mesh', pi)] = mesh_at[k] = base + org
     for pi, p in enumerate(parts):
         if 'block' in p:
@@ -602,7 +860,9 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         # Diner floor vanish; 254 draws it). LSW1 gives mostly-opaque surfaces partial alpha so the reflected room
         # shows through; on PSP they would disappear, so alpha >= GEN_OPAQUE_A (PS2 scale, 0x80 = 1.0) is made
         # opaque. Faint layers (shadow/blend overlays) keep their alpha.
-        thr = int(os.environ.get('GEN_OPAQUE_A', '0x60'), 0)
+        # MATFIX (2026-12-08): the "discard" was the PS2 alpha test GEQUAL 0x7d + AFAIL RGB_ONLY, which the PSP has no
+        # AFAIL for; ms00 now maps it, so the PS2 alpha is kept by default (GEN_OPAQUE_A=0x60 restores the old hack).
+        thr = int(os.environ.get('GEN_OPAQUE_A', '0'), 0)
         M = mats[p['mat']]
         # experiment (2026-12-07): keep the PS2 vertex alpha for these PS2 material ids (e.g. Dexter's Diner floor = 0)
         if str(p['mat']) in os.environ.get('GEN_KEEP_ALPHA_MATS', '').split(','): thr = 0
@@ -619,7 +879,9 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         # where the material decides blending), so alpha is ignored here (those floors/walls were invisible).
         if mats[p['mat']].get('shadow') and os.environ.get('GEN_SHADOW', 'alpha') == 'alpha':
             vt = 0x11e          # translucent black: 8888 colour keeps the PS2 vertex alpha
-        elif all(c_[0] == 0 and c_[1] == 0 and c_[2] == 0 for c_ in cols):
+        elif all(c_[0] == 0 and c_[1] == 0 and c_[2] == 0 for c_ in cols) and M.get('fmt', 'lit') == 'lit':
+            # MATFIX: only when the PS2 draws it with a lit VU program (light mode 0/1/3) or it carries a gloss/env
+            # pass (matfix_passes sets fmt); black prelight under the prelit program stays black vertex colour
             vt = 0x122          # engine-lit on PS2 (black prelight, no normals in the data)
             if os.environ.get('GEN_LIT', '1') != '1':
                 # PS2 has no normals for these; render prelit with neutral grey instead of guessing normals
@@ -639,14 +901,23 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
                 p['strips'] = [[v[:5] + (rgb + (0x80,),) + v[6:] for v in s_] for s_ in p['strips']]
                 vt = 0x116
         if FLOATPOS: vt = {0x122: 0x1a2, 0x11e: 0x19e, 0x116: 0x19e, 0x136: 0x1be, 0x13e: 0x1be}[vt]   # TT hub style: float positions
+        # MATFIX: texture-matrix materials ignore TEXSCALE/TEXOFFSET (GE uses the raw UV): store the real UVs as floats
+        if M.get('uvmtx') and os.environ.get('GEN_UVMTX_FLOAT', '1') == '1': vt |= 3
         orient = None
         if os.environ.get('GEN_NORMALS', 'heur') == 'heur':
             big = max(half) > float(os.environ.get('GEN_SHELL', '4.0'))
             orient = (cen, -1 if big else 1)      # environment shells face inward, props outward
         notex = mats[p['mat']]['tex'] < 0 and os.environ.get('GEN_NOTEX_TME', '0') == '1'
-        blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex)
+        pre_, post_ = matfix_blend_cmds(M, vt)       # MATFIX: PS2 blend equations the material list cannot express
+        if M.get('blend') == 4 and pre_:              # Cd*(1+As) = Cs*Cd + Cd*As with Cs = 1: white vertex RGB + TFX ADD
+            p['strips'] = [[v[:5] + ((0x80, 0x80, 0x80, v[5][3]),) + v[6:] for v in s_] for s_ in p['strips']]
+        blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex, pre_, post_)
         put_mesh(pi, blk, org)
 
+    # SPRITES: per instance, its billboard parts (tables written after the matrix blocks)
+    spr_inst = {}
+    for pi, p in enumerate(parts):
+        if p.get('sprite') and ('mesh', pi) in B.labels: spr_inst.setdefault(p['only_inst'], []).append(pi)
     # ---------------- matrix lists ----------------
     for ii, ins in enumerate(insts):
         if ins['obj'] >= len(objs): continue
@@ -659,20 +930,24 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         W = [[R[r][k] * s[r] for k in range(3)] for r in range(3)]
         T = [t[k] + sum(cen[r] * R[r][k] for r in range(3)) for k in range(3)]
         vals = [W[0][0], W[0][1], W[0][2], W[1][0], W[1][1], W[1][2], W[2][0], W[2][1], W[2][2], T[0], T[1], T[2]]
-        B.align(16); B.labels[('mtx', ii)] = B.here()
-        for _ in range(2):
-            pass
+        B.align(16)
+        if ii in spr_inst: B.raw(bytes(0x20))   # SPRITES: ext slots A/B in front of the block (l1sprites.c)
+        B.labels[('mtx', ii)] = B.here()
         B.u32(0x10000000); B.u32(0x08000000)
         for _ in range(2):
             B.u32(0x3a000000)
-            for v in vals: B.u32(0x3b000000 | f24(v))
+            for v in vals: B.u32(0x3b000000 | f24r(v))
             B.u32(0x0b000000)
         B.u32(0xdeadbeef); B.u32(0xdeadbeef)
+        # full-precision copy (TT's LSW2 scenes keep full floats here; only the GE words are 24-bit)
         for r in range(3):
-            for k in range(3): B.u32(f24(W[r][k]) << 8)
+            for k in range(3): B.f32(W[r][k])
             B.u32(0)
-        for k in range(3): B.u32(f24(T[k]) << 8)
+        for k in range(3): B.f32(T[k])
         B.f32(1.0)
+        if ii in spr_inst:   # SPRITES: descriptor the per-frame hook (pending/sprites/l1sprites.c) finds at block +0xc0
+            B.u32(SPRITE_MAGIC); B.ptr(('sprtab', ii)); B.u32(len(spr_inst[ii])); B.u32(ins.get('spr_clone', -1) + 1)
+            B.raw(bytes(0x20))                  # ext slots A/B behind it (the hook uses the pair in pb+0x40's 16 MB)
     for ii in sorted(erec):            # empty instances without an object: identity matrix block
         if ('mtx', ii) in B.labels: continue
         B.align(16); B.labels[('mtx', ii)] = B.here()
@@ -688,6 +963,25 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             B.u32(0)
         for k in range(3): B.u32(0)
         B.f32(1.0)
+    # SPRITES: per instance, 48-byte entries {rel mesh origin, rel buffer A (in the mesh), rel buffer B, sprite count,
+    # VU program, rel sprite records, centre xyz, 1/scale xyz} + per sprite 24 bytes {centre xyz, size xy, flags (bit 0
+    # first of its VU call)} + buffer B (initially = A). Layout read by pending/sprites/l1sprites.c (L1SPR_*).
+    for ii in sorted(spr_inst):
+        B.align(16); B.label(('sprtab', ii))
+        for pi in spr_inst[ii]:
+            sp = parts[pi]['sprite']
+            B.ptr(('mesh', pi)); B.ptr(('mesh', pi, 'A')); B.ptr(('sprB', pi)); B.u32(len(sp['recs'])); B.u32(sp['prog'])
+            B.ptr(('sprrec', pi))
+            for q in sp['cen']: B.f32(q)
+            for q in sp['inv']: B.f32(q)
+            B.labels[('mesh', pi, 'A')] = B.labels[('mesh', pi)] - sp['va']
+        for pi in spr_inst[ii]:
+            B.label(('sprrec', pi))
+            for (P, Z, first) in parts[pi]['sprite']['recs']:
+                for q in P: B.f32(q)
+                B.f32(Z[0]); B.f32(Z[1]); B.u32(1 if first else 0)
+        for pi in spr_inst[ii]:
+            B.align(16); B.label(('sprB', pi)); B.raw(parts[pi]['sprite']['vbuf'])
     B.align(16)
     B.label('t7cbuf'); B.raw(bytes(4 * ninst + 16))   # runtime u32[count] buffer of the +0x7c struct
 
@@ -957,7 +1251,16 @@ def build_scene(gsc_path, template_psc, out_path):
     mp_, ms_ = {t: (p, s) for t, p, s in chunks(pb)[0]}['MS00']
     gp, gs = gc['MS00']
     if not os.environ.get('GEN_KEEP_TEX'):
-        pb = replace_chunk(pb, 'MS00', ms00.convert(gb[gp:gp + gs], mp_))
+        ms_ps2 = bytearray(gb[gp:gp + gs]); n0 = struct.unpack_from('<I', ms_ps2, 8)[0]
+        cl = getattr(gen, 'clones', [])
+        if cl:   # draw-order copies of materials (order_decals): appended PS2 records, own group
+            assert [c[0] for c in cl] == list(range(n0, n0 + len(cl))), 'material copies must follow the originals'
+            ms_ps2 = ms_ps2[:16 + n0 * 464]
+            for mi, src, g in cl:
+                e = bytearray(gb[gp + 16 + src * 464: gp + 16 + (src + 1) * 464]); struct.pack_into('<h', e, 0x1a8, g)
+                ms_ps2 += e
+            struct.pack_into('<I', ms_ps2, 8, n0 + len(cl))
+        pb = replace_chunk(pb, 'MS00', ms00.convert(bytes(ms_ps2), mp_, stats=matfix_stats(bytes(ms_ps2), gb, gc)))   # MATFIX
     # DISP: patch material CALL records relative to MS00 in the final file
     cmap = {t: (p, s) for t, p, s in chunks(pb)[0]}
     old_dp = cmap['DISP'][0]
@@ -974,6 +1277,141 @@ def build_scene(gsc_path, template_psc, out_path):
         struct.pack_into('<i', pb, dp + off, (np_ + 0xc + noff) - (dp + off))
     open(out_path, 'wb').write(pb)
     print('generated', info, 'scene bytes', len(pb))
+
+
+# ---------------------------------------------------------------- MATFIX (2026-12-08, material audit)
+def matfix_stats(ms_ps2, gb, gc, parts=None):
+    """Per material of the (clone-extended) PS2 MS00 chunk: the alpha the PS2 alpha test sees, for ms00.convert.
+    v = (min, max) PS2-scale vertex alpha over the parts that are actually emitted (after the glass/shadow/opaque
+    rewrites of _gen_core; LSW1 bakes the material alpha into the vertex alpha, lit parts included),
+    t = {texel alpha: count} of the material's texture (None = untextured). Materials with no emitted part: v None."""
+    import tst0
+    parts = gen.parts if parts is None else parts
+    n = struct.unpack_from('<I', ms_ps2, 8)[0]
+    try:
+        tp, ts = gc['TST0']; tex_a = tst0.texel_alphas(gb[tp:tp + ts])
+    except Exception:
+        tex_a = []
+    vr = {}
+    for p in parts:
+        al = [v[5][3] for s_ in p.get('strips') or () for v in s_]
+        if not al: continue
+        lo, hi = vr.get(p['mat'], (999, -1)); vr[p['mat']] = (min(lo, min(al)), max(hi, max(al)))
+    out = []
+    for i in range(n):
+        t = struct.unpack_from('<i', ms_ps2, 16 + i * 464 + 0x1a4)[0]
+        out.append(dict(v=vr.get(i), t=(tex_a[t] if 0 <= t < len(tex_a) else None) if t >= 0 else None,
+                        split=getattr(gen, 'matfix', {}).get(i)))
+    return out
+
+
+def matfix_blend_cmds(M, vt):
+    """MATFIX-BLEND: GE commands placed in the mesh list (after the material list's state) for the PS2 ALPHA equations the
+    PSP material builder has no mode for (FUN_00037430 only knows 1, 2, 3 = Cd*(1-Cs), 6). ms00 keeps ABE and the
+    alpha test on (3 stays, 4 -> 2, 5 -> 1); these replace only the blend equation for this mesh:
+      3  PS2 0x42 Cd - Cs*As   -> GE 0xdf0002a2 (src SRCALPHA, dst FIX, reverse subtract) + FIXB ffffff
+      4  PS2 0x49 Cd*As + Cd   -> GE 0xdf000020 (src DST_COLOR, dst SRCALPHA, add) with Cs = 1: TFX ADD on white
+                                  vertex colour (0xc9000104; the next material list rewrites 0xc9)
+      5  PS2 0x46 Cd - Cd*As   -> GE 0xdf00003a (src FIX 0, dst INVSRCALPHA, add) + FIXA 000000
+    Not used for meshes that also carry a 0x168 gloss pass (the shared mesh would override that pass too) or without
+    vertex colour (blend 4 needs Cf = white)."""
+    b = M.get('blend')
+    split = getattr(gen, 'matfix', {})
+    if os.environ.get('GEN_BLEND_CMDS', '1') != '1' or any(split.get(pm) != 'B' for pm in M.get('passes', ())):
+        return (), ()       # an overlay pass shares this mesh; split B passes share the blend, so they are fine
+    if b == 3: return (0xdf0002a2, 0xe1ffffff), ()
+    if b == 5: return (0xdf00003a, 0xe0000000), ()
+    if b == 4 and (vt >> 2) & 7: return (0xc9000104, 0xdf000020), (0xc9000100,)
+    return (), ()
+
+
+def matfix_passes(gb, c, mats, parts, obj_parts=None):
+    """MATFIX-OVERLAY / MATFIX-SPLIT (2026-12-08). Runs in gen() after order_decals, before gen.clones is taken.
+    * Overlay (MATFIX-OVCOPY): PS2 0x168 (1-based) links a material to a second-pass material; in LSW1 always a 0x1c5
+      0x81 gloss material (318 links) that no part uses itself. TT's PSP scenes draw such a base mesh again as one more
+      instance part in the linked material's block (dooku_intro inst 6: mats [2, 47]). The PS2 second pass runs the
+      linked material's VU program 0x3161c0 (light mode 1) on the base vertices: entry 788 (MSCAL 768) writes ONE
+      colour for every vertex, VU 19 = FTOI0(material 0x180/0x184/0x188/0x1a0 * 128) (FUN_00141dc8), sent PACKED (low
+      8 bits per channel), and ST = n x (R^ x M) + row3 from the vertex normal (q0.w, q1.zw) - it never reads the
+      prelight or the scene lights. The base pass keeps its own colours (prelight + vertex alpha), so one mesh cannot
+      serve both: every overlay gets its own part (copy of the base strips, VU19 colour, PS2 data normals), appended
+      to the object after the base part. The base keeps its own vertex format.
+    * Split: a textured material whose PS2 test (GEQUAL/LEQUAL/... ref, AFAIL FB_ONLY/RGB_ONLY) passes for part of
+      its pixels: pass A = the material itself (PS2 test, depth write), pass B = an appended copy (complementary test,
+      no depth write, ms00 via matfix_stats 'split'), ordered right after A in its group. Together = the PS2 result.
+    * Vertex format: 'lit' (normals, no colour) for PS2 light modes 0/1/3 and overlay bases, else 'prelit' (the PS2
+      prelit VU program 0x312d40 never reads the light registers 12-17/20 nor uses the material colour: black
+      prelight is drawn black with its vertex alpha). The glass recolour is superseded."""
+    import tst0, ms00
+    mp = c['MS00'][0]; n0 = struct.unpack_from('<I', gb, mp + 8)[0]
+    rec = lambda i: gb[mp + 16 + i * 464: mp + 16 + (i + 1) * 464]
+    try:
+        tp, ts = c['TST0']; tex_a = tst0.texel_alphas(gb[tp:tp + ts])
+    except Exception:
+        tex_a = []
+    vr = {}
+    for p in parts:
+        al = [v[5][3] for s_ in p['strips'] for v in s_]
+        if al:
+            lo, hi = vr.get(p['mat'], (999, -1)); vr[p['mat']] = (min(lo, min(al)), max(hi, max(al)))
+    for mi in range(len(mats)):
+        M = mats[mi]; src = M.get('src', mi)
+        if src >= n0: continue
+        g = rec(src); a = struct.unpack_from('<I', g, 0x16c)[0]; a2 = struct.unpack_from('<I', g, 0x170)[0]
+        tex = struct.unpack_from('<i', g, 0x1a4)[0]; atst = (a >> 20) & 7
+        M['glass'] = False
+        passes = []
+        M['fmt'] = 'lit' if (a >> 16) & 3 != 2 else 'prelit'
+        # MATFIX-OVSHARE: links to other second-pass materials (LSW1: 0x1c5 0x86 water ripple VU 0x322010, 0x87 =
+        # prelit 0x312d40) read the base vertices as they are (prelight colour, UV): the base mesh serves both passes
+        # (extra draw of the same mesh) unless the base needs its own blend commands in the mesh (then a plain copy)
+        link = struct.unpack_from('<I', g, 0x168)[0]
+        if (0 < link <= n0 and rec(link - 1)[0x1c5] not in (0x81, 0x83) and a & 15 not in (3, 4, 5)
+                and os.environ.get('GEN_OVERLAY', '1') == '1'):
+            passes.append(link - 1)
+        if (a & 15 and tex >= 0 and a2 & 3 in (1, 3) and atst in (2, 3, 5, 6) and g[0x1c5] not in (0x81, 0x83)
+                and 0 <= tex < len(tex_a) and os.environ.get('GEN_SPLIT', '1') == '1'):
+            cls, _ = ms00.alpha_class(dict(v=vr.get(mi), t=tex_a[tex]), ms00.GS_ATST[atst], (a >> 23) & 0xff)
+            if cls == 'mixed':
+                B = dict(M); B['src'] = src; B['ord'] = M.get('ord', mi) + 0.5; B.pop('passes', None)
+                mats.append(B); nb = len(mats) - 1
+                passes.insert(0, nb); gen.matfix[mi] = 'A'; gen.matfix[nb] = 'B'
+        if passes: M['passes'] = passes
+    if os.environ.get('GEN_OVERLAY', '1') == '1' and obj_parts is not None:
+        matfix_overlay_copies(gb, c, mats, parts, obj_parts)
+
+
+def matfix_overlay_copies(gb, c, mats, parts, obj_parts):
+    """MATFIX-OVCOPY: one more part per base part whose (source) material links (PS2 0x168) to a 0x81/0x83 material:
+    same strips, every vertex coloured with the PS2 VU 19 value of the linked material, PS2 data normals (7th vertex
+    element, from geom), material = the linked one. Inserted after the base part in its object."""
+    mp = c['MS00'][0]; n0 = struct.unpack_from('<I', gb, mp + 8)[0]
+    rec = lambda i: gb[mp + 16 + i * 464: mp + 16 + (i + 1) * 464]
+    st = gen.matfix_ov = dict(copies=0, no_normals=0, links=set())
+    for pi in range(len(parts)):
+        P = parts[pi]
+        if not P.get('strips') or P.get('ovbase') is not None: continue
+        src = mats[P['mat']].get('src', P['mat'])
+        if src >= n0: continue
+        link = struct.unpack_from('<I', rec(src), 0x168)[0]
+        if not 0 < link <= n0: continue
+        L = link - 1; g = rec(L)
+        if g[0x1c5] in (0x81, 0x83):
+            # FUN_00141dc8: VU19 = (r, g, b, 0x1a0 alpha) * 128; VU FTOI0 truncates; GIF PACKED RGBA keeps bits 0-7
+            col = tuple(int(x * 128.0) & 0xff for x in struct.unpack_from('<3f', g, 0x180) + struct.unpack_from('<f', g, 0x1a0))
+            strips = [[v[:5] + (col,) + v[6:] for v in s_] for s_ in P['strips']]
+        elif struct.unpack_from('<I', rec(src), 0x16c)[0] & 15 in (3, 4, 5):
+            strips = [list(s_) for s_ in P['strips']]      # OVSHARE exception: the base mesh carries blend commands
+            mats[L]['fmt'] = mats[P['mat']].get('fmt', 'lit')
+        else:
+            continue                                         # OVSHARE: extra draw of the base mesh (passes)
+        st['no_normals'] += sum(1 for s_ in strips for v in s_ if len(v) < 7)
+        if g[0x1c5] in (0x81, 0x83): mats[L]['fmt'] = 'prelit'
+        mats[L]['glass'] = False; mats[L]['env'] = g[0x1c5] in (0x81, 0x83)
+        parts.append(dict(P, mat=L, strips=strips, ovbase=pi)); q = len(parts) - 1
+        lst = obj_parts[P['obj']]
+        lst.insert(lst.index(pi) + 1 if pi in lst else len(lst), q)
+        st['copies'] += 1; st['links'].add(L)
 
 
 if __name__ == '__main__':

@@ -65,7 +65,7 @@ def set_record_target(d,rec_at,tgt):
     v=(tgt-rec_at)&0xffffffff
     d[rec_at+2]=v>>24; d[rec_at+4]=v&0xff; d[rec_at+5]=(v>>8)&0xff; d[rec_at+6]=(v>>16)&0xff
 
-def ps2_strips(part):
+def ps2_strips(part, normals=False):
     """PS2 part -> strips of float verts (x,y,z,u,v,(r,g,b,a)), split at ADC, winding preserved.
     ADC on vertex k means triangle (k-2,k-1,k) is not drawn. Every maximal run of drawn triangles k0..k1 becomes the
     strip V[k0-2..k1]. (Splitting only at ADC pairs dropped everything after a lone ADC vertex - half-missing doors.)"""
@@ -77,7 +77,7 @@ def ps2_strips(part):
             k0=k
             while k<n and not V[k][6]: k+=1
             i=k0-2
-            s=[v[:6] for v in V[i:k]]
+            s=[v[:6]+v[7:8] if normals else v[:6] for v in V[i:k]]   # MATFIX: normals=True adds the PS2 data normal (7th)
             if i%2: s=[s[0]]+s   # keep winding parity
             out.append(s)
     return out
@@ -104,7 +104,7 @@ def _normals(strips, orient=None):
         return tuple(n)
     return get
 
-def encode_mesh(strips, vtype, header, xform, orient=None, notex=False):
+def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pre=(), extra_post=()):
     """Build a PSP mesh block in the given vtype (0x116 / 0x19e / 0x1a2 family).
     xform(x,y,z)->(X,Y,Z) in target units (s16 for pos fmt 2, float for pos fmt 3)."""
     import disp
@@ -114,7 +114,8 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False):
     nrm=_normals(strips, orient) if 'n' in F else None
     blk=bytearray(header); va0=len(blk); counts=[]
     for s in strips:
-        for x,y,z,u,v,c in s:
+        for vx in s:
+            x,y,z,u,v,c=vx[:6]   # MATFIX: vx[6] = PS2 data normal when present
             rec=bytearray(vsz)
             if 'uv' in F:
                 o,f,_=F['uv']
@@ -126,9 +127,9 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False):
                 else:
                     r,g,b,a=[min(255,q*2) for q in c]; struct.pack_into('<I',rec,o,r|(g<<8)|(b<<16)|(a<<24))
             if 'n' in F:
-                o,f,_=F['n']; n=nrm((x,y,z))
+                o,f,_=F['n']; n=vx[6] if len(vx)>6 and os.environ.get('GEN_DATA_NORMALS','1')=='1' else nrm((x,y,z))   # MATFIX
                 if f=='b': struct.pack_into('<bbb',rec,o,*[max(-127,min(127,int(q*127))) for q in n])
-                elif f=='h': struct.pack_into('<hhh',rec,o,*[int(q*32767) for q in n])
+                elif f=='h': struct.pack_into('<hhh',rec,o,*[max(-32768,min(32767,int(q*32767))) for q in n])   # MATFIX: data normals may exceed 1
                 else: struct.pack_into('<fff',rec,o,*n)
             o,f,_=F['p']; X,Y,Z=xform(x,y,z)
             if f=='h': struct.pack_into('<hhh',rec,o,*[max(-32768,min(32767,int(round(q)))) for q in (X,Y,Z)])
@@ -148,10 +149,14 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False):
         pre.append(0x1d000000); post.append(0x1d000001)
     if notex:
         pre.append(0x1e000000); post.append(0x1e000001)
+    pre+=list(extra_pre); post+=list(extra_post)   # MATFIX: per-material GE state the material list cannot express
     L=[0x48<<24|f24(su),0x49<<24|f24(sv),0x4a<<24|f24(u0),0x4b<<24|f24(v0),0x12000000|vtype]
     va=va0
     for k,n in enumerate(counts):
-        if k==0 and pre: L+=[0x10ff0000,0x01000000|((va-origin)&0xffffff),0x04040003]+pre   # dummy: 3x vertex 0
+        # dummy: 3x vertex 0. BOOT 0x34b80 zeroes the FIRST strip of a mesh whose vertex address is not 16-byte aligned
+        # (the 0x44-byte header puts it at +4), so it is always emitted, also when there are no state commands
+        # (GEN_CULL=1 used to lose the first real strip again)
+        if k==0: L+=[0x10ff0000,0x01000000|((va-origin)&0xffffff),0x04040003]+pre
         L+=[0x10ff0000,0x01000000|((va-origin)&0xffffff),0x04040000|n]; va+=n*vsz
     L+=post
     L.append(0x0b000000)
