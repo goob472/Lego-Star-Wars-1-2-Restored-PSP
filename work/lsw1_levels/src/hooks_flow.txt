@@ -59,3 +59,4 @@ hook 0x000c2738 lsw1_menu_push_hook         # menu_push entry `addiu sp,sp,-48 ;
 jal  0x0010d57c lsw1_save_cmp               # shop close: was jal 0x20d218 memcmp(shadow,SAVE,0x408): + LSW1 block changed since open
 jal  0x0010de8c lsw1_coop_bulk              # co-op join sync 0x10dca0: was jal 0x209144(SAVE,0x408,0): + second transfer of the LSW1 block
 hook 0x00206ac0 lsw1_lobby_hook             # after strcpy(session+0x6c, lobby group) `sb zero,0x74(s0) ; or a0,s0,zero`: "ST.." -> "L1.."
+wrap 0x000f56e0 lsw1_autohint_pre,lsw1_autohint_post   # per-frame jal 0x1444e0 (LSW2 automated hints 600-611): off in LSW1 levels + Diner (level rec +0x2e |= 4 for the call)

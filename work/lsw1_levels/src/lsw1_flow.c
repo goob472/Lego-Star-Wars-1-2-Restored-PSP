@@ -173,6 +173,34 @@ void lsw1_commit_hook(u32 *regs)
     }
 }
 
+/* ---------------------------------------------------------------- automated hints */
+/* wrap 0x000f56e0: the per-frame call of LSW2's automated tutorial hints 0x1444e0 (texts 600-611: "Walk up to friendly
+ * characters and press [TAG]...", Free Play R/L, Force...). LSW2 shows 602 whenever a taggable friendly character that
+ * is not a player is near; LSW1 levels (TC-14, the Diner crowd...) almost always have one, so the hint sat on screen
+ * through every LSW1 level and the Diner. LSW1 has no automated hints: its tutorials come from each level's own script
+ * (SetHint in ai/level1.scp, trigger areas, ids remapped by lsw1_install), which this does not touch.
+ * In an LSW1 level (incl. its cutscenes/status) and in the Diner, the call runs with the current level record's
+ * "no automated hints" bit (+0x2e & 4, tested at the top of 0x1444e0) set, so the engine takes its own no-hint path
+ * (which also clears a hint already on screen); the byte is restored right after. LSW2 levels are unchanged. */
+extern u8 *volatile GAME_cur_area;            /* 0x0025c4a0 current area struct (+0x130 level record)      */
+static volatile u8 *hint_rec;
+static u8 hint_saved;
+void lsw1_autohint_pre(u32 *regs)
+{
+    u8 *area = GAME_cur_area, *rec;
+    (void)regs; hint_rec = 0;
+    if (!area || bh_on()) return;
+    if (ctx_level < 0 && !diner_now(area)) return;
+    rec = *(u8 *volatile *)(area + 0x130);
+    if (!rec) return;
+    hint_rec = rec + 0x2e; hint_saved = *hint_rec; *hint_rec = (u8)(hint_saved | 4);
+}
+void lsw1_autohint_post(u32 *regs)
+{
+    (void)regs;
+    if (hint_rec) { *hint_rec = hint_saved; hint_rec = 0; }
+}
+
 /* ---------------------------------------------------------------- F2 area start */
 /* hook 0x0012d9d4 in 0x12d9c0(area), displaced `sw s7,0x88(sp) ; sw fp,0x8c(sp)`; s6 = area struct */
 void lsw1_area_start_hook(u32 *regs)
