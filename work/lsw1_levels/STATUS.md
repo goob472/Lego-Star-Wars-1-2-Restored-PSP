@@ -33,6 +33,15 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
 - [ ] Full progression test of all 18 LSW1 levels (endings 16/16 passed earlier, before today's scene changes)
 - [ ] 366 LSW1-only SFX names not in LSW2's audio.cfg (PORT_NOTES line 520): still true?
 
+## Status screen (user request 2026-12-08, with LSW1 screenshot)
+- [x] After an LSW1 stage the status screen offers "Continue Story" AND "Dexter's Diner" (lsw1_statusmenu.c): memory
+      checks after 3 endings; Diner option reaches area 59; Continue Story reaches the next chapter (LSW1 -> LSW1 and
+      LSW1 -> native Maul). Seen on screen by the user. Original request:
+      After an LSW1 stage the status screen must offer "Continue Story" AND "Dexter's Diner" as the second option
+      (as LSW1; not for the LSW2 boss stages that were always in the Cantina), with LSW1's hint line under it
+      (e.g. "If you go back to the diner, you can now play Episode II or Episode III...")
+- [ ] Pause menu inside LSW1 levels currently says "Mos Eisley Cantina": check what LSW1 shows and where it leads
+
 ## LSW2 side / regressions
 - [ ] Cantina bounty hunter missions (Han and Greedo at the table)
 - [ ] Bridge / walkway route to Dexter's Diner
@@ -48,3 +57,12 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
 ## Test tooling notes
 - Window capture only (work/lsw1_levels/build/test/wincap.py); PPSSPP's own screenshot is not to be used.
 - A second debugger attach after the launching script exits currently fails: probe from the launching script.
+
+## Later / minor (user: keep for after the main work)
+- [ ] Status screen hint line not seen by the user after a level (LSW1 shows it only after the first story completion
+      of Ep I ch 1; verify that case, text 1033)
+- [ ] Continue Story takes ~47 s from confirm to the next chapter being loaded (both cases): compare with entering
+      the same level from its Diner door
+- [ ] Last chapter of an episode entered from the Diner: LSW1 shows "Continue Story" alone -> ending level; the port
+      shows the single hub option (ending levels 46-48 are not routed)
+- [ ] ISO stage done and verified in PPSSPP (boots, loads podrace B from the image); real PSP not yet
