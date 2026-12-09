@@ -83,3 +83,6 @@ build/
 /work/fullbuild*/
 /dist/
 /build_setup/
+
+# --- README pictures (cropped game image only) ---
+!/docs/screenshots/*.png

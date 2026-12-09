@@ -1,0 +1,115 @@
+# LEGO Star Wars 1 & 2 Restored (PSP)
+
+A mod for the PSP version of *LEGO Star Wars II: The Original Trilogy* (USA, ULUS-10155). It restores features
+that the PSP version lost compared to the PS2 version, fixes ad hoc co-op, and ports the levels of the first game,
+*LEGO Star Wars: The Video Game* (PS2), into the LSW2 PSP engine.
+
+This is an unofficial fan project. It is not affiliated with or endorsed by TT Games, LEGO, Lucasfilm or Sony.
+
+**This repository contains no game data.** It holds only our own source code, build and conversion tools, test
+scripts and notes. To build the mod you need your own dumps of the discs (see [Building](#building)).
+
+## Features
+
+### Bounty Hunter missions (restored)
+
+The ten Bounty Hunter missions from the PS2 version are back, started from the Bounty Hunter room in the Cantina.
+
+| | |
+|---|---|
+| ![Han Solo and Greedo at the table](docs/screenshots/bh_table.png) | Han Solo and Greedo sit at the table in the Bounty Hunter room. |
+| ![Bounty Hunter mission menu](docs/screenshots/bh_menu.png) | The Bounty Hunter Missions menu, opened at the table. |
+| ![Bounty Hunter mission running](docs/screenshots/bh_mission.png) | A mission in progress: the bounty hunter party and the mission timer. |
+
+### Route to Dexter's Diner
+
+A wooden walkway on the edge of the island outside the Cantina leads to Mos Eisley in a free roam mode (no
+enemies), and from the Millennium Falcon on to Dexter's Diner, the hub of the first game.
+
+| | |
+|---|---|
+| ![Walkway seen from the Cantina island](docs/screenshots/walkway_from_cantina.png) | The walkway at the far tip of the island outside the Cantina. |
+| ![On the walkway](docs/screenshots/walkway_on.png) | On the walkway. Stepping onto it loads Mos Eisley. |
+| ![Mos Eisley free roam](docs/screenshots/walkway_mos_eisley.png) | Mos Eisley Spaceport in free roam mode. |
+| ![Dexter's Diner](docs/screenshots/diner.png) | Dexter's Diner, with the doors to Episodes I to III. |
+
+### Ad hoc co-op fixes and additions
+
+Each picture shows both consoles of one co-op session, player 1 on the left and player 2 on the right.
+
+| | |
+|---|---|
+| ![Co-op lobby on two consoles](docs/screenshots/coop_lobby.png) | Hosting and joining through the Wireless Lobby. Joining no longer times out on slow links, and a failed connection now ends with a message instead of a hang. |
+| ![Bounty Hunter menu in co-op](docs/screenshots/coop_bh_menu.png) | The Bounty Hunter missions work in co-op: the menu opens on both consoles. |
+| ![Level select in co-op](docs/screenshots/coop_dropin.png) | Both players in a level room after the second player dropped in. |
+| ![Cantina crowd in co-op](docs/screenshots/coop_crowd_sync.png) | The Cantina crowd is kept in step on both consoles. |
+| ![Co-op input delay option](docs/screenshots/coop_input_delay.png) | New option: Co-op Input Delay, for smoother play over slower connections. |
+
+The network fixes are listed in [work/net_src/README.md](work/net_src/README.md): longer join timeouts, a slower
+resend interval, a larger receive queue, watchdogs for stuck connects and stalled frame sync, and guards against
+two crashes when the message pool or the reorder buffer is full.
+
+### LEGO Star Wars 1 levels in the LSW2 engine
+
+The levels of the first game are converted from the PS2 disc at build time (scenes, textures, animations,
+characters, scripts, music) and run on the LSW2 PSP engine, with per-area code ported for bosses, vehicle levels,
+set pieces and level endings.
+
+| | |
+|---|---|
+| ![Negotiations](docs/screenshots/lsw1_negotiations_a.png) | Episode I: Negotiations |
+| ![Escape from Naboo](docs/screenshots/lsw1_rescue_a.png) | Episode I: Escape from Naboo |
+| ![Retake Theed Palace](docs/screenshots/lsw1_retake_a.png) | Episode I: Retake Theed Palace |
+| ![Discovery on Kamino](docs/screenshots/lsw1_kamino_a.png) | Episode II: Discovery on Kamino |
+| ![Jedi Battle](docs/screenshots/lsw1_jedi_b.png) | Episode II: Jedi Battle |
+| ![General Grievous](docs/screenshots/lsw1_grievous_a.png) | Episode III: General Grievous |
+| ![Defense of Kashyyyk](docs/screenshots/lsw1_kashyyyk_a.png) | Episode III: Defense of Kashyyyk |
+| ![Ruin of the Jedi](docs/screenshots/lsw1_temple_a.png) | Episode III: Ruin of the Jedi |
+
+The level pictures come from an earlier automated smoke test. The LSW2 tutorial hints visible in some of them
+have since been removed from the LSW1 levels.
+
+### Other additions
+
+- LSW1 music in every LSW1 level.
+- Optional HD texture variant built from the PS2 textures, for PSP models with extra memory
+  ([work/hd_tex/README.md](work/hd_tex/README.md)).
+- Studs collected in free roam are banked on exit.
+
+## Building
+
+You need your own extracted discs:
+
+- LEGO Star Wars II PSP (USA, ULUS-10155)
+- LEGO Star Wars II PS2 (USA, SLUS-21409)
+- LEGO Star Wars: The Video Game PS2 (USA, SLUS-21083)
+
+Then run the full build from the project folder:
+
+```
+python tools/full_build.py --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --out DIR
+```
+
+It extracts the discs, builds the code patches (C modules compiled for MIPS with Zig and injected into the game
+executable by `tools/inject.py`), converts the LSW1 data and packs the result into a game folder. Copy that folder
+to a PSP with custom firmware, or open it in PPSSPP.
+
+Third-party tools (Python packages, Zig, Ghidra) are not in the repository; the notes say which versions were used.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `tools/` | Build pipeline, archive and ELF tools, code injector, emulator test harness |
+| `work/bh_src/`, `work/bh_map/` | Bounty Hunter restoration: source and reverse engineering notes |
+| `work/net_src/` | Ad hoc co-op network fixes |
+| `work/diner/` | Walkway, free roam mode and Dexter's Diner route |
+| `work/lsw1_levels/`, `work/lsw1_areacode/` | LSW1 level pipeline and ported per-area code |
+| `work/hd_tex/` | Optional HD texture variant |
+| `LSW1-PSP/` | LSW1 to PSP conversion tools and the engineering log (`PORT_NOTES.md`) |
+| `PROJECT_NOTES.md` | How to place a custom object in a level |
+| `docs/screenshots/` | The pictures on this page |
+
+## Status
+
+Work in progress. Open items are tracked in the notes of each folder.
