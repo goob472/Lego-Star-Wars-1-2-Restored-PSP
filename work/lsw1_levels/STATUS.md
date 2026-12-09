@@ -120,3 +120,8 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
       fr_gizmos.py walk: hub walkway -> A -> B -> C -> D -> Falcon door -> Diner on foot (single client); doors opened
       per area 5 / 5 / 2 / 8. Opens ALL locked gizmos of the area (B's cantina door, two unidentified in C).
       Developer test game only; installer / ISO not rebuilt.
+- [x] FR area A: the bounty-hunter ledge door by the spawn stays locked (its camera shot played on every entry).
+- [x] FR area C (bar): the droid scanner across the entrance is off. fr_mode.c blows up the four emitters
+      (specials spark1..4) once at area start with the engine's own routine 0x1a3538 (no debris); the level script
+      (ai/level1.scp, ForceComplete x4) then stops pushing droids back by itself. Window capture: emitters and
+      blue field gone; spark flags 0x4101. Developer test game only.

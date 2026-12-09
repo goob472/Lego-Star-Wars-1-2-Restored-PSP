@@ -183,6 +183,10 @@ void fr_door_hook(u32 *regs)
  * and its open animation started (0x188408, as the interface does). Gizmos: area+0x250 pointer array, count +0x1cc.
  * Story / free-play Mos Eisley outside FR is untouched. Runs once per area start. */
 extern void GAMEFR_obstacle_play(u32 zero, u8 *gizmo, u32 play, u32 zero2);   /* 0x188408 */
+extern u8 *GAMEFR_special_find(u8 *area, const char *name, u32 zero);   /* 0x1a2704 */
+extern void GAMEFR_blowup(u8 *special, u32 effects, u8 *who);            /* 0x1a3538 */
+extern void GAMEFR_consume(u8 *special);                               /* 0x1a4a68 */
+volatile u32 fr_scanner_off;           /* scanner emitters consumed in area C (memory tests): 4 expected */
 volatile u32 fr_doors_opened;          /* how many the last FR area start opened (memory tests) */
 static void fr_open_terminal_doors(u8 *area)
 {
@@ -203,6 +207,21 @@ static void fr_open_terminal_doors(u8 *area)
         *(volatile u32 *)(g + 0x88) = w & ~(2u << 24);
         GAMEFR_obstacle_play(0, g, 1, 0);
         fr_doors_opened++;
+    }
+    /* Owner 2026-12-09: the droid scanner across the bar's entrance (area C) is off in FR. Its script (ai/level1.scp)
+     * pushes DROID characters back until ForceComplete "spark1".."spark4", i.e. until the four emitters have been
+     * blown up, then runs SetForceBack "FALSE" itself. The emitters are consumed here with the engine's own call
+     * (special +0x20 |= 0x100, what ForceComplete reads), so the level reaches its normal "scanner destroyed" state. */
+    fr_scanner_off = 0;
+    if (*(volatile s32 *)(area + 0x11c) == AREA_MOS_C) {
+        static const char *const spark[4] = { "spark1", "spark2", "spark3", "spark4" };
+        for (k = 0; k < 4; k++) {
+            u8 *sp = GAMEFR_special_find(area, spark[k], 0);
+            if (!sp || (*(volatile u16 *)(sp + 0x20) & 0x100)) continue;
+            GAMEFR_blowup(sp, 0, 0);                                /* the blow-up a finished Force move ends in (0x1d5fd0), without debris */
+            if (!(*(volatile u16 *)(sp + 0x20) & 0x100)) GAMEFR_consume(sp);
+            fr_scanner_off++;
+        }
     }
 }
 
