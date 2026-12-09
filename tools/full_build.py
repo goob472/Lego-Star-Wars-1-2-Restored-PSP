@@ -381,7 +381,7 @@ class Build:
             return open(eb, 'rb').read()
         sys.path.insert(0, os.path.join(PROJ, 'LSW1-2-restored-psp', 'tools'))
         import delta, base64                                            # noqa: E401
-        rd = json.load(open(os.path.join(HERE, 'release_data', 'eboot_full.json')))
+        rd = json.load(open(os.path.join(PROJ, 'tools', 'release_data', 'eboot_full.json')))
         src = open(find(self.discs['lsw2_psp'], 'PSP_GAME/SYSDIR/BOOT.BIN'), 'rb').read()
         if hashlib.sha256(src).hexdigest() != rd['src_sha256']: raise BuildError('BOOT.BIN is not the original')
         res = delta.apply(src, base64.b64decode(rd['delta']))
