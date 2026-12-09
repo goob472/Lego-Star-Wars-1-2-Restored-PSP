@@ -160,6 +160,7 @@ static const float seat_pos[2][3] = {
     { 24.760f, 0.297f, -20.991f },   /* Greedo: chair B centre at seat height */
 };
 #define SEAT_DELAY_FRAMES 30
+#define SIT_NO_COLLIDE_RADIUS (-0.5f)
 static volatile int seat_timer;      /* frames since spawn, -1 = done */
 static float absf(float v) { return v < 0 ? -v : v; }
 static void seat_one(u8 *c, const float *t)
@@ -188,6 +189,15 @@ static void seat_tick(void)
         if (!c || (u32)c < GAME_char_base || (u32)c >= GAME_char_base + (u32)n * 0xf68u) continue;
         if (*(s16 *)(c + 0xf22) != sitters[i].id) continue;
         seat_one(c, seat_pos[i]);
+        /* Ambient NPCs walking past shoved the sitters off their chairs (owner, 2026-12-09). The engine rebuilds each
+         * character's collision box every frame: 0x132b6c  +0xbc = (+0xecc) * scale(+0xb8), 0x132a9c  +0x1ec = +0xbc,
+         * 0x133d50  box = pos -/+ (+0x1ec); 0x139ecc only pairs characters whose boxes overlap. +0xecc is the
+         * character's own radius value and nothing rewrites it after creation (writes to +0xbc / +0x1ec are undone
+         * the next frame; a private type record does not feed it either: all three tried live). A negative value
+         * gives an empty (inverted) box: nobody is ever paired with a sitter, so they are not pushed and push
+         * nobody. One write per seating step, nothing per frame; other Han / Greedo characters are untouched.
+         * Live check: player teleported onto each sitter 4 times: moved 0.000; 90 s in the room: 0.000. */
+        *(volatile float *)(c + 0xecc) = SIT_NO_COLLIDE_RADIUS;
     }
 }
 
