@@ -1,0 +1,29 @@
+{
+ "1028": {
+  "english": "Dexter's Diner",
+  "french": "Dexter's Diner",
+  "german": "Dexters Cantina",
+  "italian": "Tavola calda di Dexter",
+  "spanish": "Dexter's Diner",
+  "danish": "Dexters Diner",
+  "dutch": "Dexters Eetcaf\u00e9"
+ },
+ "1029": {
+  "english": "Exit to Dexter's Diner?",
+  "french": "Revenir au Dexter's Diner ?",
+  "german": "Zur\u00fcck zu Dexters Cantina?",
+  "italian": "Vuoi uscire alla tavola calda di Dexter?",
+  "spanish": "\u00bfSalir a Dexter's Diner?",
+  "danish": "Vil du tage til Dexters Diner?",
+  "dutch": "Terug naar Dexters Eetcaf\u00e9?"
+ },
+ "1033": {
+  "english": "If you go back to the diner, you can now play Episode II or Episode III...",
+  "french": "Revenez dans la salle du Dexter's Diner pour acc\u00e9der \u00e0 l'Episode II ou \u00e0 l'Episode III...",
+  "german": "Wenn du zur Cantina zur\u00fcckkehrst, kannst du jetzt auch Episode II oder Episode III spielen ...",
+  "italian": "Se tornerai alla tavola calda, potrai affrontare l'Episodio II o l'Episodio III...",
+  "spanish": "Si vuelves al restaurante, podr\u00e1s jugar al Episodio II o al Episodio III...",
+  "danish": "Hvis du tager tilbage til restauranten, kan du nu spille Episode II eller Episode III...",
+  "dutch": "Als je teruggaat naar het eetcaf\u00e9, kun je nu ook Episode II of Episode III spelen..."
+ }
+}

@@ -354,7 +354,7 @@ def step_install(c):
     if f: cmd += ['--chars-fpk', f]
     elif not c.dry: c.warn('no chars\\charstxt.fpk found in %s\\pairs_chars.txt (step chars not run?)' % CHARS_OUT)
     else: cmd += ['--chars-fpk', '<from %s\\pairs_chars.txt>' % CHARS_OUT]
-    adds = sorted(glob.glob(P(os.path.join(CHARS_OUT, 'text*.json')))) + [P(x) for x in c.a.text_add]
+    adds = sorted(glob.glob(P(os.path.join(CHARS_OUT, 'text*.json')))) + sorted(glob.glob(P(os.path.join(L1, 'src', 'text*.json')))) + [P(x) for x in c.a.text_add]   # src/text*.json: texts that belong to port code (status menu)
     if adds: cmd += ['--text-add'] + adds
     elif not c.dry: c.say('(no --text-add json: step chars writes none; LSW1 character names come from the registry)')
     if c.ffmpeg and c.atrac: cmd.append('--cutaudio')

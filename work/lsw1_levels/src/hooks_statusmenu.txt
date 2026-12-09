@@ -1,0 +1,6 @@
+# LSW1 status menu (pending/statusmenu/lsw1_statusmenu.c, REPORT.md). DRAFT: not built.
+# All four sites are existing jal instructions (wrap = reloc edit, nothing displaced); delay slots stay in the game.
+wrap 0x00147420 lsw1_sm_exit_pre,-                    # status exit 0x147288 tail `jal 0x4f1cc ; nop`: s2 = choice, gp-0x6448 = picked area
+wrap 0x0014de74 lsw1_sm_draw_pre,lsw1_sm_draw_post    # status draw 0x14b540 state 9, fade in:  jal 0x146ccc (f12 alpha, a0 res, a1 0); ds `move a1,zero`
+wrap 0x0014de98 lsw1_sm_draw_pre,lsw1_sm_draw_post    # state 9, active:                         jal 0x146ccc (1.0, res, 1); ds `swc1 f12,0x2c0(sp)`
+wrap 0x0014df2c lsw1_sm_draw_pre,lsw1_sm_draw_post    # state 10, fade out:                      jal 0x146ccc (1-2t, res, 0); ds `sub.s f12,f14,f12`

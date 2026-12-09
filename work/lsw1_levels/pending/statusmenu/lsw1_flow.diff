@@ -1,0 +1,37 @@
+Edits to work/lsw1_levels/src/lsw1_flow.c for pending/statusmenu (apply by hand; context lines are the current text).
+
+1) after the state block ("static s32 last_c1 = -1, last_c2 = -1; ..."), add:
+
++/* lsw1_statusmenu.c */
++void lsw1_sm_results(int level);
++void lsw1_sm_labels(int on);
++int  lsw1_flow_ctx(void) { return ctx_level; }
++/* "Continue Story" on the status screen goes straight to the next chapter: a native 29-31 reached that way is
++ * still an LSW1 run (results, exit to the Diner), exactly as if its Diner door had been used. */
++void lsw1_flow_continue_to(int level) { from_diner = level; }
+
+2) lsw1_area_start_hook: rename the existing function to a static body and add the label sync after it
+   (the body has four return paths; the labels must follow ctx_level on all of them):
+
+-void lsw1_area_start_hook(u32 *regs)
++static void area_start_body(u32 *regs)
+ {
+     u8 *area = (u8 *)regs[R_S6];
+ ...
+ }
++void lsw1_area_start_hook(u32 *regs)
++{
++    area_start_body(regs);
++    lsw1_sm_labels(ctx_level >= 0);      /* text 55 / 56 = LSW1's hub strings inside an LSW1 level only */
++}
+
+3) lsw1_results_post:
+
+ void lsw1_results_post(u32 *regs)
+ {
+-    int handled = res_level >= 0;
++    int handled = res_level >= 0, lvl = res_level;
+     lsw1_results_post_body(regs);
+-    if (handled) lsw1_pct_refresh();
++    if (handled) { lsw1_pct_refresh(); lsw1_sm_results(lvl); }
+ }

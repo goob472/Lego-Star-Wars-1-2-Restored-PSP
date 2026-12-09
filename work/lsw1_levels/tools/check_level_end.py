@@ -160,8 +160,8 @@ CASES = {
 
 
 def start():
-    for _ in range(3):
-        os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1'); time.sleep(2)
+    for _ in range(8):      # a relaunch right after a kill often stalls at pc 0x8000000: wait longer, try more
+        os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1'); time.sleep(5)
         try:
             f = Fast.launch(game=lt.GAME, exe=lt.EXE, ini=os.path.join(lt.HERE, os.environ.get('PTEST_INI', 'ptest.ini')))
             lt.attach = lambda: f
@@ -169,7 +169,7 @@ def start():
             if lt.area(f) == lt.HUB: return f
         except Exception as e:
             log(event='launch failed', err=str(e)[:200])
-    raise SystemExit('could not start the game 3 times')
+    raise SystemExit('could not start the game 8 times')
 
 
 def run(name, c):

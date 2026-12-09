@@ -1,0 +1,7 @@
+# LSW1 status menu (pending/statusmenu). Addresses read from BOOT.BIN / work/asm_psp (gp = 0x262868).
+# Already defined elsewhere and reused: GAME_next_level 0x25c420, GAMEF1_results 0x253a90, GAMEC_text_ptrs 0x36ef68,
+# GAME_hint_cur 0x25c6fc, GAMEL1H_hint_c768 0x25c768.
+GAMESM_story_continue  0x0025c488   # gp-0x63e0 s32: set to 1 by the status exit's "Continue Story" (0x1473d0), read by level start 0x12e8a4 / 0x12ec00, cleared 0x12ed80
+GAMESM_menu_y          0x0025c854   # gp-0x6014 f32 0.125: y of the first status option (0x146e38 / 0x146f6c)
+GAMESM_menu_y_hint     0x0025c858   # gp-0x6010 f32 0.39: the same when the hint is drawn (0x146f38 / 0x146f5c)
+GAMESM_hint_draw       0x00140ecc   # (a0 = -1): draws the hint record *0x25c6fc with alpha *0x25c768 (called at 0x146f48)

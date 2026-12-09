@@ -123,6 +123,14 @@ static s32 ret_level = -1;        /* level we return from: spawn at its door    
 static s32 pend_valid, pend_freeplay, pend_mode_b, pend_fp_mode;
 static s32 last_c1 = -1, last_c2 = -1;  /* characters of the last LSW1 play area left (Diner return party)  */
 
+/* lsw1_statusmenu.c */
+void lsw1_sm_results(int level);
+void lsw1_sm_labels(int on);
+int  lsw1_flow_ctx(void) { return ctx_level; }
+/* "Continue Story" on the status screen goes straight to the next chapter: a native 29-31 reached that way is
+ * still an LSW1 run (results, exit to the Diner), exactly as if its Diner door had been used. */
+void lsw1_flow_continue_to(int level) { from_diner = level; }
+
 /* A play area of an LSW1 level (not a cutscene or the status screen): the players there are the real party. */
 static int area_is_play(int area)
 {
@@ -210,7 +218,7 @@ void lsw1_autohint_post(u32 *regs)
 
 /* ---------------------------------------------------------------- F2 area start */
 /* hook 0x0012d9d4 in 0x12d9c0(area), displaced `sw s7,0x88(sp) ; sw fp,0x8c(sp)`; s6 = area struct */
-void lsw1_area_start_hook(u32 *regs)
+static void area_start_body(u32 *regs)
 {
     u8 *area = (u8 *)regs[R_S6];
     s32 idx, lvl;
@@ -235,6 +243,11 @@ void lsw1_area_start_hook(u32 *regs)
     if (row && (lvl >= LSW1_FIRST_LEVEL || lvl == from_diner)) ctx_level = lvl;
     else if (ctx_level >= 0 && (idx == AREA_KEEP1 || idx == AREA_KEEP2)) { /* keep */ }
     else { ctx_level = -1; from_diner = -1; }
+}
+void lsw1_area_start_hook(u32 *regs)
+{
+    area_start_body(regs);
+    lsw1_sm_labels(ctx_level >= 0);      /* text 55 / 56 = LSW1's hub strings inside an LSW1 level only */
 }
 
 /* ---------------------------------------------------------------- F3 Diner set-up */
@@ -350,9 +363,9 @@ static void lsw1_results_post_body(u32 *regs)
  * Only for the runs handled here (LSW1 levels, natives from the Diner); LSW2 levels keep the stock increments. */
 void lsw1_results_post(u32 *regs)
 {
-    int handled = res_level >= 0;
+    int handled = res_level >= 0, lvl = res_level;
     lsw1_results_post_body(regs);
-    if (handled) lsw1_pct_refresh();
+    if (handled) { lsw1_pct_refresh(); lsw1_sm_results(lvl); }
 }
 
 
