@@ -90,3 +90,14 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
 - [x] Cantina -> walkway door -> Mos Eisley -> Falcon -> Dexter's Diner route (route.py, memory only)
 - [x] Co-op connect, drop-in, position determinism on both consoles (coop_full_test.py)
 - [x] Billboards live (Gungan_A / Kamino_F counters, picture), sniper bolt radius 1.0, mines found in vthings
+
+## Installer (2026-12-09)
+- [x] Setup.exe builds and runs the whole install from the three disc folders incl. the ISO stage (BUILD OK). Four
+      frozen-app bugs fixed on the way: wrong ttdat module, bundled code path, worker pools of bundled scripts (audio
+      stage hung for ever), release delta path. It had never worked as an .exe before.
+- [x] Installer EBOOT == developer EBOOT (sha1). Installer archive == developer archive except 114 character .phg
+      (the developer test game carried characters from 2026-12-08 09:01; the converter output now ships). Characters
+      keep the plain mesh layout (clip=False in ghg2phg).
+- [~] Regression on the installer output (LT_GAME): areas 51/52 (kamino_c warp artefact), status menu 3/3, bounty 1,
+      characters seen in Negotiations_A. Podrace handover stopped after (226, lap 2): rerun pending. Endings running.
+- [ ] Developer test game still has the old characters: rerun pc_run_all --from chars before further dev tests
