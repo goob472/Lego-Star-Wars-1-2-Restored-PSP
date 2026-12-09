@@ -366,7 +366,12 @@ def step_addfiles(c):
     prep(c)
     lists = list(c.lists)
     ours_chars = os.path.join(CHARS_OUT, 'pairs_chars.txt')
-    order = lists + [ours_chars, PAIRS_L1]          # Diner lists first, our chars, pairs_lsw1.txt LAST (patched Diner txt)
+    # hub scripts edited from the base archive: no ambient NPCs in the bounty-hunter / boss-door room (hub_ambient.py)
+    hubai = os.path.join(BUILD, 'hubai'); pairs_hubai = os.path.join(hubai, 'pairs_hubai.txt')
+    if not c.dry:
+        rc = c.run([sys.executable, os.path.join(L1, 'tools', 'hub_ambient.py'), c.base, hubai], timeout=300)
+        if rc: return rc
+    order = lists + [ours_chars, PAIRS_L1, pairs_hubai]   # Diner lists first, our chars, pairs_lsw1.txt (patched Diner txt), hub scripts
     miss = [x for x in order if not os.path.isfile(P(x))]
     for x in order: c.say('  list: %s%s' % (x, '' if os.path.isfile(P(x)) else '  [MISSING]'))
     if miss and not c.dry:
