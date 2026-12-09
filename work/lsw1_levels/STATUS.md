@@ -114,3 +114,9 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
       Jabba 1 distinct position. In the developer test game only.
 - [ ] Installer output / ISO NOT rebuilt since the sitter work (owner: only at the end or on request). Setup.exe in dist
       still carries an interrupted rebuild: rebuild Setup + rerun the installer before any hand-off.
+
+## Free-roam Mos Eisley route (2026-12-09)
+- [x] Terminal-locked doors open by default in FR (fr_mode.c fr_open_terminal_doors, one-shot ~1 s after area start).
+      fr_gizmos.py walk: hub walkway -> A -> B -> C -> D -> Falcon door -> Diner on foot (single client); doors opened
+      per area 5 / 5 / 2 / 8. Opens ALL locked gizmos of the area (B's cantina door, two unidentified in C).
+      Developer test game only; installer / ISO not rebuilt.
