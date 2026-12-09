@@ -11,8 +11,10 @@
 /output_hd/
 *.git.bundle
 
-# --- separate git repos (they have their own history) -------------------------------------------------
-/LSW1-2-restored-psp/
+# --- older repo folder (LSW1-2-restored-psp is merged into this repository) ---
+/LSW1-2-restored-psp/build/
+/LSW1-2-restored-psp/dist/
+/tools/atracdenc_build/
 /lsw2-psp-restoration/
 
 # --- third-party tools and caches ---------------------------------------------------------------------

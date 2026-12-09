@@ -1,3 +1,0 @@
-# hooks_smooth.txt - co-op smoothing (net_smooth.c), active only with Co-op Input Delay on
-wrap  0x000ee414 net_dup_send_pre,-          # send every datagram twice
-wrap  0x000f6904 net_dt_smooth_pre,-         # smooth the host frame time put in the frame packet
