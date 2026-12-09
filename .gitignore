@@ -95,3 +95,8 @@ build/
 /work/ps2_bountyflag.txt
 /work/ps2_bounty_refs.txt
 /work/psp_bounty_refs.txt
+
+# --- compiled test outputs ---
+/work/lsw1_levels/pending/*/obj/
+*.o
+*.exe
