@@ -1,0 +1,6 @@
+# Pause menu (lsw1_pausediner.c). Read from BOOT.BIN (gp = 0x262868).
+GAMEPD_pause_build   0x0010ce10   # (menu): the pause menu's per-frame build/draw
+GAMEPD_pause_select  0x0010cc44   # (menu): acts on the chosen entry (menu+0x34) when menu+0x68 is set
+GAMEPD_menu_add      0x000c2e24   # (menu, text, alpha): add/draw one entry, menu+0x90 = running index
+GAMEPD_unpause       0x000f49ac   # (1): what "Resume" calls
+GAMEPD_menu_alpha    0x0025b9d4   # gp-0x6e94 s32: menu alpha passed to every entry

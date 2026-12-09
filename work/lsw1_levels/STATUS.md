@@ -127,3 +127,10 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
       blue field gone; spark flags 0x4101. Developer test game only.
 - [ ] TODO (owner 2026-12-09): make the Diner teleport zone at the Falcon door (FR area D) slightly larger so it is
       easier to trigger. Not done yet.
+- [ ] TODO (owner 2026-12-09): more blockers remain on the free-roam Mos Eisley route to the Diner and need removing
+      (owner to list them from play testing). The Falcon door stays as the alternative way in.
+- [x] Pause-menu entry "Dexter's Diner" (lsw1_pausediner.c): last entry in the Cantina hub and in free-roam
+      Mos Eisley, loads the Diner directly, no confirm prompt. check_pause_diner.py from the hub: entry index 5,
+      Diner (area 59) loaded with a player: PASS. NOT yet checked from free-roam Mos Eisley or in co-op.
+- [~] FR bar scanner destroyed on the first frame; Falcon door zone 2.25 x 1.2 moved 0.6 out of the ship; terminal
+      doors 40 frames after area start in every FR area. Falcon zone NOT confirmed (owner to test).

@@ -212,6 +212,13 @@ static void fr_open_terminal_doors(u8 *area)
      * pushes DROID characters back until ForceComplete "spark1".."spark4", i.e. until the four emitters have been
      * blown up, then runs SetForceBack "FALSE" itself. The emitters are consumed here with the engine's own call
      * (special +0x20 |= 0x100, what ForceComplete reads), so the level reaches its normal "scanner destroyed" state. */
+}
+
+/* Runs on the first obstacle update of the area (the first game frame, still behind the load fade), so the player
+ * never sees the scanner (owner 2026-12-09: "destroyed from the start"). */
+static void fr_scanner_destroy(u8 *area)
+{
+    s32 k;
     fr_scanner_off = 0;
     if (*(volatile s32 *)(area + 0x11c) == AREA_MOS_C) {
         static const char *const spark[4] = { "spark1", "spark2", "spark3", "spark4" };
@@ -229,13 +236,22 @@ static void fr_open_terminal_doors(u8 *area)
  * once, a moment later: bh_sit_door (the mod's existing hook in the obstacle update loop 0x18b1f4, one call per
  * obstacle per frame) calls this; FR_DOORS_WAIT calls after an FR area start it opens the doors and disarms itself.
  * Idle cost: one compare per call. */
-#define FR_DOORS_WAIT 6000
+#define FR_DOORS_ARMED  0x7fffffff
+#define FR_DOORS_FRAMES 40          /* the doors: this many frames after the area start (area A: 151 obstacles) */
 static u8 *volatile fr_doors_area;
 static volatile s32 fr_doors_wait;
 void fr_obstacle_tick(u32 *regs)
 {
     (void)regs;
     if (!fr_doors_area) return;
+    if (fr_doors_wait == FR_DOORS_ARMED) {                      /* first call after the area start */
+        s32 n = *(volatile s32 *)(fr_doors_area + 0x1cc);
+        if (fr_active && GAME_cur_area == fr_doors_area) fr_scanner_destroy(fr_doors_area);
+        if (n < 1) n = 1;
+        if (n > 1000) n = 1000;
+        fr_doors_wait = FR_DOORS_FRAMES * n;                    /* this hook runs once per obstacle per frame */
+        return;
+    }
     if (--fr_doors_wait > 0) return;
     if (fr_active && GAME_cur_area == fr_doors_area) fr_open_terminal_doors(fr_doors_area);
     fr_doors_area = 0;
@@ -250,7 +266,7 @@ void fr_area_hook(u32 *regs)
     if (!fr_active || !area) return;
     idx = *(volatile s32 *)(area + 0x11c);
     if ((idx >= AREA_MOS_A && idx <= AREA_MOS_E) || idx == AREA_DINER) {
-        if (idx != AREA_DINER) { fr_doors_area = area; fr_doors_wait = FR_DOORS_WAIT; }   /* opened once the area's own start-up is over */
+        if (idx != AREA_DINER) { fr_doors_area = area; fr_doors_wait = FR_DOORS_ARMED; }   /* opened once the area's own start-up is over */
         return;
     }
     fr_exit();

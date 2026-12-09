@@ -1,0 +1,3 @@
+# Pause-menu entry "Dexter's Diner" (lsw1_pausediner.c): menu table record 4 (0x24a6d8), build and select pointers.
+word 0x0024a6e8 lsw1_pd_build      # was 0x0010ce10
+word 0x0024a6ec lsw1_pd_select     # was 0x0010cc44

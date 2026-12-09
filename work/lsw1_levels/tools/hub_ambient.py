@@ -90,6 +90,38 @@ def edit_jabba(t):
     return ''.join(out)
 
 
+def edit_fr_falcon_door(psc):
+    """FR Mos Eisley D: the finish door at the Falcon (door_finish_in, the way into the Diner) has a trigger plane only
+    0.45 wide and 0.5 high, deep under the ship. Owner 2026-12-09: larger and further out so it is easy to trigger:
+    0.9 more at each end (2.25 wide), 1.2 high, moved 0.6 out of the ship."""
+    import struct
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'LSW1-PSP', 'tools'))
+    import nu20
+    psc = bytearray(psc); ch = {t: (p, s) for t, p, s in nu20.chunks(bytes(psc))[0]}
+    np_, _ = ch['NTBL']; nlen = struct.unpack_from('<I', psc, np_ + 8)[0]; names = bytes(psc[np_ + 12:np_ + 12 + nlen])
+    sp, _ = ch['SST0']; cnt = struct.unpack_from('<I', psc, sp + 8)[0]; o = sp + 16
+    for _ in range(cnt):
+        n, fl, no = struct.unpack_from('<HHI', psc, o)
+        if names[no:names.index(bytes(1), no)].lower() == b'door_finish_in' and n >= 4:
+            p = [list(struct.unpack_from('<3f', psc, o + 8 + 12 * i)) for i in range(4)]
+            if abs(p[1][1] - 1.2) < 0.01: return bytes(psc)                        # already edited
+            dx, dz = p[2][0] - p[1][0], p[2][2] - p[1][2]; L = (dx * dx + dz * dz) ** 0.5
+            ux, uz = dx / L * 0.9, dz / L * 0.9
+            for i in (0, 1): p[i][0] -= ux; p[i][2] -= uz
+            for i in (2, 3): p[i][0] += ux; p[i][2] += uz
+            # out of the ship: 0.6 along the plane's normal toward the door's own arrival points (points 5..8, outside)
+            q = [struct.unpack_from('<3f', psc, o + 8 + 12 * i) for i in range(4, min(n, 8))]
+            cx = sum(v[0] for v in q) / len(q) - (p[0][0] + p[3][0]) / 2; cz = sum(v[2] for v in q) / len(q) - (p[0][2] + p[3][2]) / 2
+            nx, nz = -dz / L, dx / L
+            if nx * cx + nz * cz < 0: nx, nz = -nx, -nz
+            for i in range(4): p[i][0] += nx * 0.6; p[i][2] += nz * 0.6
+            p[1][1] = p[2][1] = p[0][1] + 1.2
+            for i in range(4): struct.pack_into('<3f', psc, o + 8 + 12 * i, *p[i])
+            return bytes(psc)
+        o += 8 + 12 * n
+    raise SystemExit('hub_ambient: door_finish_in not found in moseisley_d.psc')
+
+
 def main():
     if len(sys.argv) != 3: raise SystemExit(__doc__)
     from ttdat import TTDat
@@ -108,6 +140,12 @@ def main():
     src = d.read(AI2); new = edit_ai2(src)
     dst = os.path.join(out, 'files', *AI2.split('/')); open(dst, 'wb').write(new)
     pairs.append('%s=%s' % (AI2.replace('/', chr(92)), dst)); print('  %s: Jabba (spawn + two spots) moved to the right side behind Greedo' % AI2)
+    FRD = 'levels/episode_iv/moseisley_fr/moseisley_d/moseisley_d.psc'
+    try: src = d.read(FRD)
+    except Exception: src = d.read(FRD.replace('moseisley_fr', 'moseisley'))
+    dst = os.path.join(out, 'files', *FRD.split('/')); os.makedirs(os.path.dirname(dst), exist_ok=True)
+    open(dst, 'wb').write(edit_fr_falcon_door(src)); pairs.append('%s=%s' % (FRD.replace('/', chr(92)), dst))
+    print('  %s: Falcon finish door trigger plane enlarged' % FRD)
     open(os.path.join(out, 'pairs_hubai.txt'), 'w', encoding='utf-8').write('\n'.join(pairs) + '\n')
     print('hub_ambient: %s' % os.path.join(out, 'pairs_hubai.txt'))
 
