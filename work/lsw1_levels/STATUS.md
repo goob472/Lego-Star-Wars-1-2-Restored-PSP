@@ -125,3 +125,5 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
       (specials spark1..4) once at area start with the engine's own routine 0x1a3538 (no debris); the level script
       (ai/level1.scp, ForceComplete x4) then stops pushing droids back by itself. Window capture: emitters and
       blue field gone; spark flags 0x4101. Developer test game only.
+- [ ] TODO (owner 2026-12-09): make the Diner teleport zone at the Falcon door (FR area D) slightly larger so it is
+      easier to trigger. Not done yet.
