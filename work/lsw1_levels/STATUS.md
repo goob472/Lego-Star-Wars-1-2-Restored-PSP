@@ -20,7 +20,8 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
 
 ## Podrace
 - [x] Speed, wall-hit crash, death / restart cycle (B, C, A), music cues
-- [ ] Full race B -> C -> A x3 laps -> outro never completed
+- [x] Section / lap handover B1 C1 A1 B2 C2 A2 B3 C3 A3 -> outro 227, laps counted (check_pod_doors.py; test assists:
+      hp, invulnerability, lap timer held; pod placed before each door, drives itself). Not a real drive by a player.
 - [ ] 14 UNVERIFIED markers in lsw1_pod.c (rival drift 445, mush_tick frustum test, bank sign, pace +0x1a0...)
 
 ## Ported area code (in src, mostly unverified in game)
