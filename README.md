@@ -79,34 +79,16 @@ have since been removed from the LSW1 levels.
 
 ## Building
 
-You need your own extracted discs:
-
-- LEGO Star Wars II PSP (USA, ULUS-10155)
-- LEGO Star Wars II PS2 (USA, SLUS-21409)
-- LEGO Star Wars: The Video Game PS2 (USA, SLUS-21083)
-
-Then run the full build from the project folder:
+You need your own extracted discs (LSW2 PSP ULUS-10155, LSW2 PS2 SLUS-21409, LSW1 PS2 SLUS-21083) and a few free
+tools. [SETUP.md](SETUP.md) lists them and walks through the build. In short:
 
 ```
-python tools/full_build.py --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --out DIR
+python tools/full_build.py --dev --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --out OUTDIR --work WORKDIR
 ```
 
-It extracts the discs, builds the code patches (C modules compiled for MIPS with Zig and injected into the game
-executable by `tools/inject.py`), converts the LSW1 data and packs the result into a game folder. Copy that folder
-to a PSP with custom firmware, or open it in PPSSPP.
-
-Third-party tools (Python packages, Zig, Ghidra) are not in the repository; the notes say which versions were used.
-
-One generated file is not in the repository because it is made from game data: `work/lsw1_levels/src/lsw1_vehicle_fsp.h`
-(the enemy wave splines of the LSW1 level Battle over Coruscant). Create it from your own extracted LSW1 disc before
-building the LSW1 code:
-
-```
-python work/lsw1_areacode/gen_vehicle_fsp.py <LSW1 disc>/levels/episode_iii/chapter_01/dogfight_a/dogfight_a.fsp work/lsw1_levels/src/lsw1_vehicle_fsp.h
-```
-
-The notes refer to decompiler output (`work/lsw1_areacode/NNN_<Area>.c`, `work/dump_*`). Those files are game code
-and are not in the repository either; they can be recreated with Ghidra and the scripts in `tools/ghidra_scripts/`.
+The build extracts the discs, rebuilds the LSW2 base mod, compiles the code patches (C compiled for MIPS with Zig
+and injected into the game executable by `tools/inject.py`), converts the LSW1 data and writes a game folder that
+runs in PPSSPP or on a PSP with custom firmware.
 
 ## Layout
 
@@ -118,6 +100,7 @@ and are not in the repository either; they can be recreated with Ghidra and the 
 | `work/diner/` | Walkway, free roam mode and Dexter's Diner route |
 | `work/lsw1_levels/`, `work/lsw1_areacode/` | LSW1 level pipeline and ported per-area code |
 | `work/hd_tex/` | Optional HD texture variant |
+| `LSW1-2-restored-psp/` | The released LSW2 base mod (1.0.0-rc.1) as deltas, and the delta and archive tools the build uses |
 | `LSW1-PSP/` | LSW1 to PSP conversion tools and the engineering log (`PORT_NOTES.md`) |
 | `PROJECT_NOTES.md` | How to place a custom object in a level |
 | `docs/screenshots/` | The pictures on this page |

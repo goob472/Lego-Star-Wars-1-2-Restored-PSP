@@ -1,0 +1,10 @@
+# Build (tools/full_build.py and the converters)
+numpy
+pillow
+# Emulator test harness (tools/harness, work/*/test)
+websocket-client
+pywin32; sys_platform == "win32"
+# Optional: disassembly helpers (LSW1-PSP/tools/psdis.py, macdis.py)
+capstone
+# Optional: packaging the Windows Setup (tools/build_setup.py)
+pyinstaller
