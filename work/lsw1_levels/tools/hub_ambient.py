@@ -47,21 +47,47 @@ AI2 = 'levels/map/map/ai/map.ai2'
 # Jabba's script (jabba.scp) walks him from JabbaSpawn to the locators Jabba_1 then Jabba_2, which lie on the two chairs
 # the seated Han Solo / Greedo use (chairs (24.649, -20.601) and (24.760, -20.991)): he stood on them and shoved both
 # off (owner, 2026-12-09: keep Jabba, move his two spots away from the chairs). Record: name[16], then x, y, z floats.
-JABBA_SPOTS = {b'JABBA_1': ((24.84, 0.01, -20.66), (25.35, 0.01, -19.95)),      # name: (original, new)
-               b'JABBA_2': ((24.65, 0.01, -20.95), (25.50, 0.01, -20.35))}
+# Record: name[16], x, y, z floats, u16 heading (0x10000 = 360 deg, heading = atan2(dx, dz)), 6 bytes, 2 floats, u16 heading
+# again (coarser in the original), u16. Owner 2026-12-09: Jabba on the RIGHT side behind Greedo, visible from the room
+# and not facing the wall. The AI only walks where its nav data reaches (about x 25.1 on that side) and every route
+# from the original spawn point passes a chair, so the spawn point and both standing spots are put together on one
+# spot behind Greedo's back: 0.87 from Greedo's chair, 1.25 from Han's, 0.65 from the right wall; heading 311 deg =
+# towards the middle of the room. He appears there and stays.
+JABBA_SPOTS = {b'JABBASPAWN': ((25.00, 0.01, -19.43), (24.65, 0.01, -21.85), 0xdcf2),   # name: (original, new, heading)
+               b'JABBA_1': ((24.84, 0.01, -20.66), (24.66, 0.01, -21.84), 0xdcf2),
+               b'JABBA_2': ((24.65, 0.01, -20.95), (24.65, 0.01, -21.85), 0xdcf2)}
 
 
 def edit_ai2(d):
     import struct
     d = bytearray(d)
-    for name, (old, new) in JABBA_SPOTS.items():
+    for name, (old, new, head) in JABBA_SPOTS.items():
         i = d.find(name + bytes(1))
         if i < 0 or d.find(name + bytes(1), i + 1) >= 0: raise SystemExit('hub_ambient: map.ai2: locator %s not found exactly once' % name.decode())
         cur = struct.unpack_from('<3f', d, i + 16)
-        if all(abs(a - b) < 0.02 for a, b in zip(cur, new)): continue          # already moved
         if not all(abs(a - b) < 0.02 for a, b in zip(cur, old)): raise SystemExit('hub_ambient: map.ai2: %s is at %s, expected %s' % (name.decode(), cur, old))
         struct.pack_into('<3f', d, i + 16, *new)
+        struct.pack_into('<H', d, i + 28, head); struct.pack_into('<H', d, i + 42, head)
     return bytes(d)
+
+
+JABBA = 'levels/map/map/ai/jabba.scp'
+
+
+def edit_jabba(t):
+    """jabba.scp walks him to Jabba_1 then Jabba_2. The alcove's only nav nodes lie on the two chairs ((24.80, -20.58)
+    and (24.73, -21.15)), so ANY walk in there goes over the seated Han / Greedo: he stands at his spawn locator
+    instead (same loop shape as the sitters' script)."""
+    lines = t.splitlines(True); n = sum('GoToLocator' in l for l in lines)
+    if n == 0 and 'Idle "5"' in t: return t                       # already edited
+    if n != 2: raise SystemExit('hub_ambient: jabba.scp: expected 2 GoToLocator lines, found %d' % n)
+    out = []; done = False
+    for l in lines:
+        if 'GoToLocator' in l:
+            if not done: out.append(l[:len(l) - len(l.lstrip())] + 'Idle "5"' + l[len(l.rstrip(chr(13) + chr(10))):]); done = True
+            continue
+        out.append(l)
+    return ''.join(out)
 
 
 def main():
@@ -69,7 +95,7 @@ def main():
     from ttdat import TTDat
     base, out = sys.argv[1], os.path.abspath(sys.argv[2])
     d = TTDat(base); pairs = []
-    for name, fn in ((L1, edit_level1), (PARTY, edit_party)):
+    for name, fn in ((L1, edit_level1), (PARTY, edit_party), (JABBA, edit_jabba)):
         src = d.read(name).decode('latin-1')
         if name == L1 and 'CreateCreatures "locator_group=JabbasRoom"' not in src and 'Enter_JabbasRoom' in src:
             new = src                                   # already edited base: keep
@@ -81,7 +107,7 @@ def main():
         print('  %s: %d -> %d bytes' % (name, len(src), len(new)))
     src = d.read(AI2); new = edit_ai2(src)
     dst = os.path.join(out, 'files', *AI2.split('/')); open(dst, 'wb').write(new)
-    pairs.append('%s=%s' % (AI2.replace('/', chr(92)), dst)); print('  %s: Jabba_1 / Jabba_2 moved off the chairs' % AI2)
+    pairs.append('%s=%s' % (AI2.replace('/', chr(92)), dst)); print('  %s: Jabba (spawn + two spots) moved to the right side behind Greedo' % AI2)
     open(os.path.join(out, 'pairs_hubai.txt'), 'w', encoding='utf-8').write('\n'.join(pairs) + '\n')
     print('hub_ambient: %s' % os.path.join(out, 'pairs_hubai.txt'))
 
