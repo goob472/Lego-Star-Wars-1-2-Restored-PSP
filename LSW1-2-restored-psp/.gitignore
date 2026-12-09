@@ -1,0 +1,18 @@
+build/
+dist/
+__pycache__/
+*.pyc
+/tools/zig*/
+/tools/armips/
+# never commit game files
+*.iso
+*.cso
+*.BIN
+*.dat
+*.DAT
+*.SFO
+*.psc
+*.gsc
+*.ter
+*.phg
+*.ghg

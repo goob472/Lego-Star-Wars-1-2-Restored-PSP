@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lego Star Wars 1&amp;2 Restored PSP - Installer</title>
+<link rel="stylesheet" href="vendor/bootstrap/bootstrap.min.css">
+<link rel="stylesheet" href="vendor/bootstrap-icons/bootstrap-icons.min.css">
+<style>
+  .step-badge { width: 1.75rem; height: 1.75rem; display: inline-flex; align-items: center; justify-content: center; }
+  .folder-row { padding: 1rem 0; }
+  .folder-row:first-of-type { padding-top: 0; }
+  .folder-row:last-of-type { padding-bottom: 0; }
+  .folder-row + .folder-row { border-top: 1px solid var(--bs-border-color); }
+  #log { font-size: .8rem; max-height: 220px; overflow: auto; white-space: pre-wrap; }
+  .form-check-label small { display: block; }
+  [hidden] { display: none !important; }
+  .form-check-input:disabled ~ .form-check-label { opacity: 1; }
+  code { font-size: .95em; }
+  .form-check-input { border: 2px solid var(--bs-gray-500); }
+  .form-check-input:checked { border-color: var(--bs-gray-300); }
+  .form-check-input:disabled { opacity: .7; }
+  .form-control { border-color: var(--bs-gray-500); }
+  .btn { font-weight: 600; }
+  #log:empty, [id^="st-"]:empty, #pp-status:empty { display: none; }
+</style>
+</head>
+<body>
+<main class="container py-4" style="max-width: 820px">
+  <header class="mb-4">
+    <h1 class="h3 fw-bold mb-1"><i class="bi bi-controller me-2 text-primary"></i>Lego Star Wars 1&amp;2 Restored PSP</h1>
+    <p class="text-body-secondary mb-0">Adds the PS2 Bounty Hunter missions, the Cantina crowd and barman, and ad-hoc co-op latency and performance fixes. Nothing is uploaded, and your game folders are only read.</p>
+  </header>
+
+  <div id="unsupported" class="alert alert-warning d-flex gap-2 mb-4" hidden><i class="bi bi-exclamation-triangle-fill"></i><div>This browser cannot write folders. Open this page in <b>Google Chrome</b> or <b>Microsoft Edge</b> on a desktop computer.</div></div>
+
+  <!-- Step 1 -->
+  <section class="card shadow-sm mb-4">
+    <div class="card-body p-4">
+      <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-primary step-badge me-2">1</span>Your game folders</h2>
+      <p class="small text-body-secondary mb-3">The next steps appear once all three folders are valid.</p>
+
+      <div class="folder-row" data-kind="psp">
+        <div class="d-flex justify-content-between align-items-start gap-3">
+          <div>
+            <div class="fw-semibold">LEGO Star Wars II - PSP (US, ULUS-10155) <span class="badge text-bg-danger">required</span></div>
+            <div class="small text-body-secondary">Holds <code>UMD_DATA.BIN</code> and <code>PSP_GAME</code>.</div>
+          </div>
+          <button class="btn btn-warning btn-sm text-nowrap" data-pick="psp"><i class="bi bi-folder2-open me-1"></i>Choose Folder</button>
+        </div>
+        <div class="small mt-2 text-body-secondary" id="st-psp"></div>
+      </div>
+
+      <div class="folder-row" id="row-lsw2ps2" data-kind="lsw2ps2">
+        <div class="d-flex justify-content-between align-items-start gap-3">
+          <div>
+            <div class="fw-semibold">LEGO Star Wars II - PS2 (US, SLUS-21409) <span class="badge text-bg-danger">required</span></div>
+            <div class="small text-body-secondary">Holds <code>SLUS_214.09</code> and <code>game.dat</code>.</div>
+          </div>
+          <button class="btn btn-warning btn-sm text-nowrap" data-pick="lsw2ps2"><i class="bi bi-folder2-open me-1"></i>Choose Folder</button>
+        </div>
+        <div class="small mt-2 text-body-secondary" id="st-lsw2ps2"></div>
+      </div>
+
+      <div class="folder-row" id="row-lsw1ps2" data-kind="lsw1ps2">
+        <div class="d-flex justify-content-between align-items-start gap-3">
+          <div>
+            <div class="fw-semibold">LEGO Star Wars - PS2 (US, SLUS-21083) <span class="badge text-bg-danger">required</span></div>
+            <div class="small text-body-secondary">Holds <code>SLUS_210.83</code> and <code>GAME.DAT</code>.</div>
+          </div>
+          <button class="btn btn-warning btn-sm text-nowrap" data-pick="lsw1ps2"><i class="bi bi-folder2-open me-1"></i>Choose Folder</button>
+        </div>
+        <div class="small mt-2 text-body-secondary" id="st-lsw1ps2"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Step 2 -->
+  <section class="card shadow-sm mb-4" id="step2" hidden>
+    <div class="card-body p-4">
+      <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-primary step-badge me-2">2</span>Options</h2>
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" checked disabled id="opt-main">
+        <label class="form-check-label" for="opt-main"><b>Main mod</b>
+          <small class="text-body-secondary">Always installed. See "What the Mod Changes" below.</small></label>
+      </div>
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="opt-hd" disabled>
+        <label class="form-check-label" for="opt-hd"><b>PS2 HD textures</b>
+          <small class="text-body-secondary" id="hint-hd">Sharper textures from your PS2 disc. PSP-2000/3000/Go only; both ad-hoc co-op players need it. Adds a few minutes to the install.</small></label>
+      </div>
+      <div class="form-check mb-0">
+        <input class="form-check-input" type="checkbox" id="opt-diner" disabled>
+        <label class="form-check-label" for="opt-diner"><b>Dexter's Diner via Mos Eisley</b> <span class="badge text-bg-secondary">coming later</span>
+          <small class="text-body-secondary" id="hint-diner">A bridge outside the Cantina leads through Mos Eisley to Dexter's Diner.</small></label>
+      </div>
+    </div>
+  </section>
+
+  <!-- Step 3 -->
+  <section class="card shadow-sm mb-4" id="step3" hidden>
+    <div class="card-body p-4">
+      <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-primary step-badge me-2">3</span>Install</h2>
+      <p class="mb-3">Creates a <code>LSW1-2 Restored PSP</code> folder wherever you choose (about 1.2 GB, or 1.6 GB with HD textures).</p>
+      <div class="mb-3">
+        <button class="btn btn-warning" id="out-pick"><i class="bi bi-folder2-open me-1"></i>Choose Output Folder</button>
+        <div class="small mt-2 text-body-secondary" id="st-out"></div>
+      </div>
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="opt-launcher" checked>
+        <label class="form-check-label" for="opt-launcher"><i class="bi bi-display me-1"></i><b>Add a desktop launcher</b>
+          <small class="text-body-secondary">Double-click to play full screen in PPSSPP (Windows).</small></label>
+      </div>
+      <div>
+        <button class="btn btn-primary" id="install"><i class="bi bi-download me-1"></i>Install</button>
+      </div>
+      <div class="small text-danger-emphasis mt-2" id="err-install" hidden></div>
+      <div id="progress" class="mt-3" hidden>
+        <div class="progress" role="progressbar" style="height: .6rem"><div class="progress-bar" id="barFill" style="width: 0"></div></div>
+        <div class="small text-body-secondary mt-1" id="progressLabel"></div>
+      </div>
+      <pre id="log" class="text-body-secondary mt-3 mb-0"></pre>
+      <div id="result" class="alert mt-3 mb-0" hidden></div>
+    </div>
+  </section>
+
+  <!-- Step 4 -->
+  <section class="card shadow-sm mb-4" id="step4" hidden>
+    <div class="card-body p-4">
+      <h2 class="h5 card-title mb-3"><span class="badge rounded-pill text-bg-primary step-badge me-2">4</span>Set up PPSSPP <span class="badge text-bg-secondary align-middle">optional</span></h2>
+      <p class="mb-3"><i class="bi bi-exclamation-circle me-1 text-warning"></i>Close PPSSPP first, then pick the folder with <code>PPSSPPWindows64.exe</code> (portable or installed). Your old settings are backed up.</p>
+      <p class="mb-3"><i class="bi bi-box-arrow-up-right me-1"></i>Don't have it? <a href="https://www.ppsspp.org/download/" target="_blank" rel="noopener">Download PPSSPP</a>, run it once, then close it.</p>
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="pp-net" checked>
+        <label class="form-check-label" for="pp-net"><i class="bi bi-wifi me-1"></i><b>Recommended ad-hoc co-op settings</b>
+          <small class="text-body-secondary">Both players must use the same server.</small></label>
+      </div>
+      <div class="ms-4 mb-3" style="max-width: 360px">
+        <label for="pp-server" class="form-label small mb-2">Ad-hoc server</label>
+        <input id="pp-server" class="form-control form-control-sm" value="socom.cc" autocomplete="off" spellcheck="false">
+        <div class="invalid-feedback" id="err-server"></div>
+      </div>
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="pp-disp" checked>
+        <label class="form-check-label" for="pp-disp"><i class="bi bi-fullscreen me-1"></i><b>1080p full screen</b>
+          <small class="text-body-secondary">Renders at 4x PSP resolution, 16:9.</small></label>
+      </div>
+      <div class="small text-danger-emphasis mb-3" id="err-ppopts" hidden></div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-warning" id="pp-pick"><i class="bi bi-folder2-open me-1"></i>Choose PPSSPP Folder</button>
+        <button class="btn btn-warning" id="pp-pick-ms" hidden><i class="bi bi-sd-card me-1"></i>Choose Memory Stick Folder</button>
+        <button class="btn btn-primary" id="pp-apply"><i class="bi bi-gear me-1"></i>Apply PPSSPP Settings</button>
+      </div>
+      <div class="small mt-2 text-body-secondary" id="pp-status"></div>
+    </div>
+  </section>
+
+  <div class="accordion mb-4" id="info">
+    <div class="accordion-item">
+      <h2 class="accordion-header"><button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#changes"><i class="bi bi-list-check me-2"></i>What the Mod Changes</button></h2>
+      <div id="changes" class="accordion-collapse collapse" data-bs-parent="#info">
+        <div class="accordion-body small">
+          <ul class="mb-0">
+            <li><b>Bounty Hunter missions restored</b> (all 10 from the PS2 version): mission menu in the Cantina's Bounty Hunter room once Han Solo and Greedo are unlocked, 3:00 timer, targets, results, gold bricks, saving. Works in ad-hoc co-op.</li>
+            <li><b>Han Solo and Greedo sit at the Bounty Hunter table</b> once each is unlocked.</li>
+            <li><b>The barman is back</b> behind the Cantina counter, and <b>the Cantina crowd wanders the bar again</b>, like on PS2 (in sync in ad-hoc co-op).</li>
+            <li><b>333 MHz CPU</b> for a smoother frame rate, and <b>extended memory</b> on PSP-2000/3000/Go.</li>
+            <li><b>Ad-hoc co-op network fixes</b>: longer join timeout, "could not connect" instead of hanging, faster "connection lost", fewer resends, two crash fixes.</li>
+            <li><b>Co-op Input Delay</b> (title screen &gt; Options): Off, 2, 3 or 4 frames for smoother ad-hoc co-op over the internet. Both players must pick the same value.</li>
+            <li>Fixes: saving on Memory Sticks over 2-4 GB, and the results-screen music.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="small text-body-secondary">
+    Fan-made mod, not affiliated with or endorsed by the LEGO Group, Lucasfilm, TT Games or Sony. No game files are included.
+    <span id="ver"></span> Uses <a href="https://getbootstrap.com/" target="_blank" rel="noopener">Bootstrap</a> and <a href="https://icons.getbootstrap.com/" target="_blank" rel="noopener">Bootstrap Icons</a> (MIT).
+  </footer>
+</main>
+
+<script src="vendor/bootstrap/bootstrap.bundle.min.js"></script>
+<script src="data/main.js"></script>
+<script src="data/hd.js"></script>
+<script src="js/sha256.js"></script>
+<script src="js/delta.js"></script>
+<script src="js/ttdat.js"></script>
+<script src="js/hdtex.js"></script>
+<script src="js/core.js"></script>
+<script src="js/ppsspp.js"></script>
+<script src="js/launcher.js"></script>
+<script src="js/browserio.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

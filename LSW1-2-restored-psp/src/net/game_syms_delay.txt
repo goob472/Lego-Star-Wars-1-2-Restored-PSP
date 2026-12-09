@@ -1,0 +1,16 @@
+GAME_net_ring            0x002c9d20   # 3 x 0xd8 remote frame packets (written by dispatcher case 0)
+GAME_net_ring_w          0x0025d18c   # ring write index 0..2 (gp-0x56dc)
+GAME_net_local_pkt       0x002c9c48   # own frame packet buffer, 0xd8 (built by 0x2077e4)
+GAME_net_send_frame      0x002077e4   # void (session, pad): build + send own frame packet
+GAME_net_consume         0x00207cd8   # void (session, dst, which): copy a player's frame pad (local or ring)
+GAME_net_pending         0x00208430   # u32 (session): remote frame packet available
+GAME_net_reset           0x0020845c   # void (session): RESET Network
+GAME_opt_coop_delay      0x0036e88d   # u8 spare byte +9 of the saved 13-byte option block: co-op input delay on/off
+GAME_opt_coop_delay_edit 0x0036ef51   # u8 Options-menu edit copy of the above
+GAME_txt_on              0x0036fab0   # text table slot: "On"
+GAME_txt_off             0x0036fab4   # text table slot: "Off"
+GAME_menu_add_item       0x000c2e24   # void (menu, text, alpha): add/draw one menu item
+GAME_menu_sfx            0x0009bf08   # u32 (name): play a menu sound, returns handle
+GAME_opt_update          0x0010b3e0   # original menu-6 (Options) update callback
+GAME_load_replay_chars   0x000ffa58   # void (void): called by the save loader 0x10dca0 right after the block load
+GAME_net_pdp_send        0x0005561c   # PdpSend wrapper (sock, data, len, mac*, port in t0)
