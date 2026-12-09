@@ -340,6 +340,11 @@ class Build:
         if self.a.dev and not os.path.exists(zig_dst):
             os.makedirs(os.path.dirname(zig_dst), exist_ok=True)
             subprocess.run(['cmd', '/c', 'mklink', '/J', zig_dst, zig_src], check=True, capture_output=True)
+        fsp_h = os.path.join(R, 'work', 'lsw1_levels', 'src', 'lsw1_vehicle_fsp.h')
+        if self.a.dev and not os.path.isfile(fsp_h):   # made from the player's own disc: it is not in the repository
+            self.run([sys.executable, '-I', os.path.join(PROJ, 'work', 'lsw1_areacode', 'gen_vehicle_fsp.py'),
+                      os.path.join(R, 'LSW1-PSP', 'work', 'lsw1', 'levels', 'episode_iii', 'chapter_01', 'dogfight_a',
+                                   'dogfight_a.fsp'), fsp_h])
         steps = ['manifest', 'chars', 'install', 'addfiles'] + (['build', 'verify'] if self.a.dev else [])
         arc = 'work/diner/build/pspdat_diner.dat'
         for st in steps:
