@@ -1,0 +1,15 @@
+# LSW1 VU 774 billboards (l1sprites.c): per-frame camera facing of gen_disp's sprite meshes.
+# Every site is a jal with an R_MIPS_26 entry (work/asm_psp); none is used by another hooks_*.txt (checked 2026-12-09
+# against work/bh_src, work/net_src, work/diner/src, work/lsw1_levels/src and pending/*; hooks_gloss.txt wraps other
+# jals inside 0x33104 (0x331ec) and inside 0x33600 itself, which nest without sharing a site).
+# The scene draw 0x140c0 runs 0x13bc8 (visibility, engine clipper) -> 0x33104 (matrices, at 0x14280) -> its draw loop
+# 0x137e4 (special objects, 0x33600), so the table is set before any use inside it.
+wrap 0x00014280 l1spr_scene_pre,-                 # 0x140c0: jal 0x33104 (delay slot a0 = fp = scene): sprite mesh table, frame count
+wrap 0x0003322c l1spr_static_pre,-                # 0x33104: jal 0x3f590 (a0 = matrix copy pb+8 / pb+0x40, a2 = pb+0x80): static blocks
+wrap 0x00013b00 l1spr_dyn_pre,l1spr_dyn_post      # 0x137e4 special objects: jal 0x33600(list, matrix, mat, mesh), t0 = 0
+wrap 0x000147e4 l1spr_dyn_pre,l1spr_dyn_post      # 0x14458: jal 0x33600, t0 = 0
+wrap 0x000151c8 l1spr_dyn_pre,l1spr_dyn_post      # 0x14b58: jal 0x33600, t0 = previous list (PRE clears it for a billboard mesh)
+wrap 0x00015384 l1spr_dyn_pre,l1spr_dyn_post      # 0x14b58: jal 0x33600, t0 = previous list
+wrap 0x0003e6d0 l1spr_dyn_pre,l1spr_dyn_post      # 0x3e51c: jal 0x33600 (a3 = 0: clipped replacement of a normal mesh, ignored)
+wrap 0x0003f494 l1spr_dynclip_pre,l1spr_dyn_post  # 0x3ed4c dynamic path (from 0x14b58 via 0x33ff4): a3 = 0, mesh in s2
+wrap 0x00040ef4 l1spr_dyn_pre,l1spr_dyn_post      # 0x40cfc: jal 0x33600 (a3 = 0: ignored)
