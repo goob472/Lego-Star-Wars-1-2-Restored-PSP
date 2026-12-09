@@ -196,6 +196,10 @@ static void fr_open_terminal_doors(u8 *area)
         if (!g) continue;
         w = *(volatile u32 *)(g + 0x88);
         if (!((w >> 24) & 2)) continue;
+        /* Owner 2026-12-09: not the bounty-hunter door on the ledge beside the area A spawn point: opening it plays
+         * its camera shot (the door breaks apart, bricks fall into the street) every time the spaceport is entered,
+         * and it is not on the way to the Falcon. Area A only (area D has its own Bounty_door1). */
+        if (*(volatile s32 *)(area + 0x11c) == AREA_MOS_A && fr_streq_nocase((const char *)g, "Bounty_door1")) continue;
         *(volatile u32 *)(g + 0x88) = w & ~(2u << 24);
         GAMEFR_obstacle_play(0, g, 1, 0);
         fr_doors_opened++;
