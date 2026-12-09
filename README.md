@@ -113,6 +113,18 @@ runs in PPSSPP or on a PSP with custom firmware.
 - [PPSSPP](https://www.ppsspp.org/): emulator used for testing; the opcode table in `tools/allegrex_check.py` is
   derived from its source.
 
+## Legal
+
+LEGO, Star Wars and the games are the property of their owners. This repository contains no game files or
+assets, apart from the screenshots on this page, which show the mod running. The reverse engineering notes
+describe how the games work; files made from game data or game code are created locally by the tools and are not
+committed.
+
+Third-party material: the opcode table in `tools/allegrex_check.py` is derived from PPSSPP (GPL 2.0 or later);
+`tools/atracdenc/atracdenc-0.2.3-lsw.patch` is a patch for atracdenc (LGPL 2.1); the `LSW1-PSP/` folder comes from
+the LSW1-PSP project credited above.
+
 ## Status
 
-Work in progress. Open items are tracked in the notes of each folder.
+Work in progress: expect bugs and unfinished levels. Open items are tracked in the notes of each folder. To build
+a test copy and help with testing, see [SETUP.md](SETUP.md).
