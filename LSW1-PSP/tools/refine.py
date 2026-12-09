@@ -36,6 +36,15 @@ def fsp_points(path, step=2.0):
     return pts
 
 
+BACKDROP = 60.0      # whole-scene mode: edges longer than this are skies / space backdrops, never split
+BUDGET = float(os.environ.get('GEN_REFINE_BUDGET', '0.8')) * 1e6   # whole-scene mode: estimated added bytes allowed
+VERT_BYTES = 23      # measured: podrace_b grew 2.4 MB for 103k added vertices
+
+
+class _Everywhere:
+    def near(self, *a): return True
+
+
 class Grid:
     def __init__(self, pts, cell):
         self.c = cell; self.g = {}
@@ -75,7 +84,7 @@ def refine_strips(strips, xforms, grid):
         r = memo.get(key)
         if r is None:
             r = False
-            if math.dist(a[:3], b[:3]) > MAX_EDGE:
+            if math.dist(a[:3], b[:3]) > MAX_EDGE and (math.dist(a[:3], b[:3]) <= BACKDROP or not isinstance(grid, _Everywhere)):
                 mx, my, mz = ((a[i] + b[i]) * 0.5 for i in range(3))
                 for m in xforms:
                     wx = mx * m[0] + my * m[4] + mz * m[8] + m[12]; wz = mx * m[2] + my * m[6] + mz * m[10] + m[14]
@@ -135,16 +144,40 @@ def stripify(tris):
 def refine_scene(gsc_path, insts, parts, obj_parts):
     """Refine every part near the area's race splines (no .fsp next to the scene: nothing changes)."""
     fsp = os.path.splitext(gsc_path)[0] + '.fsp'
-    if os.environ.get('GEN_REFINE', '1') != '1' or not os.path.exists(fsp): return None
-    grid = Grid(fsp_points(fsp), NEAR + 10.0)
+    if os.environ.get('GEN_REFINE', '1') != '1': return None
     xf = {}
     for ins in insts: xf.setdefault(ins['obj'], []).append(ins['m'])
+    if os.path.exists(fsp) and os.path.basename(fsp).lower().startswith('podrace'):   # ground race (dogfight's splines are flight paths)
+        grid = Grid(fsp_points(fsp), NEAR + 10.0)
+    else:
+        # No race splines: split every large triangle (LSW2's own PSP scenes are built this small), when the
+        # scene can afford it. Flying levels and big cutscene sets (dogfight_a +28 MB) are left as they are, like
+        # LSW2's Hoth Battle; backdrop triangles (an edge over BACKDROP) are never split.
+        if os.environ.get('GEN_REFINE_ALL', '1') != '1': return None
+        add = 0
+        for k, lst in enumerate(obj_parts):
+            if k not in xf: continue
+            for pi in lst:
+                for s in parts[pi]['strips']:
+                    for j in range(2, len(s)):
+                        e = sorted((math.dist(s[j - 2][:3], s[j - 1][:3]), math.dist(s[j - 1][:3], s[j][:3]),
+                                    math.dist(s[j - 2][:3], s[j][:3])))
+                        e = [x for x in e if x <= BACKDROP]          # backdrop edges are not split, the others are
+                        if e and e[0] > 1e-6 and e[-1] > MAX_EDGE:
+                            add += math.ceil(e[-1] / MAX_EDGE) * max(1, math.ceil(e[-2] / MAX_EDGE) if len(e) > 1 else 1) - 1
+        if not add or add * 1.5 * VERT_BYTES > BUDGET: return dict(tris_before=0, tris_after=0, edges=0, skipped=add)
+        grid = _Everywhere()
     st = dict(tris_before=0, tris_after=0, edges=0)
+    old = {}; dv = 0
     for k, lst in enumerate(obj_parts):
         for pi in lst:
             P = parts[pi]
             n0 = sum(max(0, len(s) - 2) for s in P['strips'])
             new, ns = refine_strips(P['strips'], xf.get(k), grid)
-            if ns: P['strips'] = new
+            if ns:
+                old[pi] = P['strips']; dv += sum(len(s) for s in new) - sum(len(s) for s in P['strips']); P['strips'] = new
             st['tris_before'] += n0; st['tris_after'] += sum(max(0, len(s) - 2) for s in P['strips']); st['edges'] += ns
+    if isinstance(grid, _Everywhere) and dv * VERT_BYTES > BUDGET:      # the real result is over budget: undo
+        for pi, s0 in old.items(): parts[pi]['strips'] = s0
+        return dict(tris_before=0, tris_after=0, edges=0, skipped=st['tris_after'] - st['tris_before'])
     return st

@@ -295,7 +295,7 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
     if src_path:
         import refine
         gen.refine = refine.refine_scene(src_path, insts, parts, obj_parts)
-        if gen.refine: print('  refine: %(tris_before)d -> %(tris_after)d triangles near the race track (%(edges)d edge splits)' % gen.refine)
+        if gen.refine: print('  refine: %d -> %d triangles (%d edge splits%s)' % (gen.refine['tris_before'], gen.refine['tris_after'], gen.refine['edges'], ', over budget: left as is (+%d triangles)' % gen.refine['skipped'] if gen.refine.get('skipped') else ''))
 
     # object normalization (centre, half extent) from actual vertices (fallback: trailer bounds)
     norm = []
