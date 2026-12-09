@@ -162,6 +162,8 @@ CASES = {
 def start():
     for _ in range(8):      # a relaunch right after a kill often stalls at pc 0x8000000: wait longer, try more
         os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1'); time.sleep(5)
+        try: os.remove(os.path.join(ROOT, 'PPSSPP', 'memstick', 'PSP', 'SYSTEM', 'FailedGraphicsBackends.txt'))   # written after one bad launch; makes every later launch fail
+        except OSError: pass
         try:
             f = Fast.launch(game=lt.GAME, exe=lt.EXE, ini=os.path.join(lt.HERE, os.environ.get('PTEST_INI', 'ptest.ini')))
             lt.attach = lambda: f

@@ -101,3 +101,9 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
 - [~] Regression on the installer output (LT_GAME): areas 51/52 (kamino_c warp artefact), status menu 3/3, bounty 1,
       characters seen in Negotiations_A. Podrace handover stopped after (226, lap 2): rerun pending. Endings running.
 - [ ] Developer test game still has the old characters: rerun pc_run_all --from chars before further dev tests
+
+## Podrace: parked by the owner (2026-12-09), revisit after the owner's full playthrough
+- [ ] Owner will note podrace issues during the playthrough. Known state: speed / wall-hit / death-restart fixed,
+      section + lap handover passed once on the developer test game (check_pod_doors.py, with test assists); the rerun
+      on the installer build was not completed (first try hit the test's own 75 s limit in section A, then launch
+      flakes). Open audit items: rival bank sign, rival-contact slowdown not ported, rival position samples.
