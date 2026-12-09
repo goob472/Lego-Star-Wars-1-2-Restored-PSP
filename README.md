@@ -97,6 +97,17 @@ to a PSP with custom firmware, or open it in PPSSPP.
 
 Third-party tools (Python packages, Zig, Ghidra) are not in the repository; the notes say which versions were used.
 
+One generated file is not in the repository because it is made from game data: `work/lsw1_levels/src/lsw1_vehicle_fsp.h`
+(the enemy wave splines of the LSW1 level Battle over Coruscant). Create it from your own extracted LSW1 disc before
+building the LSW1 code:
+
+```
+python work/lsw1_areacode/gen_vehicle_fsp.py <LSW1 disc>/levels/episode_iii/chapter_01/dogfight_a/dogfight_a.fsp work/lsw1_levels/src/lsw1_vehicle_fsp.h
+```
+
+The notes refer to decompiler output (`work/lsw1_areacode/NNN_<Area>.c`, `work/dump_*`). Those files are game code
+and are not in the repository either; they can be recreated with Ghidra and the scripts in `tools/ghidra_scripts/`.
+
 ## Layout
 
 | Path | Contents |
@@ -110,6 +121,14 @@ Third-party tools (Python packages, Zig, Ghidra) are not in the repository; the 
 | `LSW1-PSP/` | LSW1 to PSP conversion tools and the engineering log (`PORT_NOTES.md`) |
 | `PROJECT_NOTES.md` | How to place a custom object in a level |
 | `docs/screenshots/` | The pictures on this page |
+
+## Credits
+
+- [LSW1-PSP](https://github.com/Wheels56/LSW1-PSP) by Wheels56: the original port of *LEGO Star Wars: The Video
+  Game* to the LSW2 PSP engine. The `LSW1-PSP/` folder (conversion tools, runtime hooks and `PORT_NOTES.md`) comes
+  from that project, and the LSW1 level pipeline here builds on it.
+- [PPSSPP](https://www.ppsspp.org/): emulator used for testing; the opcode table in `tools/allegrex_check.py` is
+  derived from its source.
 
 ## Status
 
