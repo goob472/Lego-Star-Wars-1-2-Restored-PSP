@@ -52,7 +52,7 @@ def main():
            '--specpath', os.path.join(PROJ, 'build_setup'),
            '--add-data', code + sep + 'code', '--add-data', b + sep + 'bin',
            '--hidden-import', 'numpy', '--hidden-import', 'PIL.Image', '--hidden-import', 'mkiso', '--collect-submodules', 'numpy',
-           '--paths', os.path.join(code, 'tools'), '--paths', os.path.join(code, 'LSW1-PSP', 'tools'),
+           '--paths', os.path.join(code, 'LSW1-PSP', 'tools'), '--paths', os.path.join(code, 'tools'),   # LSW1-PSP first: full_build needs ITS ttdat (class TTDat); tools/ttdat.py is the installer repo's script, run as a file
            os.path.join(HERE, 'setup_app.py')]
     print(' '.join(cmd), flush=True)
     subprocess.run(cmd, check=True)

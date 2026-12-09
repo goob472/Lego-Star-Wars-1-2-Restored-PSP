@@ -34,7 +34,21 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(PROJ, 'LSW1-PSP', 'tools'))
-from ttdat import TTDat          # noqa: E402
+
+
+def _load_ttdat():
+    """LSW1-PSP/tools/ttdat.py (class TTDat) by file path: tools/ttdat.py is another module of the same name (the
+    installer repo's archive script), and the frozen Setup.exe resolved `import ttdat` to that one."""
+    import importlib.util
+    for base in (PROJ, os.path.join(getattr(sys, '_MEIPASS', PROJ), 'code')):
+        f = os.path.join(base, 'LSW1-PSP', 'tools', 'ttdat.py')
+        if os.path.isfile(f):
+            spec = importlib.util.spec_from_file_location('ttdat_lsw1', f); m = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(m); return m
+    raise ImportError('LSW1-PSP/tools/ttdat.py not found')
+
+
+TTDat = _load_ttdat().TTDat
 
 # original files the build depends on (SHA-256); large archives are checked by size, then by their own TOC
 DISCS = {
