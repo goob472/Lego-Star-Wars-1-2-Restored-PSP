@@ -112,8 +112,9 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pr
     us=[v[3] for s in strips for v in s] or [0]; vs_=[v[4] for s in strips for v in s] or [0]
     u0,u1,v0,v1=min(us),max(us),min(vs_),max(vs_); su=(u1-u0) or 1.0; sv=(v1-v0) or 1.0
     nrm=_normals(strips, orient) if 'n' in F else None
-    blk=bytearray(header); va0=len(blk); counts=[]
+    blk=bytearray(header); va0=len(blk); counts=[]; spheres=[]
     for s in strips:
+        pts=[]
         for vx in s:
             x,y,z,u,v,c=vx[:6]   # MATFIX: vx[6] = PS2 data normal when present
             rec=bytearray(vsz)
@@ -132,10 +133,14 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pr
                 elif f=='h': struct.pack_into('<hhh',rec,o,*[max(-32768,min(32767,int(q*32767))) for q in n])   # MATFIX: data normals may exceed 1
                 else: struct.pack_into('<fff',rec,o,*n)
             o,f,_=F['p']; X,Y,Z=xform(x,y,z)
-            if f=='h': struct.pack_into('<hhh',rec,o,*[max(-32768,min(32767,int(round(q)))) for q in (X,Y,Z)])
-            else: struct.pack_into('<fff',rec,o,X,Y,Z)
+            if f=='h':
+                q3=[max(-32768,min(32767,int(round(q)))) for q in (X,Y,Z)]; struct.pack_into('<hhh',rec,o,*q3); pts.append([q/32768.0 for q in q3])
+            else: struct.pack_into('<fff',rec,o,X,Y,Z); pts.append([X,Y,Z])
             blk+=rec
         counts.append(len(s))
+        # bounding sphere of the strip in the vertex's own units (the engine's guard-band clipper, BOOT 0x3ea24)
+        cc=[(min(q[i] for q in pts)+max(q[i] for q in pts))/2 for i in range(3)] if pts else [0.0,0.0,0.0]
+        spheres.append(cc+[max([sum((q[i]-cc[i])**2 for i in range(3))**0.5 for q in pts] or [0.0])*1.001+1e-5])
     blk+=b'\x00'*((-len(blk))%4)
     origin=len(blk)
     # The engine patches a mesh list at fixed offsets from its origin (size word, 0x48-0x4b, VTYPE at +0x14, first
@@ -151,14 +156,29 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pr
         pre.append(0x1e000000); post.append(0x1e000001)
     pre+=list(extra_pre); post+=list(extra_post)   # MATFIX: per-material GE state the material list cannot express
     L=[0x48<<24|f24(su),0x49<<24|f24(sv),0x4a<<24|f24(u0),0x4b<<24|f24(v0),0x12000000|vtype]
+    # Engine guard-band clipper (BOOT 0x3404c -> 0x3ed4c -> 0x3ea24, on for instances with t48 bit 1): it reads the
+    # strips as contiguous three-word slots from origin+0x18 and one sphere per slot. State commands become slots of
+    # their own {command, NOP, NOP}: count 0, so the clipper skips them and its replacement list replays them.
+    # GEN_CLIP=0 gives the old layout (state words packed, no slot table).
+    CLIP=os.environ.get('GEN_CLIP','1')=='1'
+    state=(lambda c_: [c_,0,0]) if CLIP else (lambda c_: [c_])
+    S=[]
     va=va0
     for k,n in enumerate(counts):
         # dummy: 3x vertex 0. BOOT 0x34b80 zeroes the FIRST strip of a mesh whose vertex address is not 16-byte aligned
         # (the 0x44-byte header puts it at +4), so it is always emitted, also when there are no state commands
         # (GEN_CULL=1 used to lose the first real strip again)
-        if k==0: L+=[0x10ff0000,0x01000000|((va-origin)&0xffffff),0x04040003]+pre
-        L+=[0x10ff0000,0x01000000|((va-origin)&0xffffff),0x04040000|n]; va+=n*vsz
-    L+=post
+        if k==0:
+            L+=[0x10ff0000,0x01000000|((va-origin)&0xffffff),0x04040003]; S.append(None)
+            for c_ in pre: L+=state(c_); S.append(None)
+        L+=[0x10ff0000,0x01000000|((va-origin)&0xffffff),0x04040000|n]; va+=n*vsz; S.append(spheres[k])
+    for c_ in post: L+=state(c_); S.append(None)
     L.append(0x0b000000)
     blk+=struct.pack('<I',origin)+struct.pack(f'<{len(L)}I',*L)
+    if CLIP and counts:
+        # header +0x14 = slots, +0x18 -> 16 bytes per slot {centre, radius}; a slot the clipper must leave alone
+        # (the dummy, the state slots) has radius 0 at the origin: its test `z <= 1.38 r` fails in front of the camera
+        tab=len(blk)
+        for sp in S: blk+=struct.pack('<4f',*(sp or (0.0,0.0,0.0,0.0)))
+        struct.pack_into('<I',blk,0x14,len(S)); struct.pack_into('<i',blk,0x18,tab-0x18)
     return bytes(blk),origin

@@ -783,7 +783,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     B.label('t34'); B.raw(bytes(n30)); hptr(0x34, 't34')
     B.label('t58'); B.raw(bytes(n58)); hptr(0x58, 't58')
     B.label('t5c'); B.raw(bytes(n58)); hptr(0x5c, 't5c')
-    B.label('t48'); B.raw(bytes(4 if insts[ii]['flags'] & 0x20 else 5 for ii in range(ninst))); B.align(16)
+    B.label('t48'); B.raw(bytes(4 if insts[ii]['flags'] & 0x20 else (7 if os.environ.get('GEN_CLIP', '1') == '1' else 5) for ii in range(ninst)))   # bit 1: the engine's guard-band clipper (emit.encode_mesh); B.align(16)
     hptr(0x48, 't48')
 
     # ---------------- per-material structs ----------------
