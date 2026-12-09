@@ -190,6 +190,7 @@ def validate(psc, gsc=None):
         if a is None: return None
         W = struct.unpack_from('<16f', d, a + 0x80)
         vs = []
+        bounds.prims = []; bounds.vs = vs
         P, _ = [], None
         j = m + 4; base = 0; vt = None; va = None
         while True:
@@ -208,6 +209,7 @@ def validate(psc, gsc=None):
                     p = disp.read_vert(d, va + k * vsz, vt)['p']
                     if F['p'][1] == 'h': p = tuple(q / 32768 for q in p)
                     vs.append(tuple(p[0] * W[0 + i] + p[1] * W[4 + i] + p[2] * W[8 + i] + W[12 + i] for i in range(3)))
+                bounds.prims.append((aa >> 16 & 7, len(vs) - min(cnt, 4000), len(vs)))
                 va += cnt * vsz
         if not vs: return None
         return tuple(round(min(v[i] for v in vs), 2) for i in range(3)) + tuple(round(max(v[i] for v in vs), 2) for i in range(3))

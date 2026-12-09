@@ -179,7 +179,7 @@ def ge_rec(buf, rtype, cmd, target_label=None):
     return at
 
 
-def gen(gsc_bytes, name='generated', scene=None, keep_names=()):
+def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
     gen.clones = []
     if scene is not None:
         return _gen_core(name=name, **scene)
@@ -289,6 +289,13 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=()):
             for pi in obj_parts[k]:
                 parts[pi]['strips'] = [[type(v)((v[0] * 100.0, v[1] * 100.0, v[2] * 100.0) + tuple(v[3:])) for v in s]
                                        for s in parts[pi]['strips']]
+
+    # podrace floors: split large triangles near the race track (refine.py: the GE drops near-plane crossers)
+    gen.refine = None
+    if src_path:
+        import refine
+        gen.refine = refine.refine_scene(src_path, insts, parts, obj_parts)
+        if gen.refine: print('  refine: %(tris_before)d -> %(tris_after)d triangles near the race track (%(edges)d edge splits)' % gen.refine)
 
     # object normalization (centre, half extent) from actual vertices (fallback: trailer bounds)
     norm = []
@@ -1213,7 +1220,7 @@ def build_scene(gsc_path, template_psc, out_path):
     gb = open(gsc_path, 'rb').read(); pb = open(template_psc, 'rb').read()
     gc = {t: (p, s) for t, p, s in chunks(gb)[0]}
     fnames = force_names(gsc_path) | obstacle_names(gsc_path)
-    disp_b, mat_recs, info = gen(gb, os.path.basename(gsc_path), keep_names=fnames)
+    disp_b, mat_recs, info = gen(gb, os.path.basename(gsc_path), keep_names=fnames, src_path=gsc_path)
     # keep every later chunk 16-byte aligned (IABL records are read with VFPU lv.q: misaligned = crash)
     if len(disp_b) % 16:
         disp_b = bytearray(disp_b + bytes(-len(disp_b) % 16)); struct.pack_into('<I', disp_b, 4, len(disp_b)); disp_b = bytes(disp_b)

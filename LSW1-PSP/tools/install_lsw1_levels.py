@@ -263,7 +263,7 @@ def hub_special_names(path):
 def gen_psc(job):
     gsc, out = job
     # stale when the source scene or the generator itself (gen_disp / tst0 / nu20) is newer than the cached psc
-    deps = [gsc] + [os.path.join(os.path.dirname(os.path.abspath(__file__)), m) for m in ('gen_disp.py', 'tst0.py', 'nu20.py', 'geom.py', 'emit.py', 'ms00.py', 'obj0.py', 'vif.py')]
+    deps = [gsc] + [os.path.join(os.path.dirname(os.path.abspath(__file__)), m) for m in ('gen_disp.py', 'tst0.py', 'nu20.py', 'geom.py', 'emit.py', 'ms00.py', 'obj0.py', 'vif.py', 'refine.py')] + [os.path.splitext(gsc)[0] + '.fsp']
     if os.path.exists(out) and os.path.getmtime(out) > max(os.path.getmtime(d) for d in deps if os.path.exists(d)):
         return out, 'cached'
     import io, contextlib, gen_disp
