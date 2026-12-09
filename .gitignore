@@ -91,3 +91,5 @@ build/
 /work/lsw1_levels/src/lsw1_vehicle_fsp.h
 /work/lsw1_areacode/[0-9]*.c
 /work/ps2_bountyflag.txt
+/work/ps2_bounty_refs.txt
+/work/psp_bounty_refs.txt
