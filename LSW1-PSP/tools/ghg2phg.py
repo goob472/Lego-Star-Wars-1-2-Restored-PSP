@@ -81,7 +81,7 @@ def encode_rigid(batches):
     for i in range(3): struct.pack_into('<I', hdr, 0x28 + 4 * i, f24(half[i]) << 8)
     for i in range(3): struct.pack_into('<I', hdr, 0x34 + 4 * i, f24(cen[i]) << 8)
     xf = lambda x, y, z: tuple((q - cen[i]) / half[i] * 32442.0 for i, q in enumerate((x, y, z)))
-    return emit.encode_mesh(strips, 0x122, bytes(hdr), xf, (cen, 1))
+    return emit.encode_mesh(strips, 0x122, bytes(hdr), xf, (cen, 1), clip=False)   # scene-only clipper layout off for characters
 
 
 def bind_matrix(g, bone):

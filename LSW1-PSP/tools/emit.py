@@ -104,7 +104,7 @@ def _normals(strips, orient=None):
         return tuple(n)
     return get
 
-def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pre=(), extra_post=()):
+def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pre=(), extra_post=(), clip=None):
     """Build a PSP mesh block in the given vtype (0x116 / 0x19e / 0x1a2 family).
     xform(x,y,z)->(X,Y,Z) in target units (s16 for pos fmt 2, float for pos fmt 3)."""
     import disp
@@ -160,7 +160,9 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pr
     # strips as contiguous three-word slots from origin+0x18 and one sphere per slot. State commands become slots of
     # their own {command, NOP, NOP}: count 0, so the clipper skips them and its replacement list replays them.
     # GEN_CLIP=0 gives the old layout (state words packed, no slot table).
-    CLIP=os.environ.get('GEN_CLIP','1')=='1'
+    # clip=False: character models (ghg2phg) keep the plain layout: their meshes are not level-scene meshes (own lists,
+    # skinning tables after each list) and the slot / sphere layout was never meant for them.
+    CLIP=(os.environ.get('GEN_CLIP','1')=='1') if clip is None else bool(clip)
     state=(lambda c_: [c_,0,0]) if CLIP else (lambda c_: [c_])
     S=[]
     va=va0
