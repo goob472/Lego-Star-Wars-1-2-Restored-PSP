@@ -134,3 +134,7 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
       Diner (area 59) loaded with a player: PASS. NOT yet checked from free-roam Mos Eisley or in co-op.
 - [~] FR bar scanner destroyed on the first frame; Falcon door zone 2.25 x 1.2 moved 0.6 out of the ship; terminal
       doors 40 frames after area start in every FR area. Falcon zone NOT confirmed (owner to test).
+- [x] Diner window sign in front of the camera (2026-12-09): the removal rule (gen_disp SCENE_SKIP_DRAWS) was fine;
+      the developer test game still used a Diner scene generated 2026-12-07 before it (work/diner/build/diner is
+      only refreshed by diner_install.py, which pc_run_all does not run). Regenerated; gen_disp now stops if a
+      skip rule matches nothing. NOTE: the regenerated Diner floor shows the reflected room (owner to confirm).

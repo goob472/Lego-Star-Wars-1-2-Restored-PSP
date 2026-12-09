@@ -667,7 +667,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     nodyn = {int(q) for q in os.environ.get('GEN_NODYN', '').split(',') if q}   # debug: draw these as static
     skip_part = {tuple(int(x) for x in q.split(':')) for q in os.environ.get('GEN_SKIP_PART', '').split(',') if q}
     skip_part |= SCENE_SKIP_DRAWS.get(name.lower(), set())
-    dummy = {}
+    dummy = {}; skipped = set()
     for ii, ins in enumerate(insts):
         if ins['obj'] >= len(objs) or ii in skip: continue
         live = [q for q in obj_parts[ins['obj']] if parts[q]['strips']]
@@ -679,7 +679,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             draws.append(dict(inst=ii, part=dummy[k], mat=parts[dummy[k]]['mat'], dyn=True))
         for pi in sorted(obj_parts[ins['obj']], key=lambda q: (mats[parts[q]['mat']].get('ord', parts[q]['mat']),
                                                                parts[q]['mat'], parts[q].get('drank', 0))):
-            if (ii, parts[pi]['mat']) in skip_part: continue
+            if (ii, parts[pi]['mat']) in skip_part: skipped.add((ii, parts[pi]['mat'])); continue
             if parts[pi].get('only_inst', ii) != ii: continue      # SPRITES: per-instance billboard meshes
             if 'spr_clone' in ins and parts[pi].get('only_inst') != ii: continue   # SPRITES: clone draws its part only
             if parts[pi]['strips']:
@@ -691,6 +691,9 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
                 for pm in mats[parts[pi]['mat']].get('passes', ()):
                     draws.append(dict(base_draw, mat=pm))
 
+    miss = SCENE_SKIP_DRAWS.get(name.lower(), set()) - skipped
+    if miss:      # a rule that matches nothing means the scene's numbering changed and the draw is back
+        raise SystemExit('gen_disp: %s: SCENE_SKIP_DRAWS entries match no draw: %s' % (name, sorted(miss)))
     lim = int(os.environ.get('GEN_MAX_DRAWS', '0'))
     if lim: draws = draws[:lim]
     groups = sorted(set(m['group'] for m in mats))
