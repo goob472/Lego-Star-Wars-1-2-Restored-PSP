@@ -1,4 +1,4 @@
-# LEGO Star Wars 1 & 2 Restored (PSP)
+# Lego Star Wars 1&2 Restored PSP
 
 A mod for the PSP version of *LEGO Star Wars II: The Original Trilogy* (USA, ULUS-10155). It restores features
 that the PSP version lost compared to the PS2 version, fixes ad hoc co-op, and ports the levels of the first game,
