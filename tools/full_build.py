@@ -48,7 +48,7 @@ DISCS = {
     'lsw1_ps2': dict(title='LEGO Star Wars PS2 (SLUS-21083)', files={
         'SLUS_210.83': (3170744, None), 'GAME.DAT': (605460408, None)}),
 }
-STAGES = ['discs', 'base', 'extract', 'code', 'audio', 'hd', 'diner', 'lsw1', 'assemble']
+STAGES = ['discs', 'base', 'extract', 'code', 'audio', 'hd', 'diner', 'lsw1', 'assemble', 'iso']
 VARIANT_STAGES = STAGES[STAGES.index('hd'):]   # redone when --hd changes
 CODE = ['LSW1-PSP/tools', 'work/diner/tools', 'work/diner/src', 'work/diner/build_diner.sh', 'work/lsw1_levels/tools',
         'work/lsw1_levels/src', 'work/lsw1_levels/build_lsw1.sh', 'work/bh_src', 'work/net_src', 'work/hubmod', 'tools/rt',
@@ -421,6 +421,18 @@ class Build:
             d = os.path.join(usr, *k.split('/')); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copyfile(v, d); n += 1
         return dict(eboot=hashlib.sha256(eb).hexdigest()[:12], pspdat=sha256(os.path.join(usr, 'pspdat.dat'))[:12], audio=n)
 
+    def st_iso(self):
+        """Optional (--iso): the output folder as an ISO 9660 image next to it (<out>.iso) for a PSP with custom
+        firmware (copy to ms0:/ISO). Written by tools/mkiso.py and read back file by file (SHA-256)."""
+        if not getattr(self.a, 'iso', False): return dict(skipped=True)
+        import mkiso
+        out = os.path.normpath(os.path.abspath(self.a.out)); iso = out + '.iso'
+        size, n = mkiso.make(out, iso)
+        cnt, bad = mkiso.verify(iso, out)
+        if bad: raise BuildError('the ISO does not match the game folder: %s' % ', '.join(bad[:10]))
+        self.log('ISO: %s (%d files, %.0f MB, verified)' % (iso, cnt, size / 1048576))
+        return dict(iso=iso, files=cnt, size=size)
+
     # ---------------------------------------------------------------- driver
     def go(self):
         os.makedirs(self.root, exist_ok=True)
@@ -444,6 +456,7 @@ def main(argv=None):
     ap.add_argument('--work'); ap.add_argument('--stage', choices=STAGES); ap.add_argument('--until', choices=STAGES)
     ap.add_argument('--dev', action='store_true'); ap.add_argument('--reference')
     ap.add_argument('--hd', action='store_true', help='PS2 HD textures variant (PSP-2000/3000/Go)')
+    ap.add_argument('--iso', action='store_true', help='also write <out>.iso (for a PSP with custom firmware)')
     a = ap.parse_args(argv)
     try:
         Build(a).go()

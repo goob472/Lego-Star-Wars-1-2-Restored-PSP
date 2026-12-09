@@ -47,10 +47,14 @@ class Node:
         self.t = os.path.getmtime(path)
 
 
+SKIP = {'.lsw_full_build', '.pc_run_all_created'}     # build markers in the game folder: not part of the disc
+
+
 def scan(folder):
     root = Node(b'\0', folder, True)
     def walk(n):
         for e in sorted(os.listdir(n.path), key=lambda s: s.upper()):
+            if n is root and e in SKIP: continue
             p = os.path.join(n.path, e)
             k = Node(e.encode('ascii'), p, os.path.isdir(p), n)
             if len(k.name) > 255 - 33: raise SystemExit('name too long: ' + p)
@@ -174,7 +178,9 @@ def verify(iso, folder):
     want = {}
     for dp, _, fs in os.walk(folder):
         for n in fs:
-            p = os.path.join(dp, n); want[os.path.relpath(p, folder).replace(os.sep, '/')] = p
+            p = os.path.join(dp, n)
+            if dp == folder and n in SKIP: continue
+            want[os.path.relpath(p, folder).replace(os.sep, '/')] = p
     bad = sorted(set(want) ^ set(tree))
     for rel, p in sorted(want.items()):
         if rel not in tree: continue

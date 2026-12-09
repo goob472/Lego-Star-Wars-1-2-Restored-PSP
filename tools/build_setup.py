@@ -27,7 +27,7 @@ def stage():
         s = os.path.join(PROJ, rel)
         if os.path.isdir(s): shutil.copytree(s, os.path.join(code, rel), ignore=ign)
         elif os.path.isfile(s): os.makedirs(os.path.dirname(os.path.join(code, rel)), exist_ok=True); shutil.copy2(s, os.path.join(code, rel))
-    for rel in FB.CODE_FILES + ['tools/full_build.py', 'tools/setup_app.py', 'tools/compare_trees.py',
+    for rel in FB.CODE_FILES + ['tools/full_build.py', 'tools/setup_app.py', 'tools/compare_trees.py', 'tools/mkiso.py',
                                 'LSW1-2-restored-psp/tools/delta.py', 'LSW1-2-restored-psp/tools/ttdat.py',
                                 'LSW1-2-restored-psp/installer/data/main.js']:
         d = os.path.join(code, rel); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(os.path.join(PROJ, rel), d)
@@ -51,7 +51,7 @@ def main():
            '--distpath', os.path.join(DIST, NAME), '--workpath', os.path.join(PROJ, 'build_setup', 'pyi'),
            '--specpath', os.path.join(PROJ, 'build_setup'),
            '--add-data', code + sep + 'code', '--add-data', b + sep + 'bin',
-           '--hidden-import', 'numpy', '--hidden-import', 'PIL.Image', '--collect-submodules', 'numpy',
+           '--hidden-import', 'numpy', '--hidden-import', 'PIL.Image', '--hidden-import', 'mkiso', '--collect-submodules', 'numpy',
            '--paths', os.path.join(code, 'tools'), '--paths', os.path.join(code, 'LSW1-PSP', 'tools'),
            os.path.join(HERE, 'setup_app.py')]
     print(' '.join(cmd), flush=True)

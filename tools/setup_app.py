@@ -79,11 +79,14 @@ def gui():
     hd = tk.BooleanVar(value=False)
     ttk.Checkbutton(frm, variable=hd, text='PS2 HD textures (PSP-2000/3000/Go or PPSSPP only, not the PSP-1000; both '
                     'co-op players need the HD build)').grid(row=5, column=0, columnspan=3, sticky='w', pady=(8, 0))
+    iso = tk.BooleanVar(value=True)
+    ttk.Checkbutton(frm, variable=iso, text='Also create an .iso file next to the output folder (for a PSP with custom '
+                    'firmware: copy it to the ISO folder of the memory stick)').grid(row=6, column=0, columnspan=3, sticky='w')
     status = tk.StringVar(value='Choose your three disc folders, then press Install.')
-    ttk.Label(frm, textvariable=status).grid(row=6, column=0, columnspan=3, sticky='w', pady=(8, 0))
-    bar = ttk.Progressbar(frm, maximum=1.0); bar.grid(row=7, column=0, columnspan=3, sticky='ew', pady=4)
+    ttk.Label(frm, textvariable=status).grid(row=7, column=0, columnspan=3, sticky='w', pady=(8, 0))
+    bar = ttk.Progressbar(frm, maximum=1.0); bar.grid(row=8, column=0, columnspan=3, sticky='ew', pady=4)
     logbox = tk.Text(frm, height=14, wrap='none', state='disabled', font=('Consolas', 9))
-    logbox.grid(row=8, column=0, columnspan=3, sticky='nsew'); frm.rowconfigure(8, weight=1)
+    logbox.grid(row=9, column=0, columnspan=3, sticky='nsew'); frm.rowconfigure(9, weight=1)
     q = queue.Queue(); state = dict(busy=False)
 
     def worker(argv):
@@ -92,7 +95,7 @@ def gui():
             ap = argparse.ArgumentParser()
             for x in ('--lsw2-psp', '--lsw2-ps2', '--lsw1-ps2', '--out', '--work', '--stage', '--until', '--reference'):
                 ap.add_argument(x)
-            ap.add_argument('--dev', action='store_true'); ap.add_argument('--hd', action='store_true')
+            ap.add_argument('--dev', action='store_true'); ap.add_argument('--hd', action='store_true'); ap.add_argument('--iso', action='store_true')
             a = ap.parse_args(argv)
             FB.Build(a, log=lambda m: q.put(('log', m)), progress=lambda f, t: q.put(('prog', f, t))).go()
             q.put(('done', None))
@@ -115,7 +118,7 @@ def gui():
                     if m[1] is None:
                         bar['value'] = 1.0; status.set('Done: %s' % out.get())
                         messagebox.showinfo('Setup', 'Done.\n\n%s\n\nOpen this folder in PPSSPP (File > Load), or copy it to '
-                                                     'a PSP with custom firmware.' % out.get())
+                                                     'a PSP with custom firmware (or copy the .iso next to it to the ISO folder of the memory stick).' % out.get())
                     else:
                         status.set('Failed: see the log.'); messagebox.showerror('Setup', m[1])
         except queue.Empty:
@@ -128,10 +131,10 @@ def gui():
         if miss: messagebox.showerror('Setup', 'Choose: ' + ', '.join(miss)); return
         state['busy'] = True; btn.state(['disabled']); bar['value'] = 0
         argv = ['--lsw2-psp', var['lsw2_psp'].get(), '--lsw2-ps2', var['lsw2_ps2'].get(), '--lsw1-ps2', var['lsw1_ps2'].get(),
-                '--out', out.get(), '--work', out.get() + ' (temp)'] + (['--hd'] if hd.get() else [])
+                '--out', out.get(), '--work', out.get() + ' (temp)'] + (['--hd'] if hd.get() else []) + (['--iso'] if iso.get() else [])
         threading.Thread(target=worker, args=(argv,), daemon=True).start()
 
-    btn = ttk.Button(frm, text='Install', command=start); btn.grid(row=9, column=2, sticky='e', pady=(8, 0))
+    btn = ttk.Button(frm, text='Install', command=start); btn.grid(row=10, column=2, sticky='e', pady=(8, 0))
     root.after(100, pump); root.mainloop()
 
 
