@@ -107,3 +107,10 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
       section + lap handover passed once on the developer test game (check_pod_doors.py, with test assists); the rerun
       on the installer build was not completed (first try hit the test's own 75 s limit in section A, then launch
       flakes). Open audit items: rival bank sign, rival-contact slowdown not ported, rival position samples.
+
+## Cantina bounty / boss-door room (2026-12-09)
+- [x] No ambient NPCs in the room; Jabba stands at (24.65, -21.85) heading 311 deg (hub_ambient.py: level1.scp, party.scp,
+      jabba.scp, map.ai2 edited at the add-files step). check_bh_room.py: 80 s through the real door, Han / Greedo 0.000,
+      Jabba 1 distinct position. In the developer test game only.
+- [ ] Installer output / ISO NOT rebuilt since the sitter work (owner: only at the end or on request). Setup.exe in dist
+      still carries an interrupted rebuild: rebuild Setup + rerun the installer before any hand-off.
