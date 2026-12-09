@@ -4,8 +4,8 @@
  *
  * The pause menu is menu 4 of the menu table (record at 0x24a6d8: +0x10 draw/build 0x10ce10, +0x14 select 0x10cc44).
  * The build function runs every frame and adds its entries with 0xc2e24(menu, text, alpha); menu+0x90 is the running
- * entry index, menu+0x34 the selected entry, menu+0x68 "an entry was chosen". Both table words point here instead:
- *   build : stock build, then one more entry (text L1SM_TEXT_DINER = LSW1's "Dexter's Diner") after the stock last one;
+ * entry index, menu+0x34 the selected entry, menu+0x68 "an entry was chosen".
+ *   build : before the stock last entry is added, one more entry (text L1SM_TEXT_DINER = LSW1's "Dexter's Diner");
  *   select: when that entry was chosen: leave the pause (what "Resume" does, 0xf49ac(1)) and enter the Diner with
  *           fr_diner_enter() (fr_mode.c: FR set-up + next area 59), the same call an LSW1 level's exit uses.
  * Shown only in the hub level (0x1c) and while FR is on outside the Diner itself; never in bounty-hunter mode.
@@ -37,9 +37,11 @@ static int pd_wanted(void)
     return *(volatile s32 *)(area + 0x120) == LEVEL_HUB || fr_on();
 }
 
-void lsw1_pd_build(u8 *menu)
+/* wrap 0x0010cf74 (pre): the build function's last `jal 0xc2e24`, which adds the stock last entry ("Quit" in the hub,
+ * text 55 elsewhere); a0 = menu. Our entry is added first, so it sits directly above that one (owner 2026-12-09). */
+void lsw1_pd_build_pre(u32 *regs)
 {
-    GAMEPD_pause_build(menu);
+    u8 *menu = (u8 *)regs[4];
     lsw1_pd_index = -1;
     if (!pd_wanted() || !GAMEC_text_ptrs[L1SM_TEXT_DINER]) return;
     lsw1_pd_index = *(volatile s32 *)(menu + 0x90);
@@ -48,11 +50,20 @@ void lsw1_pd_build(u8 *menu)
 
 void lsw1_pd_select(u8 *menu)
 {
-    if (lsw1_pd_index >= 0 && *(volatile s32 *)(menu + 0x68) && *(volatile s32 *)(menu + 0x34) == lsw1_pd_index && pd_wanted()) {
-        lsw1_pd_index = -1;
-        GAMEPD_unpause(1);
-        fr_diner_enter();
-        return;
+    s32 sel = *(volatile s32 *)(menu + 0x34);
+    if (lsw1_pd_index >= 0 && pd_wanted()) {
+        if (*(volatile s32 *)(menu + 0x68) && sel == lsw1_pd_index) {
+            lsw1_pd_index = -1;
+            GAMEPD_unpause(1);
+            fr_diner_enter();
+            return;
+        }
+        if (sel > lsw1_pd_index) {                      /* the stock entry below ours: the stock handler's own index */
+            *(volatile s32 *)(menu + 0x34) = sel - 1;
+            GAMEPD_pause_select(menu);
+            if (*(volatile s32 *)(menu + 0x34) == sel - 1) *(volatile s32 *)(menu + 0x34) = sel;
+            return;
+        }
     }
     GAMEPD_pause_select(menu);
 }
