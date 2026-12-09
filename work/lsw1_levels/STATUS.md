@@ -2,6 +2,42 @@
 
 Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
 
+## AUDIT 2026-12-09 (evening): what is left. This list supersedes stale lines further down.
+Stale below (already done): sprites/billboards (774 type live), gunship + Grievous cut origins, mkiso / Setup.exe ISO
+stage, "pause menu inside LSW1 levels" label (text 55 swap), Falcon door zone enlarged (unconfirmed), characters rebuilt.
+
+A. Known gaps against LSW1 (not ported or knowingly different)
+ 1. Podrace (parked by owner): rival-contact slowdown not ported; rival bank sign/axis, timer source, Sebulba creature
+    commands unproven (10 UNVERIFIED markers in lsw1_pod.c); never driven by a real player end to end.
+ 2. Screen-aligned sprites (VU 772, 131 in the cruiser scenes) not ported; only the 774 billboards are.
+ 3. Last chapter of an episode -> LSW1 goes on to the episode ending level; the port returns to the hub (ending
+    levels 46-48 not routed from the status screen).
+ 4. Status-screen hint line (text 1033) never seen working.
+ 5. Character winding flips (106 characters) and LOD distance switching (always max detail).
+ 6. Cutscene `translate` keyword: unknown which LSW1 cuts use it and whether the PSP handles it.
+ 7. 366 LSW1-only SFX names vs LSW2 audio.cfg: not rechecked.
+ 8. Stand-ins still in code: coin no-progress timer for LSW1's route-planner failure, hit seen as hp drop instead of
+    attacker state 0x22 (lsw1_cmds2.c), Palpatine id mapping (lsw1_setpiece.c).
+ 9. Vent head-turn; l1gloss.c header/unused switch; warp crash 0x8835d44; kamino_c first-load oddity.
+
+B. Ported but not verified in play
+ 1. Per-area code: vehicle levels (gunship, dogfights), set pieces / bosses, AI commands: 10 UNVERIFIED markers in
+    lsw1_vehicle.c / lsw1_setpiece.c / lsw1_cmds2.c. Endings were reached by test shortcuts, not by playing.
+ 2. No full playthrough of the 18 LSW1 levels (story + free play), no full LSW2 regression, bounty missions 2-10.
+ 3. LSW1 levels in co-op; pause "Dexter's Diner" from free-roam Mos Eisley.
+ 4. Clipper worst-case limits, scene memory headroom, PSP-1000 memory model, and no run on a real PSP at all.
+ 5. Continue Story load time (~47 s) not explained.
+
+C. Owner items open
+ 1. Remaining blockers on the free-roam Mos Eisley route (owner to list); Falcon door zone to confirm.
+ 2. Podrace notes from the owner's playthrough.
+
+D. Packaging / publishing
+ 1. Installer output and ISO are stale (built 2026-12-09 13:31, before the bounty room, FR route, pause entry and
+    Diner sign work, and with the rejected sitter fix in its EBOOT): regenerate release data, rebuild Setup.exe, run the
+    installer, verify the ISO, rerun the regressions on it. Only at the end or on request.
+ 2. GitHub: public repo still at f669feb; the repo session is on hold until the owner tells it to go.
+
 ## Rendering
 - [x] Parallax skies scaled to LSW2 size (15 scenes); seen on screen in podrace B only
 - [x] Guard-band clipper: converted meshes carry strip slots + spheres, t48 = 7 (engine clipper 0x3404c..0x3e51c);
