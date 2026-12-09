@@ -655,7 +655,12 @@ SCENE_SKIP_DRAWS = {
     # Dexter's Diner: the neon sign (mat 209, tex 12) of the window unit on the wall the camera rail runs along
     # (instance 1146, x 57.96-58.41, z 50.5). The camera sits ~0.2 m from it (measured at 58.29,0.58,50.31 in game)
     # and never looks that way, so the sign only shows as huge pink blotches. the owner 2026-12-07: remove only this copy.
-    'map_e.gsc': {(1146, 209)},
+    # 2026-12-09: the room the port actually plays in is the copy at the origin; its camera wall is z = -1.54 and the
+    # camera (measured at -10.98,0.62,-2.43) looks in through whichever window unit the player stands at, so all
+    # three signs on that wall were in front of the view: instances 1148 (mat 209), 422 and 421 (mat 17), and the
+    # floor-reflection twins of the latter two (439, 438). Signs on the other walls stay.
+    # A sign is three flat layers of the window unit: backing (mat 91 / 207), neon tubes (9 / 208), glow (17 / 209).
+    'map_e.gsc': {(1146, 209)} | {(1148, m) for m in (207, 208, 209)} | {(i, m) for i in (422, 421, 439, 438) for m in (91, 9, 17)},
 }
 
 
