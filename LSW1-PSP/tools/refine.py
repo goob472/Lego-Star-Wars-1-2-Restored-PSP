@@ -144,7 +144,7 @@ def stripify(tris):
 def refine_scene(gsc_path, insts, parts, obj_parts):
     """Refine every part near the area's race splines (no .fsp next to the scene: nothing changes)."""
     fsp = os.path.splitext(gsc_path)[0] + '.fsp'
-    if os.environ.get('GEN_REFINE', '1') != '1': return None
+    if os.environ.get('GEN_REFINE', '0') != '1': return None   # off: the engine's own guard-band clipper (emit.encode_mesh, t48 bit 1) does this job on the original triangles
     xf = {}
     for ins in insts: xf.setdefault(ins['obj'], []).append(ins['m'])
     if os.path.exists(fsp) and os.path.basename(fsp).lower().startswith('podrace'):   # ground race (dogfight's splines are flight paths)
