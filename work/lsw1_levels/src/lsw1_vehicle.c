@@ -58,6 +58,7 @@ extern char GAMEL1V_sfx_loop_fn[];               /* 0x9ca88 = LSW1 0x1db990 (f12
 #define L1V_INUSE(c) ((*(volatile u32 *)((u8 *)(c) + 0x20c) & 1) != 0) /* char slot used (0x132718) */
 static void l1v_death_reset(void);                          /* vehicle-area death -> cut -> area restart (end of file) */
 static void l1v_death_tick(u8 *area, const char *cut);
+static const float *l1v_death_org;                            /* set by the gunship ticks; 0 = authored position */
 extern void l1_hint_show(int lsw1_id, int force) __attribute__((weak));   /* src/lsw1_hud.c (LSW1 0x260b58) */
 extern s32 GAMEL1V_stud_loss(u8 *chr, s32 mode);             /* 0x1d37dc = LSW1 0x25d0c8 */
 extern volatile float GAMEL1V_cf_clock;                     /* 0x387be8 = LSW1 0x5478b0 cut-free area clock */
@@ -179,6 +180,7 @@ void lsw1_a265_init(u8 *area) { (void)area; l1v_las_init(0); }
 void lsw1_a265_frame(u8 *area)
 {
     int k;
+    { static const float o[3] = { 10.0f, -1.0f, -20.0f }; l1v_death_org = o; }
     l1v_death_tick(area, "ep2_gunshipcavalry_explode");       /* LSW1 0x25abb8: level type 10 -> cut 0x3a */
     l1v_las_frame(area, 0, 0);
     if (l1v_ga_st) return;
@@ -227,6 +229,7 @@ void lsw1_a266_init(u8 *area)
 void l1v_266_frame(u8 *area)
 {
     int i, fire = 0;
+    { static const float o[3] = { 0.0f, -1.0f, -150.0f }; l1v_death_org = o; }
     l1v_death_tick(area, "ep2_gunshipcavalry_explode");       /* timeout / any death: cut 0x3a, then area restart */
     l1v_las_frame(area, 1, gb_gun);
     /* LSW1: if byte 0x54a503 != 0 -> hide globe2, show poop. Nothing in SLUS_210.83 stores to 0x54a503 (all
@@ -699,6 +702,7 @@ void lsw1_a268_frame(u8 *area)                           /* LSW1 0x2d9658 */
     u8 *socks = *(u8 *volatile *)(area + 0x260);
     float spd, a, b;
     int i, both;
+    l1v_death_org = 0;
     l1v_death_tick(area, "ep3_dogfight_die");            /* LSW1 0x25abb8: level type 0xd -> cut 0x43 */
     /* speed curve 0x2d88f0(area, 0x36c968) */
     for (i = 0; i < 8; i++) if (l1v_df_tprev < df_curve[i][0] && df_curve[i][0] <= l1v_df_t) l1v_df_spd_tgt = df_curve[i][1];
@@ -1095,9 +1099,13 @@ static void l1v_death_reset(void)
     l1v_death_st = 0; l1v_death_cut = 0;
     for (i = 0; i < 2; i++) { l1v_mv[i].yaw = 0; l1v_mv[i].bank = 0; l1v_mv[i].catchup = 0.0f; l1v_mv[i].eng = 1.0f; l1v_mv[i].placed = 0; }
 }
+/* LSW1 0x2adf00: cut 0x3a (ep2_gunshipcavalry_explode) gets a fixed origin, area 0x4c (Gunship_A) (10, -1, -20),
+ * any other (Gunship_B) (0, -1, -150), yaw 0 (ELF 0x36a078..0x36a094); see l1_cut_origin in lsw1_pod.c. */
+extern void l1_cut_origin(u8 *area, const char *name, float x, float y, float z, float c, float s);
 static void l1v_death_tick(u8 *area, const char *cut)
 {
     int i;
+    if (l1v_death_org && l1v_death_st <= 1) l1_cut_origin(area, cut, l1v_death_org[0], l1v_death_org[1], l1v_death_org[2], 1.0f, 0.0f);
     if (l1v_death_st == 0) {
         for (i = 0; i < 2; i++) {
             u8 *p = L1V_PLAYER(i);

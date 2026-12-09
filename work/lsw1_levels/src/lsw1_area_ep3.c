@@ -52,7 +52,15 @@ void lsw1_a275_frame(u8 *area)
  * Not ported: rocks_02 hidden after the intro cuts (0x255b38). */
 static l1_boss ga;
 void lsw1_a280_init(u8 *area) { (void)area; l1_boss_start(&ga, L1_GRIEVOUS); }
-void lsw1_a280_frame(u8 *area) { l1s_280_frame(area); if (l1_boss_beaten(&ga, 0.0f)) l1_end_cut("ep3_generalgrievous_outro"); }
+/* The cut's .txt has rotate=90 (LSW1 0x2ab928 -> record +0xa -> 0x2adf00: a rotation-only cut origin). The PSP has no
+ * such keyword, so the origin is set here (l1_cut_origin, lsw1_pod.c); a no-op until the cut instance exists. */
+extern void l1_cut_origin(u8 *area, const char *name, float x, float y, float z, float c, float s);
+void lsw1_a280_frame(u8 *area)
+{
+    l1s_280_frame(area);
+    l1_cut_origin(area, "ep3_generalgrievous_outro", 0.0f, 0.0f, 0.0f, 0.0f, 1.0f);
+    if (l1_boss_beaten(&ga, 0.0f)) l1_end_cut("ep3_generalgrievous_outro");
+}
 void lsw1_a280_hud(void) { l1_boss_hud(&ga); }
 
 /* ---- Temple_C (291; LSW1 109): force_end finished -> story cut ep3_ruinofthejedi_outro at once, free play level

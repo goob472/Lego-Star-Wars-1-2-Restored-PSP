@@ -579,22 +579,25 @@ static int death_cut_over(u8 *rec)
  * has the same origin (inst+0x88 & 0x80, inst+0x18, centre helper 0x4b1c0 = LSW1 0x1778c0; camera 0x46870, objects
  * 0x45cd0 / 0x48afc / 0x49890, characters 0x49b68) but no setter: its cut start 0x19e498 lacks the block. */
 extern void GAMEP_cut_centre(u8 *inst, float *m);                /* 0x4b1c0 = LSW1 0x1778c0 */
-static void death_cut_origin(u8 *area)
+/* shared with lsw1_vehicle.c (cut 0x3a) : c / s = cos / sin of the yaw */
+void l1_cut_origin(u8 *area, const char *name, float x, float y, float z, float c, float s)
 {
-    u8 *rec = GAMEL1_cut_find(area, g_death_cut), *in = rec ? *(u8 *volatile *)(rec + 4) : 0;
+    u8 *rec = area ? GAMEL1_cut_find(area, name) : 0, *in = rec ? *(u8 *volatile *)(rec + 4) : 0;
     volatile float *m;
-    float x, y, z, c, s;
     int i;
     if (!in) return;
-    if (g_area == A_A) { x = 350.0f; y = 0.25f; z = -15.0f; c = 1.0f; s = 0.0f; }
-    else if (g_area == A_B) { x = 138.0f; y = 0.15f; z = 178.0f; c = 0.0f; s = 1.0f; }
-    else { x = 140.0f; y = -7.2f; z = 52.0f; c = 0.0f; s = 1.0f; }
     m = (volatile float *)(in + 0x18);
     for (i = 0; i < 16; i++) m[i] = 0.0f;
     m[0] = c; m[2] = -s; m[5] = 1.0f; m[8] = s; m[10] = c; m[15] = 1.0f;     /* LSW1 0x10c0b0: rotation Y */
     m[12] = x; m[13] = y; m[14] = z;                                        /* LSW1 0x10c1c0 */
     *(volatile u32 *)(in + 0x88) |= 0x80;
     GAMEP_cut_centre(in, (float *)(in + 0x18));
+}
+static void death_cut_origin(u8 *area)
+{
+    if (g_area == A_A) l1_cut_origin(area, g_death_cut, 350.0f, 0.25f, -15.0f, 1.0f, 0.0f);
+    else if (g_area == A_B) l1_cut_origin(area, g_death_cut, 138.0f, 0.15f, 178.0f, 0.0f, 1.0f);
+    else l1_cut_origin(area, g_death_cut, 140.0f, -7.2f, 52.0f, 0.0f, 1.0f);
 }
 /* ---------------------------------------------------------------- deaths (LSW1 0x25abb8, level 3 + vehicle flag) */
 NOINL static void death_tick(u8 *area)
