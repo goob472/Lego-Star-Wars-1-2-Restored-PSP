@@ -375,7 +375,7 @@ static void jb_try(jb_obj *o)
     if (!c) return;
     o->chr = c; o->st = 2;
     L1_CHAR_LOCATOR(c) = o->loc;
-    C_FLDCC(c) |= 0x08000000;                       /* LSW1 +0xf00 |= 0x8000000 (UNVERIFIED mapping) */
+    C_FLDCC(c) |= 0x00100000;                       /* LSW1 +0xf00 bit 27 "target only the players" = PSP +0xdcc & 0x100000 (audit; 0x8000000 is PrefersPlayers) */
     L1_CHAR_ONDEAD(c) = jb_on_dead;
 }
 static __attribute__((noinline)) void jb_spawn_p13(int p)
@@ -433,22 +433,26 @@ static void jb_retry(void)                         /* port addition: failed P1-3
 }
 
 /* ---- hunt target (frame 0x2498cc..0x249950): free roaming, attack player 1, else player 2 ---- */
-static int jb_huntable(u8 *p, u8 *ptype_src)
+static int jb_battle_type(u8 *c) { s32 t = C_TYPE(c); return t >= 62 && t <= 65; }
+static int jb_huntable(u8 *hunter, u8 *p, u8 *ptype_src)
 {
     u8 *d = C_DEF(p);
     if (d && (*(volatile u32 *)(d + 4) & 0x80000)) return 0;          /* LSW1 def+4 & 0x800000 (PSP 0x1af190) */
     if (C_TYPE(ptype_src) == (s16)t_jarjar && !(C_FL20C(ptype_src) & 0x80)) return 0;   /* LSW1 type 9, bit 39 */
-    return 1;      /* LSW1 also skipped when both defs +0x20 +0xc9 == 5: no PSP equivalent found (UNVERIFIED) */
+    /* LSW1: skipped when both defs' +0xc9 == 5 (variant=battle). PSP keeps the variant at def2+0x114 but only sets it
+     * on plain battledroid.txt, so the battle droid types 62..65 are tested by id (audit). */
+    if (hunter && jb_battle_type(hunter) && jb_battle_type(ptype_src)) return 0;
+    return 1;
 }
 static void jb_hunt(u8 *c)
 {
     u8 *p1 = GAMEL1_pchar[0], *p2 = GAMEL1_pchar[1], *pick = 0;
     L1_CHAR_LOCATOR(c) = 0;
-    if (p1 && jb_huntable(p1, p1)) pick = p1;
+    if (p1 && jb_huntable(c, p1, p1)) pick = p1;
     else {
         if (p1 && C_TARGET(c) == p1) C_TARGET(c) = 0;
         if (p2) {
-            if (jb_huntable(p2, p1)) pick = p2;                      /* LSW1 tests player 1's type here (sic) */
+            if (jb_huntable(c, p2, p1)) pick = p2;                      /* LSW1 tests player 1's type here (sic) */
             else if (C_TARGET(c) == p2) C_TARGET(c) = 0;
         }
     }

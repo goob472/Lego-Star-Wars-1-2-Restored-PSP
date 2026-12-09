@@ -71,6 +71,7 @@ extern char GAMEP_breakapart_fn[], GAMEP_shake_fn[], GAMEP_shake_cam[];   /* 0x1
 extern char GAMEP_sfx_vol_fn[];                                  /* 0x9ca88  (f12 vol, a0 name, a1 pos) = 0x1db990 */
 extern volatile float GAMEP_cam_mtx[16];                         /* 0x2dbda0 = LSW1 0x410b80 render camera matrix  */
 extern volatile float GAMEP_planes[24];                          /* 0x3838b8 = LSW1 0x5477d0: 4 x (point, normal)  */
+extern volatile float GAMEP_cam_sockd;                            /* 0x36ed2c camera sock distance = LSW1 DAT_0054765c */
 extern u8 *volatile GAMEP_vthings;                               /* 0x25c080 gp-0x67e8 vehicle_things scene (HUD type 3) */
 extern volatile s32 GAMEP_prev_level;                            /* 0x25debc gp-0x49ac level whose data stays loaded */
 extern char GAMEP_scene_load_fn[];                               /* 0x31650  (u32 *pool, end, "x.gsc") -> scene    */
@@ -100,7 +101,6 @@ __attribute__((weak)) const int l1pod_fsp_n = 0;
 #define C_SPLFIN(c) (*(volatile s8 *)((u8 *)(c) + 0x6b3))                 /* LSW1 +0x683                            */
 #define AREA_SOCKS(a) (*(u8 **)((u8 *)(a) + 0x260))                       /* LSW1 level+0x2dc                       */
 #define AREA_SCENE(a) (*(u8 *volatile *)((u8 *)(a) + 0x144))             /* LSW1 *(level+0x1c0) scene (as lsw1_jedib.c) */
-#define AREA_SCENE2(a) (*(u8 *volatile *)((u8 *)(a) + 0x14c))            /* LSW1 *(level+0x1c8) (UNVERIFIED, +0x7c rule) */
 
 #define A_B 224
 #define A_C 225
@@ -529,7 +529,7 @@ NOINL static void mush_tick(u8 *area)
 {
     float sd;
     if (l1pod_lap != 2 || R.elapsed <= 1.0f || !g_mush_set) return;
-    sd = GAMEL1_pchar[0] ? C_SOCKD(GAMEL1_pchar[0]) : 0.0f;          /* DAT_0054765c (UNVERIFIED: P1's distance) */
+    sd = GAMEP_cam_sockd;                                            /* DAT_0054765c = the camera's sock distance (audit: PSP f32 0x36ed2c) */
     switch (g_mush_st) {
     case 0:
         if (g_mush_crash < sd) { cut_play(area, CUT(0x17)); g_mush_st = 1; }
@@ -643,8 +643,7 @@ NOINL static void mines_init(u8 *area)              /* LSW1 0x2e09b8 */
     char nm[16]; s32 i;
     memset(g_mine_h, 0, sizeof g_mine_h); g_nnomine = 0; g_mine_r = 0.0f; g_mine_pop = g_mine_part = -1;
     mines_clear();
-    GAMEL1_special_obj(AREA_SCENE2(area), g_mine_h, "mine", 1);
-    if (!mine_ok()) GAMEL1_special_obj(AREA_SCENE(area), g_mine_h, "mine", 1);   /* if +0x14c is not LSW1's +0x1c8 */
+    GAMEL1_special_obj(GAMEP_vthings, g_mine_h, "mine", 1);   /* LSW1 *(level+0x1c8) = the vehicle_things scene (audit: PSP global 0x25c080, not area+0x14c) */
     if (!mine_ok()) return;
     if (g_mine_h[1]) {                         /* 0x1152d0: model = *(scene+0x14)[*(*(h1+0x40)+0x40)], radius +0x14 */
         u8 *m = *(u8 **)(*(u8 **)(g_mine_h[0] + 0x14) + *(s16 *)(*(u8 **)(g_mine_h[1] + 0x40) + 0x40) * 4);
@@ -691,7 +690,7 @@ NOINL static void mines_spawn_tick(void)            /* LSW1 0x2e1010 */
     if (!mine_ok() || l1pod_lap >= 4 || GAMEP_cutstate != 0) return;
     g_mine_t += GAME_dt;
     if (g_mine_t <= 1.0f || !p1) return;
-    sd = C_SOCKD(p1);                          /* DAT_0054765c */
+    sd = GAMEP_cam_sockd;                      /* DAT_0054765c */
     if (g_mine_next == L1POD_FLT_MAX) g_mine_next = sd;
     if (100.0f <= sd || sd < g_mine_next) return;
     v[0] = (30.0f + 30.0f) * (0.5f - p_randf()); v[1] = 0.0f; v[2] = 100.0f;
@@ -775,7 +774,7 @@ NOINL static void sniper_fire(l1pod_snp *s, const float *pt)   /* aim matrix + 0
 {
     static float m[16] __attribute__((aligned(16)));
     float d[3], dist; s32 yaw, pit, k; u8 *ty = GAMEP_bolt_types;   /* type 0 entry */
-    u32 sv[10]; bh_args a = BH_ARGS0; bh_ret r;
+    u32 sv[10], sv7; bh_args a = BH_ARGS0; bh_ret r;
     for (k = 0; k < 3; k++) d[k] = pt[k] - s->gun[k];
     dist = p_sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     yaw = p_atan(d[0], d[2]); pit = p_atan(-d[1], dist);
@@ -786,13 +785,16 @@ NOINL static void sniper_fire(l1pod_snp *s, const float *pt)   /* aim matrix + 0
         m[4 * k] = x * c + z * sn; m[4 * k + 2] = z * c - x * sn;
     }
     /* LSW1 passes speed 50 / 3.0 and sound type 6 "PodX_TuskenBlast"; the PSP reads both from its type table, so
-     * type 0 is lent for the call: +0x10 speed, +0x20 (LSW1's second float, role UNVERIFIED), +0x3c sound name */
-    for (k = 0; k < 10; k++) sv[k] = ((u32 *)ty)[k == 0 ? 4 : k == 1 ? 8 : 0xf + (k - 2)];
-    *(float *)(ty + 0x10) = 50.0f; *(float *)(ty + 0x20) = 3.0f;
+     * type 0 is lent for the call: +0x10 speed, +0x14 = LSW1's 3.0 and +0x1c radius scale 1.0 (audit: PSP +0x20 is the
+     * radius scale, which made the bolts 0.375 instead of 1.0), +0x3c sound name */
+    for (k = 0; k < 10; k++) sv[k] = ((u32 *)ty)[k == 0 ? 4 : k == 1 ? 5 : 0xf + (k - 2)];
+    sv7 = ((u32 *)ty)[7];
+    *(float *)(ty + 0x10) = 50.0f; *(float *)(ty + 0x14) = 3.0f; *(float *)(ty + 0x1c) = 1.0f;
     { const char *n = "PodX_TuskenBlast"; char *q = (char *)(ty + 0x3c); while (*n) *q++ = *n++; *q = 0; }
     a.i[0] = 0; a.i[1] = (u32)s->gun; a.i[2] = (u32)m; a.i[3] = 0; a.i[4] = 0;
     bh_call((void *)GAMEP_bolt_fn, &a, &r);
-    for (k = 0; k < 10; k++) ((u32 *)ty)[k == 0 ? 4 : k == 1 ? 8 : 0xf + (k - 2)] = sv[k];
+    for (k = 0; k < 10; k++) ((u32 *)ty)[k == 0 ? 4 : k == 1 ? 5 : 0xf + (k - 2)] = sv[k];
+    ((u32 *)ty)[7] = sv7;
 }
 NOINL static void snipers_tick(void)
 {
@@ -925,7 +927,7 @@ void l1pod_frame(u8 *area)
     if (id == A_B) mush_tick(area);
     pace_tick();                                            /* 0x2e2510 */
     race_tick();                                            /* 0x2e1c70 */
-    l1pod_music_tick(id, l1pod_lap, GAMEL1_pchar[0] ? C_SOCKD(GAMEL1_pchar[0]) : 0.0f,   /* LSW1 0x26f070 -> 0x26e540 */
+    l1pod_music_tick(id, l1pod_lap, GAMEP_cam_sockd,   /* LSW1 0x26f070 -> 0x26e540 */
                      R.elapsed, R.laptime, g_mush_set, g_mush_crash);                        /* 0x54765c, +0xb004/+0xb00c, 0x36ccc4/c8 */
     if (id == A_B && l1pod_lap == 1 && !g_hint_shown && !GAME_freeplay && 3.0f <= g_area_time) {
         l1_hint_show(0x27e, 0);                             /* 0x260b58(0x27e, 0); DAT_00547a41 as lsw1_hud.c (freeplay) */
@@ -1419,7 +1421,7 @@ static l1p_ai *ai_get(u8 *cr)
 static void moveto(u8 *cr, float *tgt)        /* LSW1 0x213088(0, 0, creature, target, 0, 1) = PSP 0xda018 */
 {
     bh_args a = BH_ARGS0; bh_ret r;
-    a.i[0] = (u32)cr; a.i[1] = (u32)tgt; a.i[2] = (u32)tgt; a.i[3] = 1;   /* pos2 = pos as GoToDoorTrigger (UNVERIFIED) */
+    a.i[0] = (u32)cr; a.i[1] = (u32)tgt; a.i[2] = 0; a.i[3] = 1;          /* LSW1 passes 0 here at every call site (audit) */
     a.f[0] = 0.0f; a.f[1] = 0.0f;
     bh_call((void *)GAMEL1_ai_moveto, &a, &r);
 }

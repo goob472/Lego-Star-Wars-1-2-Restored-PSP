@@ -43,7 +43,8 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
 - [ ] Pause menu inside LSW1 levels currently says "Mos Eisley Cantina": check what LSW1 shows and where it leads
 
 ## LSW2 side / regressions
-- [ ] Cantina bounty hunter missions (Han and Greedo at the table)
+- [~] Cantina bounty hunter missions: with the Han+Greedo unlock gate forced in RAM the table menu opens, mission 1
+      starts (flag 1) and its area loads (check_bounty.py). Missions 2-10, win/lose and the real unlock path not rerun
 - [ ] Bridge / walkway route to Dexter's Diner
 - [ ] Ad hoc co-op fixes and features
 - [ ] Full LSW2 progression smoke test
@@ -51,7 +52,8 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
 ## Packaging
 - [ ] tools/mkiso.py wired into full_build.py / Setup.exe (untested; leftover unused `ptab`)
 - [ ] Release deltas regenerated, Setup.exe built, ISO produced through the installer and verified (mkiso verify)
-- [ ] PSP-1000 memory model test (mem_model.py with ptest1000.ini); scene heap top is 0x25c0fc? (inferred)
+- [ ] PSP-1000 memory model test (mem_model.py with ptest1000.ini). NOTE: 0x25c0fc is the player-1 char pointer, NOT a
+      scene heap top (my earlier inference was wrong): scene heap headroom is still unmeasured
 - [ ] Sync today's commits to the private GitHub repo through the scrubbed-history path
 
 ## Test tooling notes
@@ -66,3 +68,11 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
 - [ ] Last chapter of an episode entered from the Diner: LSW1 shows "Continue Story" alone -> ending level; the port
       shows the single hub option (ending levels 46-48 are not routed)
 - [ ] ISO stage done and verified in PPSSPP (boots, loads podrace B from the image); real PSP not yet
+
+## Audit of UNVERIFIED markers (pending/audit/AUDIT.md, 2026-12-09)
+- [~] 9 WRONG items corrected in src (mine scene = vthings, sniper bolt fields, Jedi_B only-players bit, KE2 bolt fx,
+      camera sock distance, mover arg 0, nav-locate records for door pads and studs, battle-droid hunt rule) plus the
+      shifted effect indices (BeamHit, DogEngine, rock_pop1). Built; audit tests running.
+- [ ] Not ported: LSW1 rival-contact slowdown 0x25a368 (player speed x0.5 on touching a rival pod)
+- [ ] check_doortrig2.py reads blob symbol g_ai, which now resolves to the pod module's table: fix the test
+- [ ] NEEDS-RUN: rival pod bank sign/axis (pod.c:408), own area timer vs engine timer 0x36ecc0, Sebulba creature commands

@@ -11,3 +11,4 @@ GAMEL1_ai_moveto       0x000da018   # game ABI: f12 0, f13 goal range, a0 creatu
 GAMEL1_door_resolve    0x001b5c64   # condition resolve: 0x187a1c(cur_area, arg)
 GAMEL1_act_candefend   0x001b9ff0   # action CanDefend
 GAMEL1_act_adddebris   0x001c1954   # action AddDebris (same parser as LSW1 MakeExplosion)
+GAMEL1_nav_locate      0x001f58dc   # (a0 ter = *(area+0x26c), a1 pos*, a2 out rec[0x18], a3 out pos* or 0): nav locator for a bare position; located = u16 rec+0xe bit 0 (audit, PSP 0x1c7960)

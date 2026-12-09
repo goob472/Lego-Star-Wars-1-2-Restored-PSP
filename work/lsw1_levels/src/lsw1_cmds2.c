@@ -352,7 +352,15 @@ int l1a2_goto_collect_c(u8 *cr, char **argv, int argc, int first, u8 *inst)
             s->coin = 0; return 0;
         }
     }
-    moveto(0.0f, 0.0f, cr, s->coin, CR_ROUTE(cr), 1);
+    {   /* LSW1 0x2ca5b8 passes the stud's located nav record (0x20f038 -> chr+0x64c) to the mover; the PSP locator is
+         * 0x1f58dc (audit). Located: route over the nav mesh. Not located (stud off the converted mesh): the creature's
+         * own record as before, with the no-progress timer above as the give-up rule. */
+        extern s32 GAMEL1_nav_locate(u8 *ter, float *pos, u8 *rec, float *outpos);
+        static u8 rec[0x18]; int k; u8 *ar = GAME_cur_area;
+        for (k = 0; k < 0x18; k++) rec[k] = 0;
+        if (ar && *(u8 *volatile *)(ar + 0x26c)) GAMEL1_nav_locate(*(u8 *volatile *)(ar + 0x26c), (float *)s->coin, rec, 0);
+        moveto(0.0f, 0.0f, cr, s->coin, (*(volatile u16 *)(rec + 0xe) & 1) ? rec : CR_ROUTE(cr), 1);
+    }
     return 0;
 }
 

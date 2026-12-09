@@ -744,7 +744,7 @@ void lsw1_a243_frame(u8 *area)
 #define KE2_BOLT_TEAM 0            /* 0x1db210 a4: LSW1 has no team; 0 -> engine derives it from owner 0 (= 0) */
 #endif
 #ifndef KE2_BOLT_FX
-#define KE2_BOLT_FX 0x34           /* LSW1 rec+0xe6 = 0x34 -> PSP rec+0xf8 impact effect index (area+0x13c list) */
+#define KE2_BOLT_FX 0x31           /* K_Bolt: the PSP effect table is shifted from 0x28 up (audit). LSW1 rec+0xe6 = 0x34 -> PSP rec+0xf8 impact effect index (area+0x13c list) */
 #endif
 #ifndef KE2_DEF_NOTARGET
 #define KE2_DEF_NOTARGET 0x80000   /* LSW1 chardef+4 & 0x800000 = PSP chardef+4 & 0x80000 (PSP turret 0x1d564c, jedib) */
@@ -1218,7 +1218,7 @@ static void kb2_anim_play(u32 *h) { u8 *a; if (KB2_VALID(h) && (a = GAMEL1B_spec
 /* ---- LSW1 0x2b0b70 with the one parameter block 0x24c348 builds (rest of the block unused/default):
  * +4 particle 0x38, +6 -1, +0xa count 15, +0xb flags 0, +0xc sfx "Kas_BoulderExplo", +0x10 speed 2.0,
  * +0x18 gravity -5.0, +0x1c spread 0.7, entries +0x24+i*0x10 = "bit1" handle, entry flag byte 0. */
-#define KB2_DEB_PARTICLE 0x38
+#define KB2_DEB_PARTICLE 0x35   /* rock_pop1 (LSW1 0x38; PSP effect table shifted from 0x28 up, audit) */
 #define KB2_DEB_COUNT    15
 #define KB2_DEB_SPEED    2.0f
 #define KB2_DEB_GRAVITY  (-5.0f)

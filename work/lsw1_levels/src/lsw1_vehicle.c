@@ -165,7 +165,7 @@ static void l1v_las_frame(u8 *area, int gunship_b, u8 *const *guns)     /* LSW1 
                 GAMEL1V_damage(0, p, 1, 0);
                 if (!L1V_DEAD(p)) {                                           /* LSW1: not killed -> knock + fx */
                     L1V_CF(p, 0x78) = 0.0f; L1V_CF(p, 0x80) = 0.0f;           /* LSW1 +0x74 / +0x7c velocity x/z */
-                    GAMEL1V_particle(*(u8 *volatile *)(area + 0x13c), 0x40, (float *)(p + 0x90));
+                    GAMEL1V_particle(*(u8 *volatile *)(area + 0x13c), 0x3c, (float *)(p + 0x90));   /* BeamHit (LSW1 0x40; PSP table shifted, audit) */
                 }
             }
         }
@@ -1194,8 +1194,8 @@ NOINL_V static void l1v_trails(u8 *area)
         if (!c || !(*(volatile u32 *)(c + 0x20c) & 0x80) || !socks || MV_IDX(c) == -1) continue;
         if (l1v_trail[i] == -1) {
             u8 *e;
-            if (!tab || *(volatile s32 *)(tab + 4) <= 48) continue;
-            e = *(u8 *volatile *)(tab + 8) + 48 * 0x14;
+            if (!tab || *(volatile s32 *)(tab + 4) <= 45) continue;            /* DogEngine (LSW1 48; PSP table shifted, audit) */
+            e = *(u8 *volatile *)(tab + 8) + 45 * 0x14;
             if (*(volatile s32 *)e == -1) continue;
             a.i[0] = (u32)&l1v_trail[i]; a.i[1] = *(volatile u32 *)e;
             bh_call((void *)GAMEL1V_emit_fn, &a, &r);

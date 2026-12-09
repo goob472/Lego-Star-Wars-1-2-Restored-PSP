@@ -20,6 +20,7 @@ extern int GAMEL1_stricmp(const char *a, const char *b);
 extern char *GAMEL1_stristr(const char *s, const char *sub);
 extern u8 *GAMEL1_char_by_name(u32 aictx, const char *name);
 extern char GAMEL1_ai_moveto[], GAMEL1_door_resolve[], GAMEL1_act_adddebris[];
+extern s32 GAMEL1_nav_locate(u8 *ter, float *pos, u8 *rec, float *outpos);   /* 0x1f58dc */
 extern char l1c_gz_active[], l1c_player_on_dt[], l1c_either_on_dt[];
 extern char l1a_goto_dt[], l1a_reset_dt[], l1a_set_door_fin[], kb2_boulder_section[];
 void *memset(void *, int, unsigned);
@@ -170,8 +171,16 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
         }
     }
     {
-        bh_args a = BH_ARGS0; bh_ret r;
-        a.i[0] = (u32)cr; a.i[1] = (u32)s->tgt; a.i[2] = (u32)s->tgt; a.i[3] = 1;   /* pos2 = pos: UNVERIFIED */
+        /* The mover's third pointer is a 0x18-byte nav location record of the target (audit: LSW1 0x213088 / PSP
+         * 0xda018 copy it into the creature; GoToDoorTrigger 0x2be4a0 passes the pad's located record). The PSP's
+         * locator for a bare position is 0x1f58dc(ter = *(area+0x26c), pos, rec, 0), located = u16 rec+0xe bit 0
+         * (as PSP 0x1c7960 does before 0xda018). Located: the creature routes over the nav mesh. Not located (pad off
+         * the converted mesh): a clean empty record, the straight line the port walked before. */
+        bh_args a = BH_ARGS0; bh_ret r; static u8 rec[0x18]; int k; u8 *ar = GAME_cur_area;
+        for (k = 0; k < 0x18; k++) rec[k] = 0;
+        if (ar && *(u8 *volatile *)(ar + 0x26c)) GAMEL1_nav_locate(*(u8 *volatile *)(ar + 0x26c), s->tgt, rec, 0);
+        if (!(*(volatile u16 *)(rec + 0xe) & 1)) for (k = 0; k < 0x18; k++) rec[k] = 0;
+        a.i[0] = (u32)cr; a.i[1] = (u32)s->tgt; a.i[2] = (u32)rec; a.i[3] = 1;
         a.f[0] = 0.0f; a.f[1] = 0.2f;
         bh_call((void *)GAMEL1_ai_moveto, &a, &r);
     }
