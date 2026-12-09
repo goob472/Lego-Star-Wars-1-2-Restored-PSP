@@ -76,3 +76,16 @@ Legend: [x] done and verified, [~] done, not verified in game, [ ] open.
 - [ ] Not ported: LSW1 rival-contact slowdown 0x25a368 (player speed x0.5 on touching a rival pod)
 - [ ] check_doortrig2.py reads blob symbol g_ai, which now resolves to the pod module's table: fix the test
 - [ ] NEEDS-RUN: rival pod bank sign/axis (pod.c:408), own area timer vs engine timer 0x36ecc0, Sebulba creature commands
+
+## Decisions waiting for the owner
+- [ ] Co-op + bounty unlock gate: the Han (28) + Greedo (165) gate in bh_menu.c is evaluated per console from its own
+      save. In the two-emulator test (coop_full_nowalk.py) the menu opened on P1 only, the mission started on one side
+      and both consoles went to net error state 5 / err 3 (sync timeout). Options: (a) skip the gate while a co-op
+      session is active, (b) use the host's unlock state on both (needs a sync message), (c) leave as is and document
+      that both players need both characters. Nothing changed in code.
+
+## Verified 2026-12-09 (build a610afe + audit fixes)
+- [x] Level endings 16/16; every playable area loads (51/52; kamino_c is a warp artefact: spawned on the exit to D)
+- [x] Cantina -> walkway door -> Mos Eisley -> Falcon -> Dexter's Diner route (route.py, memory only)
+- [x] Co-op connect, drop-in, position determinism on both consoles (coop_full_test.py)
+- [x] Billboards live (Gungan_A / Kamino_F counters, picture), sniper bolt radius 1.0, mines found in vthings
