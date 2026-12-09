@@ -571,6 +571,31 @@ static int death_cut_over(u8 *rec)
     hd = *(u8 *volatile *)(in + 0x58);
     return hd && *(volatile float *)(hd + 8) - 1.0f <= *(volatile float *)(in + 0x90);
 }
+/* LSW1 0x2adf00 (asm 0x2adf94-0x2ae080): the cut start gives cuts 0x1e / 0x1f (podexplode / outoftime) a fixed origin per
+ * podrace area, "set rotation Y(yaw), translation += pos", through 0x1773e8 (inst+0x84 |= 0x80, matrix at inst+0x18,
+ * centre recomputed by 0x1778c0): area 0x1d (A) (350, 0.25, -15) yaw 0, 0x1b (B) (138, 0.15, 178) yaw 90 deg, any other
+ * (C) (140, -7.2, 52) yaw 90 deg (ELF 0x36a048..0x36a074). The cuts are authored at the scene origin, where the
+ * podrace scenes have no track: without the origin the PSP showed Anakin over an empty world. The PSP cut instance
+ * has the same origin (inst+0x88 & 0x80, inst+0x18, centre helper 0x4b1c0 = LSW1 0x1778c0; camera 0x46870, objects
+ * 0x45cd0 / 0x48afc / 0x49890, characters 0x49b68) but no setter: its cut start 0x19e498 lacks the block. */
+extern void GAMEP_cut_centre(u8 *inst, float *m);                /* 0x4b1c0 = LSW1 0x1778c0 */
+static void death_cut_origin(u8 *area)
+{
+    u8 *rec = GAMEL1_cut_find(area, g_death_cut), *in = rec ? *(u8 *volatile *)(rec + 4) : 0;
+    volatile float *m;
+    float x, y, z, c, s;
+    int i;
+    if (!in) return;
+    if (g_area == A_A) { x = 350.0f; y = 0.25f; z = -15.0f; c = 1.0f; s = 0.0f; }
+    else if (g_area == A_B) { x = 138.0f; y = 0.15f; z = 178.0f; c = 0.0f; s = 1.0f; }
+    else { x = 140.0f; y = -7.2f; z = 52.0f; c = 0.0f; s = 1.0f; }
+    m = (volatile float *)(in + 0x18);
+    for (i = 0; i < 16; i++) m[i] = 0.0f;
+    m[0] = c; m[2] = -s; m[5] = 1.0f; m[8] = s; m[10] = c; m[15] = 1.0f;     /* LSW1 0x10c0b0: rotation Y */
+    m[12] = x; m[13] = y; m[14] = z;                                        /* LSW1 0x10c1c0 */
+    *(volatile u32 *)(in + 0x88) |= 0x80;
+    GAMEP_cut_centre(in, (float *)(in + 0x18));
+}
 /* ---------------------------------------------------------------- deaths (LSW1 0x25abb8, level 3 + vehicle flag) */
 NOINL static void death_tick(u8 *area)
 {
@@ -580,12 +605,13 @@ NOINL static void death_tick(u8 *area)
             u8 *p = GAMEL1_players[i];
             if (p && C_PLAYER(p) && C_DEAD(p)) {
                 g_death_cut = g_failed ? CUT(0x1f) : CUT(0x1e);
+                death_cut_origin(area);
                 g_death_st = cut_play(area, g_death_cut) ? 1 : 2; g_death_t = 0.0f;
                 break;
             }
         }
     }
-    if (g_death_st == 1) g_death_t += GAME_dt;
+    if (g_death_st == 1) { g_death_t += GAME_dt; death_cut_origin(area); }   /* again while it plays: the instance may only exist once queued */
     if (g_death_st == 1 && death_cut_over(GAMEL1_cut_find(area, g_death_cut))) g_death_st = 2;
     if (g_death_st == 2) { g_death_st = 3; g_restarting = 1; GAMEP_restart(GAMEP_restart_area); }
 }

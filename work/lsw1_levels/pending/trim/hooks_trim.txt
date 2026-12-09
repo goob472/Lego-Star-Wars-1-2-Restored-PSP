@@ -1,0 +1,5 @@
+# LSW1 guard-band trim (l1trim.c, NOT BUILT): CPU clip of the scene triangles the GE drops. Format as hooks_pod.txt.
+# Both sites are jals verified in work/asm_psp and in BOOT.BIN (0x307c8 = 0c005030, 0x2f424 = 0c004d67); neither is
+# used by another hooks_*.txt (pending/sprites wraps 0x14280 inside 0x140c0: no clash).
+wrap 0x000307c8 l1trim_scene_pre,l1trim_scene_post   # 0x307b4: jal 0x140c0 (scene draw; a0 = *(world+0x1b8) = DISP scene, delay slot nop). POST: visible flags (pb[0] & 1) still set, scan + clip into the scratch of this frame's parity
+wrap 0x0002f424 -,l1trim_fixup_post                  # 0x2f384: jal 0x1359c (DLIST_FIXUP), after "WAIT DRAW" 0x209d24, before the frame's lists start: put last frame's 0x82 records back, retarget this frame's, flip parity

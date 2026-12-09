@@ -1,0 +1,7 @@
+# l1trim.c - no new game symbols. It uses GAME_cur_area (work/bh_src/game_syms_all.txt, 0x25c4a0) and reads everything
+# else through the scene pointer the hook gets. Addresses it relies on (see DESIGN.md), for reference only:
+#   0x000140c0  scene draw (scene)                  0x0001359c  DLIST_FIXUP             0x00012364  static record on/off
+#   0x00033104  static matrix copies                0x0003404c  visible list add        0x00034218  clip record swap
+#   0x00034914  mesh load handler                   0x00035d2c  projection + viewport   0x0003ed4c  TT's own clipper
+#   scene +0x04 nrec +0x08 master +0x10 ninst +0x14 insttab +0x3c BNDS count +0x44 BNDS +0x48 t48 +0x4c nmat
+#         +0x50 materials +0x74 flags +0x80 render state (+0x110 view, +0x150.. projection [0] [5] [10] [11] [14])
