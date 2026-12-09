@@ -31,6 +31,7 @@ enemies), and from the Millennium Falcon on to Dexter's Diner, the hub of the fi
 | ![Walkway seen from the Cantina island](docs/screenshots/walkway_from_cantina.png) | The walkway at the far tip of the island outside the Cantina. |
 | ![On the walkway](docs/screenshots/walkway_on.png) | On the walkway. Stepping onto it loads Mos Eisley. |
 | ![Mos Eisley free roam](docs/screenshots/walkway_mos_eisley.png) | Mos Eisley Spaceport in free roam mode. |
+| ![Millennium Falcon in the hangar](docs/screenshots/walkway_falcon.png) | The Millennium Falcon in the docking bay at the end of Mos Eisley. Boarding it loads Dexter's Diner. |
 | ![Dexter's Diner](docs/screenshots/diner.png) | Dexter's Diner, with the doors to Episodes I to III. |
 
 ### Ad hoc co-op fixes and additions
