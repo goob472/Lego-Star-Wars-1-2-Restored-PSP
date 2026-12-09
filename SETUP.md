@@ -44,12 +44,29 @@ python tools/full_build.py --dev --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --
 
 - `--dev` compiles the current source with Zig. Always use it when testing: without it the executable comes from
   `tools/release_data/eboot_full.json`, the last packaged build, which can be older than the source.
-- `--work` is a scratch folder for the build (about 10 GB). `--out` becomes the game folder (`PSP_GAME`, `UMD_DATA.BIN`).
+- `--work` is a scratch folder for the build (about 6 GB). `--out` becomes the game folder (`PSP_GAME`, `UMD_DATA.BIN`, about 1.6 GB).
 - `--hd` adds the optional PS2 HD textures (PSP-2000/3000/Go with extra memory only).
 - The stages are `discs, base, extract, code, audio, hd, diner, lsw1, assemble`. A rerun skips finished stages;
-  `--stage NAME` restarts from one. After changing code, `--stage code` is enough; after changing a converter,
-  restart from the stage that runs it.
-- A full build takes 10 to 40 minutes. It ends with `BUILD OK`.
+  `--stage NAME` restarts from that stage and redoes the later ones. After changing code or a converter, restart from
+  `code`.
+- The build ends with `BUILD OK`.
+
+### How long it takes
+
+Measured on a dual-core (4 thread) laptop CPU from 2017, with other programs running: **35 minutes** for
+a full `--dev` build from a fresh clone. A current 6 or 8 core desktop should be much faster (not measured; an earlier note in this project records about 10 minutes).
+
+| Stage | Time in that run | What it does |
+|---|---|---|
+| `discs`, `base`, `code`, `hd` (without `--hd`), `assemble` | under 20 seconds together | checks, base mod, copying |
+| `extract` | 3 minutes | unpacks the three discs' archives |
+| `audio` | 16 minutes | encodes the LSW1 music to ATRAC3plus |
+| `diner` | under 1 minute | walkway, free roam data, Dexter's Diner |
+| `lsw1` | 16 minutes | converts every LSW1 level, compiles and injects the code |
+
+Finished stages are skipped on a rerun. After you change source or a converter, restart with `--stage code`: that
+copies the source into the build folder again and redoes every later stage, including `audio`, so it costs nearly
+the full time (about 32 minutes in that run).
 
 Files made from game data are created by the build and are never committed. One of them is a source file,
 `work/lsw1_levels/src/lsw1_vehicle_fsp.h`; the build generates it from the LSW1 disc.
