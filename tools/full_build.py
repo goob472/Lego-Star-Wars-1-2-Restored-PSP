@@ -32,7 +32,7 @@ import sys
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROJ = os.path.dirname(HERE)
+PROJ = os.path.join(sys._MEIPASS, 'code') if getattr(sys, 'frozen', False) else os.path.dirname(HERE)   # Setup.exe: the bundled code tree (was the app folder: no installer data, no scripts)
 sys.path.insert(0, os.path.join(PROJ, 'LSW1-PSP', 'tools'))
 
 

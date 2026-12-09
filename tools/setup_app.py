@@ -34,6 +34,7 @@ def run_script(argv):
     script = os.path.abspath(argv[0])
     sys.argv = [script] + argv[1:]
     sys.path.insert(0, os.path.dirname(script))
+    os.environ['LSW_SETUP_MAIN'] = script          # for this script's multiprocessing workers (see mp_child_main)
     try:
         runpy.run_path(script, run_name='__main__')
     except SystemExit:
@@ -150,8 +151,23 @@ def no_console_windows():
     subprocess.Popen.__init__ = popen_init
 
 
+def mp_child_main():
+    """A multiprocessing worker of a bundled script (cutaudio.py, install_lsw1_levels.py: Pool().imap(fn)): the pool
+    pickles fn as `__main__.fn`, but in the frozen app a worker's __main__ is this file, so the workers could not
+    find it and the pool sat idle for ever (the audio stage hung). Load the script's definitions into __main__
+    before the worker starts (its `if __name__ == '__main__'` block does not run)."""
+    script = os.environ.get('LSW_SETUP_MAIN')
+    if not script or not any(a.startswith('--multiprocessing-fork') for a in sys.argv[1:]): return
+    sys.path.insert(0, os.path.dirname(script))
+    g = runpy.run_path(script, run_name='__mp_main__')
+    m = sys.modules['__main__']
+    for k, v in g.items():
+        if not k.startswith('__') and not hasattr(m, k): setattr(m, k, v)
+
+
 def main():
     no_console_windows()
+    mp_child_main()
     multiprocessing.freeze_support()
     a = sys.argv[1:]
     if a and (a[0] == '-I' or a[0].lower().endswith('.py')):
