@@ -11,3 +11,4 @@ GAME_res2_list    0x00388218
 
 GAME_stud_carry   0x003707d0   # u32[8] per-player stud counter carried across areas (000fa314 save, 00101098 restore within a level)
 GAME_save_studs   0x0036ec4c   # SAVE+0x3cc u32 persistent stud total (shop price check 0x1df75c, pay 0x1df78c)
+GAMEFR_obstacle_play   0x00188408   # obstacle gizmo play (zero, gizmo, play, zero): starts the open animation, as the R2 / C-3PO interface does

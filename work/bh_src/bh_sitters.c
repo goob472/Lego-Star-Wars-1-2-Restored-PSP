@@ -191,9 +191,11 @@ static void seat_tick(void)
     }
 }
 
+extern void fr_obstacle_tick(u32 *regs) __attribute__((weak));   /* work/diner/src/fr_mode.c: free-roam terminal doors, one-shot */
 void bh_sit_door(u32 *regs)
 {
     int i;
+    if (fr_obstacle_tick) fr_obstacle_tick(regs);
     if (regs[19] && regs[19] == GAME_hub_gates[3]) seat_tick();   /* once per frame (this obstacle only) until seated */
     if (!regs[19] || regs[19] != GAME_hub_gates[3]) return;
     /* the game can clear our creatures after we spawned them (seen live: starting/joining a co-op session

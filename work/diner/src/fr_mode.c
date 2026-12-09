@@ -176,6 +176,48 @@ void fr_door_hook(u32 *regs)
     GAME_next_level = AREA_MOS_A;
 }
 
+/* Owner 2026-12-09: in the free-roam spaceport the doors that a character terminal opens (protocol droid, astromech,
+ * stormtrooper, bounty hunter panels) are open from the start, so the way to the Falcon needs no particular
+ * character. A terminal door is an obstacle gizmo with the lock bit set (gizmo +0x8b & 2, the bit the game's
+ * DoorLocked 0x1b5c34 tests and the R2 / C-3PO interface clears): in FR every locked gizmo of the area is unlocked
+ * and its open animation started (0x188408, as the interface does). Gizmos: area+0x250 pointer array, count +0x1cc.
+ * Story / free-play Mos Eisley outside FR is untouched. Runs once per area start. */
+extern void GAMEFR_obstacle_play(u32 zero, u8 *gizmo, u32 play, u32 zero2);   /* 0x188408 */
+volatile u32 fr_doors_opened;          /* how many the last FR area start opened (memory tests) */
+static void fr_open_terminal_doors(u8 *area)
+{
+    u8 **arr = *(u8 **volatile *)(area + 0x250);
+    s32 n = *(volatile s32 *)(area + 0x1cc), k;
+    fr_doors_opened = 0;
+    if (!arr || n <= 0 || n > 1000) return;
+    for (k = 0; k < n; k++) {
+        u8 *g = arr[k];
+        u32 w;
+        if (!g) continue;
+        w = *(volatile u32 *)(g + 0x88);
+        if (!((w >> 24) & 2)) continue;
+        *(volatile u32 *)(g + 0x88) = w & ~(2u << 24);
+        GAMEFR_obstacle_play(0, g, 1, 0);
+        fr_doors_opened++;
+    }
+}
+
+/* The area start (and the level script's first frames) set the locks again after FR2 runs, so the doors are opened
+ * once, a moment later: bh_sit_door (the mod's existing hook in the obstacle update loop 0x18b1f4, one call per
+ * obstacle per frame) calls this; FR_DOORS_WAIT calls after an FR area start it opens the doors and disarms itself.
+ * Idle cost: one compare per call. */
+#define FR_DOORS_WAIT 6000
+static u8 *volatile fr_doors_area;
+static volatile s32 fr_doors_wait;
+void fr_obstacle_tick(u32 *regs)
+{
+    (void)regs;
+    if (!fr_doors_area) return;
+    if (--fr_doors_wait > 0) return;
+    if (fr_active && GAME_cur_area == fr_doors_area) fr_open_terminal_doors(fr_doors_area);
+    fr_doors_area = 0;
+}
+
 /* FR2: hook 0x0012d9c4, entry of the area-start function 0x0012d9c0(area); a0 = area struct
  * (+0x11c area index). Leaving the FR set of areas (Mos Eisley A..E, Diner) ends FR mode. */
 void fr_area_hook(u32 *regs)
@@ -185,6 +227,7 @@ void fr_area_hook(u32 *regs)
     if (!fr_active || !area) return;
     idx = *(volatile s32 *)(area + 0x11c);
     if ((idx >= AREA_MOS_A && idx <= AREA_MOS_E) || idx == AREA_DINER) {
+        if (idx != AREA_DINER) { fr_doors_area = area; fr_doors_wait = FR_DOORS_WAIT; }   /* opened once the area's own start-up is over */
         return;
     }
     fr_exit();
