@@ -1,0 +1,5 @@
+# Episode ending routing (pending/endings, REPORT.md). NOT BUILT. All three sites are existing jal instructions
+# (wrap = reloc edit, nothing displaced; the delay slots stay in the game). No other hook file uses these addresses.
+wrap 0x0012e448 -,lsw1_end_load_post     # level start 0x12e338: jal 0x1d3690(level) ; ds `move a0,a1`. POST: LSW1 ending level -> temporary ending bit (type |= 2) for the crawl test 0x12e4b0 / 0x12e51c
+wrap 0x0012e5f4 lsw1_end_load_pre,-      # level start 0x12e338, entry of the no-crawl branch: jal 0x127ae8(0) ; ds `li a0,0`. PRE: bit removed again
+wrap 0x001a0ce8 -,lsw1_end_cut_post      # cut end 0x1a0860: jal 0x118088 ; ds nop (cut's next area is in the hub level, level has no ending bit). POST: LSW1 ending level -> credits 0xc3 like 0x1a0cbc..0x1a0ce4

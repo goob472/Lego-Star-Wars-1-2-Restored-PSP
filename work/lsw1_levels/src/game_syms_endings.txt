@@ -1,0 +1,6 @@
+# Episode ending routing (pending/endings). Addresses read from work/asm_psp (gp = 0x262868).
+# Reused, already defined: GAME_next_level 0x25c420, GAMEA2_hub_menu_flag 0x25cfac, GAMEA2_cur_level 0x25c444,
+# GAME_cur_area 0x25c4a0, GAMEF1_results 0x253a90, GAMEC_text_ptrs 0x36ef68.
+GAMEEND_cf94           0x0025cf94   # gp-0x58d4 s32: set to 1 with the credits route by the cut end (0x1a0cc8 / 0x1a0cb0); also set at the end of the crawl (0x12e338)
+GAMEEND_cfbc           0x0025cfbc   # gp-0x58ac s32: set to 1 with the credits route (0x1a0ccc, status exit 0x147400)
+GAMEEND_credits_ep     0x0025cc24   # gp-0x5c44 s32: episode index 0..2 of the credits music table 0x254b80 (Ep4/5/6_EndCredits, read by 0x15b018 in area 0xc3)

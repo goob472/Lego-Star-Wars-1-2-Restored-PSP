@@ -150,11 +150,13 @@ static int diner_now(u8 *area)
 
 /* ---------------------------------------------------------------- F1 commit */
 /* hook 0x000f6b1c, displaced `lw a0,-0x644c(gp) ; lw a1,-0x6448(gp)` (cur, next; both re-read after us) */
+void lsw1_credits_commit(int next, int lsw1);
 void lsw1_commit_hook(u32 *regs)
 {
     s32 next = GAME_next_level, cur = GAMEA2_cur_area_id;
     (void)regs;
     if (next < 0 || bh_on()) return;
+    lsw1_credits_commit(next, ctx_level >= 0 && row_of(ctx_level) && row_of(ctx_level)->is_ending);   /* lsw1_credits.c */
     if (door_pending >= 0) {
         if (cur == AREA_DINER && area_level(next) == door_pending) {
             from_diner = door_pending;
@@ -173,6 +175,13 @@ void lsw1_commit_hook(u32 *regs)
     }
     if (next == AREA_CANTINA && ctx_level >= 0) {
         ret_level = ctx_level;
+        {   /* an episode ending (46-48, no door of its own) returns to the door of the chapter it follows */
+            const lsw1_level_info *er = row_of(ctx_level);
+            int i;
+            if (er && er->is_ending)
+                for (i = 0; i < lsw1_levels_count; i++)
+                    if (lsw1_levels[i].next_level == ctx_level && lsw1_levels[i].door) { ret_level = lsw1_levels[i].level; break; }
+        }
         fr_diner_enter();
         if (!GAME_players[0] && last_c1 >= 0) {   /* the same Free Play start fr_enter() does, with the saved party */
             GAME_slot_char[0] = (s16)last_c1; GAME_slot_char[1] = (s16)last_c2;

@@ -1,0 +1,2 @@
+# LSW1 credits after an LSW1 ending (lsw1_credits.c)
+wrap 0x0019138c lsw1_credits_path,-      # credits list loader 0x191328: jal 0x4278(path); ds `move a0,s4`

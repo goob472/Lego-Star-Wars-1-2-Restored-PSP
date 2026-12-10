@@ -146,6 +146,10 @@ def main():
     dst = os.path.join(out, 'files', *FRD.split('/')); os.makedirs(os.path.dirname(dst), exist_ok=True)
     open(dst, 'wb').write(edit_fr_falcon_door(src)); pairs.append('%s=%s' % (FRD.replace('/', chr(92)), dst))
     print('  %s: Falcon finish door trigger plane enlarged' % FRD)
+    # LSW1's own credits list for the credits area after an LSW1 episode ending (src/lsw1_credits.c)
+    cr = os.path.join(HERE, '..', '..', '..', 'LSW1-PSP', 'work', 'lsw1', 'stuff', 'english_credits.txt')
+    dst = os.path.join(out, 'files', 'stuff', 'text', 'lsw1_credits.txt'); os.makedirs(os.path.dirname(dst), exist_ok=True)
+    open(dst, 'wb').write(open(cr, 'rb').read()); pairs.append('stuff/text/lsw1_credits.txt'.replace('/', chr(92)) + '=' + dst)
     open(os.path.join(out, 'pairs_hubai.txt'), 'w', encoding='utf-8').write('\n'.join(pairs) + '\n')
     print('hub_ambient: %s' % os.path.join(out, 'pairs_hubai.txt'))
 
