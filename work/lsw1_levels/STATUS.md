@@ -36,13 +36,19 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
 - [ ] No run on a real PSP. Emulated speed at 1x is 60 fps in the areas measured; real speed is unproven.
 - "Continue Story ~47 s" = the opening story crawl (START skips it); loads take 0.3 - 3 s.
 
+- [x] HUD icons of the LSW1 ships (pods, gunships, starfighters, both players): LSW1's own six icons, tools/mk_ship_icons.py +
+  gen_icons.py + post_icons.py; build/test/ship_icons.py PASS (podrace_a, gunship_a, dogfight_a, LSW2 area 51 unchanged)
+
 ## Owner items
 - [ ] Full playthrough; droid review; Falcon door zone (enlarged, unconfirmed); list of remaining blockers on the free-roam route
-- [ ] Co-op + bounty gate (Han 28 + Greedo 165, per console from its own save; both consoles end in a sync timeout when only one
-      has them): (a) skip the gate in co-op, (b) use the host's state (needs a sync message), (c) document it
+- [x] Co-op + bounty gate: both consoles use the HOST's unlocks (the join copies the host's save block and rebuilds the list).
+      build/test/coop_unlock_test.py: only the host has Han + Greedo -> menu and mission 1 on both, same positions after play;
+      only the guest has them -> no menu on either. Earlier sync timeouts = test writes on different frames.
 - Set aside by the owner: hang on the sweep's first try at area 197; gungan_a load hang; warp crash 0x8835d44 (never reproduced)
 
 ## Test notes
+- Co-op: do not read memory during the story crawl. About 1 s of debugger halts = 64 unacknowledged messages = "connection lost".
+  Keep teleported players together: the game drops out a player at the screen edge, and an open bounty menu then waits for them.
 - Tests: build/test (git-ignored). Window capture only (wincap.py). Dense polling slows the game: sample every 0.2 s or slower.
 - A bare NEXT_LEVEL write skips set-up every real entry does (59 = Diner only after fr_enter(); 60 needs the free-play list).
 - Static names are not unique in blob_symbols.txt (ga_t, g_ai): check the module.

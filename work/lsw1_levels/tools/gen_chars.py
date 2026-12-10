@@ -30,6 +30,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import pspelf
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mk_ship_icons
 
 JSON = os.path.join(HERE, '..', 'build', 'chars_lsw1.json')
 MANIFEST = os.path.join(HERE, '..', 'build', 'manifest.json')
@@ -63,6 +65,11 @@ CLASS = {
     'hailfiredroid': 'W', 'dwarfspiderdroid': 'W', 'jumbohomingdroid': 'W', 'mtt': 'T', 'kaadu': 'C', 'boga': 'C',
     'falumpaset': 'C', 'tradefederationlandingship': 'P', 'republiccruiser_undercarriage': 'P',
 }
+# LSW1's ship HUD icons (mk_ship_icons.py): character -> entry of the icon list, which gen_icons.py extends from
+# ICON_N entries (LSW2's, 0x24acd8) by a pair {name, name1} per ship icon. Two of the ships are LSW2 table entries
+# (209 republicgunship, 216 jedistarfighter_yellow_ep3) that LSW2 never uses and that have no icon there.
+ICON_N = 0x220
+SHIP_ICON = {n.lower(): ICON_N + 2 * i for i, (_, n) in enumerate(mk_ship_icons.ICONS)}
 # Playable LSW1-only characters keep their template's text id and icon (darthsidious = theemperor: same person;
 # a "Darth Sidious" text id needs a new text line, see notes/C.md).
 KEEP_IDENTITY = {'darthsidious'}
@@ -309,7 +316,10 @@ def main(boot_path, out_dir, refresh=False):
           '   unused placeholder, then LSW1 own copies of LSW2-named roster characters) */',
           'struct lsw1_char_entry lsw1_chars_table[LSW1_CHARS_TOTAL] __attribute__((aligned(16))) = {']
     for k in range(N2):
-        c.append('  {{ %s }},' % ', '.join(boot.words_c(TAB + k * ESZ, W)))
+        ic = SHIP_ICON.get(t[k]['name'].lower())
+        if ic is not None and t[k]['w'][15] >> 16 != 0xffff: sys.exit('gen_chars: %s already has an icon' % t[k]['name'])
+        c.append('  {{ %s }},' % ', '.join(boot.words_c(TAB + k * ESZ, W, {} if ic is None else
+                 {15: '(void *)0x%xu' % (t[k]['w'][15] & 0xffff | ic << 16)})))
     for e in allnew:
         cid = e['id']
         ov = {2: 's%d_f' % cid, 3: 's%d_n' % cid} if strs[cid] else {}
@@ -322,6 +332,8 @@ def main(boot_path, out_dir, refresh=False):
         elif e['kind'] == 'placeholder' or (e['name'].lower() not in KEEP_IDENTITY and TEMPLATE[e['cls']][1]):
             ov[0] = '(void *)0xffffffffu'                                   # no name text: never in a menu
             ov[15] = '(void *)0x%xu' % ((tw[15] & 0xffff) | 0xffff0000)      # icon index (hi16 of +0x3c) = -1
+        if e['name'].lower() in SHIP_ICON:
+            ov[15] = '(void *)0x%xu' % (tw[15] & 0xffff | SHIP_ICON[e['name'].lower()] << 16)
         what = {'copy': 'LSW1 copy of %d %s, words of %d %s' % (e.get('lsw2_id', -1), e.get('lsw2_name'), tp, t[tp]['name']),
                 'placeholder': 'UNUSED placeholder (0xff = none)'}.get(e['kind'], 'template %d %s' % (tp, t[tp]['name']))
         c.append('  {{ %s }},  /* %d %s (%s) */' % (', '.join(boot.words_c(TAB + tp * ESZ, W, ov)), cid, e['name'], what))

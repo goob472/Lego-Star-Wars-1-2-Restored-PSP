@@ -1,0 +1,2 @@
+# Icon / HUD model name list {type, name}[0x220] -> blob, with LSW1's ship icons added (tools/gen_icons.py)
+0x24acd8:0x1100=lsw1_icon_table

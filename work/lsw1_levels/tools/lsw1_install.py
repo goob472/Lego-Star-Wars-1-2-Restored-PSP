@@ -183,6 +183,11 @@ def main():
         if st.startswith('error'): raise SystemExit('lsw1_vehicle_things psc: ' + st)
         put('stuff/lsw1_vehicle_things.psc', open(vpsc, 'rb').read())
         print('stuff/lsw1_vehicle_things.psc: LSW1 vehicle_things (%s)' % st)
+        # LSW1's six ship HUD icons (pods, starfighters, gunships) as icon scenes the engine loads per character
+        import mk_ship_icons as SI
+        for nm, data in SI.build(open(os.path.join('work/lsw2psp', SI.TEMPLATE), 'rb').read(), open(vt, 'rb').read()).items():
+            put('stuff/icons/%s.psc' % nm, data)
+        print('stuff/icons: %d LSW1 ship icons' % len(SI.ICONS))
 
     # ---- SetHint remap: LSW1 hint ids 600-659 are LSW2 hints' ids; give LSW1's hints NEW text ids ------------------
     hint_ids = set()
