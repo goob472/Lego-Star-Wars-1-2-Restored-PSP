@@ -17,38 +17,38 @@ The pictures were taken in PPSSPP at 1080p internal resolution. Click one for fu
 
 The ten Bounty Hunter missions from the PS2 version are back, started from the Bounty Hunter room in the Cantina.
 
-| | |
-|---|---|
-| <img src="docs/screenshots/bh_table.jpg" width="420" alt="Han Solo and Greedo at the table"> | Han Solo and Greedo sit at the table in the Bounty Hunter room. |
-| <img src="docs/screenshots/bh_menu.jpg" width="420" alt="Bounty Hunter mission menu"> | The Bounty Hunter Missions menu, opened next to the table. |
-| <img src="docs/screenshots/bh_mission.jpg" width="420" alt="Bounty Hunter mission running"> | A mission in progress: the party of six bounty hunters and the mission timer. |
+<table>
+<tr><td><img src="docs/screenshots/bh_table.jpg" width="420" alt="Han Solo and Greedo at the table"></td><td>Han Solo and Greedo sit at the table in the Bounty Hunter room.</td></tr>
+<tr><td><img src="docs/screenshots/bh_menu.jpg" width="420" alt="Bounty Hunter mission menu"></td><td>The Bounty Hunter Missions menu, opened next to the table.</td></tr>
+<tr><td><img src="docs/screenshots/bh_mission.jpg" width="420" alt="Bounty Hunter mission running"></td><td>A mission in progress: the party of six bounty hunters and the mission timer.</td></tr>
+</table>
 
 ### Route to Dexter's Diner
 
 A wooden walkway on the edge of the island outside the Cantina leads to Mos Eisley in a free roam mode (no
 enemies), and from the Millennium Falcon on to Dexter's Diner, the hub of the first game.
 
-| | |
-|---|---|
-| <img src="docs/screenshots/walkway.jpg" width="420" alt="Walkway at the tip of the island"> | The walkway at the far tip of the island outside the Cantina. |
-| <img src="docs/screenshots/walkway_on.jpg" width="420" alt="On the walkway"> | On the walkway. Crossing it loads Mos Eisley. |
-| <img src="docs/screenshots/mos_eisley.jpg" width="420" alt="Mos Eisley free roam"> | Mos Eisley Spaceport in free roam mode. |
-| <img src="docs/screenshots/falcon.jpg" width="420" alt="Millennium Falcon in the docking bay"> | The Millennium Falcon in the docking bay at the end of Mos Eisley. Boarding it loads Dexter's Diner. |
-| <img src="docs/screenshots/pause_menu_cantina.jpg" width="420" alt="Cantina pause menu with the Diner entry"> | New pause menu entry in the Cantina: "Dexter's Diner" goes straight to the Diner, without the walk. |
-| <img src="docs/screenshots/pause_menu.jpg" width="420" alt="Free roam pause menu with the Diner entry"> | The same entry in free roam Mos Eisley. |
-| <img src="docs/screenshots/diner.jpg" width="420" alt="Dexter's Diner"> | Dexter's Diner, with the doors to the episodes of the first game. |
-| <img src="docs/screenshots/diner_wa7.jpg" width="420" alt="WA-7 in the Diner"> | The waitress droid WA-7 on her round at the counter. |
+<table>
+<tr><td><img src="docs/screenshots/walkway.jpg" width="420" alt="Walkway at the tip of the island"></td><td>The walkway at the far tip of the island outside the Cantina.</td></tr>
+<tr><td><img src="docs/screenshots/walkway_on.jpg" width="420" alt="On the walkway"></td><td>On the walkway. Crossing it loads Mos Eisley.</td></tr>
+<tr><td><img src="docs/screenshots/mos_eisley.jpg" width="420" alt="Mos Eisley free roam"></td><td>Mos Eisley Spaceport in free roam mode.</td></tr>
+<tr><td><img src="docs/screenshots/falcon.jpg" width="420" alt="Millennium Falcon in the docking bay"></td><td>The Millennium Falcon in the docking bay at the end of Mos Eisley. Boarding it loads Dexter's Diner.</td></tr>
+<tr><td><img src="docs/screenshots/pause_menu_cantina.jpg" width="420" alt="Cantina pause menu with the Diner entry"></td><td>New pause menu entry in the Cantina: "Dexter's Diner" goes straight to the Diner, without the walk.</td></tr>
+<tr><td><img src="docs/screenshots/pause_menu.jpg" width="420" alt="Free roam pause menu with the Diner entry"></td><td>The same entry in free roam Mos Eisley.</td></tr>
+<tr><td><img src="docs/screenshots/diner.jpg" width="420" alt="Dexter's Diner"></td><td>Dexter's Diner, with the doors to the episodes of the first game.</td></tr>
+<tr><td><img src="docs/screenshots/diner_wa7.jpg" width="420" alt="WA-7 in the Diner"></td><td>The waitress droid WA-7 on her round at the counter.</td></tr>
+</table>
 
 ### Ad hoc co-op fixes and additions
 
 The wide pictures show both consoles of one co-op session, player 1 on the left and player 2 on the right.
 
-| | |
-|---|---|
-| <img src="docs/screenshots/coop_lobby.jpg" width="420" alt="Wireless Lobby on two consoles"> | Hosting and joining through the Wireless Lobby. Joining no longer times out on slow links, and a failed connection now ends with a message instead of a hang. |
-| <img src="docs/screenshots/coop_cantina.jpg" width="420" alt="Two players in the Cantina"> | Both players in the Cantina, in step on both consoles. |
-| <img src="docs/screenshots/coop_bh_menu.jpg" width="420" alt="Bounty Hunter menu in co-op"> | The Bounty Hunter menu in co-op, open on both consoles. Both players confirm the mission. |
-| <img src="docs/screenshots/coop_input_delay.jpg" width="420" alt="Co-op input delay option"> | New option: Co-op Input Delay, for smoother play over slower connections. |
+<table>
+<tr><td><img src="docs/screenshots/coop_lobby.jpg" width="420" alt="Wireless Lobby on two consoles"></td><td>Hosting and joining through the Wireless Lobby. Joining no longer times out on slow links, and a failed connection now ends with a message instead of a hang.</td></tr>
+<tr><td><img src="docs/screenshots/coop_cantina.jpg" width="420" alt="Two players in the Cantina"></td><td>Both players in the Cantina, in step on both consoles.</td></tr>
+<tr><td><img src="docs/screenshots/coop_bh_menu.jpg" width="420" alt="Bounty Hunter menu in co-op"></td><td>The Bounty Hunter menu in co-op, open on both consoles. Both players confirm the mission.</td></tr>
+<tr><td><img src="docs/screenshots/coop_input_delay.jpg" width="420" alt="Co-op input delay option"></td><td>New option: Co-op Input Delay, for smoother play over slower connections.</td></tr>
+</table>
 
 The network fixes are listed in [work/net_src/README.md](work/net_src/README.md): longer join timeouts, a slower
 resend interval, a larger receive queue, watchdogs for stuck connects and stalled frame sync, and guards against
@@ -60,35 +60,35 @@ The levels of the first game are converted from the PS2 disc at build time (scen
 characters, scripts, music) and run on the LSW2 PSP engine, with per-area code ported for bosses, vehicle levels,
 set pieces and level endings.
 
-| | |
-|---|---|
-| <img src="docs/screenshots/lsw1_negotiations.jpg" width="420" alt="Negotiations"> | Episode I: Negotiations |
-| <img src="docs/screenshots/lsw1_escape_naboo.jpg" width="420" alt="Escape from Naboo"> | Episode I: Escape from Naboo |
-| <img src="docs/screenshots/lsw1_podrace.jpg" width="420" alt="Mos Espa Pod Race"> | Episode I: Mos Espa Pod Race |
-| <img src="docs/screenshots/lsw1_retake_theed.jpg" width="420" alt="Retake Theed Palace"> | Episode I: Retake Theed Palace |
-| <img src="docs/screenshots/lsw1_darth_maul.jpg" width="420" alt="Darth Maul"> | Episode I: Darth Maul |
-| <img src="docs/screenshots/lsw1_kamino.jpg" width="420" alt="Discovery on Kamino"> | Episode II: Discovery on Kamino |
-| <img src="docs/screenshots/lsw1_jedi_battle.jpg" width="420" alt="Jedi Battle"> | Episode II: Jedi Battle |
-| <img src="docs/screenshots/lsw1_gunship.jpg" width="420" alt="Gunship Cavalry"> | Episode II: Gunship Cavalry |
-| <img src="docs/screenshots/lsw1_dogfight.jpg" width="420" alt="Battle over Coruscant"> | Episode III: Battle over Coruscant |
-| <img src="docs/screenshots/lsw1_grievous.jpg" width="420" alt="General Grievous"> | Episode III: General Grievous |
-| <img src="docs/screenshots/lsw1_kashyyyk.jpg" width="420" alt="Defense of Kashyyyk"> | Episode III: Defense of Kashyyyk |
-| <img src="docs/screenshots/lsw1_ruin.jpg" width="420" alt="Ruin of the Jedi"> | Episode III: Ruin of the Jedi |
+<table>
+<tr><td><img src="docs/screenshots/lsw1_negotiations.jpg" width="420" alt="Negotiations"></td><td>Episode I: Negotiations</td></tr>
+<tr><td><img src="docs/screenshots/lsw1_escape_naboo.jpg" width="420" alt="Escape from Naboo"></td><td>Episode I: Escape from Naboo</td></tr>
+<tr><td><img src="docs/screenshots/lsw1_podrace.jpg" width="420" alt="Mos Espa Pod Race"></td><td>Episode I: Mos Espa Pod Race</td></tr>
+<tr><td><img src="docs/screenshots/lsw1_retake_theed.jpg" width="420" alt="Retake Theed Palace"></td><td>Episode I: Retake Theed Palace</td></tr>
+<tr><td><img src="docs/screenshots/lsw1_darth_maul.jpg" width="420" alt="Darth Maul"></td><td>Episode I: Darth Maul</td></tr>
+<tr><td><img src="docs/screenshots/lsw1_kamino.jpg" width="420" alt="Discovery on Kamino"></td><td>Episode II: Discovery on Kamino</td></tr>
+<tr><td><img src="docs/screenshots/lsw1_jedi_battle.jpg" width="420" alt="Jedi Battle"></td><td>Episode II: Jedi Battle</td></tr>
+<tr><td><img src="docs/screenshots/lsw1_gunship.jpg" width="420" alt="Gunship Cavalry"></td><td>Episode II: Gunship Cavalry</td></tr>
+<tr><td><img src="docs/screenshots/lsw1_dogfight.jpg" width="420" alt="Battle over Coruscant"></td><td>Episode III: Battle over Coruscant</td></tr>
+<tr><td><img src="docs/screenshots/lsw1_grievous.jpg" width="420" alt="General Grievous"></td><td>Episode III: General Grievous</td></tr>
+<tr><td><img src="docs/screenshots/lsw1_kashyyyk.jpg" width="420" alt="Defense of Kashyyyk"></td><td>Episode III: Defense of Kashyyyk</td></tr>
+<tr><td><img src="docs/screenshots/lsw1_ruin.jpg" width="420" alt="Ruin of the Jedi"></td><td>Episode III: Ruin of the Jedi</td></tr>
+</table>
 
 ### Story flow of the first game
 
-| | |
-|---|---|
-| <img src="docs/screenshots/pause_menu_lsw1.jpg" width="420" alt="Pause menu in an LSW1 level"> | Inside the LSW1 levels the pause menu leads back to Dexter's Diner instead of the Cantina. |
-| <img src="docs/screenshots/status_screen.jpg" width="420" alt="LSW1 status screen"> | The status screen after a chapter, as in the first game: "Continue Story", "Dexter's Diner" and the hint about the newly opened episodes. |
-| <img src="docs/screenshots/story_ending.jpg" width="420" alt="Ending of Episode I"> | The last chapter of an episode leads to that episode's ending (here Episode I). |
-| <img src="docs/screenshots/lsw1_credits.jpg" width="420" alt="Credits of the first game"> | After the ending come the credits of the first game, then the Diner. |
+<table>
+<tr><td><img src="docs/screenshots/pause_menu_lsw1.jpg" width="420" alt="Pause menu in an LSW1 level"></td><td>Inside the LSW1 levels the pause menu leads back to Dexter's Diner instead of the Cantina.</td></tr>
+<tr><td><img src="docs/screenshots/status_screen.jpg" width="420" alt="LSW1 status screen"></td><td>The status screen after a chapter, as in the first game: "Continue Story", "Dexter's Diner" and the hint about the newly opened episodes.</td></tr>
+<tr><td><img src="docs/screenshots/story_ending.jpg" width="420" alt="Ending of Episode I"></td><td>The last chapter of an episode leads to that episode's ending (here Episode I).</td></tr>
+<tr><td><img src="docs/screenshots/lsw1_credits.jpg" width="420" alt="Credits of the first game"></td><td>After the ending come the credits of the first game, then the Diner.</td></tr>
+</table>
 
 ### Restored: power droids collect studs
 
-| | |
-|---|---|
-| <img src="docs/screenshots/power_droid.jpg" width="420" alt="Power droid at the recycling machine"> | In Negotiations, the power droids now pick up silver studs and carry them to the recycling machine. The first game ships the script for this, but going by its code it could not work there. |
+<table>
+<tr><td><img src="docs/screenshots/power_droid.jpg" width="420" alt="Power droid at the recycling machine"></td><td>In Negotiations, the power droids now pick up silver studs and carry them to the recycling machine. The first game ships the script for this, but going by its code it could not work there.</td></tr>
+</table>
 
 ### Other additions
 
