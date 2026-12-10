@@ -125,6 +125,8 @@ static void l1v_las_init(int gunship_b)                                  /* LSW1
         l->t = gunship_b ? (float)((i / 2) & 1) * 0.1f + 2.5f + (float)(i & 1) * 0.1f : (float)i * 0.1f;
     }
 }
+static struct { float t; s32 side; } l1v_hit[2];           /* veh+0x7d9 (3 / 4, 0 after any other hit), hit timer at the last look */
+__attribute__((noinline)) static void l1v_hit_set(int k, int side, float t) { l1v_hit[k].side = side; l1v_hit[k].t = t; }
 static void l1v_las_frame(u8 *area, int gunship_b, u8 *const *guns)     /* LSW1 0x249f98 */
 {
     int i, k;
@@ -152,7 +154,7 @@ static void l1v_las_frame(u8 *area, int gunship_b, u8 *const *guns)     /* LSW1 
         }
         for (k = 0; k < 2; k++) {
             u8 *p = L1V_PLAYER(k);
-            float rx, rz, d;
+            float rx, rz, d; s8 side;
             if (!p || L1V_DEAD(p)) continue;
             rx = L1V_CF(p, 0x90) - pos[0]; rz = L1V_CF(p, 0x98) - pos[2];   /* LSW1 +0x8c */
             d = rx * dx + rz * dz;
@@ -160,11 +162,13 @@ static void l1v_las_frame(u8 *area, int gunship_b, u8 *const *guns)     /* LSW1 
                 if (d < 0.0f) continue;
                 d = rz * dx - rx * dz;                                        /* rel rotated 0x4000 about y */
             }
+            side = d < 0.0f ? 3 : 4;                                          /* 0x249f98: veh+0x7d9, which side was hit */
             if (d < 0.0f) d = -d;
             if (d < w) {
                 GAMEL1V_damage(0, p, 1, 0);
                 if (!L1V_DEAD(p)) {                                           /* LSW1: not killed -> knock + fx */
                     L1V_CF(p, 0x78) = 0.0f; L1V_CF(p, 0x80) = 0.0f;           /* LSW1 +0x74 / +0x7c velocity x/z */
+                    l1v_hit_set(k, side, L1V_CF(p, 0xee8));
                     GAMEL1V_particle(*(u8 *volatile *)(area + 0x13c), 0x3c, (float *)(p + 0x90));   /* BeamHit (LSW1 0x40; PSP table shifted, audit) */
                 }
             }
@@ -968,6 +972,19 @@ __attribute__((noinline)) static void mv_dogfight(u8 *c, int slot, u8 *socks)   
     *(volatile u16 *)(c + 0xd4e) = s->bank;
 }
 
+/* LSW1 0x271780 / 0x274cd0: for 0.4 s after a laser hit (timer +0x1020 = PSP +0xee8) the ship is pushed back to the side it
+ * came from: half the stick speed plus 1.5 x run speed fading with the timer */
+__attribute__((noinline)) static float mv_hit_push(u8 *c, int slot, float v, int up)
+{
+    float t = L1V_CF(c, 0xee8), lim = MV_RUN(c) * 1.5f;
+    int side = l1v_hit[slot].side;
+    if (t > l1v_hit[slot].t + 0.0001f) side = 0;                     /* 0x25bcc0: every new hit clears the side */
+    l1v_hit_set(slot, side, t);
+    if (t <= 0.0f || !side) return v;
+    if (side == up) { v = v * 0.5f + lim * t * 2.5f; return v > lim ? lim : v; }
+    v = v * 0.5f - lim * t * 2.5f; return v < -lim ? -lim : v;
+}
+
 __attribute__((noinline)) static void mv_gunship_in(u8 *c, int slot)                      /* LSW1 0x271780 (chardef +0xc9 == 8, playtype in) */
 {
     u8 *pad = MV_PAD(c);
@@ -984,6 +1001,7 @@ __attribute__((noinline)) static void mv_gunship_in(u8 *c, int slot)            
     }
     if (f[2] < mag) { f[0] = x * mag; f[2] = y * mag; }             /* 0x360bcc = 2 (!= 0): forward/back allowed */
     else f[0] = f[2];
+    f[2] = mv_hit_push(c, slot, f[2], 3);
     mv_roty(f, yaw);
     mv_forward(c, f, 0.0f);                                         /* gunships: veh+0x720 stays 0 (0x28cf98) */
     a = mv_ease(MV_ACCEL(c));
@@ -1028,6 +1046,7 @@ __attribute__((noinline)) static void mv_circle(u8 *c, int slot, u8 *socks)     
     s->bank = mv_seek(8.0f, s->bank, (u32)(s32)(x * (float)((30 << 16) / 360)));
     f[0] = f[1] = f[2] = 0.0f;
     if (0.0f < mag) f[0] = x * mag;
+    f[0] = mv_hit_push(c, slot, f[0], 4);
     mv_edge_push(c, f, 1.0f);                                       /* area 0x4d: margin 1 */
     mv_roty(f, yaw);
     mv_mid_force(c, sock, f);

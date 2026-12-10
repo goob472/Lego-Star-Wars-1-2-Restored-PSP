@@ -348,7 +348,7 @@ Round-2 code is in work/lsw1_levels/pending/vehicle/ (lsw1_vehicle.c, lsw1_vehic
   +0x10, acceleration **+0x40** (0x17e524 eases with it; LSW1 +0x4c); PSP sock = LSW1 sock +4 from +0x2a on).
 - Dogfight placement: on the first move frame after area start each player is put on its respawn point
   (0x381a40[slot] = LSW1 0x54a3d0, filled by 0x125a44), velocity 0.
-- Not applied (bank is, since 2026-12-10: +0xd4e): the knock-back states (veh+0x7db 0x29/0x2a, veh+0x7ac & 0x20,
+- Not applied (bank is, since 2026-12-10: +0xd4e): the character swap states (veh+0x7db 0x29/0x2a, need model animations 0x30/0x31 the ships do not have), veh+0x7ac & 0x20 (laser push-back 0x7d9 is ported 2026-12-10,
   +0x208 push, +0x1020), LSW1's camera-width scaling in 0x1fa450, the reverse-y option (PSP option byte unknown:
   `l1v_invert_y` = 0).
 - New syms: sin 0xe250, cut state 0x25de98, frustum planes 0x3838a0 (LSW1 0x5477b8; 0x22b350/0x101d74 use the same

@@ -174,6 +174,17 @@ def start():
     raise SystemExit('could not start the game 8 times')
 
 
+def safe(f, pin=None):
+    """Keep the idle players from being shot: hits knock them through the door they spawned at (cruiser_f -> cruiser_e)."""
+    for k in range(2):
+        p = f.read_u32(0x2498dc + 4 * k)
+        if not 0x08800000 < p < 0x0c000000: continue
+        f.write(p + 0xed0, struct.pack('<f', 5.0))
+        if k == 0 and pin is not None:
+            if not pin: pin.append(f.read(p + 0x6c, 12))
+            elif f.read(p + 0x6c, 12) != pin[0]: f.write(p + 0x6c, pin[0])
+
+
 def run(name, c):
     f = start()
     aid = AREA[c['area']]['id']; want = AREA[c['want']]['id']
@@ -189,8 +200,9 @@ def run(name, c):
     # spin looking for a free-play party). This tests the ports' free-play branch, not a real free-play session.
     if c.get('freeplay'): f.write_u32(FREEPLAY, 1)
     f.wait_frames(60)
-    t0 = time.time(); moved = None
+    t0 = time.time(); moved = None; pin = []
     while time.time() - t0 < c.get('idle', 15):
+        safe(f, pin)
         if lt.area(f) != aid or f.read_u32(lt.NEXT_LEVEL) not in (0xffffffff, aid): moved = (lt.area(f), f.read_u32(lt.NEXT_LEVEL), round(time.time() - t0, 1)); break
         time.sleep(0.5)
     if moved is not None:
@@ -199,6 +211,7 @@ def run(name, c):
     note = c['trigger'](f)
     seen = []; t0 = time.time(); ok = False
     while time.time() - t0 < c['limit']:
+        if lt.area(f) == aid: safe(f, pin)
         a = lt.area(f); nl = f.read_u32(lt.NEXT_LEVEL)
         if not seen or seen[-1] != (a, nl): seen.append((a, nl))
         if a == want: ok = True; break
