@@ -87,7 +87,7 @@ build/
 /build_setup/
 
 # --- README pictures (cropped game image only) ---
-!/docs/screenshots/*.png
+!/docs/screenshots/*.jpg
 
 # --- generated from game data (see README, Building) ---
 /work/lsw1_levels/src/lsw1_vehicle_fsp.h

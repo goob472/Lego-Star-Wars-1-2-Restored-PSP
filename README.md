@@ -11,15 +11,17 @@ scripts and notes. To build the mod you need your own dumps of the discs (see [B
 
 ## Features
 
+The pictures were taken in PPSSPP at 1080p internal resolution. Click one for full size.
+
 ### Bounty Hunter missions (restored)
 
 The ten Bounty Hunter missions from the PS2 version are back, started from the Bounty Hunter room in the Cantina.
 
 | | |
 |---|---|
-| ![Han Solo and Greedo at the table](docs/screenshots/bh_table.png) | Han Solo and Greedo sit at the table in the Bounty Hunter room. |
-| ![Bounty Hunter mission menu](docs/screenshots/bh_menu.png) | The Bounty Hunter Missions menu, opened at the table. |
-| ![Bounty Hunter mission running](docs/screenshots/bh_mission.png) | A mission in progress: the bounty hunter party and the mission timer. |
+| <img src="docs/screenshots/bh_table.jpg" width="420" alt="Han Solo and Greedo at the table"> | Han Solo and Greedo sit at the table in the Bounty Hunter room. |
+| <img src="docs/screenshots/bh_menu.jpg" width="420" alt="Bounty Hunter mission menu"> | The Bounty Hunter Missions menu, opened next to the table. |
+| <img src="docs/screenshots/bh_mission.jpg" width="420" alt="Bounty Hunter mission running"> | A mission in progress: the party of six bounty hunters and the mission timer. |
 
 ### Route to Dexter's Diner
 
@@ -28,23 +30,24 @@ enemies), and from the Millennium Falcon on to Dexter's Diner, the hub of the fi
 
 | | |
 |---|---|
-| ![Walkway seen from the Cantina island](docs/screenshots/walkway_from_cantina.png) | The walkway at the far tip of the island outside the Cantina. |
-| ![On the walkway](docs/screenshots/walkway_on.png) | On the walkway. Stepping onto it loads Mos Eisley. |
-| ![Mos Eisley free roam](docs/screenshots/walkway_mos_eisley.png) | Mos Eisley Spaceport in free roam mode. |
-| ![Millennium Falcon in the hangar](docs/screenshots/walkway_falcon.png) | The Millennium Falcon in the docking bay at the end of Mos Eisley. Boarding it loads Dexter's Diner. |
-| ![Dexter's Diner](docs/screenshots/diner.png) | Dexter's Diner, with the doors to Episodes I to III. |
+| <img src="docs/screenshots/walkway.jpg" width="420" alt="Walkway at the tip of the island"> | The walkway at the far tip of the island outside the Cantina. |
+| <img src="docs/screenshots/walkway_on.jpg" width="420" alt="On the walkway"> | On the walkway. Crossing it loads Mos Eisley. |
+| <img src="docs/screenshots/mos_eisley.jpg" width="420" alt="Mos Eisley free roam"> | Mos Eisley Spaceport in free roam mode. |
+| <img src="docs/screenshots/falcon.jpg" width="420" alt="Millennium Falcon in the docking bay"> | The Millennium Falcon in the docking bay at the end of Mos Eisley. Boarding it loads Dexter's Diner. |
+| <img src="docs/screenshots/pause_menu.jpg" width="420" alt="Pause menu with the Diner entry"> | The pause menu in free roam: "Dexter's Diner" goes straight to the Diner. The Cantina has the same entry. |
+| <img src="docs/screenshots/diner.jpg" width="420" alt="Dexter's Diner"> | Dexter's Diner, with the doors to the episodes of the first game. |
+| <img src="docs/screenshots/diner_wa7.jpg" width="420" alt="WA-7 in the Diner"> | The waitress droid WA-7 on her round at the counter. |
 
 ### Ad hoc co-op fixes and additions
 
-Each picture shows both consoles of one co-op session, player 1 on the left and player 2 on the right.
+The wide pictures show both consoles of one co-op session, player 1 on the left and player 2 on the right.
 
 | | |
 |---|---|
-| ![Co-op lobby on two consoles](docs/screenshots/coop_lobby.png) | Hosting and joining through the Wireless Lobby. Joining no longer times out on slow links, and a failed connection now ends with a message instead of a hang. |
-| ![Bounty Hunter menu in co-op](docs/screenshots/coop_bh_menu.png) | The Bounty Hunter missions work in co-op: the menu opens on both consoles. |
-| ![Level select in co-op](docs/screenshots/coop_dropin.png) | Both players in a level room after the second player dropped in. |
-| ![Cantina crowd in co-op](docs/screenshots/coop_crowd_sync.png) | The Cantina crowd is kept in step on both consoles. |
-| ![Co-op input delay option](docs/screenshots/coop_input_delay.png) | New option: Co-op Input Delay, for smoother play over slower connections. |
+| <img src="docs/screenshots/coop_lobby.jpg" width="420" alt="Wireless Lobby on two consoles"> | Hosting and joining through the Wireless Lobby. Joining no longer times out on slow links, and a failed connection now ends with a message instead of a hang. |
+| <img src="docs/screenshots/coop_cantina.jpg" width="420" alt="Two players in the Cantina"> | Both players in the Cantina, in step on both consoles. |
+| <img src="docs/screenshots/coop_bh_menu.jpg" width="420" alt="Bounty Hunter menu in co-op"> | The Bounty Hunter menu in co-op, open on both consoles. Both players confirm the mission. |
+| <img src="docs/screenshots/coop_input_delay.jpg" width="420" alt="Co-op input delay option"> | New option: Co-op Input Delay, for smoother play over slower connections. |
 
 The network fixes are listed in [work/net_src/README.md](work/net_src/README.md): longer join timeouts, a slower
 resend interval, a larger receive queue, watchdogs for stuck connects and stalled frame sync, and guards against
@@ -58,17 +61,15 @@ set pieces and level endings.
 
 | | |
 |---|---|
-| ![Negotiations](docs/screenshots/lsw1_negotiations_a.png) | Episode I: Negotiations |
-| ![Escape from Naboo](docs/screenshots/lsw1_rescue_a.png) | Episode I: Escape from Naboo |
-| ![Retake Theed Palace](docs/screenshots/lsw1_retake_a.png) | Episode I: Retake Theed Palace |
-| ![Discovery on Kamino](docs/screenshots/lsw1_kamino_a.png) | Episode II: Discovery on Kamino |
-| ![Jedi Battle](docs/screenshots/lsw1_jedi_b.png) | Episode II: Jedi Battle |
-| ![General Grievous](docs/screenshots/lsw1_grievous_a.png) | Episode III: General Grievous |
-| ![Defense of Kashyyyk](docs/screenshots/lsw1_kashyyyk_a.png) | Episode III: Defense of Kashyyyk |
-| ![Ruin of the Jedi](docs/screenshots/lsw1_temple_a.png) | Episode III: Ruin of the Jedi |
-
-The level pictures come from an earlier automated smoke test. The LSW2 tutorial hints visible in some of them
-have since been removed from the LSW1 levels.
+| <img src="docs/screenshots/lsw1_negotiations.jpg" width="420" alt="Negotiations"> | Episode I: Negotiations |
+| <img src="docs/screenshots/lsw1_escape_naboo.jpg" width="420" alt="Escape from Naboo"> | Episode I: Escape from Naboo |
+| <img src="docs/screenshots/lsw1_podrace.jpg" width="420" alt="Mos Espa Pod Race"> | Episode I: Mos Espa Pod Race |
+| <img src="docs/screenshots/lsw1_retake_theed.jpg" width="420" alt="Retake Theed Palace"> | Episode I: Retake Theed Palace |
+| <img src="docs/screenshots/lsw1_kamino.jpg" width="420" alt="Discovery on Kamino"> | Episode II: Discovery on Kamino |
+| <img src="docs/screenshots/lsw1_jedi_battle.jpg" width="420" alt="Jedi Battle"> | Episode II: Jedi Battle |
+| <img src="docs/screenshots/lsw1_grievous.jpg" width="420" alt="General Grievous"> | Episode III: General Grievous |
+| <img src="docs/screenshots/lsw1_kashyyyk.jpg" width="420" alt="Defense of Kashyyyk"> | Episode III: Defense of Kashyyyk |
+| <img src="docs/screenshots/lsw1_ruin.jpg" width="420" alt="Ruin of the Jedi"> | Episode III: Ruin of the Jedi |
 
 ### Other additions
 
