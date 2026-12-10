@@ -140,7 +140,10 @@ runs in PPSSPP or on a PSP with custom firmware.
 - [PPSSPP](https://www.ppsspp.org/): emulator used for testing; the opcode table in `tools/allegrex_check.py` is
   derived from its source.
 
-## Legal
+## License and legal
+
+The original code and documentation of this repository are under the [MIT License](LICENSE). That covers neither the
+third-party material listed below, which keeps its own terms, nor the games, which belong to their owners.
 
 LEGO, Star Wars and the games are the property of their owners. This repository contains no game files or
 assets, apart from the screenshots on this page, which show the mod running. The reverse engineering notes
