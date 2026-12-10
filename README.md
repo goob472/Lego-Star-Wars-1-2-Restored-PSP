@@ -142,8 +142,10 @@ runs in PPSSPP or on a PSP with custom firmware.
 
 ## License and legal
 
-The original code and documentation of this repository are under the [MIT License](LICENSE). That covers neither the
-third-party material listed below, which keeps its own terms, nor the games, which belong to their owners.
+The code and documentation of this project are under the [MIT License](LICENSE). The project is a collaboration with
+the author of [LSW1-PSP](https://github.com/Wheels56/LSW1-PSP); both repositories use MIT so code can move between them
+([discussion](https://github.com/Wheels56/LSW1-PSP/issues/1)). The MIT License does not cover the third-party material
+listed below, which keeps its own terms, nor the games, which belong to their owners.
 
 LEGO, Star Wars and the games are the property of their owners. This repository contains no game files or
 assets, apart from the screenshots on this page, which show the mod running. The reverse engineering notes
@@ -153,6 +155,11 @@ committed.
 Third-party material: the opcode table in `tools/allegrex_check.py` is derived from PPSSPP (GPL 2.0 or later);
 `tools/atracdenc/atracdenc-0.2.3-lsw.patch` is a patch for atracdenc (LGPL 2.1); the `LSW1-PSP/` folder comes from
 the LSW1-PSP project credited above.
+
+## Contributing
+
+Pull requests and issues are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Hand-testing is recorded in
+[TEST_NOTES.md](TEST_NOTES.md).
 
 ## Status
 
