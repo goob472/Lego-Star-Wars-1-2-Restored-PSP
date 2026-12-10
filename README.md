@@ -76,6 +76,13 @@ have since been removed from the LSW1 levels.
 - Optional HD texture variant built from the PS2 textures, for PSP models with extra memory
   ([work/hd_tex/README.md](work/hd_tex/README.md)).
 - Studs collected in free roam are banked on exit.
+- A "Dexter's Diner" entry in the pause menu of the Cantina and of free roam Mos Eisley loads the Diner directly.
+- The build can also write the game as an ISO image for a PSP with custom firmware (`--iso`).
+
+## Requirements
+
+The mod needs a PSP-2000, PSP-3000 or PSP Go with extra memory enabled in the custom firmware. The PSP-1000 is not
+supported. It also runs in PPSSPP.
 
 ## Building
 
@@ -126,5 +133,7 @@ the LSW1-PSP project credited above.
 
 ## Status
 
-Work in progress: expect bugs and unfinished levels. Open items are tracked in the notes of each folder. To build
+Work in progress: expect bugs. So far everything has been tested in PPSSPP with automated checks only: it has not
+been run on a real PSP, and nobody has played it through from start to finish. The current state and known limits
+are in [work/lsw1_levels/STATUS.md](work/lsw1_levels/STATUS.md). Open items are tracked in the notes of each folder. To build
 a test copy and help with testing, see [SETUP.md](SETUP.md).

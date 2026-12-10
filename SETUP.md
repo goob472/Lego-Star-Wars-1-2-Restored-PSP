@@ -45,8 +45,9 @@ python tools/full_build.py --dev --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --
 - `--dev` compiles the current source with Zig. Always use it when testing: without it the executable comes from
   `tools/release_data/eboot_full.json`, the last packaged build, which can be older than the source.
 - `--work` is a scratch folder for the build (about 6 GB). `--out` becomes the game folder (`PSP_GAME`, `UMD_DATA.BIN`, about 1.6 GB).
-- `--hd` adds the optional PS2 HD textures (PSP-2000/3000/Go with extra memory only).
-- The stages are `discs, base, extract, code, audio, hd, diner, lsw1, assemble`. A rerun skips finished stages;
+- `--hd` adds the optional PS2 HD textures.
+- `--iso` also writes `OUTDIR.iso` (checked file by file against the game folder), for a PSP with custom firmware.
+- The stages are `discs, base, extract, code, audio, hd, diner, lsw1, assemble, iso`. A rerun skips finished stages;
   `--stage NAME` restarts from that stage and redoes the later ones. After changing code or a converter, restart from
   `code`.
 - The build ends with `BUILD OK`.
@@ -73,7 +74,9 @@ Files made from game data are created by the build and are never committed. One 
 
 ## 4. Run it
 
-Open `OUTDIR` in PPSSPP (1.20.4 was used for testing), or copy it to a PSP with custom firmware.
+Open `OUTDIR` in PPSSPP (1.20.4 was used for testing). For a real PSP (PSP-2000, 3000 or Go with extra memory
+enabled; the PSP-1000 is not supported) build with `--iso` and copy the ISO to `ms0:/ISO`. A run on a real PSP has
+not been tested yet.
 For ad hoc co-op in PPSSPP, both players need a build from the same commit.
 
 ## 5. Reverse engineering references (only needed to work on ports)
