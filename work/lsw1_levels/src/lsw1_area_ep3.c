@@ -27,7 +27,7 @@ void lsw1_a285_frame(u8 *area)
 }
 
 /* ---- Cruiser_C (272; LSW1 90): Dooku hearts while script var DookuFight == 1 (0x255750). The fight's end is
- * script/cut driven. Not ported: Palpatine held on his chair locator until FreePalpatine >= 2 (0x24b028). */
+ * script/cut driven. In lsw1_setpiece.c / lsw1_hud.c: Palpatine held on his chair locator until FreePalpatine >= 2 (0x24b028). */
 static l1_boss cc;
 void lsw1_a272_init(u8 *area) { l1_boss_start_var(&cc, L1_DOOKU, "DookuFight"); l1s_272_init(area); }
 void lsw1_a272_hud(void) { l1_boss_hud(&cc); }
@@ -49,7 +49,7 @@ void lsw1_a275_frame(u8 *area)
 
 /* ---- Grievous_A (280; LSW1 98): Grievous (55) beaten -> story cut ep3_generalgrievous_outro at once, free play
  * level end (0x24b830); hearts while ShowHearts == 1 (0x255bc0 / 0x255c00).
- * Not ported: rocks_02 hidden after the intro cuts (0x255b38). */
+ * In lsw1_setpiece.c / lsw1_hud.c: rocks_02 hidden after the intro cuts (0x255b38). */
 static l1_boss ga;
 void lsw1_a280_init(u8 *area) { (void)area; l1_boss_start(&ga, L1_GRIEVOUS); }
 /* The cut's .txt has rotate=90 (LSW1 0x2ab928 -> record +0xa -> 0x2adf00: a rotation-only cut origin). The PSP has no
@@ -84,14 +84,14 @@ void lsw1_a300_frame(u8 *area)
 }
 
 /* ---- minikit reveals ---- */
-/* Kashyyyk_A (282; LSW1 100): mach_form_a1 finished -> group 0. Not ported: Yoda byte after the Order 66 cut,
+/* Kashyyyk_A (282; LSW1 100): mach_form_a1 finished -> group 0. In lsw1_setpiece.c / lsw1_hud.c: Yoda byte after the Order 66 cut,
  * wookie icon HUD. */
 static u8 *ka_m;
 void lsw1_a282_start(u8 *area) { ka_m = GAMEL1_special_find(area, "mach_form_a1", 0); l1s_282_start(area); }
 void lsw1_a282_frame(u8 *area) { l1_reveal_when_done(&ka_m, 1, 0); l1s_282_frame(area); }
 
 /* Kashyyyk_B (283; LSW1 101): scene object carrot_poop's anim stopped past time 1.0 -> group 0 (0x24bcd0).
- * Not ported: mine effects. */
+ * In lsw1_setpiece.c / lsw1_hud.c: mine effects. */
 static u32 kb_carrot[3];
 void lsw1_a283_start(u8 *area) { kb_carrot[0] = kb_carrot[1] = kb_carrot[2] = 0; GAMEL1_special_obj(*(u8 **)(area + 0x144), kb_carrot, "carrot_poop", 1); l1s_283_start(area); }
 void lsw1_a283_frame(u8 *area)

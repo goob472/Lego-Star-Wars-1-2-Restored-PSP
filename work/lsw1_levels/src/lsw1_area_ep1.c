@@ -23,7 +23,7 @@ void lsw1_a226_f24(void)    { if (GAME_cur_area) l1pod_f24(GAME_cur_area); }
  * -> 3 s -> story Retake_Outro (239), free play level end (0x2545e8 start, 0x242fd8 frame). LSW1 tests flag 0x20 of
  * +0x18, which its interface-unlock code sets in the same step that clears the locked bit (+0x18 & 8, PSP
  * +0x8b & 2); no script unlocks this door. Armed only once the door has been seen locked.
- * Not ported: guard icon HUD (TotalGuards / GuardsToRescue, 0x254618). */
+ * In lsw1_setpiece.c / lsw1_hud.c: guard icon HUD (TotalGuards / GuardsToRescue, 0x254618). */
 static u8 *rg_door; static s8 rg_armed; static l1_latch rg_end;
 void lsw1_a238_start(u8 *area) { rg_door = GAMEL1_gizmo_find(area, "R2_door_01"); rg_armed = 0; l1_latch_reset(&rg_end); }
 void lsw1_a238_frame(u8 *area)
@@ -65,7 +65,7 @@ void lsw1_a206_frame(u8 *area)
 
 /* ---- minikit reveals (LSW1 FUN_002d1400 after a set of objects is finished; PSP 0x118368) ---- */
 /* Negotiations_A (199; LSW1 2, 0x2419xx frame): handles 4/29/11/31/17/33 -> group 0, 36/35/38/37/40/39 -> group 1.
- * Not ported: coin_door SFX. */
+ * In lsw1_setpiece.c / lsw1_hud.c: coin_door SFX. */
 static u8 *na_h[12];
 void lsw1_a199_start(u8 *area)
 {
@@ -77,12 +77,12 @@ void lsw1_a199_start(u8 *area)
 void lsw1_a199_frame(u8 *area) { l1_reveal_when_done(na_h, 6, 0); l1_reveal_when_done(na_h + 6, 6, 1); l1s_199_frame(area); }
 
 /* Gungan_A (205; LSW1 8, 0x241f40 / 0x2420c8): target_a1 -> group 0, trunk2_exp2 -> group 1.
- * Not ported: wildlife / droid spawner origin_%d -> target_%d, tree effects. */
+ * In lsw1_setpiece.c / lsw1_hud.c: wildlife / droid spawner origin_%d -> target_%d, tree effects. */
 static u8 *ga_t[2];
 void lsw1_a205_start(u8 *area) { static const char *const n[2] = { "target_a1", "trunk2_exp2" }; l1_find_specials(area, ga_t, n, 2); l1s_205_start(area); }
 void lsw1_a205_frame(u8 *area) { l1_reveal_when_done(ga_t, 1, 0); l1_reveal_when_done(ga_t + 1, 1, 1); l1s_205_frame(area); }
 
-/* Retake_B (234; LSW1 37): statue -> group 10. Not ported: window_* blowup <-> special links, shutter2. */
+/* Retake_B (234; LSW1 37): statue -> group 10. In lsw1_setpiece.c / lsw1_hud.c: window_* blowup <-> special links, shutter2. */
 static u8 *rb_statue;
 void lsw1_a234_start(u8 *area) { rb_statue = GAMEL1_special_find(area, "statue", 0); l1s_234_start(area); }
 void lsw1_a234_frame(u8 *area) { l1_reveal_when_done(&rb_statue, 1, 10); l1s_234_frame(area); }

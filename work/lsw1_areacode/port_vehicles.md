@@ -194,7 +194,7 @@ LSW1 code above drives it.
   The PSP gun also has its own sound.
 - PSP death and explosion replace the 2 s spin-fall; the ship stays targetable for those 2 s as in LSW1.
 - The PSP's own stud drop replaces LSW1's 1000/500-once reward.
-- Lost: ship roll (no PSP roll field known), engine loops, contrails.
+- (Ship roll, engine loops and contrails were added later, see lsw1_vehicle.c.)
 
 **Limits:**
 - At most 40 ship characters at once (`L1V_MAX_CHARS`; the PSP character array has 64 slots). LSW1 peaks at about 52
@@ -348,7 +348,7 @@ Round-2 code is in work/lsw1_levels/pending/vehicle/ (lsw1_vehicle.c, lsw1_vehic
   +0x10, acceleration **+0x40** (0x17e524 eases with it; LSW1 +0x4c); PSP sock = LSW1 sock +4 from +0x2a on).
 - Dogfight placement: on the first move frame after area start each player is put on its respawn point
   (0x381a40[slot] = LSW1 0x54a3d0, filled by 0x125a44), velocity 0.
-- Not applied: bank (no PSP roll field known), the knock-back states (veh+0x7db 0x29/0x2a, veh+0x7ac & 0x20,
+- Not applied (bank is, since 2026-12-10: +0xd4e): the knock-back states (veh+0x7db 0x29/0x2a, veh+0x7ac & 0x20,
   +0x208 push, +0x1020), LSW1's camera-width scaling in 0x1fa450, the reverse-y option (PSP option byte unknown:
   `l1v_invert_y` = 0).
 - New syms: sin 0xe250, cut state 0x25de98, frustum planes 0x3838a0 (LSW1 0x5477b8; 0x22b350/0x101d74 use the same
@@ -358,8 +358,8 @@ Round-2 code is in work/lsw1_levels/pending/vehicle/ (lsw1_vehicle.c, lsw1_vehic
 ### 7b.3 Deaths / Gunship_B timeout
 - LSW1 0x25abb8 on a player in a vehicle level (level flag +0x32 & 1: levels 3, 10, 13): level type 3 -> cut
   0x1e/0x1f, **10 (Gunship Cavalry) -> 0x3a ep2_gunshipcavalry_explode**, **0xd (Battle over Coruscant) -> 0x43
-  ep3_dogfight_die**; then 0x2402c0(0x547f48) = area restart (if the cut is missing: at once). The restart reloads
-  the area: +0x10 start and +0x14 init run again -> Gunship_B state 0, clock 0, poop again at 15 s, countdown 45.
+  ep3_dogfight_die**; then 0x2402c0(0x547f48) = area restart (if the cut is missing: at once). CORRECTED 2026-12-10:
+  the restart (main loop 0x2259d0 -> 0x224ee4) does NOT load the area again and does not run _start, only _init -> Gunship_B state 0, clock 0, poop again at 15 s, countdown 45.
   (0x23ac70's reset cases only touch area 0x4c/0x4d gizmos on a full level reset.) The 0x3670d8 retry bonus is zeroed
   on every area load (0x252ad0) and never incremented: always 15 s.
 - The PSP respawns the player in place after 2 s and runs nothing of ours: that is what the lead saw. Port:

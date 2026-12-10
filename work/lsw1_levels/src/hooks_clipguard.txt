@@ -1,0 +1,2 @@
+# lsw1_clipguard.c: no endless loop when a frame needs more than 512 clipped meshes
+wrap 0x0003f200 l1cg_pre,-    # 0x3ed4c: jal 0x3ea24 (clip one mesh)

@@ -50,6 +50,8 @@ static void l1s_246_area_start(void);
 void l1s_199_cut_start(u8 *area); void l1s_199_cut_frame(u8 *area);
 
 /* ---------------------------------------------------------------- helpers */
+/* A handle is {scene, instance, object}. In every LSW1 area (PSP-format scene) the lookup 0x15730 fills the object and leaves
+ * the instance 0, so LSW1's "handle + 4 != 0" tests must accept either. */
 #define L1S_VALID(h) ((h)[1] != 0 || (h)[2] != 0)                                  /* LSW1 0x114db0 */
 #define L1S_ANIM_T(a)  (*(volatile float *)((u8 *)(a) + 0x4c))
 #define L1S_ANIM_FL(a) (*(volatile u32 *)((u8 *)(a) + 0x50))
@@ -152,16 +154,15 @@ static int cd_visited(u8 *area, s32 id)                       /* LSW1 0x54ab58 +
 }
 void lsw1_a273_start(u8 *area)
 {
-    int k;
-    cd_anim = 0; cd_plat = -1; cd_chase = 0; cd_restarting = 0;
-    for (k = 0; k < 8; k++) cd_dead[k] = 0;
+    cd_anim = 0; cd_plat = -1;
     l1s_find(area, cd_lift, "lift");
     if (L1S_VALID(cd_lift)) { cd_anim = GAMEL1_special_anim(cd_lift); cd_plat = GAMEL1S_plat_index(GAMEL1S_special_mesh(cd_lift)); }
     cd_r2 = GAMEL1_gizmo_find(area, "r2_lift");
 }
 void lsw1_a273_init(u8 *area)
 {
-    u8 *a = cd_anim;
+    u8 *a = cd_anim; int k;
+    cd_restarting = 0; for (k = 0; k < 8; k++) cd_dead[k] = 0;   /* a restart runs _init only */
     cd_var = GAMEL1_var_get(GAMEL1_var_ctx, "LiftChase", 0);
     if (L1S_VALID(cd_lift) && a) {
         if (!cd_visited(area, L1S_CRUISER_E)) {
@@ -283,7 +284,7 @@ void lsw1_a280_start(u8 *area)
 {
     u32 h[3];
     l1s_find(area, h, "rocks_02");
-    if (h[1] && (GAME_freeplay || ((l1s_cuts_played & L1S_CUT_GRIEVOUS_I1) && (l1s_cuts_played & L1S_CUT_GRIEVOUS_I2))))
+    if (L1S_VALID(h) && (GAME_freeplay || ((l1s_cuts_played & L1S_CUT_GRIEVOUS_I1) && (l1s_cuts_played & L1S_CUT_GRIEVOUS_I2))))
         GAMEL1S_special_show(h, 0);
 }
 void l1s_280_frame(u8 *area)
@@ -302,8 +303,8 @@ void lsw1_a270_start(u8 *area)
     l1s_find(area, ca_sf[0], "starfighter1");
     l1s_find(area, ca_sf[1], "starfighter2");
     ca_st = (GAME_freeplay || (l1s_cuts_played & L1S_CUT_CRUISER_INTRO)) ? 2 : 0;
-    if (ca_sf[0][1]) GAMEL1S_special_show(ca_sf[0], ca_st == 2);          /* 0x23ac70 case 0x58 */
-    if (ca_sf[1][1]) GAMEL1S_special_show(ca_sf[1], ca_st == 2);
+    if (L1S_VALID(ca_sf[0])) GAMEL1S_special_show(ca_sf[0], ca_st == 2);          /* 0x23ac70 case 0x58 */
+    if (L1S_VALID(ca_sf[1])) GAMEL1S_special_show(ca_sf[1], ca_st == 2);
 }
 void lsw1_a270_frame(u8 *area)
 {
@@ -313,8 +314,8 @@ void lsw1_a270_frame(u8 *area)
     }
     if (ca_st == 1) {
         ca_st = 2;
-        if (ca_sf[0][1]) GAMEL1S_special_show(ca_sf[0], 1);
-        if (ca_sf[1][1]) GAMEL1S_special_show(ca_sf[1], 1);
+        if (L1S_VALID(ca_sf[0])) GAMEL1S_special_show(ca_sf[0], 1);
+        if (L1S_VALID(ca_sf[1])) GAMEL1S_special_show(ca_sf[1], 1);
     }
 }
 
@@ -453,7 +454,7 @@ static void l1s_link_apply(u8 *lk)
     for (i = 0; i < n; i++) {
         u32 *h = (u32 *)(lk + 0x5c + i * 0x10);
         u8 f = *(volatile u8 *)(lk + 0x68 + i * 0x10);
-        if ((f & 0xc) == 0 && (f & 3) != 0 && h[1]) {
+        if ((f & 0xc) == 0 && (f & 3) != 0 && L1S_VALID(h)) {
             u32 on = (*(volatile u16 *)(*(u8 *volatile *)lk + 0x20) >> 8) & 1;
             if (f & 1) on ^= 1;
             GAMEL1S_special_show(h, on);
@@ -511,10 +512,10 @@ void lsw1_a276_frame(u8 *area) { (void)area; coin_frame(&cg_coin); }
 /* ================================================================ force-field loop "FField" (NegB 200 0x253ec0 /
  * 0x253f40: while force_field_move_a is visible; NegC 201 0x253fa0 / 0x241dd8: while pad_gate1c is hidden) */
 static u32 nb_h[3], nc_h[3]; static s32 nb_id = -1, nc_id = -1; static float *nb_pos, *nc_pos;
-void lsw1_a200_start(u8 *area) { l1s_find(area, nb_h, "force_field_move_a"); nb_id = GAMEL1S_sfx_id("FField"); nb_pos = nb_h[1] ? l1s_ipos(nb_h) : 0; }
-void lsw1_a200_frame(u8 *area) { (void)area; if (nb_h[1] && l1s_visible(nb_h) && nb_id != -1 && nb_pos) GAMEL1S_sfx_id_play(nb_id, nb_pos); }
-void lsw1_a201_start(u8 *area) { l1s_find(area, nc_h, "pad_gate1c"); nc_id = GAMEL1S_sfx_id("FField"); nc_pos = nc_h[1] ? l1s_ipos(nc_h) : 0; }
-void lsw1_a201_frame(u8 *area) { (void)area; if (nc_h[1] && !l1s_visible(nc_h) && nc_id != -1 && nc_pos) GAMEL1S_sfx_id_play(nc_id, nc_pos); }
+void lsw1_a200_start(u8 *area) { l1s_find(area, nb_h, "force_field_move_a"); nb_id = GAMEL1S_sfx_id("FField"); nb_pos = L1S_VALID(nb_h) ? l1s_ipos(nb_h) : 0; }
+void lsw1_a200_frame(u8 *area) { (void)area; if (L1S_VALID(nb_h) && l1s_visible(nb_h) && nb_id != -1 && nb_pos) GAMEL1S_sfx_id_play(nb_id, nb_pos); }
+void lsw1_a201_start(u8 *area) { l1s_find(area, nc_h, "pad_gate1c"); nc_id = GAMEL1S_sfx_id("FField"); nc_pos = L1S_VALID(nc_h) ? l1s_ipos(nc_h) : 0; }
+void lsw1_a201_frame(u8 *area) { (void)area; if (L1S_VALID(nc_h) && !l1s_visible(nc_h) && nc_id != -1 && nc_pos) GAMEL1S_sfx_id_play(nc_id, nc_pos); }
 
 /* ================================================================ Rescue_C (216; LSW1 19) 0x254390 / 0x242628
  * ring_plat3c: "ResX_MarbColLp" while its time is in [6, 27] or [38, 59]. gate_lift1a / 2a: "ResX_PoleLift_Rise" once
@@ -530,12 +531,12 @@ void lsw1_a216_frame(u8 *area)
 {
     u8 *an; float t; int i;
     (void)area;
-    if (rc_ring[1] && (an = l1s_anim(rc_ring)) != 0) {
+    if (L1S_VALID(rc_ring) && (an = l1s_anim(rc_ring)) != 0) {
         t = L1S_ANIM_T(an);
         if ((6.0f <= t && t <= 27.0f) || (38.0f <= t && t <= 59.0f)) GAMEL1S_sfx("ResX_MarbColLp", l1s_ipos(rc_ring));
     }
     for (i = 0; i < 2; i++) {
-        if (!rc_lift[i][1] || !(an = l1s_anim(rc_lift[i]))) continue;
+        if (!L1S_VALID(rc_lift[i]) || !(an = l1s_anim(rc_lift[i]))) continue;
         t = L1S_ANIM_T(an);
         if ((1.0f <= t && t <= 5.0f) || (60.0f <= t && t <= 64.0f)) rc_up[i] = 0;
         if (28.0f <= t && t <= 37.0f) rc_dn[i] = 0;
@@ -551,7 +552,7 @@ void lsw1_a216_frame(u8 *area)
 static void portcul(u32 *h, u32 *flag, u32 bit)
 {
     u8 *an; float t;
-    if (!h[1] || !(an = l1s_anim(h))) return;
+    if (!L1S_VALID(h) || !(an = l1s_anim(h))) return;
     if (L1S_PLAYING(an)) { GAMEL1S_sfx("ResX_PortCulLp", l1s_ipos(h)); return; }
     t = L1S_ANIM_T(an);
     if (t < l1s_anim_end(h, an) || (*flag & bit)) { if (t <= 1.0f) *flag &= ~bit; }
@@ -562,7 +563,7 @@ static void portcul(u32 *h, u32 *flag, u32 bit)
 static int platform_snd(u32 *h, s32 *latch)
 {
     u8 *an; float t;
-    if (!h[1] || !(an = l1s_anim(h))) return 0;
+    if (!L1S_VALID(h) || !(an = l1s_anim(h))) return 0;
     if (L1S_PLAYING(an) && *latch == 0) { *latch = 1; GAMEL1S_sfx("Ep1_5_OutdoorPlatform", l1s_ipos(h)); return 1; }
     t = L1S_ANIM_T(an);
     if (t <= 1.0f || l1s_anim_end(h, an) <= t) *latch = 0;
@@ -592,8 +593,8 @@ void lsw1_a236_frame(u8 *area)
     u8 *an;
     (void)area;
     platform_snd(re_l1, &re_a);
-    if (re_l2[1] && l1s_visible(re_l2)) platform_snd(re_l2, &re_b);
-    if (re_sh[1] && (an = l1s_anim(re_sh)) != 0) {
+    if (L1S_VALID(re_l2) && l1s_visible(re_l2)) platform_snd(re_l2, &re_b);
+    if (L1S_VALID(re_sh) && (an = l1s_anim(re_sh)) != 0) {
         if (L1S_PLAYING(an)) GAMEL1S_sfx("ResX_PortCulLp", l1s_ipos(re_sh));
         else if (re_c == 0 && l1s_anim_end(re_sh, an) <= L1S_ANIM_T(an)) { re_c = 1; GAMEL1S_sfx("ResX_PortCulEnd", l1s_ipos(re_sh)); }
     }
@@ -615,14 +616,14 @@ void lsw1_a256_frame(u8 *area)
     u32 *pa = fd_h[0], *pb = fd_h[1], *a1 = fd_h[2], *a2 = fd_h[3], *a3 = fd_h[4], *a4 = fd_h[5];
     u8 *an; float t, e;
     (void)area;
-    if (!(fd_f & 1) && pa[1]) {                                   /* pot_a: gear sound once past time 64 */
+    if (!(fd_f & 1) && L1S_VALID(pa)) {                                   /* pot_a: gear sound once past time 64 */
         int st = 0;
         an = l1s_anim(pa);
         if (an && L1S_PLAYING(an)) st = 64.0f <= L1S_ANIM_T(an) ? 2 : 1;
         if (st == 2) { fd_f |= 1; FD_SND("Fac_BucketGearUD", pa); }
     }
-    if ((fd_f & 3) == 1 && pa[1] && (an = l1s_anim(pa)) != 0 && !L1S_PLAYING(an)) { fd_f |= 2; FD_SND("Fac_BucketArriveLock", pa); }
-    if (pb[1] && (an = l1s_anim(pb)) != 0 && L1S_PLAYING(an)) {   /* pot_b: the bucket journey */
+    if ((fd_f & 3) == 1 && L1S_VALID(pa) && (an = l1s_anim(pa)) != 0 && !L1S_PLAYING(an)) { fd_f |= 2; FD_SND("Fac_BucketArriveLock", pa); }
+    if (L1S_VALID(pb) && (an = l1s_anim(pb)) != 0 && L1S_PLAYING(an)) {   /* pot_b: the bucket journey */
         if (L1S_ANIM_T(an) < 2.0f) fd_f &= 0xfffffe03u;
         if (64.0f <= L1S_ANIM_T(an) && !(fd_f & 4)) { fd_f |= 4; FD_SND("Fac_BucketGearUD", pb); }
         if (!(fd_f & 8) && 120.0f <= L1S_ANIM_T(an)) { fd_f |= 8; FD_SND("Fac_BucketArriveLock", pb); }
@@ -633,26 +634,26 @@ void lsw1_a256_frame(u8 *area)
         if (446.0f <= L1S_ANIM_T(an) && !(fd_f & 0x80)) { fd_f |= 0x80; FD_SND("Fac_BucketGearUD", pb); }
         if (520.0f < L1S_ANIM_T(an) && !(fd_f & 0x100)) { fd_f |= 0x100; FD_SND("Fac_BucketArriveLock", pb); }
     }
-    if (a3[1] && (an = l1s_anim(a3)) != 0 && L1S_PLAYING(an)) {   /* pot_a3: gear once per entry into [1, 2) */
+    if (L1S_VALID(a3) && (an = l1s_anim(a3)) != 0 && L1S_PLAYING(an)) {   /* pot_a3: gear once per entry into [1, 2) */
         t = L1S_ANIM_T(an);
         if (t < 1.0f || 2.0f <= t || fd_a2) { fd_a2 = 0; fd_a1 = 0; } else fd_a1 = 1;
         if (fd_a1 && !fd_a2) { fd_f &= ~0x200u; fd_a2 = 1; }
         if (!(fd_f & 0x200)) { fd_f |= 0x200; FD_SND("Fac_BucketGearUD", a3); }
     }
-    if (a4[1] && (an = l1s_anim(a4)) != 0 && L1S_PLAYING(an)) {   /* pot_a4: gear once per entry into [127, 129) */
+    if (L1S_VALID(a4) && (an = l1s_anim(a4)) != 0 && L1S_PLAYING(an)) {   /* pot_a4: gear once per entry into [127, 129) */
         t = L1S_ANIM_T(an);
         if (t < 127.0f || 129.0f <= t || fd_b2) { fd_b2 = 0; fd_b1 = 0; } else fd_b1 = 1;
         if (fd_b1 && !fd_b2) { fd_f &= ~0x400u; fd_b2 = 1; }
         if (!(fd_f & 0x400)) { fd_f |= 0x400; FD_SND("Fac_BucketGearUD", a4); }
     }
-    if (a1[1] && (an = l1s_anim(a1)) != 0) {                       /* pot_a1 (gear sound at pot_a2's position, as LSW1) */
+    if (L1S_VALID(a1) && (an = l1s_anim(a1)) != 0) {                       /* pot_a1 (gear sound at pot_a2's position, as LSW1) */
         e = l1s_anim_end(a1, an);
         t = L1S_ANIM_T(an);
-        if (125.0f + 42.0f < t && t < 248.0f && !(fd_f & 0x800)) { fd_f |= 0x800; if (a2[1]) FD_SND("Fac_BucketGearUD", a2); }
+        if (125.0f + 42.0f < t && t < 248.0f && !(fd_f & 0x800)) { fd_f |= 0x800; if (L1S_VALID(a2)) FD_SND("Fac_BucketGearUD", a2); }
         t = L1S_ANIM_T(an);
         if ((1.0f <= t && t < 125.0f) || (248.0f <= t && t < e)) { fd_f &= ~0x800u; FD_SND("Fac_BucketLp", a1); }
     }
-    if (!a2[1] || !(an = l1s_anim(a2))) return;                   /* pot_a2 */
+    if (!L1S_VALID(a2) || !(an = l1s_anim(a2))) return;                   /* pot_a2 */
     e = l1s_anim_end(a2, an);
     t = L1S_ANIM_T(an);
     if (125.0f + 42.0f < t && t < 248.0f && !(fd_f & 0x1000)) { fd_f |= 0x1000; FD_SND("Fac_BucketGearUD", a2); }
@@ -679,7 +680,7 @@ void lsw1_a258_frame(u8 *area)
     if (ff_n == -1) { GAMEL1S_sfx("Fac_LaserGateLoop", p1); return; }
     GAMEL1S_sfx("Fac_LaserGateLoop", p0);
     ff_n = 0;
-    for (i = 0; i < 8; i++) if (ff_h[i][1] && !l1s_visible(ff_h[i])) ff_n++;
+    for (i = 0; i < 8; i++) if (L1S_VALID(ff_h[i]) && !l1s_visible(ff_h[i])) ff_n++;
     if (ff_n == 6) ff_n = -1;
 }
 
@@ -687,7 +688,7 @@ void lsw1_a258_frame(u8 *area)
  * Blowup brush4: when its anim time passes 25, 65, 85, 105, 125, 145, 165, 185, 205, 225 a pickup of value 100 x5,
  * 200 x3, 500 x2 (table 0x3608f8) of type 0x2d10d0() is thrown from (brush x, 0.1, brush z) with velocity
  * (2r-1, 2r+3, 2r-1), r = rand16/65536. Last threshold (0x550964) is cleared at level start only.
- * Not ported: the rain splashes 0x2448c0 (see report). */
+ * The rain splashes 0x2448c0 are l1s_rain(). */
 static u8 *kma_brush, *kma_anim;
 void lsw1_a243_start(u8 *area)
 {

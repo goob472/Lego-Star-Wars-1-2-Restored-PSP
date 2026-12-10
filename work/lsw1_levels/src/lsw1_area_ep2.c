@@ -10,7 +10,7 @@
  * the game code sets script var JangoFight = 1 (jango.scp: Base waits for it, then StartFight -> SetSide baddie).
  * Free play: level.scp's FreePlayMiniCut starts it. Init zeroes JangoFight / Slave1CanFire / ResetTurrets.
  * Ending: Jango beaten -> story kamino_outro1 (248) at once, free play level end. HUD hearts while ShowHearts == 1.
- * Not ported: Slave I fly-in / firing set piece and turret reset (0x246330), R4 door / turret enabling. */
+ * In lsw1_setpiece.c / lsw1_hud.c: Slave I fly-in / firing set piece and turret reset (0x246330), R4 door / turret enabling. */
 static l1_boss ke; static u8 *ke_fight, *ke_cut;
 void lsw1_a246_init(u8 *area)
 {
@@ -32,7 +32,7 @@ void lsw1_a246_hud(void) { l1_boss_hud(&ke); }
 
 /* ---- Factory_G (259; LSW1 70): blowups prison1..4 all triggered -> story plays ep2_droidfactory_outro at once
  * (cut goes to factory_status), free play ends the level 2 s later. (0x255140 start, 0x247458 frame)
- * Not ported: AI_ObiWan pinned in his restraint with a +-30 deg sway, restraint loop sound. */
+ * In lsw1_setpiece.c / lsw1_hud.c: AI_ObiWan pinned in his restraint with a +-30 deg sway, restraint loop sound. */
 static u8 *fg_p[4]; static l1_latch fg_end;
 void lsw1_a259_start(u8 *area)
 {

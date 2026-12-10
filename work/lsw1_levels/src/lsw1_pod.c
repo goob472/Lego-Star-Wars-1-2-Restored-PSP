@@ -27,6 +27,7 @@ void l1pod_music_tick(s32 area, s32 lap, float sd, float elapsed, float laptime,
 extern void GAMEP_sfx(const char *name, const float *pos);      /* 0x9c9fc  = LSW1 0x1db8f8                      */
 extern void GAMEP_tick(void);                                    /* 0x159544 CountdownTimerTick/Tock = LSW1 0x270100 */
 extern void GAMEP_restart(s32 area);                             /* 0x1109dc = LSW1 0x2402c0                       */
+extern volatile s32 GAMEP_reset_req; extern volatile u32 GAMEP_reset_bits;
 extern volatile s32 GAMEP_restart_area;                          /* 0x25dee4 = LSW1 0x547f48                       */
 extern volatile float GAMEP_fade;                                /* 0x25cf80 = LSW1 0x345d64 (-0.1 = in play)      */
 extern volatile s32 GAMEP_cutstate;                              /* 0x25de98 = LSW1 0x547848 (0 = no cutscene)     */
@@ -230,7 +231,6 @@ static u32 g_boost[10][3];            /* DAT_0054a860, "boost01".."boost010" */
 static s8 g_boost_st;                 /* DAT_0054a500 in C: 0 hidden, 1 show now, 2 shown */
 /* death -> cut -> restart (0x25abb8 level-3 branch) */
 static s8 g_death_st; static const char *g_death_cut;
-static s8 g_restarting;               /* our restart: the area start that follows is not an LSW1 +0x10 */
 /* laps (exit-door handler 0x250a88) */
 static s8 g_from_a, g_counted, g_retargeted;
 
@@ -612,6 +612,9 @@ NOINL static void death_tick(u8 *area)
             if (p && C_PLAYER(p) && C_DEAD(p)) {
                 g_death_cut = g_failed ? CUT(0x1f) : CUT(0x1e);
                 death_cut_origin(area);
+                GAMEP_reset_bits |= 0xe7;               /* 0x25abb8: 0x3606ac |= 0x67, at the death: the cut record itself
+                                                         * restarts the area when it ends (flag 0x4000, 0x2ad198). Bit 1 restarts
+                                                         * the level script = the rival pods again */
                 g_death_st = cut_play(area, g_death_cut) ? 1 : 2; g_death_t = 0.0f;
                 break;
             }
@@ -619,7 +622,8 @@ NOINL static void death_tick(u8 *area)
     }
     if (g_death_st == 1) { g_death_t += GAME_dt; death_cut_origin(area); }   /* again while it plays: the instance may only exist once queued */
     if (g_death_st == 1 && death_cut_over(GAMEL1_cut_find(area, g_death_cut))) g_death_st = 2;
-    if (g_death_st == 2) { g_death_st = 3; g_restarting = 1; GAMEP_restart(GAMEP_restart_area); }
+    if (g_death_st == 2) { g_death_st = 3; GAMEP_reset_req = 1; GAMEP_restart(GAMEP_restart_area); }
+    /* (no cut: 0x25abb8 restarts at once). The restart runs _init but not _start, in both engines */
 }
 
 static void fmt_int(char *b, s32 v);
@@ -651,7 +655,7 @@ NOINL static void mines_init(u8 *area)              /* LSW1 0x2e09b8 */
     if (g_mine_h[1]) {                         /* 0x1152d0: model = *(scene+0x14)[*(*(h1+0x40)+0x40)], radius: LSW1 model +0x14 = PSP +0x40 (0x16368) */
         u8 *m = *(u8 **)(*(u8 **)(g_mine_h[0] + 0x14) + *(s16 *)(*(u8 **)(g_mine_h[1] + 0x40) + 0x40) * 4);
         if (m) g_mine_r = *(float *)(m + 0x40);
-    }
+    } else g_mine_r = *(float *)(g_mine_h[2] + 0xac);     /* PSP-format scene: the object's own sphere (0x16368) */
     for (i = 0; i < 10; i++) {                 /* "nomine_%d" boxes */
         char *q = nm; const char *b = "nomine_"; while (*b) *q++ = *b++; *q++ = (char)('0' + i); *q = 0;
         g_nomine[g_nnomine++] = GAMEP_trigger_find(*(u8 **)(area + 0x26c), nm);
@@ -885,7 +889,6 @@ void l1pod_start(u8 *area)
 {
     s32 id = *(volatile s32 *)(area + 0x11c), i;
     g_lap_scene = (u8 *)1;                                  /* LAP records: look them up again (lap_models) */
-    if (g_restarting) { g_restarting = 0; return; }        /* LSW1 restart (0x2402c0) does not rerun +0x10 */
     g_area = id;
     if (id == A_B) { if (!g_from_a) {                      /* level start (0x2504d8): lap 1, segment 1, once-flags */
             l1pod_lap = 1; l1pod_seg = 1; g_cut_tusken = g_cut_sebulba = 0; } g_from_a = 0; }
@@ -896,7 +899,6 @@ void l1pod_start(u8 *area)
         g_t_amp = (s32)l1_type_id("AnotherMiscPod"); g_t_amp2 = (s32)l1_type_id("AnotherMiscPod2");
         g_t_ana = (s32)l1_type_id("AnakinsPod"); g_t_anag = (s32)l1_type_id("AnakinsPod_Green");
     }
-    memset(g_pl, 0, sizeof g_pl);
     mines_init(area);                                       /* 0x2e09b8 (all three areas) */
     if (id == A_B) {                                        /* 0x2e3c98 */
         g_mush_natt = 1; g_mush_set = 0; g_mush_att = 0;
@@ -907,8 +909,8 @@ void l1pod_start(u8 *area)
         memset(g_boost, 0, sizeof g_boost);
         g_boost_st = 0;
         for (i = 0; i < 10; i++) GAMEL1_special_obj(AREA_SCENE(area), g_boost[i], bn[i], 1);
-        if (!GAME_freeplay && !g_cut_tusken) { for (i = 0; i < 10; i++) if (g_boost[i][1]) GAMEP_show_special(g_boost[i], 0); }
-        else { for (i = 0; i < 10; i++) if (g_boost[i][1]) GAMEP_show_special(g_boost[i], 1); g_boost_st = 2; }
+        if (!GAME_freeplay && !g_cut_tusken) { for (i = 0; i < 10; i++) if (g_boost[i][1] | g_boost[i][2]) GAMEP_show_special(g_boost[i], 0); }
+        else { for (i = 0; i < 10; i++) if (g_boost[i][1] | g_boost[i][2]) GAMEP_show_special(g_boost[i], 1); g_boost_st = 2; }
     }
 }
 
@@ -919,6 +921,7 @@ void l1pod_init(u8 *area)
     g_area = id;
     R.elapsed = 0.0f;
     memset(R.pod, 0, sizeof R.pod);
+    memset(g_pl, 0, sizeof g_pl);                          /* new characters after a restart too */
     g_hud_sec = -1; g_failed = 0; g_pace = 0; g_pace_glow = 0.0f; g_area_time = 0.0f; g_death_st = 0;
     if (l1pod_lap >= 1 && l1pod_lap <= 3) l1pod_seg = seg[id - A_B][l1pod_lap - 1];
     if (id == A_B) {                                        /* 0x2e2970 */
@@ -974,7 +977,7 @@ void l1pod_frame(u8 *area)
     if (id == A_C) {                                        /* 0x2e3e18 */
         snipers_tick();                                     /* 0x2e0678 */
         if (g_boost_st == 0 && g_cut_tusken && L1_CUT_FINISHED(GAMEL1_cut_find(area, CUT(0x1a)))) g_boost_st = 1;  /* see report */
-        if (g_boost_st == 1) { int i; for (i = 0; i < 10; i++) if (g_boost[i][1]) GAMEP_show_special(g_boost[i], 1); g_boost_st = 2; }
+        if (g_boost_st == 1) { int i; for (i = 0; i < 10; i++) if (g_boost[i][1] | g_boost[i][2]) GAMEP_show_special(g_boost[i], 1); g_boost_st = 2; }
     } else if (id == A_A) {                                 /* 0x2e3b88 */
         mines_spawn_tick();                                 /* 0x2e1010 */
         mines_update();                                     /* 0x2e0d40 */

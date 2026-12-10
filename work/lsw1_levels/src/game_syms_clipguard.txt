@@ -1,0 +1,2 @@
+GAMEL1CG_list          0x002e5a50   # variable: clipped meshes of the frame, 2 x {u32 count, u32 mesh[0x200], 8 bytes[0x200]}
+GAMEL1CG_frame         0x0025da44   # variable: which of the two lists this frame fills (0 / 1)

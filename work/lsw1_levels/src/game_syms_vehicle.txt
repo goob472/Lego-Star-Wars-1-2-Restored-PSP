@@ -28,3 +28,5 @@ GAMEL1V_cam_param_fn   0x0010680c   # (f12, f13, f14, a0 cam) shake parameters =
 GAMEL1V_emit_fn        0x0006b870   # (f12 x, f13 y, f14 z, a0 int *handle, a1 effect id) start/restart emitter = LSW1 0x1a48b0 (map 0.78; same body, record 0x2f0 vs 0x2ec); bh_call
 GAMEL1V_emit_mtx_fn    0x0006ade8   # (handle, mtx[16]) emitter matrix = LSW1 0x1a96e0 (same stores, base *0x25b234); bh_call
 GAMEL1V_atrac_decode   0x00218568   # sceAtracDecodeData import stub (id, buf, &samples, &end, &remain); 5th arg in t0 -> bh_call
+GAMEL1V_reset_req      0x0025c2f4   # s32 = LSW1 0x345d90
+GAMEL1V_reset_bits     0x0025c2f8   # u32 = LSW1 0x3606ac (0x1149cc: 1 AI scripts, 2 | 4 players, 0x10 characters, 0x20 gizmos, 0x80 scene)

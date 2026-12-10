@@ -109,8 +109,8 @@ static void l1v_las_start(u8 *area, const l1v_laser_def *def, int n)     /* LSW1
     for (i = 0; i < n; i++) {
         l1v_laser *l = &l1v_las[i];
         l->h[0] = l->h[1] = l->h[2] = 0;
-        GAMEL1_special_obj(area + 0x144, l->h, def[i].name, 1);
-        if (l->h[1]) { GAMEL1V_show_special(l->h, 0); l->off = 0; }
+        GAMEL1_special_obj(*(void *volatile *)(area + 0x144), l->h, def[i].name, 1);
+        if (l->h[1] | l->h[2]) { GAMEL1V_show_special(l->h, 0); l->off = 0; }
     }
 }
 static void l1v_las_init(int gunship_b)                                  /* LSW1 0x24a3c0 / 0x24a8d0 */
@@ -119,7 +119,7 @@ static void l1v_las_init(int gunship_b)                                  /* LSW1
     if (!GAME_cur_area || l1v_las_id != *(volatile s32 *)(GAME_cur_area + 0x11c)) return;
     for (i = 0; i < l1v_nlas; i++) {
         l1v_laser *l = &l1v_las[i];
-        if (!l->h[1]) continue;
+        if (!(l->h[1] | l->h[2])) continue;
         GAMEL1V_show_special(l->h, 0);
         l->off = 0; l->on = 0;
         l->t = gunship_b ? (float)((i / 2) & 1) * 0.1f + 2.5f + (float)(i & 1) * 0.1f : (float)i * 0.1f;
@@ -132,7 +132,7 @@ static void l1v_las_frame(u8 *area, int gunship_b, u8 *const *guns)     /* LSW1 
     for (i = 0; i < l1v_nlas; i++) {
         l1v_laser *l = &l1v_las[i];
         float *pos, dx, dz, w;
-        if (!l->h[1]) continue;
+        if (!(l->h[1] | l->h[2])) continue;
         if (gunship_b && L1_SPECIAL_DONE(guns[i])) { l->off = 1; GAMEL1V_show_special(l->h, 0); }
         if (l->off) continue;
         l->t -= GAME_dt;
@@ -175,16 +175,12 @@ static void l1v_las_frame(u8 *area, int gunship_b, u8 *const *guns)     /* LSW1 
 /* ================================================================ Gunship_A (265): +0x10 0x255410, +0x14 0x24a3c0,
  * +0x18 0x24a4e8. A player on path 0 past distance 12.1 makes "gunshipa_mid" the entry door (checkpoint), once. */
 s8 l1v_ga_st;                                               /* LSW1 state byte 0x54a500 */
-/* The engine restarts an area in place after the death cut (0x2402c0 = PSP 0x1109dc) by running the record's _init
- * (end of 0x1149cc) without its _start; LSW1 loads the area again and runs both. So an _init that no _start came
- * before runs the _start first. Without it the Dogfight player was never put back on the rail (stuck 500 units below
- * it after one death) and the enemy waves and the death state were not reset. */
-extern s8 l1v_df_restart;
-static s8 l1v_started;
-volatile u32 l1v_restarts;                                  /* test */
-static int l1v_reinit(void) { int r = !l1v_started; l1v_started = 0; if (r) l1v_restarts++; return r; }
-void lsw1_a265_start(u8 *area) { l1v_started = 1; l1v_ga_st = 0; l1v_last_door = 0; l1v_death_reset(); l1v_las_start(area, l1v_las_a, 14); }
-void lsw1_a265_init(u8 *area) { if (l1v_reinit()) { lsw1_a265_start(area); l1v_started = 0; } l1v_las_init(0); }
+/* Area restart (after the death cut): both engines jump back to behind the area's _start and run only the engine reset and
+ * the record's _init (LSW1 main 0x2247d0: 0x2259d0 -> 0x224ee4; PSP 0xf58e0 -> 0x1149cc). So whatever has to be new after
+ * a restart - the death state and the players' placement too - belongs in _init; the LSW1 state of an area load stays in
+ * _start (the hint, Gunship_A's checkpoint byte). */
+void lsw1_a265_start(u8 *area) { l1v_ga_st = 0; l1v_last_door = 0; l1v_las_start(area, l1v_las_a, 14); }
+void lsw1_a265_init(u8 *area) { (void)area; l1v_death_reset(); l1v_las_init(0); }
 void lsw1_a265_frame(u8 *area)
 {
     int k;
@@ -216,22 +212,21 @@ void l1v_266_start(u8 *area)
     static const char *const gun[8] = { "gun_a1", "gun_a2", "gun_b1", "gun_b2", "gun_c1", "gun_c2", "gun_d1", "gun_d2" };
     static const char *const poop_obj[2] = { "globe4", "globe3_dust" };   /* gunship_b.txt obstacle "poop" */
     int i;
-    l1v_started = 1;
     gb_poop = GAMEL1_gizmo_find(area, "poop");
     l1_find_specials(area, gb_cube, cube, 12);
     l1_find_specials(area, gb_gun, gun, 8);
     l1v_las_start(area, l1v_las_b, 8);
     for (i = 0; i < 2; i++) {                                  /* LSW1 0x295b70(poop, 0): hide the gadget's parts */
         gb_poop_h[i][0] = gb_poop_h[i][1] = gb_poop_h[i][2] = 0;
-        GAMEL1_special_obj(area + 0x144, gb_poop_h[i], poop_obj[i], 1);
+        GAMEL1_special_obj(*(void *volatile *)(area + 0x144), gb_poop_h[i], poop_obj[i], 1);
         if (gb_poop_h[i][0]) GAMEL1V_show_special(gb_poop_h[i], 0);
     }
     l1v_gb_st = 0; l1v_gb_sub = 0; l1v_gb_cd = 0.0f; l1v_gb_subt = 0.0f; l1v_gb_clock = 0.0f; l1v_last_door = 0;
-    l1v_death_reset();
 }
 void lsw1_a266_init(u8 *area)
 {
-    if (l1v_reinit()) { l1v_266_start(area); l1v_started = 0; }
+    (void)area;
+    l1v_death_reset();
     l1v_gb_st = 0; l1v_gb_sub = 0; l1v_gb_cd = 0.0f; l1v_gb_subt = 0.0f; l1v_gb_clock = 0.0f;
     l1v_las_init(1);
 }
@@ -691,6 +686,7 @@ static void df_init(u8 *area)
     if (at_c) { l1v_df_clock = 131.1f; l1v_df_t = 209.4467f; l1v_df_tprev = (209.4467f - GAME_dt) * 1.5976101f; }
     else if (at_b) { l1v_df_clock = 59.2f; l1v_df_t = 94.57852f; l1v_df_tprev = (94.57852f - GAME_dt) * 1.5976101f; }
     else { l1v_df_clock = 0.0f; l1v_df_t = 0.0f; l1v_df_tprev = 0.0f; }
+    for (i = 0; i < L1V_FSP_N; i++) { l1v_df_next[i] = l1v_fsp[i].t; l1v_df_left[i] = l1v_fsp[i].rep; }   /* waves again (tail of 0x2d78f8) */
     for (i = 0; i < L1V_SHIPS; i++) { l1v_df_ship[i].alive = 0; l1v_df_ship[i].sp = 0; l1v_df_ship[i].chr = 0; }
     l1v_df_nchars = 0;
     l1v_df_spd = 1.0f; l1v_df_spd_tgt = 1.0f;                    /* 0x2d5b30 */
@@ -705,14 +701,12 @@ void l1v_df_prox_shake(void);
 void l1v_df_music_tick(void);
 void lsw1_a268_start(u8 *area)                           /* LSW1 0x2d95a8 */
 {
-    int i;
-    l1v_started = 1; l1v_last_door = 0; df_hint = 0; l1v_death_reset();
+    l1v_last_door = 0; df_hint = 0;
     df_init(area);
-    for (i = 0; i < L1V_FSP_N; i++) { l1v_df_next[i] = l1v_fsp[i].t; l1v_df_left[i] = l1v_fsp[i].rep; }
 }
 void lsw1_a268_init(u8 *area)                            /* LSW1 0x2d9760 */
 {
-    if (l1v_reinit()) { l1v_df_restart = 1; lsw1_a268_start(area); l1v_started = 0; }   /* restart: music path 0x26e540 */
+    l1v_death_reset();
     df_init(area);
 }
 
@@ -792,7 +786,7 @@ extern float GAMEL1V_sin16(u32 a);
 extern volatile s32 GAMEL1V_cutstate;
 extern float GAMEL1V_planes[];
 extern void GAMEL1V_restart(s32 area);
-extern volatile s32 GAMEL1V_restart_area;
+extern volatile s32 GAMEL1V_restart_area, GAMEL1V_reset_req; extern volatile u32 GAMEL1V_reset_bits;
 extern s32 GAMEL1V_stud_loss(u8 *chr, s32 mode);
 extern float *volatile GAMEL1V_respawn_pos[8];
 #define MV_SIN(a) GAMEL1V_sin16((u32)(a) & 0xffff)
@@ -1117,7 +1111,7 @@ void l1v_move_post(u32 *regs)
 /* ---------------------------------------------------------------- deaths in the vehicle areas
  * LSW1 0x25abb8: a player killed in a vehicle level (level flag 0x32 & 1) plays the level's death cut (type 10
  * Gunship Cavalry -> cut 0x3a ep2_gunshipcavalry_explode, type 0xd Battle over Coruscant -> 0x43 ep3_dogfight_die),
- * then restarts the area (0x2402c0(0x547f48)): the area loads again, start/init run, the entry door (checkpoint)
+ * then restarts the area (0x2402c0(0x547f48), reset bits |= 0x67): engine reset + _init, the entry door (checkpoint)
  * places the players. The PSP instead respawns the player in place 2 s later and keeps the area running, so nothing
  * of ours re-ran (Gunship_B stayed in state 2). Same flow as the podrace port. */
 static s8 l1v_death_st; static const char *l1v_death_cut;
@@ -1140,6 +1134,9 @@ static void l1v_death_tick(u8 *area, const char *cut)
             u8 *p = L1V_PLAYER(i);
             if (p && (*(volatile u32 *)(p + 0x20c) & 0x80) && L1V_DEAD(p)) {
                 l1v_death_cut = cut;
+                GAMEL1V_reset_bits |= 0xe7;              /* LSW1 0x3606ac |= 0x67 (+ 0x80: PSP adds it in both its restarts), at
+                                                          * the death: the cut record restarts the area itself when it ends */
+                if (area && *(volatile s32 *)(area + 0x11c) == 268) l1v_df_restart = 1;   /* LSW1 restart path 0x26e540 */
                 if (area && GAMEL1_cut_find(area, cut)) { GAMEL1_play_cut(0, area, cut); l1v_death_st = 1; }
                 else l1v_death_st = 2;
                 break;
@@ -1149,7 +1146,7 @@ static void l1v_death_tick(u8 *area, const char *cut)
     if (l1v_death_st == 1 && L1_CUT_FINISHED(GAMEL1_cut_find(area, l1v_death_cut))) l1v_death_st = 2;
     if (l1v_death_st == 2) {
         l1v_death_st = 3;
-        if (area && *(volatile s32 *)(area + 0x11c) == 268) l1v_df_restart = 1;   /* LSW1 restart path 0x26e540 */
+        GAMEL1V_reset_req = 1;                           /* LSW1 0x345d90 = 1 */
         GAMEL1V_restart(GAMEL1V_restart_area);
     }
 }
@@ -1322,7 +1319,7 @@ void l1v_df_reset_fx(int at_c, int at_b)
 }
 void l1v_df_music_tick(void)
 {
-    l1v_df_restart = 0;                                      /* start and init both ran (both call df_init) */
+    if (!l1v_death_st) l1v_df_restart = 0;                   /* set at the death, used by the restart's df_init */
     if (l1v_at_arm) { l1v_at_arm_t -= GAME_dt; if (l1v_at_arm_t <= 0.0f) l1v_at_arm = 0; }
 }
 void l1v_atrac_set_post(u32 *regs)                        /* 0x50e70 (sceAtracSetLoopNum after SetData), s0 = stream */

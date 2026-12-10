@@ -28,6 +28,7 @@ extern s32 GAMEL1P_rng(u32 zero);
 extern u32 GAMEL1P_rand16(void);
 extern void GAMEL1P_show(u32 *h, u32 on);
 extern float *GAMEL1P_pos(u32 *h);
+extern float *GAMEL1P_special_mtx(u32 *h);                                  /* 0x16420 = LSW1 0x114f58 */
 extern void GAMEL1P_draw(u32 *h, void *mtx);
 extern u8 *GAMEL1P_trigger(u32 ctx, const char *name);
 extern void GAMEL1P_sfx(const char *name, const float *pos);
@@ -43,7 +44,7 @@ extern int l1_hint_current(void);
 extern void l1_hint_cancel(void);
 
 #define HANDLE_OK(h)   ((h)[1] != 0 || (h)[2] != 0)                         /* LSW1 0x114db0 */
-#define AREA_SCENE(a)  ((a) + 0x144)                                        /* LSW1 area +0x1c0 */
+#define AREA_SCENE(a)  (*(u8 *volatile *)((u8 *)(a) + 0x144))                /* LSW1 *(area +0x1c0): the scene */
 #define AREA_TRIGS(a)  (*(volatile u32 *)((a) + 0x26c))                     /* LSW1 area +0x2e8 */
 #define AREA_SLOTS(a)  (*(u8 *volatile *)((a) + 0x804))                     /* LSW1 area +0x534 (0x1a5e78) */
 #define SP_REC(s)      (*(u8 *volatile *)((s) + 0x40))                      /* LSW1 special +0x3c */
@@ -542,7 +543,7 @@ void l1p_255_f24(void)                                        /* LSW1 0x255120 -
 {
     int i;
     for (i = 0; i < fb.right && i < 3; i++)
-        if (fb.off[i][1]) GAMEL1P_draw(fb.green, *(void **)(fb.off[i][1] + 0x40));
+        if (HANDLE_OK(fb.off[i])) GAMEL1P_draw(fb.green, GAMEL1P_special_mtx(fb.off[i]));
 }
 
 /* ======================= Bonus_B (301) LEGO letters ======================= */

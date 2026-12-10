@@ -1138,7 +1138,8 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     return bytes(B.b), mat_recs, dict(specs=len(specs), objs=len(objs), parts=len(parts), draws=len(draws), inst=ninst, mats=nmat, groups=groups)
 
 
-ALIB_FULL_MAX = 0x20000   # bigger LSW1 animation libraries (e.g. Negotiations A, 462 KB) exhaust PSP memory
+ALIB_FULL_MAX = int(os.environ.get('GEN_ALIB_MAX', '0x100000'), 16)   # was 0x20000 (dropped 130 animations: Factory_D / G pots, Kashyyyk_D
+# boulders...); the port needs the PSP-2000's extra memory anyway, where the full libraries fit
 
 
 def force_names(gsc_path):
