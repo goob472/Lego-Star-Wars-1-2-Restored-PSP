@@ -7,3 +7,4 @@ wrap 0x0013b008 l1pod_coll_pre,l1pod_coll_post # 0x13a5c4: jal 0x1031e4 (= LSW1 
 wrap 0x0013b364 l1pod_coll_pre,l1pod_coll_post # second jal 0x1031e4
 hook 0x00127b14 l1pod_level_hook             # 0x127ae8 (level char load, loader thread, level != -1): `sll a0,s3,7 ; sll a1,s3,4`; podrace level -> LSW1 stuff\lsw1_vehicle_things.gsc into 0x25c080 (LAP banner, arrow)
 hook 0x0013ace0 l1pod_follow_flag             # 0x13a5c4: `lwc1 f12,0xc90(s0) ; or a0,a0,a1` before `sw a0,0xd54(s0)`: podrace partner -> follow bit 0x40 (LSW1 ec8+0x7ac & 0x20)
+wrap 0x0013a588 l1pod_contact_pre,-   # char-vs-char pass 0x139ecc: jal 0xe0918(.., t0 = response 0x133240); in the podrace LSW1 only slows (0x25a368)

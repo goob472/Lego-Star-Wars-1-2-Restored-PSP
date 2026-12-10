@@ -203,9 +203,10 @@ static const l1pod_fsp *g_fsp;        /* splines of the current area (LSW1 loads
 static s32 g_area = -1;
 static u8 *g_pace;                    /* DAT_0036cc40 pacemaker char */
 static float g_pace_glow;             /* DAT_0057da88 */
+static s8 g_pod_dmg[16];              /* LSW1 chr +0xf00 bit 53, per rival slot */
 static s8 g_failed;                   /* DAT_0036cc50 out of time (death cut 0x1f instead of 0x1e) */
 static float g_race_scale;            /* DAT_0055becc (0x2905b0: mean player speed factor; 0 in the countdown) */
-static float g_area_time;             /* DAT_005478a0 (UNVERIFIED: our own timer from area init) */
+static float g_area_time;             /* DAT_005478a0: own timer, equal to the engine's 0x36ecc0 (audit_pod_area_time.py) */
 /* HUD fades (0x2e2298) */
 static s32 g_hud_sec = -1;            /* DAT_0057e324 */
 static float g_hud_lap, g_hud_time, g_hud_count;   /* DAT_0057e328 / e32c / e330 */
@@ -366,7 +367,7 @@ NOINL static void seb_throw(l1pod_slot *s)
         { union { float f; u32 u; } r; r.f = g_mine_r; pj[5] = r.u; pj[6] = r.u; r.f = -10.0f; pj[7] = r.u;
           r.f = GAME_dt; pj[0x23] = r.u; r.f = 5.0f; pj[0x29] = r.u; }
         pj[9] = (u32)g_mine_h;                              /* PSP takes the special handle (ThrowDet) - LSW1 the model */
-        pj[0xc] = 0x29a;                                    /* LSW1 [0xb] flags (ThrowDet: 0x8000292) UNVERIFIED */
+        pj[0xc] = 0x29a;                                    /* LSW1 [0xb] flags (ThrowDet: 0x8000292), same bits (audit) */
         pj[0x11] = (u32)GAMEP_blast_cb;                     /* LSW1 [0x10] 0x23f2b0 blast */
         pj[0x12] = (u32)l1pod_seb_pop_cb;                   /* LSW1 [0x11] 0x2e40a0 pop */
         p_call2((void *)GAMEP_proj_fn, (u32)pj, 0);
@@ -402,10 +403,12 @@ NOINL static void pod_put(l1pod_slot *s)
     u8 *c = s->chr; int k;
     if (!c) return;
     for (k = 0; k < 4; k++) { CF(c, off[k]) = s->pos[0]; CF(c, off[k] + 4) = s->pos[1]; CF(c, off[k] + 8) = s->pos[2]; }
-    CF(c, 0x78) = 0.0f; CF(c, 0x7c) = 0.0f; CF(c, 0x80) = 0.0f;        /* LSW1 +0x74 velocity (UNVERIFIED) */
+    CF(c, 0x78) = 0.0f; CF(c, 0x7c) = 0.0f; CF(c, 0x80) = 0.0f;        /* = LSW1 +0x74 velocity (audit) */
     CS16(c, 0x68) = (s16)s->yaw; CS16(c, 0x6a) = (s16)s->yaw; CS16(c, 0x28a) = (s16)s->yaw;
     CS16(c, 0x288) = (s16)-s->pitch;
-    CS16(c, 0x28c) = (s16)s->roll;              /* bank: render Z rotation, applied first (0x10533c) - sign UNVERIFIED */
+    CS16(c, 0x28c) = (s16)s->roll;              /* bank: local Z rotation */
+    *(volatile u8 *)(c + 0xf30) = 3;            /* render order roll, pitch, yaw (0x10533c case 3) = LSW1's pod matrix (+0x105a = 5);
+                                                 * the default 2 is yaw, roll, pitch: banked about the world axes */
 }
 
 /* LSW1 0x2e1488 */
@@ -502,7 +505,7 @@ NOINL static void pace_tick(void)
             bh_args a = BH_ARGS0; bh_ret r;
             GAMEP_glow_kind = L1POD_ARROW_KIND;
             a.f[0] = 0.08f; a.f[1] = 0.0f; a.f[2] = 0.0f;  /* DAT_0036ccbc, 0, 0 */
-            a.i[0] = 0; a.i[1] = (u32)(g_pace + 0x1a0);     /* LSW1 pace +0x19c (UNVERIFIED +4 rule as 0x188 -> 0x18c) */
+            a.i[0] = 0; a.i[1] = (u32)(g_pace + 0x1a0);     /* LSW1 pace +0x19c (audit) */
             a.i[2] = 0; a.i[3] = 0xff; a.i[4] = 0x3f; a.i[5] = 0x3f; a.i[6] = 0x8083;
             bh_call((void *)GAMEP_glow_fn, &a, &r);
             if (r.v0) *(u8 *)(r.v0 + 0x92) = (u8)(s32)(GAMEP_sin16((u32)(s32)(g_pace_glow * 16384.0f) & 0xfffe) * 128.0f);
@@ -645,9 +648,9 @@ NOINL static void mines_init(u8 *area)              /* LSW1 0x2e09b8 */
     mines_clear();
     GAMEL1_special_obj(GAMEP_vthings, g_mine_h, "mine", 1);   /* LSW1 *(level+0x1c8) = the vehicle_things scene (audit: PSP global 0x25c080, not area+0x14c) */
     if (!mine_ok()) return;
-    if (g_mine_h[1]) {                         /* 0x1152d0: model = *(scene+0x14)[*(*(h1+0x40)+0x40)], radius +0x14 */
+    if (g_mine_h[1]) {                         /* 0x1152d0: model = *(scene+0x14)[*(*(h1+0x40)+0x40)], radius: LSW1 model +0x14 = PSP +0x40 (0x16368) */
         u8 *m = *(u8 **)(*(u8 **)(g_mine_h[0] + 0x14) + *(s16 *)(*(u8 **)(g_mine_h[1] + 0x40) + 0x40) * 4);
-        if (m) g_mine_r = *(float *)(m + 0x14);
+        if (m) g_mine_r = *(float *)(m + 0x40);
     }
     for (i = 0; i < 10; i++) {                 /* "nomine_%d" boxes */
         char *q = nm; const char *b = "nomine_"; while (*b) *q++ = *b++; *q++ = (char)('0' + i); *q = 0;
@@ -698,12 +701,47 @@ NOINL static void mines_spawn_tick(void)            /* LSW1 0x2e1010 */
     o[0] += CF(p1, 0x90); o[1] += CF(p1, 0x94); o[2] += CF(p1, 0x98);
     if (mine_add(o)) g_mine_next = sd + gap[l1pod_lap & 3];
 }
-NOINL static void pod_hit(u8 *c)                    /* LSW1 0x2909d0(c, 1, 1); 0x25cc20 is rumble (PSP stub 0x4f1bc) */
+static void pod_wallhit(u8 *c);
+NOINL static void pod_slow(u8 *c)                   /* LSW1 0x2909d0(c, 0, 1); 0x25cc20 is rumble (PSP stub 0x4f1bc) */
 {
-    GAMEP_damage(0, c, 1, 0);
     C_SPEEDF(c) *= 0.5f;
     if (C_SPEEDF(c) < 0.333f) C_SPEEDF(c) = 0.333f;
 }
+NOINL static void pod_hit(u8 *c)                    /* LSW1 0x2909d0(c, 1, 1): 0x25bcc0(0, c, 1) with the pod's own lethal path */
+{
+    pod_wallhit(c);
+    pod_slow(c);
+}
+/* Pod against pod (LSW1 0x25a368, the contact response 0x25a560 picks for level type 3): on first touch a human-driven
+ * pod drops to half speed (not below 0.333); a pod created "damaged" also costs it a hit and blows up. While they stay
+ * in touch LSW1 only rumbles (no rumble on PSP), and nothing pushes the pods apart. The PSP twin of 0x25a560 is 0x139ecc:
+ * same pair test (0xe0918 = 0x1fc360) and same touch masks (own +0x1f8 64 bit = LSW1 +0x1f0, touched +0x200 = +0x1f8,
+ * cleared by the pair test once apart), but its response 0x133240 shoves the two bodies. */
+volatile u32 l1pod_touches;                         /* test */
+NOINL static void pod_touch(u8 *p, u8 *o)
+{
+    int i;
+    if (!C_PLAYER(p)) return;
+    l1pod_touches++;
+    for (i = 0; i < 16; i++) if (R.pod[i].active && R.pod[i].chr == o && g_pod_dmg[i]) {
+        bh_args a = BH_ARGS0; bh_ret r;
+        pod_hit(p);
+        a.i[0] = (u32)o; a.i[1] = 2; bh_call((void *)GAMEP_kill, &a, &r);      /* 0x25abb8(o, 2) */
+        return;
+    }
+    pod_slow(p);
+}
+static void pod_contact(u8 *a, u8 *b)
+{
+    volatile u32 *m = (volatile u32 *)(a + 0x1f8), *n = (volatile u32 *)(b + 0x1f8);      /* [0..1] own, [2..3] touched */
+    u32 held = (m[2] & n[0]) | (m[3] & n[1]) | (n[2] & m[0]) | (n[3] & m[1]);
+    m[2] |= n[0]; m[3] |= n[1]; n[2] |= m[0]; n[3] |= m[1];
+    if (held) return;
+    pod_touch(a, b); pod_touch(b, a);
+}
+/* wrap 0x13a588 (0x139ecc: jal 0xe0918(n, chars, min, max, t0 = response)) */
+static int in_race(void);
+void l1pod_contact_pre(u32 *regs) { if (in_race()) regs[8] = (u32)pod_contact; }
 NOINL static void mines_update(void)                /* LSW1 0x2e0d40 */
 {
     u8 *list[64], *pool = *(u8 **)(GAME_cur_area + 0x264); s32 n = 0, i, j;
@@ -887,7 +925,7 @@ void l1pod_init(u8 *area)
         g_hint_shown = 0; g_mush_st = 0;
         memset(g_mush_obj, 0, sizeof g_mush_obj);
         GAMEL1_special_obj(AREA_SCENE(area), g_mush_obj, "collapsing_mush", 1);
-        /* lap < 3: 0x172eb0 re-arms cut 0x18 (mushroom1) - PSP cuts re-arm on play (UNVERIFIED) */
+        /* lap < 3: 0x172eb0 re-arms cut 0x18 (mushroom1) - PSP cuts re-arm on play (audit) */
     } else if (id == A_C) {                                 /* 0x2e3d58 */
         snipers_init(area);                                 /* 0x2e04f8 */
     } else if (id == A_A) {                                 /* 0x2e2678 */
@@ -1397,9 +1435,9 @@ int l1p_a_createpod_c(u8 *cr, char **argv, int argc, int first)
     s->chr = l1_spawn_ai(type, sp->pt[0], 0, 0, 0, 0);    /* 0x2bce18(type, spline (= its first point), 0, 0, 0, 0, 1) */
     if (s->chr) {
         /* LSW1: +0xf00 |= 1<<52 (race code drives it: physics skipped in 0x22b868), +0x105a = 5, "damaged" sets
-         * 1<<53. No PSP twin known: pod_put overwrites position / velocity every frame instead (UNVERIFIED). */
+         * 1<<53 (g_pod_dmg, read on contact). Bit 52: hook l1pod_move_pre skips the move, pod_put writes the position. */
         if (pace) g_pace = s->chr;
-        (void)dmg;
+        g_pod_dmg[s - R.pod] = (s8)dmg;
         pod_put(s);
     }
     return 1;
@@ -1407,7 +1445,7 @@ int l1p_a_createpod_c(u8 *cr, char **argv, int argc, int first)
 
 /* ---- generic AI commands used by pod.scp / podstart.scp / sebulba.scp. No creature runs these scripts in the
  * podrace areas (the .ai2 files hold no creatures and CreatePod spawns pods without a script), so they are ported
- * for parsing (a dropped line would merge `and` chains) and for fidelity; their PSP fields are UNVERIFIED. */
+ * for parsing (a dropped line would merge `and` chains) and for fidelity; PSP fields per the audit. */
 typedef struct { u8 *cr; s8 playtype, usecur, kill_end, clear_spl; float mult, dist, fire_t; } l1p_ai;
 static l1p_ai g_ai[16]; static u8 *g_ai_area;
 static l1p_ai *ai_get(u8 *cr)
@@ -1467,7 +1505,7 @@ int l1p_a_usecurspeed_c(u8 *cr, char **argv, int argc, int first)
     return 1;
 }
 /* FollowSpline (LSW1 0x2c14c0): done (1) without a spline; LSW1 advances the char along it (0x256b20) - the PSP
- * moves spline characters itself (UNVERIFIED); at the end: kill_at_end -> kill (0x25abb8(c,5) -> death 3),
+ * moves spline characters itself (audit); at the end: kill_at_end -> kill (0x25abb8(c,5) -> death 3),
  * clear_spline -> forget the spline. */
 int l1p_a_followspline_c(u8 *cr, char **argv, int argc, int first)
 {

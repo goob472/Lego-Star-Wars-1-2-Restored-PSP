@@ -175,8 +175,16 @@ static void l1v_las_frame(u8 *area, int gunship_b, u8 *const *guns)     /* LSW1 
 /* ================================================================ Gunship_A (265): +0x10 0x255410, +0x14 0x24a3c0,
  * +0x18 0x24a4e8. A player on path 0 past distance 12.1 makes "gunshipa_mid" the entry door (checkpoint), once. */
 s8 l1v_ga_st;                                               /* LSW1 state byte 0x54a500 */
-void lsw1_a265_start(u8 *area) { l1v_ga_st = 0; l1v_last_door = 0; l1v_death_reset(); l1v_las_start(area, l1v_las_a, 14); }
-void lsw1_a265_init(u8 *area) { (void)area; l1v_las_init(0); }
+/* The engine restarts an area in place after the death cut (0x2402c0 = PSP 0x1109dc) by running the record's _init
+ * (end of 0x1149cc) without its _start; LSW1 loads the area again and runs both. So an _init that no _start came
+ * before runs the _start first. Without it the Dogfight player was never put back on the rail (stuck 500 units below
+ * it after one death) and the enemy waves and the death state were not reset. */
+extern s8 l1v_df_restart;
+static s8 l1v_started;
+volatile u32 l1v_restarts;                                  /* test */
+static int l1v_reinit(void) { int r = !l1v_started; l1v_started = 0; if (r) l1v_restarts++; return r; }
+void lsw1_a265_start(u8 *area) { l1v_started = 1; l1v_ga_st = 0; l1v_last_door = 0; l1v_death_reset(); l1v_las_start(area, l1v_las_a, 14); }
+void lsw1_a265_init(u8 *area) { if (l1v_reinit()) { lsw1_a265_start(area); l1v_started = 0; } l1v_las_init(0); }
 void lsw1_a265_frame(u8 *area)
 {
     int k;
@@ -208,6 +216,7 @@ void l1v_266_start(u8 *area)
     static const char *const gun[8] = { "gun_a1", "gun_a2", "gun_b1", "gun_b2", "gun_c1", "gun_c2", "gun_d1", "gun_d2" };
     static const char *const poop_obj[2] = { "globe4", "globe3_dust" };   /* gunship_b.txt obstacle "poop" */
     int i;
+    l1v_started = 1;
     gb_poop = GAMEL1_gizmo_find(area, "poop");
     l1_find_specials(area, gb_cube, cube, 12);
     l1_find_specials(area, gb_gun, gun, 8);
@@ -222,7 +231,7 @@ void l1v_266_start(u8 *area)
 }
 void lsw1_a266_init(u8 *area)
 {
-    (void)area;
+    if (l1v_reinit()) { l1v_266_start(area); l1v_started = 0; }
     l1v_gb_st = 0; l1v_gb_sub = 0; l1v_gb_cd = 0.0f; l1v_gb_subt = 0.0f; l1v_gb_clock = 0.0f;
     l1v_las_init(1);
 }
@@ -374,6 +383,10 @@ static void df_place(l1v_ship *s)
         s16 pitch = l1v_atan(s->vel[1], l1v_sqrt(h));
         *(volatile s16 *)(c + 0x68) = yaw; *(volatile s16 *)(c + 0x6a) = yaw; *(volatile s16 *)(c + 0x28a) = yaw;
         *(volatile s16 *)(c + 0x288) = (s16)-pitch;
+        /* 0x2d5ca0: banked to the spline point's roll. Render order roll, pitch, yaw = 0x10533c case 3 (the default 2 is
+         * yaw, roll, pitch about the world axes); same mapping as the podrace rivals, proven by audit_pod_bank.py */
+        *(volatile s16 *)(c + 0x28c) = (s16)(s32)s->seek[3];
+        *(volatile u8 *)(c + 0xf30) = 3;
     }
 }
 static void df_drop_char(l1v_ship *s)
@@ -693,11 +706,15 @@ void l1v_df_music_tick(void);
 void lsw1_a268_start(u8 *area)                           /* LSW1 0x2d95a8 */
 {
     int i;
-    l1v_last_door = 0; df_hint = 0; l1v_death_reset();
+    l1v_started = 1; l1v_last_door = 0; df_hint = 0; l1v_death_reset();
     df_init(area);
     for (i = 0; i < L1V_FSP_N; i++) { l1v_df_next[i] = l1v_fsp[i].t; l1v_df_left[i] = l1v_fsp[i].rep; }
 }
-void lsw1_a268_init(u8 *area) { df_init(area); }       /* LSW1 0x2d9760 */
+void lsw1_a268_init(u8 *area)                            /* LSW1 0x2d9760 */
+{
+    if (l1v_reinit()) { l1v_df_restart = 1; lsw1_a268_start(area); l1v_started = 0; }   /* restart: music path 0x26e540 */
+    df_init(area);
+}
 
 void lsw1_a268_frame(u8 *area)                           /* LSW1 0x2d9658 */
 {
@@ -942,13 +959,19 @@ __attribute__((noinline)) static void mv_dogfight(u8 *c, int slot, u8 *socks)   
     a = mv_ease(MV_ACCEL(c));                                       /* 0x28fe28, chardef +0x4c on all axes */
     for (k = 0; k < 3; k++) L1V_CF(c, 0x78 + 4 * k) += (w[k] - L1V_CF(c, 0x78 + 4 * k)) * a;
     for (k = 0; k < 3; k++) { df_ptgt[k] = L1V_CF(c, 0x90 + 4 * k); df_pvel[k] = L1V_CF(c, 0x78 + 4 * k); }   /* 0x575990/0x5759a0 */
-    /* attitude: pitch +0x274 -> sy * 0 (0x36c5b4 = 0) at rate 6, bank veh+0x7a6 -> sx * 25 deg at rate 6. LSW1 draws
-     * the ship with the rail matrix (0x2d4840: +0x105a = 4); PSP: facing yaw = the sock yaw. +0x28a turns the model:
-     * 0x102650 sets +0xf30 = 2 before the move call this runs after, and 0x10533c mode 2 rotates Y by +0x28a + 0x8000
-     * (then +0x28c, +0x288). Difference kept: no pitch with the rail (PSP mode 4 matrix path not used). */
-    *(volatile u16 *)(c + 0x288) = mv_seek(6.0f, *(volatile u16 *)(c + 0x288), 0);
+    /* attitude: LSW1 draws the ship with the rail matrix (0x2d4840: +0x105a = 4) and banks it by veh+0x7a6 -> sx * 25 deg
+     * at rate 6 (PSP twin field +0xd4e, applied after every render mode; its pitch veh+0x7a8 is sy * 0). Here the rail
+     * matrix goes in as roll / pitch / yaw with render mode 3 (0x10533c), which gives the same matrix: PSP mode 4 takes
+     * the last drawn matrix +0xc8 and would bank it again on every paused frame. */
     s->bank = mv_seek(6.0f, s->bank, (u32)(s32)(sx * (float)((25 << 16) / 360)));
-    *(volatile u16 *)(c + 0x28a) = MV_U16(c, 0x666);
+    {
+        float h = l1v_sqrt(m[8] * m[8] + m[10] * m[10]);
+        *(volatile s16 *)(c + 0x28c) = l1v_atan(m[1], m[5]);          /* rail roll: right.y = sin, up.y = cos (x cos pitch) */
+        *(volatile s16 *)(c + 0x288) = (s16)-l1v_atan(m[9], h);
+        *(volatile s16 *)(c + 0x28a) = l1v_atan(m[8], m[10]);
+        *(volatile u8 *)(c + 0xf30) = 3;
+    }
+    *(volatile u16 *)(c + 0xd4e) = s->bank;
 }
 
 __attribute__((noinline)) static void mv_gunship_in(u8 *c, int slot)                      /* LSW1 0x271780 (chardef +0xc9 == 8, playtype in) */
@@ -1087,6 +1110,7 @@ void l1v_move_post(u32 *regs)
         if (id == 265 && MV_IDX(p1) == 0) mv_gunship_in(c, slot);
         else if (id == 266 && MV_IDX(p1) == 1) mv_circle(c, slot, socks);
     }
+    *(volatile u16 *)(c + 0xd4e) = l1v_mv[slot].bank;                /* bank veh+0x7a6 (LSW1 0x22e248 = PSP 0x10533c tail) */
     mv_gunship_engine(c, slot, id == 265);
 }
 
