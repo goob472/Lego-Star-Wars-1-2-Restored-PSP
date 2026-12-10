@@ -18,6 +18,8 @@
 #include "chars_lsw1.h"
 
 int fr_on(void);                                  /* work/diner/src/fr_mode.c */
+void lsw1_crowd_load(void);
+extern volatile s32 GAME_next_level_d3;           /* 0x25c420 area being loaded */
 
 extern volatile s16 GAMED3_fp_list[];             /* 0x00381a70 free-play model list {s16 id, u16 flag}, -1 end   */
 extern volatile s16 *volatile GAMED3_level_chars; /* 0x0025c47c gp-0x63ec level char list (= 0x388150) for scripts */
@@ -59,6 +61,7 @@ void lsw1_models_post(u32 *regs)
 {
     (void)regs;
     if (d3_list) { d3_list[d3_end * 2] = -1; d3_list = 0; }
+    if (fr_on() && !bh_on() && GAME_next_level_d3 == 59) lsw1_crowd_load();       /* lsw1_crowd.c: the Diner's guests */
 }
 
 /* M2: replaces 0x1ad810. Same contract: case-insensitive table name -> id, -1 if absent. */

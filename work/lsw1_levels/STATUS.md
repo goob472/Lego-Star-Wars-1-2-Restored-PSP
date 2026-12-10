@@ -39,12 +39,13 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
 - [x] HUD icons of the LSW1 ships (pods, gunships, starfighters, both players): LSW1's own six icons, tools/mk_ship_icons.py +
   gen_icons.py + post_icons.py; build/test/ship_icons.py PASS (podrace_a, gunship_a, dogfight_a, LSW2 area 51 unchanged)
 
-## Missing from LSW1's Diner and progression (review 2026-12-10, from LSW1's ELF and data; nothing here is built, owner decides)
-- [~] Dexter (240) and WA-7 (241) are loaded and stand in the Diner but do not move (diner_chars.py, 18 s). LSW2 lacks the script
-      commands SetCounterLocator, CallDexter, SetTableLocator (LSW1 code 0x24e370, 0x24e468, 0x24e820, 0x24dda0, 0x24e158).
-- [~] Counter shop: characters page only (31, LSW1 prices and rules). Missing: hints page (13), extras page (10), codes page.
-      No LSW2 counterpart for 7 of the 10 extras (silhouettes, purple, tea cups, brushes, big / classic / silly blasters).
-- [ ] Diner crowd: 4 unlocked characters per room, 9 outside; can be tagged and taken into Free Play
+## LSW1's Diner and progression (review 2026-12-10, from LSW1's ELF and data; owner approved building all of it)
+- [x] Counter shop: all four pages (hints 13, characters 31, extras 10, enter code), LSW1 prices and codes (shop_pages.py)
+- [x] LSW1's ten extras and their page in the pause menu (extras_fx.py, extras_guns.py)
+- [x] Dexter serves at the counter and WA-7 goes round the tables with LSW1's own scripts (SetCounterLocator, SetTableLocator,
+      CallDexter added); crowd of unlocked characters, 4 per room and 9 outside, they come, sit, are served and leave; anybody can
+      be tagged (src/lsw1_crowd.c, crowd.py: main room, episode rooms, outside, new game, TAG=1 tags + shop with guests there).
+      Difference: LSW1 loads guests in the background, LSW2 PSP cannot; 12 to 15 random unlocked ones are loaded with the Diner.
 - [ ] Minikit models: parking lot display and the viewer at each chapter door (mini_*.gsc are on the LSW1 disc)
 - [ ] Superkit: the 17-piece model (mini_runner). Its rule (True Jedi in 17 chapters opens the bonus level) works.
 - [ ] Chapter door information: name, minikit count, superkit piece
@@ -52,6 +53,8 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
 - [x] Same as LSW1: chapter and episode unlock order, story character unlocks, shop prices, bonus level rule
 
 ## Owner items
+- [ ] TODO (owner tests this): walk cantina -> walkway -> Mos Eisley -> Falcon door -> Diner. Not tested: whether the Diner's guests appear
+      on that route. Mos Eisley and the Diner are one level, and the guests' models are only loaded with a level (lsw1_crowd_load).
 - [ ] Full playthrough; droid review; Falcon door zone (enlarged, unconfirmed); list of remaining blockers on the free-roam route
 - [x] Co-op + bounty gate: both consoles use the HOST's unlocks (the join copies the host's save block and rebuilds the list).
       build/test/coop_unlock_test.py: only the host has Han + Greedo -> menu and mission 1 on both, same positions after play;

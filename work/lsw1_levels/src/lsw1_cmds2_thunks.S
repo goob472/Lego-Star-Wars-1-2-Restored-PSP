@@ -43,3 +43,6 @@
         ACT2  l1a2_goto_collect,   l1a2_goto_collect_c
         ACT2  l1a2_dump_collect,   l1a2_dump_collect_c
         ACT2  l1a2_formation_cmdr, l1a2_formation_cmdr_c
+        ACT2  l1a2_set_table,      l1a2_set_table_c
+        ACT2  l1a2_set_counter,    l1a2_set_counter_c
+        ACT2  l1a2_call_dexter,    l1a2_call_dexter_c

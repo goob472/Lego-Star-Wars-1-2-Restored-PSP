@@ -148,7 +148,17 @@ def install_copies(copies, out, pairs):
                       if l.strip().lower().startswith('layers_')]
             import char_lod_txt   # LSW1-PSP/tools: LSW1's own LOD distances (the LSW2 txt would give LSW2's)
             layers += char_lod_txt.psp_lines(open(txt, 'rb').read().decode('latin-1'))
-        tdata = ('txt_file="%s"\r\n\r\n' % treg + ''.join(l + '\r\n' for l in layers)).encode('latin-1')
+        # the engine follows one txt_file only (the second one was ignored: 20 copies kept the default box, 0.5 above the
+        # floor). An LSW2 file that is itself 'txt_file=<other> + a few lines' is therefore taken apart here.
+        extra = []
+        for _ in range(4):
+            rl = [l.strip() for l in reg[treg.lower()]['data'].decode('latin-1').splitlines() if l.strip()]
+            nx = [l.split('"')[1] for l in rl if l.lower().startswith('txt_file="')]
+            if not nx: break
+            own = {l.split('=')[0].lower() for l in layers + extra if '=' in l}
+            extra = [l for l in rl if not l.lower().startswith('txt_file="') and l.split('=')[0].lower() not in own] + extra
+            treg = reg[nx[0].lower()]['name'].split(BS)[2][:-4]
+        tdata = ('txt_file="%s"\r\n\r\n' % treg + ''.join(l + '\r\n' for l in extra + layers)).encode('latin-1')
         arcdir = 'chars/' + folder.lower()
         put(arcdir + '/' + out_name.lower() + '.phg', b); put(arcdir + '/' + out_name.lower() + '.txt', tdata)
         i = idx.get((arcdir + '/' + tname + '.fpk').lower())

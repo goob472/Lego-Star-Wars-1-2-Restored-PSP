@@ -1,0 +1,23 @@
+# The Diner's crowd (src/lsw1_crowd.c). LSW1 twin in brackets
+GAMEW_room              0x000d8658   # trigger area by name [0x2133e0]
+GAMEW_path              0x000d870c   # path by name [0x213470]
+GAMEW_loc               0x000d85b4   # locator by name [0x213350]
+GAMEW_set_path          0x000d3e54   # (ai, name) make it the current path, 1 = changed [0x212f58]
+GAMEW_path_join         0x000d5f18   # [0x2131b8]
+GAMEW_place_fn          0x000d79e4
+GAMEW_remove            0x0013284c   # remove a character [0x257b40]
+GAMEW_set_state         0x000cbc24   # (script instance = char+0x2b8, state name) [0x207848]
+GAMEW_rand              0x0010fdd8
+GAMEW_stristr           0x00005230
+GAMEW_stricmp           0x0000532c
+GAMEW_gizmo_state       0x00188c9c   # (area, set, state, 0) [0x291ea0]
+GAMEW_in_room           0x001ad4d8   # (f12 margin, area, pos) [0x2bd500]
+GAMEW_load_models       0x000e4698   # (list, 0, u32 *cur, end, 1) [0x1fda30]
+GAMEW_p1                0x0025c0fc
+GAMEW_players           0x002498dc
+GAMEW_player_pos        0x00381a40   # float *[8]
+GAMEW_chars             0x0025c558
+GAMEW_nchars            0x0025de9c
+GAMEW_charsys           0x0025bec8
+GAMEW_models_add        0x0025becc   # 1: the next model load keeps what is loaded [0x344828]
+GAME_next_level_d3      0x0025c420

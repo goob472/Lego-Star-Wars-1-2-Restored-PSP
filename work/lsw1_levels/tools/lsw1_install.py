@@ -450,6 +450,8 @@ def main():
             shutil.copyfile(dpsc, dtmp); I.hub_special_names(dtmp)
             put('levels/episode_iv/ending/episode4ending_a/episode4ending_a.psc', open(dtmp, 'rb').read())
             print('diner: scene regenerated (%s)' % st)
+        # LSW1's own .ai2 (diner_install.py adds Dexter and WA-7 as standing creatures): src/lsw1_crowd.c brings them in as LSW1 does
+        put('levels/episode_iv/ending/episode4ending_a/ai/episode4ending_a.ai2', open(I.HUB_SRC + '/ai/map_e.ai2', 'rb').read())
 
     # ---- checks + outputs -------------------------------------------------------------------------------------------
     lsw2_files = set()

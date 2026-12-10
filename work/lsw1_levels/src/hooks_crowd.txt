@@ -1,0 +1,1 @@
+hook 0x001873b8 lsw1_crowd_tag           # tag button 0x1871dc: the Diner searches everybody, as the Cantina

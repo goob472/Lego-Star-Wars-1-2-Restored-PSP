@@ -30,6 +30,7 @@
 #include "chars_lsw1.h"
 #include "lsw1_save.h"
 #include "lsw1_shop_gen.h"
+#include "chars_lsw1_gen.h"
 
 extern int  GAMED1_cur_screen(void);          /* 0x0010ac38 */
 extern int  GAMED1_item_menu_top(void);       /* 0x000c639c */
@@ -69,6 +70,8 @@ extern u32 GAMEC_text_ptrs[];                 /* 0x36ef68 */
 extern void GAMED1_shop_setup(void), GAMED1_shop_draw(void), GAMED1_shop_hud(void);  /* 0x1e254c / 0x1e2258 / 0x1e2288 */
 extern volatile u32 GAMED1_level_icons;       /* 0x25c088 the Cantina level's all-icons scene */
 extern u32  GAMED1_scene_load(void *cur, u32 end, const char *path);           /* 0x31650 */
+extern u32 lsw1_chars_models[];               /* gen_chars.py: the loaded characters' own icon scenes, by character (was 0x381230); 0 = none */
+static void scene_per_pass(u32 scene);
 extern void GAMED1_after_icons(u8 *area);     /* 0x18e4c0 */
 extern void GAMED1_lights_icon(float k);      /* 0x1d488c */
 extern void GAMED1_stud_total(int which);     /* 0x13f25c the Cantina's total at the top (from 0x143bc4, hub level only) */
@@ -77,6 +80,7 @@ extern void GAMED1_hint_set(int id, int force);                                /
 extern int  GAMED1_special_find(void *scene, void *handle, const char *name, int warn);   /* 0x15808 */
 extern void GAMED1_sound(const char *name, const void *pos);                   /* 0x9c9fc */
 void lsw1_extras_area(u8 *area);
+void lsw1_crowd_start(void), lsw1_crowd_stop(void), lsw1_crowd_init(u8 *area), lsw1_crowd_frame(void);   /* lsw1_crowd.c */
 int  l1_hint_text(int lsw1_id);               /* lsw1_hud.c: LSW1 text id -> installed id */
 void l1_hint_show_text(int t, int force);
 
@@ -201,6 +205,8 @@ static void carousel(volatile s32 *idx, int n)        /* 0x1e2c84..0x1e2d34: ite
 /* Once per Diner load: the Cantina init's shop part (0x1527xx: jal 0x1e254c) with Dexter's character list in the grid. */
 static __attribute__((noinline)) void shop_init(u8 *area)
 {
+    int i;
+    for (i = 0; i < LSW1_CHARS_TOTAL; i++) scene_per_pass(lsw1_chars_models[i]);
     lsw1_shop_enter();
     GAMED1_shop_setup();
     shop_fill(*(void *volatile *)(area + 0x144));
@@ -274,6 +280,15 @@ void lsw1_shop_update_pre(u32 *regs)
 }
 
 /* ------------------------------------------------------------------------------------------------ icons */
+/* A scene's models are drawn once per frame, all in the first render pass that uses it, unless its display scene has bit
+ * 0x10 (then per pass). The shelf (3D pass) shows characters that can also be the HUD portrait: without the bit the
+ * portrait was drawn with the shelf, and the HUD's glass disc over it. The engine sets the bit the same way for the one
+ * scene it shares like this (0x127ae8, vehicle_things.gsc). */
+static void scene_per_pass(u32 sc)
+{
+    u32 ds;
+    if (sc && (ds = *(volatile u32 *)(sc + 0x1b8)) != 0) *(volatile u32 *)(ds + 0x74) |= 0x10;
+}
 /* jal 0x12f344 (was 0x18e4c0(area), area load 0x12edf8, right after the engine's own "all icons" step 0x12f300..0x12f340,
  * which is for area 176 and flag 0x40 areas). Dexter's characters page shows every character's icon, so the Diner gets the
  * same scene in the same slot (area+0x154: 0x110b5c takes the icons from it, 0x127ee8 frees it). Once per Diner load. */
@@ -282,7 +297,7 @@ void lsw1_area_icons(u8 *area)
 {
     if (fr_on() && !bh_on() && *(volatile s32 *)(area + 0x11c) == AREA_DINER && !*(volatile u32 *)(area + 0x154)
         && !GAMED1_level_icons && *(volatile u32 *)(area + 0x108) - *(volatile u32 *)(area + 0x104) > ICONS_ROOM)
-        *(volatile u32 *)(area + 0x154) = GAMED1_scene_load(area + 0x104, *(volatile u32 *)(area + 0x108), "stuff\\icons\\starwars_icons_all.gsc");
+        scene_per_pass(*(volatile u32 *)(area + 0x154) = GAMED1_scene_load(area + 0x104, *(volatile u32 *)(area + 0x108), "stuff\\icons\\starwars_icons_all.gsc"));
     GAMED1_after_icons(area);
 }
 
@@ -340,6 +355,7 @@ void lsw1_diner_tick(u8 *area)
 {
     int on;
     (void)area;
+    lsw1_crowd_frame();                                                    /* lsw1_crowd.c */
     if (GAMED1_shop_open) { GAMED1_hud_hide = 1.0f; return; }               /* 0x156c14..0x156c24 */
     on = GAMED1_cur_screen() != SCREEN_D && anyone_on_pad();               /* 0x156c28..0x156d18 */
     if (GAMED1_shop_rearm) { if (!on) GAMED1_shop_rearm = 0; return; }     /* 0x156d1c..0x156d34 */
@@ -357,13 +373,15 @@ void lsw1_shop_area_init(u32 *regs)
     if (!area) return;
     lsw1_extras_area(area);                   /* lsw1_extras.c: LSW1's extras count here or not */
     if (lsw1_shop_active) lsw1_shop_leave();  /* never left open across a load */
-    if (diner_rec) { *(volatile u32 *)(diner_rec + 0x1c) = *(volatile u32 *)(diner_rec + 0x24) = *(volatile u32 *)(diner_rec + 0x28) = 0; diner_rec = 0; }   /* stock area 59: no callback */
+    if (diner_rec) { *(volatile u32 *)(diner_rec + 0x18) = *(volatile u32 *)(diner_rec + 0x1c) = *(volatile u32 *)(diner_rec + 0x24) = *(volatile u32 *)(diner_rec + 0x28) = 0; diner_rec = 0; lsw1_crowd_stop(); }   /* stock area 59: no callback */
     if (*(volatile s32 *)(area + 0x11c) != AREA_DINER || !fr_on() || bh_on()) return;
     rec = *(u8 *volatile *)(area + 0x12c);
     if (!rec) return;
     pad_find(area);
     shop_init(area);
     GAMED1_shop_rearm = 0;
+    lsw1_crowd_start();
+    *(volatile u32 *)(rec + 0x18) = (u32)lsw1_crowd_init;
     *(volatile u32 *)(rec + 0x1c) = (u32)lsw1_diner_tick;
     *(volatile u32 *)(rec + 0x24) = (u32)lsw1_diner_draw;
     *(volatile u32 *)(rec + 0x28) = (u32)lsw1_diner_hud;

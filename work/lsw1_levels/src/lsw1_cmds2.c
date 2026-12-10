@@ -29,7 +29,7 @@ extern s32 (*volatile GAMEL1Q_gait_fn)(const char *word, u8 *out);
 extern u16 *volatile GAMEL1Q_state_flags;
 extern char l1c2_using_ff[], l1c2_collected[], l1c2_located[];
 extern char l1a2_force_freeze[], l1a2_set_defensive[], l1a2_can_collect[], l1a2_goto_collect[], l1a2_dump_collect[];
-extern char l1a2_formation_cmdr[];
+extern char l1a2_formation_cmdr[], l1a2_set_table[], l1a2_set_counter[], l1a2_call_dexter[];
 void *memset(void *, int, unsigned);
 
 /* ---- PSP char / creature fields (proof per line in the report) ---- */
@@ -509,6 +509,9 @@ int l1cmd2_add_acts(void *tab, int n, int max)
     A("GoToCollectable", l1a2_goto_collect);
     A("DumpCollectables", l1a2_dump_collect);
     A("SetFormationCommander", l1a2_formation_cmdr);
+    A("SetTableLocator", l1a2_set_table);          /* lsw1_crowd.c: the Diner */
+    A("SetCounterLocator", l1a2_set_counter);
+    A("CallDexter", l1a2_call_dexter);
     /* BoulderSection: lsw1_setpiece.c (kb2_boulder_section, drives the real Kashyyyk_D boulders) */
 #undef A
     return n;
