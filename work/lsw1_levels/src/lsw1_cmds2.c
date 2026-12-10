@@ -133,6 +133,7 @@ static float l1_atof(const char *s)
 #define FF_HINT     0x26b    /* LSW1 text id 619 */
 #define ST_FROZEN   0x1f     /* PSP state = LSW1 0x23 (flags 0xb both; anim slot 5 = LSW1 6; gravity 0.2 both) */
 #define COIN_MAX    256
+extern u8 GAMEL1Q_pick_radius[], GAMEL1Q_pick_value[];   /* pickup type table, 0x34 per type */
 typedef struct {
     u8 *cr, *chr;
     /* ForceFreeze (LSW1 ext +0x648 target, state 0x22, +0x738 / +0x710 / +0x714 timers) */
@@ -321,7 +322,7 @@ int l1a2_can_collect_c(u8 *cr, char **argv, int argc, int first, u8 *inst)   /* 
         if (GAMEL1_stricmp(argv[i], "TRUE") == 0) s->can_collect = 1;
         else if (GAMEL1_stricmp(argv[i], "FALSE") == 0) s->can_collect = 0;
     }
-    return 1;   /* LSW1 never reads +0x1038 & 2 (all +0x1038 accesses checked): kept for completeness only */
+    return 1;   /* LSW1 never reads +0x1038 & 2 (all +0x1038 accesses checked); RESTORED here: droid_collect below */
 }
 float l1c2_collected_c(void *res, u8 *cr)            /* LSW1 0x2c7be8: (float)(u32) ext +0x140 */
 {
@@ -383,6 +384,7 @@ float l1c2_located_c(void *res, u8 *cr)
     (void)res;
     if (!c || !a || !(s = ai2(cr, 1))) return 0.0f;
     s->chr = c; ctx = ai_ctx();
+    if (s->coin && !STUD_ACTIVE(s->coin)) s->coin = 0;           /* restored feature: somebody else took it (LSW1 keeps it) */
     if ((t = s->coin) != 0) {
         int k = coin_index(a, t);
         if (!(*coin_fl(k) & 1)) {
@@ -416,6 +418,28 @@ float l1c2_located_c(void *res, u8 *cr)
     }
     return 0.0f;
 }
+/* RESTORED FEATURE (owner's decision 2026-12-09; NOT in the shipped LSW1, docs: RESTORED_FEATURES.md).
+ * LSW1 has the whole droid routine - find a stud, run to it, CanCollectCoins, carry it (runCarry) to the recycle bin,
+ * DumpCollectables - and 0x2d0120 even counts a stud's value for an AI character, but the collector 0x2d0558 is only
+ * called for characters with +0x200 bit 39 (player slots) and the CanCollectCoins bit is never read. So the droid
+ * stands on the stud for ever. Here the bit does what its name says: while GoToCollectable runs for a character whose
+ * script said CanCollectCoins, the silver stud it is heading for is taken once it is within the engine's pickup radius
+ * (type table). Not the engine's test 0x1d19cc: that one also wants stud +0x30, which is 0 until
+ * the stud has been set up for the player, so a droid working out of view would wait again.
+ * Stud inactive, value to the AI total (= LSW1 ext +0x140), no sound, as 0x2d0120 does for an AI. Only Negotiations_A's pkdroid.scp uses it; nothing runs for any other character. */
+volatile u32 l1c2_droid_studs;                               /* test: studs taken */
+static int droid_collect(l2_ai *s, u8 *c)
+{
+    float *q, *o, dx, dy, dz, r = *(volatile float *)GAMEL1Q_pick_radius;        /* silver: 0.45 */
+    if (!s->can_collect || !c || !s->coin || !STUD_ACTIVE(s->coin)) return 0;
+    q = (float *)s->coin; o = C_POS2(c);
+    dx = q[0] - o[0]; dy = q[1] - o[1]; dz = q[2] - o[2];
+    if (dx * dx + dz * dz > r * r || dy > 1.0f || dy < -1.0f) return 0;
+    *(volatile u8 *)(s->coin + 0x2e) = 0;
+    s->studs += *(volatile u32 *)GAMEL1Q_pick_value;                             /* silver: 10 */
+    s->coin = 0; REC_FLAGS(s->rec) &= ~1u; l1c2_droid_studs++;
+    return 1;
+}
 /* LSW1 0x2ca5b8: speed from the args, then mover mode 1 to the stud with the stud's nav record (f12 0, f13 0);
  * never finishes */
 int l1a2_goto_collect_c(u8 *cr, char **argv, int argc, int first, u8 *inst)
@@ -423,6 +447,7 @@ int l1a2_goto_collect_c(u8 *cr, char **argv, int argc, int first, u8 *inst)
     l2_ai *s; int i;
     if (!cr || !cr_char(cr) || !(s = ai2(cr, 1))) return 1;
     if (first) for (i = 0; i < argc; i++) set_speed(cr, inst, argv[i]);
+    if (droid_collect(s, cr_char(cr))) return 0;                /* restored feature, see above */
     if (s->coin) moveto(0.0f, 0.0f, cr, s->coin, s->rec, 1);    /* 0x213088(0, 0, cr, coin, char +0x64c, 1) */
     return 0;
 }

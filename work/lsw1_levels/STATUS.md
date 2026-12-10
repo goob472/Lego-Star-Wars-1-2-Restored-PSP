@@ -21,11 +21,10 @@ A. Known gaps against LSW1 (not ported or knowingly different)
  7. DONE: sounds, see the first major bug below. 6 names do not exist in LSW1's own data; 37 LSW1 names are never requested
     by the port's code.
  8. DONE: stand-ins replaced. Dooku's ForceFreeze checked in his fight, BoulderSection in kashyyyk_d (check_boulder.py).
-    Power droids run to a placed stud and stay there. That IS LSW1: 0x259248 only collects placed studs for
-    characters with +0x200 bit 39, whose setters are all player slots, and CanCollectCoins' bit is never read. The
-    script's recycle states need a loose stud to touch the droid. Do not "fix".
- 9. Vent / l1gloss: done. Warp crash 0x8835d44: never reproduced, cause unproven (probe in pending/standins/
-    item8_guard, not installed).
+    Power droids: LSW1 lets them run to a placed stud and stand there (0x259248 collects for player slots only, and
+    CanCollectCoins' bit is never read). RESTORED on the owner's decision 2026-12-09, see RESTORED_FEATURES.md. Tested:
+    one stud per trip to the bin, 11 in 2.5 minutes, 60 fps; then both halt (unreachable stud / doorway). Owner to review.
+ 9. Vent / l1gloss: done. Warp crash 0x8835d44: never reproduced; closed by the owner 2026-12-09.
 
 Major bugs found on the way (all fixed 2026-12-09)
  - Sound file table overflow: 536 tracks + 887 samples in a 931 slot table; 503 of 908 samples never loaded and LSW2's
@@ -35,7 +34,7 @@ Major bugs found on the way (all fixed 2026-12-09)
  - Crash loading Ep3_Ending_MedicRoom: actor type ids >= 256 wrote past the area's type bitmap (l1_cuttypes.c).
 
 Sweep of all 91 LSW1 areas (sweep.py): all load, models healthy, no sound missing, pickups = source file.
- - 197 hung on the sweep's first try, then loaded 2 of 2: not explained.
+ - 197 hung on the sweep's first try, then loaded 2 of 2: not explained; set aside by the owner for now.
  - Slow, and just as slow in the build of 13:31, so not from this work: gungan_a 33 fps, l1bonus_a 24 fps;
    ep3_ending_vader 49 fps (one sample). Not investigated; emulator figures, a real PSP may differ.
 

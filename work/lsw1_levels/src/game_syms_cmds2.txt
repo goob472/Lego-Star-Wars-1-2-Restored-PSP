@@ -9,3 +9,5 @@ GAMEL1Q_speed_eval     0x000cbcdc   # (creature, inst, word) -> f0 speed (script
 GAMEL1Q_gait_fn        0x0025bda8   # variable: function pointer (word, out) -> nonzero if a gait word
 GAMEL1Q_state_flags    0x0025ca68   # variable: u16 *state flag table (bit 4 = attacker may start force freeze)
 GAMEL1Q_nav_search     0x000d79e4   # (a0 aictx, a1 char, a2 nav block (record at +0x13c), a3 node steps, t0 1): nav locator (= LSW1 0x20f038); bh_call
+GAMEL1Q_pick_radius    0x002562a0   # variable: pickup type table, float radius of type 0 (stride 0x34)
+GAMEL1Q_pick_value     0x0025628c   # variable: same table, value of type 0
