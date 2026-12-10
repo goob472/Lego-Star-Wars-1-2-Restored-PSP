@@ -39,6 +39,18 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
 - [x] HUD icons of the LSW1 ships (pods, gunships, starfighters, both players): LSW1's own six icons, tools/mk_ship_icons.py +
   gen_icons.py + post_icons.py; build/test/ship_icons.py PASS (podrace_a, gunship_a, dogfight_a, LSW2 area 51 unchanged)
 
+## Missing from LSW1's Diner and progression (review 2026-12-10, from LSW1's ELF and data; nothing here is built, owner decides)
+- [~] Dexter (240) and WA-7 (241) are loaded and stand in the Diner but do not move (diner_chars.py, 18 s). LSW2 lacks the script
+      commands SetCounterLocator, CallDexter, SetTableLocator (LSW1 code 0x24e370, 0x24e468, 0x24e820, 0x24dda0, 0x24e158).
+- [~] Counter shop: characters page only (31, LSW1 prices and rules). Missing: hints page (13), extras page (10), codes page.
+      No LSW2 counterpart for 7 of the 10 extras (silhouettes, purple, tea cups, brushes, big / classic / silly blasters).
+- [ ] Diner crowd: 4 unlocked characters per room, 9 outside; can be tagged and taken into Free Play
+- [ ] Minikit models: parking lot display and the viewer at each chapter door (mini_*.gsc are on the LSW1 disc)
+- [ ] Superkit: the 17-piece model (mini_runner). Its rule (True Jedi in 17 chapters opens the bonus level) works.
+- [ ] Chapter door information: name, minikit count, superkit piece
+- [ ] "Episode II / III / IV unlocked" messages (texts 828 / 829 / 846)
+- [x] Same as LSW1: chapter and episode unlock order, story character unlocks, shop prices, bonus level rule
+
 ## Owner items
 - [ ] Full playthrough; droid review; Falcon door zone (enlarged, unconfirmed); list of remaining blockers on the free-roam route
 - [x] Co-op + bounty gate: both consoles use the HOST's unlocks (the join copies the host's save block and rebuilds the list).
@@ -72,3 +84,5 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
 - [x] Setup.exe rebuilt; clean install from the three disc folders + ISO through it: BUILD OK, about 20 minutes. Its output equals the tested
   developer game (compare_trees.py: 10478 archive entries and all files identical). The ISO itself booted: retake_g ending, Gunship_B exit to
   the Diner, LSW2 bonus level. Files: dist/LSW1-2-Restored-PSP-Setup(.zip), work/release/LSW1-2 Restored PSP(.iso). work/final is the old build.
+- [x] Rebuilt again after the ship icons: clean install through Setup.exe BUILD OK, archive identical to the tested game (10484 entries);
+  ship_icons.py PASS when booted from the new ISO. Previous build: work/release_prev.
