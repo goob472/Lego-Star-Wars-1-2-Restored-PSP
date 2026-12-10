@@ -143,6 +143,11 @@ static s32 player_char(int i)
     return p ? *(volatile s16 *)(p + 0xf22) : -1;
 }
 
+/* The play areas flown or driven (Podrace B/C/A, Gunship_A/B, Dogfight_A): the players there ARE the vehicles. */
+static int area_is_vehicle(int area) { return (area >= 224 && area <= 226) || area == 265 || area == 266 || area == 268; }
+extern s16 GAME_status_party[2]; /* 0x00253b1c: the pair a status screen arrived with (0x1475cc) */
+extern s32 GAME_hub_chars[2];   /* 0x0024a4b0: the player's own hub pair (kept in the save); the engine builds the Cantina party from it (0x10006c) */
+
 static int diner_now(u8 *area)
 {
     return area && *(volatile s32 *)(area + 0x11c) == AREA_DINER && fr_on() && !bh_on();
@@ -171,7 +176,8 @@ void lsw1_commit_hook(u32 *regs)
     /* Remember the party while it exists: the exit below usually runs from the status area, where GAME_players are
      * null, so fr_enter()'s "keep the players' own characters" would set up a -1/-1 party (nobody spawns in the Diner). */
     if (ctx_level >= 0 && area_is_play(cur) && GAME_players[0]) {
-        last_c1 = player_char(0); last_c2 = player_char(1);
+        if (area_is_vehicle(cur)) { last_c1 = GAME_hub_chars[0]; last_c2 = GAME_hub_chars[1]; }   /* no pods / ships in the Diner */
+        else { last_c1 = player_char(0); last_c2 = player_char(1); }
     }
     if (next == AREA_CANTINA && ctx_level >= 0) {
         ret_level = ctx_level;
@@ -183,9 +189,12 @@ void lsw1_commit_hook(u32 *regs)
                     if (lsw1_levels[i].next_level == ctx_level && lsw1_levels[i].door) { ret_level = lsw1_levels[i].level; break; }
         }
         fr_diner_enter();
-        if (!GAME_players[0] && last_c1 >= 0) {   /* the same Free Play start fr_enter() does, with the saved party */
+        if (last_c1 >= 0) {   /* the same Free Play start fr_enter() does, with the saved party (on the status screen GAME_players is
+                               * null or still holds the old records, pods included; in a play area last_c1/c2 were set just above) */
             GAME_slot_char[0] = (s16)last_c1; GAME_slot_char[1] = (s16)last_c2;
             GAME_party_setup(last_c1, last_c2, LVL_MOSEISLEY, -1, 1);
+            /* leaving a status screen the engine puts the pair it arrived with back (0xf58e0: 0x253b1c -> 0x3707b0) after this */
+            GAME_status_party[0] = (s16)last_c1; GAME_status_party[1] = (s16)last_c2;
         }
     }
 }
