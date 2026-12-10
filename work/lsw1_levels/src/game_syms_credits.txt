@@ -1,2 +1,3 @@
 # LSW1 credits (lsw1_credits.c)
 GAMECR_music           0x00254b80   # s16[3] stream index of Ep4/5/6_EndCredits, filled at boot by 0xf58e0, read by 0x15b018 in area 0xc3
+GAMECR_length          0x0025cc20   # float 360.0: credits length in seconds, read by 0x10e854 and the scroll 0x1916b8

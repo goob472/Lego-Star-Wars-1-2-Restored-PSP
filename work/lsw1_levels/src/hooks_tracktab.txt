@@ -1,0 +1,3 @@
+# tracks' own file table (l1_tracktab.c)
+wrap 0x000f5b20 l1trk_init_pre,l1trk_init_post   # boot: jal 0x9ce3c(arena, end, "Audio\Audio.cfg"), once
+wrap 0x0004ef60 l1trk_stream_pre,-               # stream start 0x4edbc: jal 0x51c44(a0 name, a1 flags); a2 = track index * 0x14

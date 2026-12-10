@@ -448,7 +448,7 @@ def audit(gsc, psc, verbose=False, clones=None):
             for bt in p['batches']:
                 al_ = [c_[3] for bt2 in p['batches'] if bt2.get('prog') == bt.get('prog') for _, _, c_ in bt2.get('sprites') or ()]
                 if mm_['blend'] == 1 and mm_['tex'] < 0 and al_ and not any(al_): continue
-                if bt.get('prog') == 772 and os.environ.get('GEN_SPRITES_772') != '1':
+                if bt.get('prog') == 772 and os.environ.get('GEN_SPRITES_772', '1') != '1':
                     R['open: VU 772 screen sprites not ported'] += len(bt.get('sprites') or ()); continue
                 for j, (P, Z, col) in enumerate(bt.get('sprites') or ()):
                     exp.append((bt['prog'], tuple(round(q, 5) for q in P), tuple(round(q, 5) for q in Z), j == 0, tuple(col)))

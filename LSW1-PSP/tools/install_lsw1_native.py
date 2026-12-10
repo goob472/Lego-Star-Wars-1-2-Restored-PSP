@@ -80,7 +80,8 @@ def main(only):
                 arcdir = 'chars/' + folder.lower()
                 tl = open(txt, 'rb').read().decode('latin-1')
                 layers = [l.strip() for l in tl.splitlines() if l.strip().lower().startswith('layers_')]
-                tdata = ('txt_file="%s"\r\n\r\n' % parts[2][:-4] + '\r\n'.join(layers) + '\r\n').encode('latin-1')
+                import char_lod_txt   # LSW1's own LOD distances (the template's txt would give LSW2's)
+                tdata = ('txt_file="%s"\r\n\r\n' % parts[2][:-4] + '\r\n'.join(layers + char_lod_txt.psp_lines(tl)) + '\r\n').encode('latin-1')
                 put(arcdir + '/' + name.lower() + '.phg', b); put(arcdir + '/' + name.lower() + '.txt', tdata)
                 tf = TTDat_raw(arcdir + '/' + tname + '.fpk')
                 if tf: put(arcdir + '/' + name.lower() + '.fpk', tf)
@@ -113,7 +114,8 @@ def main(only):
             report.append(dict(name=name, folder=folder, error=repr(e))); continue
         arcdir = 'chars/' + folder.lower()
         put(arcdir + '/' + name.lower() + '.phg', b)
-        tdata = open(txt, 'rb').read()
+        import char_lod_txt   # swapdist lines as LSW1's keyword handlers leave them (PSP handlers differ)
+        tdata = char_lod_txt.fix(open(txt, 'rb').read().decode('latin-1')).encode('latin-1')
         put(arcdir + '/' + name.lower() + '.txt', tdata)
         entries = []
         for a in anims:

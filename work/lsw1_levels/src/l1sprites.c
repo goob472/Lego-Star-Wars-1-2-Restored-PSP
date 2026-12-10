@@ -1,5 +1,5 @@
-/* l1sprites.c - LSW1 VU 774 Y-axis billboards (prelit program 0x312d40, entry 1071) on the PSP GE: per-frame camera
- * facing of the billboard meshes gen_disp.sprite_parts builds. Compiles with the project flags and passes the host
+/* l1sprites.c - LSW1 VU 774 Y-axis billboards (prelit program 0x312d40, entry 1071) and VU 772 screen-aligned GS sprites
+ * (entry 971, see l1s_fill772) on the PSP GE: per-frame camera facing of the billboard meshes gen_disp.sprite_parts builds. Compiles with the project flags and passes the host
  * test (pending/sprites_ready/test); NOT TESTED IN GAME: copy it with hooks_sprites.txt to work/lsw1_levels/src and
  * rebuild the blob (the installed scenes already carry the data: GEN_SPRITES=1 is the default).
  * Needs GAMEL1G_camera (src/game_syms_gloss.txt, 0x2dbda0) and l1gloss_atan.h (src/).
@@ -69,7 +69,9 @@ static void l1s_wb(const void *a, u32 n)
 }
 #endif
 
-extern volatile float GAMEL1G_camera[16];   /* 0x2dbda0 camera matrix (PS2 0x410b80) */
+extern volatile float GAMEL1G_camera[26];   /* 0x2dbda0 camera struct copy (PS2 0x410b80): matrix rows right / up /
+                                               forward / position, [16] = fov in radians (BOOT 0x21000 copies 0x68
+                                               bytes and passes 0x2dbde0, 0x2dbde4 to the projection 0x2ca98) */
 
 #define L1SPR_MAGIC 0x42423149u
 #define L1SPR_VSZ 20                        /* SPRITE_VTYPE 0x19e: s16 uv, 8888 colour, float xyz at +8 */
@@ -143,6 +145,120 @@ static void l1s_cam(void)
     l1s_cx = x.f; l1s_cz = z.f; l1s_c8 = c8; l1s_c10 = c10; l1s_cok = 1;
 }
 
+/* ---------------------------------------------------------------- VU 772: GS sprites (screen aligned)
+ * PS2 (prelit program 0x312d40, entry 772 -> 971..1070; mem 22 from FUN_00163f58; resident entry 8 = 585..618):
+ *   c = P . (object -> GS matrix)                         GS units (1/16 pixel), centre 32768, w = view depth
+ *   e = size.xy * (mem22.y, mem22.w) * vf12.x             mem22.y = W16 * 0.75 / (fov * 10240), mem22.w = H16 * 0.75 /
+ *                                                         (fov * 3584), W16 = 10240, H16 = 3584: both 0.75 / fov;
+ *                                                         vf12.x = sqrt(sum of the instance 3x3 squares) * 0.57735
+ *   SPRITE: RGBAQ, ST (0,0,1), XYZ (c + e) / w, ST (1,1,1), XYZ (c - e) / w   (z of the centre, flat colour)
+ *   instance flagged for clipping (resident entry 2: vi12 = 1): the sprite is dropped (both corners = c - e) when
+ *   w < 0.25, when z < 0, or when a corner is more than 32752 units from the centre in x or y.
+ * The GS matrix is view x projection (0.75 cot(fov/2), cot(fov/2): FUN_0011b400, camera +0x44 = 0.75) x viewport
+ * ((W16 + 32) / 2 = 5136, -(H16 + 32) / 2 = -1808: FUN_00166f38), so the sprite is exactly the quad through P in the
+ * camera plane with world half sizes size.x * S * kx along camera right and size.y * S * ky along camera up:
+ *   kx = (0.75 / fov) / (5136 * 0.75 * cot(fov / 2)),  ky = (0.75 / fov) / (1808 * cot(fov / 2))
+ * (all its corners have the centre's depth, as the GS sprite). Corner ST (0,0) = P + size.x kx R - size.y ky U (GS y
+ * points down). The PSP draws that quad with the scene's own projection, so it keeps its PS2 size against the 3D scene
+ * on the 16:9 screen. z < 0 is left to the GE (the quad has one depth: it is drawn or dropped as a whole).
+ * Cost: per instance and frame one 3x3 inverse (about 80 float operations), per sprite about 70. */
+#define L1S772_VX 5136.0f
+#define L1S772_VY 1808.0f
+#define L1S772_ASPECT 0.75f
+/* memory-only tests: 0 instance fills, 1 sprites written, 2 sprites dropped (w < 0.25 / guard band), 3 fills skipped
+ * (fov or cot <= 0, singular matrix) */
+volatile u32 l1spr772_stat[4];
+/* last fill, float bits: fov, kx, ky, S, depth w of its last sprite, its first vertex x, y, z (as written) */
+volatile u32 l1spr772_last[8];
+
+static float l1s7_fov, l1s7_kx, l1s7_ky, l1s7_gx, l1s7_gy, l1s7_sx, l1s7_sy;
+static int l1s7_ok;
+
+static int l1s_cam772(void)
+{
+    float fov = GAMEL1G_camera[16], s, c, cot;
+    s32 i;
+    if (l1s7_ok && fov == l1s7_fov) return l1s7_ok > 0;
+    l1s7_fov = fov; l1s7_ok = -1;
+    if (!(fov > 0.0f)) return 0;
+    i = (s32)(fov * 5215.189f);                                   /* FUN_0011b400 */
+    s = l1s_sintab((i >> 1) & 0x7fff); c = l1s_sintab(((i + 0x4000) >> 1) & 0x7fff);
+    if (!(s > 0.0f) || !(c > 0.0f)) return 0;
+    cot = c / s;
+    l1s7_sx = 10240.0f * (0.75f / (fov * 10240.0f));              /* FUN_00163f58: mem 22 y, w (640 x 224) */
+    l1s7_sy = 3584.0f * (0.75f / (fov * 3584.0f));
+    l1s7_gx = L1S772_VX * L1S772_ASPECT * cot; l1s7_gy = L1S772_VY * cot;
+    l1s7_kx = l1s7_sx / l1s7_gx; l1s7_ky = l1s7_sy / l1s7_gy;
+    l1s7_ok = 1;
+    return 1;
+}
+
+static inline float l1s_abs(float x) { return x < 0.0f ? -x : x; }
+
+/* M: rows of the block matrix (vertex -> world; rows 0..2 carry the generator's scale 1 / inv[], row 3 = translation) */
+static void l1s_fill772(l1spr_ent *e, const float *M, u8 *vb)
+{
+    const l1spr_rec *R = (const l1spr_rec *)L1S_REL(e->rec);
+    float C[15], W[3][3], I[3][3], a[3], b[3], det, S, w = 0.0f;
+    union { float f; u32 u; } t;
+    u32 j;
+    int i, k;
+    if (!e->n) return;
+    if (!l1s_cam772()) { l1spr772_stat[3]++; return; }
+    for (i = 0; i < 15; i++) C[i] = GAMEL1G_camera[i];
+    for (i = 0; i < 3; i++) for (k = 0; k < 3; k++) W[i][k] = M[i * 4 + k];
+    S = 0.0f;                                                     /* resident entry 8, on the instance matrix */
+    for (i = 0; i < 3; i++) S += (W[i][0] * W[i][0] + W[i][1] * W[i][1] + W[i][2] * W[i][2]) * e->inv[i] * e->inv[i];
+    S = l1s_sqrt(S) * 0.57735f;
+    det = W[0][0] * (W[1][1] * W[2][2] - W[1][2] * W[2][1]) - W[0][1] * (W[1][0] * W[2][2] - W[1][2] * W[2][0])
+        + W[0][2] * (W[1][0] * W[2][1] - W[1][1] * W[2][0]);
+    if (det == 0.0f) { l1spr772_stat[3]++; return; }
+    det = 1.0f / det;
+    for (i = 0; i < 3; i++) for (k = 0; k < 3; k++) {
+        int r1 = (k + 1) % 3, r2 = (k + 2) % 3, c1 = (i + 1) % 3, c2 = (i + 2) % 3;
+        I[i][k] = (W[r1][c1] * W[r2][c2] - W[r1][c2] * W[r2][c1]) * det;
+    }
+    for (k = 0; k < 3; k++) {                                     /* camera right / up in vertex space, per unit size */
+        a[k] = (C[0] * I[0][k] + C[1] * I[1][k] + C[2] * I[2][k]) * S * l1s7_kx;
+        b[k] = (C[4] * I[0][k] + C[5] * I[1][k] + C[6] * I[2][k]) * S * l1s7_ky;
+    }
+    for (j = 0; j < e->n; j++) {
+        const l1spr_rec *s = &R[j];
+        float p[3], v[3], ax[3], by[3];
+        float *o = (float *)(vb + j * 4 * L1SPR_VSZ + 8);
+        int drop;
+        for (k = 0; k < 3; k++) p[k] = (s->p[k] - e->cen[k]) * e->inv[k];
+        for (k = 0; k < 3; k++) v[k] = p[0] * W[0][k] + p[1] * W[1][k] + p[2] * W[2][k] + M[12 + k] - C[12 + k];
+        w = v[0] * C[8] + v[1] * C[9] + v[2] * C[10];
+        drop = w < 0.25f;
+        if (!drop) {
+            float q = 1.0f / w;
+            float cx = l1s7_gx * (v[0] * C[0] + v[1] * C[1] + v[2] * C[2]) * q, hx = l1s_abs(s->w) * S * l1s7_sx * q;
+            float cy = l1s7_gy * (v[0] * C[4] + v[1] * C[5] + v[2] * C[6]) * q, hy = l1s_abs(s->h) * S * l1s7_sy * q;
+            drop = l1s_abs(cx) + hx > 32752.0f || l1s_abs(cy) + hy > 32752.0f;
+        }
+        if (drop) {
+            for (i = 0; i < 4; i++, o += L1SPR_VSZ / 4) { o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; }
+            l1spr772_stat[2]++;
+            continue;
+        }
+        for (k = 0; k < 3; k++) { ax[k] = a[k] * s->w; by[k] = b[k] * s->h; }
+        for (k = 0; k < 3; k++) {
+            o[k] = p[k] + ax[k] - by[k];                          /* ST 00 */
+            o[L1SPR_VSZ / 4 + k] = p[k] - ax[k] - by[k];          /* ST 10 */
+            o[2 * (L1SPR_VSZ / 4) + k] = p[k] + ax[k] + by[k];    /* ST 01 */
+            o[3 * (L1SPR_VSZ / 4) + k] = p[k] - ax[k] + by[k];    /* ST 11 */
+        }
+        l1spr772_stat[1]++;
+    }
+    l1s_wb(vb, e->n * 4 * L1SPR_VSZ);
+    l1spr_stat[3] += e->n * 4;
+    l1spr772_stat[0]++;
+    t.f = l1s7_fov; l1spr772_last[0] = t.u; t.f = l1s7_kx; l1spr772_last[1] = t.u; t.f = l1s7_ky; l1spr772_last[2] = t.u;
+    t.f = S; l1spr772_last[3] = t.u; t.f = w; l1spr772_last[4] = t.u;
+    for (k = 0; k < 3; k++) l1spr772_last[5 + k] = *(u32 *)(vb + (e->n - 1) * 4 * L1SPR_VSZ + 8 + 4 * k);
+}
+
 /* ---------------------------------------------------------------- vertices */
 static void l1s_fill(l1spr_ent *e, const float *M, u8 *vb)
 {
@@ -150,7 +266,8 @@ static void l1s_fill(l1spr_ent *e, const float *M, u8 *vb)
     float r[3], l, dyf = 0.0f;
     u32 j;
     int i;
-    if (e->prog != 774 || !e->n) return;                         /* VU 772 (GS sprites) is not ported */
+    if (e->prog == 772) { l1s_fill772(e, M, vb); return; }
+    if (e->prog != 774 || !e->n) return;
     for (i = 0; i < 3; i++) r[i] = M[i * 4] * l1s_cx + M[i * 4 + 2] * l1s_cz;    /* resident entry 8 */
     l = l1s_sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
     if (l > 0.0f) { l = 1.0f / l; r[0] *= l; r[1] *= l; r[2] *= l; }

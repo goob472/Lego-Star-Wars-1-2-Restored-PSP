@@ -1,6 +1,10 @@
 /* l1gloss.c - LSW1 gloss pass texgen (PS2 0x1c5 0x81 materials reached through a 0x168 link), ported to the PSP GE.
- * MATFIX 2026-12-08. NOT BUILT, NOT TESTED IN GAME (pending/): move to src/ together with hooks_gloss.txt and
- * game_syms_gloss.txt to build it.
+ * MATFIX 2026-12-08. BUILT AND LINKED: build_lsw1.sh compiles every .c file in src and applies every hooks file there;
+ * work/inject/out_lsw1/blob_symbols.txt lists l1gloss_pre / l1gloss_post / l1gloss_dirs / l1gloss_atan_tab, and the
+ * five jal sites of hooks_gloss.txt (0x331ec, 0x337a0, 0x337c4, 0x338ec, 0x3390c) are redirected in out_lsw1/BOOT.BIN.
+ * The hooks run in every area; l1gloss_post rewrites TGEN only when the current area id is in l1gloss_dirs.h.
+ * NOT VERIFIED IN GAME: no test reads the TGEN words (instance GE buffer words 0xd..0x19) back and no window
+ * capture of a gloss surface has been compared with LSW1; the LSW1 areas load and run with the hooks active.
  *
  * What the PS2 computes (all from SLUS_210.83, decompile work/dump_lsw1, VU listings by the material audit):
  *  - The gloss material runs VU program 0x3161c0 (light mode 1, FUN_00143870), entry 788 (MSCAL 768):
@@ -25,7 +29,7 @@
  * buffer); these wraps rewrite those 13 words with the LSW1 matrix in LSW1 areas.
  * Differences left: the PS2 EE FPU truncates every result and the sine here is a float polynomial (<= 1-2 ulp of the
  * table); far below the 8-bit texel step. LSW2 character models with 0x81 gloss in LSW1 areas also get the LSW1
- * matrix (as every 0x81 material did on the PS2); define L1GLOSS_SCENE_ONLY to limit it to scene instances. */
+ * matrix (as every 0x81 material did on the PS2): all five hook sites, scene and character, share one handler pair. */
 #include "lsw1_area.h"
 #include "l1gloss_dirs.h"
 #include "l1gloss_atan.h"

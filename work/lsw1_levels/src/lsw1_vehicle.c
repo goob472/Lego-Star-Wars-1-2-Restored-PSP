@@ -355,7 +355,8 @@ static const char *df_char_name(int model, int type)
     return 0;
 }
 /* PSP character placement for a ship: position copies (+0x6c, +0x90, +0x9c, +0xa8), yaw shorts (+0x68, +0x6a,
- * +0x28a) and pitch (+0x288, stored negated) as the spawn 0x1b45e8 writes them (UNVERIFIED for flying chars) */
+ * +0x28a) and pitch (+0x288, stored negated) as the spawn 0x1b45e8 writes them. The render 0x10533c reads +0x28a /
+ * +0x288 / +0x28c for every char in every mode but +0xf30 == 4 (no flying special case; LSW1 twin 0x22e248). */
 static void df_place(l1v_ship *s)
 {
     static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };
@@ -668,8 +669,10 @@ static void df_init(u8 *area)
     float a = p1 ? L1_CHAR_PATHPOS(p1) : 0.0f, b = p2 ? L1_CHAR_PATHPOS(p2) : 0.0f;
     int i, at_c, at_b;
     (void)area;
-    /* checkpoint restart: LSW1 reads the players' path distance. Port also accepts the entry door name, in case
-     * the PSP places the players after this hook (UNVERIFIED order). */
+    /* checkpoint restart: LSW1 reads the players' path distance (0x2d78f8: 435.0 < P +0x60c = PSP +0x66c). PSP order
+     * (0xf58e0): _start (0x12f958) runs after the players are created (0x101098 -> 0xfa5d0) but before they get a sock
+     * record, so +0x66c is 0 there and only the door name tells; _init (end of 0x1149cc, after 0x11080c -> 0xf9d2c ->
+     * 0xe807c(.., c+0x640)) always follows before the first frame with the distance valid and redoes all of this. */
     at_c = a > 435.0f || b > 435.0f || GAMEL1_stricmp(GAMEL1V_start_spline, "door_to_c") == 0;
     at_b = a > 196.0f || b > 196.0f || GAMEL1_stricmp(GAMEL1V_start_spline, "door_to_b") == 0;
     if (at_c) { l1v_df_clock = 131.1f; l1v_df_t = 209.4467f; l1v_df_tprev = (209.4467f - GAME_dt) * 1.5976101f; }
@@ -940,7 +943,9 @@ __attribute__((noinline)) static void mv_dogfight(u8 *c, int slot, u8 *socks)   
     for (k = 0; k < 3; k++) L1V_CF(c, 0x78 + 4 * k) += (w[k] - L1V_CF(c, 0x78 + 4 * k)) * a;
     for (k = 0; k < 3; k++) { df_ptgt[k] = L1V_CF(c, 0x90 + 4 * k); df_pvel[k] = L1V_CF(c, 0x78 + 4 * k); }   /* 0x575990/0x5759a0 */
     /* attitude: pitch +0x274 -> sy * 0 (0x36c5b4 = 0) at rate 6, bank veh+0x7a6 -> sx * 25 deg at rate 6. LSW1 draws
-     * the ship with the rail matrix; PSP: facing yaw = the sock yaw (UNVERIFIED that +0x28a turns the model). */
+     * the ship with the rail matrix (0x2d4840: +0x105a = 4); PSP: facing yaw = the sock yaw. +0x28a turns the model:
+     * 0x102650 sets +0xf30 = 2 before the move call this runs after, and 0x10533c mode 2 rotates Y by +0x28a + 0x8000
+     * (then +0x28c, +0x288). Difference kept: no pitch with the rail (PSP mode 4 matrix path not used). */
     *(volatile u16 *)(c + 0x288) = mv_seek(6.0f, *(volatile u16 *)(c + 0x288), 0);
     s->bank = mv_seek(6.0f, s->bank, (u32)(s32)(sx * (float)((25 << 16) / 360)));
     *(volatile u16 *)(c + 0x28a) = MV_U16(c, 0x666);

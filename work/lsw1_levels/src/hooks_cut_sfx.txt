@@ -1,0 +1,4 @@
+# lsw1_cut_translate.c + l1_sfx_preload.c (report work/lsw1_levels/pending/cut_sfx/REPORT.md). Format as hooks_cmds.txt.
+wrap 0x0019e888 l1cut_translate_pre,-   # 0x19e848: jal 0x19e498 (queued cut start; a0 = cut record) -> LSW1 `translate` origin (0x2adf00 / 0x177388)
+wrap 0x0019eb48 l1cut_translate_pre,-   # 0x19ea50: second jal 0x19e498
+wrap 0x0015cb00 l1sp_preload_pre,-      # 0x15b84c (area sound preload = LSW1 0x26d4d8): jal 0x9be54 (mask snapshot; s2 = area) -> LSW1's per-area names marked first

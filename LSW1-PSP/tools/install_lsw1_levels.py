@@ -124,7 +124,7 @@ def install_sfx(put, put_file):
     # nothing names (LSW2 commented them out of its groups): only those named by a shipped level file are kept.
     used = ''
     for f in glob.glob(FILES + '/**/*', recursive=True):
-        if f.lower().endswith(('.txt', '.scp', '.ai2', '.sfx', '.pad', '.par')):
+        if f.lower().endswith(('.txt', '.scp', '.ai2', '.sfx', '.pad', '.par', '.c', '.h')):
             used += open(f, 'rb').read().decode('latin-1').lower()
     new = set(); size = 0
     for l in t1:
@@ -136,9 +136,18 @@ def install_sfx(put, put_file):
         if not os.path.exists(src): continue
         put_file(m.group(2).replace(BS, '/').lower() + '.vag', src); size += os.path.getsize(src)
         add.append(re.sub(r'\s+GLOBAL\b', '', l.rstrip(), flags=re.I)); new.add(m.group(1).lower())
+    # Group lines: LSW1's line when its leader is a new sample; and, for a leader LSW2 has but left ungrouped, a group of
+    # the LSW1 variants added above (Ami_Hurt2, TC_Death2, TrainDroidMove3 ...), which nothing played otherwise. LSW2's
+    # own groups are left exactly as they are.
+    lsw2g = {q[0].lower() for l in t2.replace(CR, '').split(LF) if re.match(r'\s*Group\b', l, re.I)
+             for q in [re.findall(r'"([^"]+)"', l.split(';')[0])] if q}
     for l in t1:
-        g = re.match(r'\s*Group\s+"([^"]+)"', l, re.I)
-        if g and g.group(1).lower() in new: add.append(l.split(';')[0].rstrip())
+        q = re.findall(r'"([^"]+)"', l.split(';')[0]) if re.match(r'\s*Group\b', l, re.I) else []
+        if not q: continue
+        if q[0].lower() in new: add.append(l.split(';')[0].rstrip()); continue
+        if q[0].lower() not in have or q[0].lower() in lsw2g: continue
+        extra = [x for x in q[1:] if x.lower() in new]
+        if extra: add.append('Group "%s" %s' % (q[0], ' '.join('"%s"' % x for x in extra)))
     # the trailing count line ("Audio 1.00 <n>") is not required by the parser: samples are counted as read
     if len(have) + len(new) > SFX_MAX: raise ValueError('audio.cfg: %d samples > %d' % (len(have) + len(new), SFX_MAX))
     put('audio/audio.cfg', (t2.rstrip() + CR + LF + (CR + LF).join(add) + CR + LF).encode('latin-1'))

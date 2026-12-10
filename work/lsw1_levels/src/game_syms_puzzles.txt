@@ -12,5 +12,5 @@ GAMEL1P_special_update 0x001a6bf4   # (special): per-special update (= LSW1 0x2b
 GAMEL1P_anim_len       0x00024888   # (anim data) -> f0 end time (special anim length, 0x1a4c5c)
 GAMEL1P_shake          0x001068e8   # (camera, f12 strength, 0, 0) camera shake (= LSW1 0x235920)
 GAMEL1P_cam            0x0036ed00   # game camera (= LSW1 0x5475b0; data-segment reloc of lui 0x11/0x4488 at 0x1115c0)
-GAMEL1P_vent_find      0x001606dc   # (char) -> vent record or 0 (= LSW1 0x275558; called at 0x179bbc, stored at char+0xbc0)
+GAMEL1P_teleport_find  0x0015fe50   # (f12 range or 0, a0 char) -> teleport record or 0 (= LSW1 0x275558; called at 0x182a48, stored at char+0xbec)
 GAMEL1P_belt_lsw2      0x001290d8   # (char, float *vel): LSW2 belt push, areas 0x6b/0x69/0xc only (adds to vel x/z)

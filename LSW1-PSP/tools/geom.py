@@ -130,7 +130,7 @@ def _node_headers(h):
     bounds x6, 0,0} and null nodes {0,0,0,0,2,0, 0...}. Each is an object of its own in the OBJ0 count."""
     out=[]; k=0
     while len(h)-k>=16 and tuple(h[k:k+6]) in ((2,0,0,0,2,0),(0,0,0,0,2,0)):
-        out.append(dict(kind='lod' if h[k]==2 else 'null',dist=_fl(h[k+6]))); k+=16
+        out.append(dict(kind='lod' if h[k]==2 else 'null',dist=_fl(h[k+6]),dist2=_fl(h[k+7]))); k+=16
     return out,k
 
 def ps2_objects(o, chunk_file_off=0):
@@ -147,10 +147,16 @@ def ps2_objects(o, chunk_file_off=0):
         h=r['hdrwords']
         if cur is None:
             nodes,k=_node_headers(h)
-            for nd in nodes: objs.append(dict(parts=[],nparts=0,hdr=(),node=nd['kind'],dist=nd['dist']))
+            # LOD (LSW1 0x1204a8 loader / 0x14f610 draw): object flag bit 1 (header word 0) = "has a switch distance and
+            # the next object of the file is its nearer LOD"; dist2 (header word 7) = squared distance from which on this
+            # object is the one drawn; lod_origin (header word 8 bit 0) = measured to the instance origin
+            for nd in nodes: objs.append(dict(parts=[],nparts=0,hdr=(),node=nd['kind'],dist=nd['dist'],
+                                              lod_flag=nd['kind']=='lod',dist2=nd['dist2'],lod_origin=0))
             hh=h[k:]
             cur=dict(parts=[],nparts=hh[5] if len(hh)>5 and hh[5] else 1,hdr=hh,
-                     dist=_fl(hh[6]) if len(hh)>7 and hh[4]!=2 else 0.0); objs.append(cur)
+                     dist=_fl(hh[6]) if len(hh)>7 and hh[4]!=2 else 0.0,
+                     lod_flag=bool(len(hh)>8 and hh[4]!=2 and hh[0]&2),dist2=_fl(hh[7]) if len(hh)>8 and hh[4]!=2 else 0.0,
+                     lod_origin=(hh[8]&1) if len(hh)>8 and hh[4]!=2 else 0); objs.append(cur)
             mat=hh[14] if len(hh)>14 else 0
         if 'mat' in r: mat=r['mat']
         cur['parts'].append(dict(material=mat,packet=(r['pk'],r['pk']+r['size']),batches=decode_packet(o,r['pk'],r['pk']+r['size'])))
@@ -168,9 +174,26 @@ def ps2_objects(o, chunk_file_off=0):
             if not objs[j]['dist']: break
         if mem:
             j=max(mem,key=lambda q: (ntri(objs[q]),q))
-            ob['parts']=objs[j]['parts']; ob['lod_member']=j
+            ob['lod_member']=j
+            if os.environ.get('GEN_LOD')=='1':
+                # the node stays empty (LSW1 draws nothing from its distance on); its bounds are the union of the
+                # chain, as the LSW1 loader merges them into the chain head (0x1204a8)
+                bs=[objs[q]['bounds'] for q in mem if 'bounds' in objs[q]]
+                if bs: ob['bounds']=tuple(min(b[i] for b in bs) for i in range(3))+tuple(max(b[i] for b in bs) for i in range(3,6))
+                continue
+            ob['parts']=objs[j]['parts']
             if 'bounds' in objs[j]: ob['bounds']=objs[j]['bounds']
     return objs
+
+def lod_chain(objs,k):
+    """LSW1 LOD chain that an instance of object k walks (0x14f610): [(object, dist2)], far to near; the last
+    element has dist2 0 (drawn whenever reached). None when object k has no switch distance."""
+    if k>=len(objs) or not objs[k].get('lod_flag'): return None
+    ch=[]; j=k
+    while j<len(objs)-1 and objs[j].get('lod_flag') and objs[j].get('dist2',0.0)>0.0:
+        ch.append((j,objs[j]['dist2'])); j+=1
+    ch.append((j,0.0))
+    return ch if len(ch)>1 else None
 
 def _ulp(x):
     import math

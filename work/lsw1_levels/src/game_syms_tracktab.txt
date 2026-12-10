@@ -1,0 +1,6 @@
+# l1_tracktab.c
+GAMETT_strcpy          0x000050ac   # (dst, src)
+GAMETT_strcat          0x00005068   # (dst, src)
+GAMETT_ext_at3         0x0004e4b4   # (file table, ..): ".vag" -> ".at3" of the track records (index < 0x1000), 0x25d3a0 = table
+GAMETT_list            0x0025b5ac   # variable: music.txt list (0x15cb44), 0x14 per track
+GAMETT_count           0x0025b5b0   # variable: its length (0x9d0a0)

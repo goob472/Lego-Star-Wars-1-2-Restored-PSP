@@ -35,7 +35,7 @@ extern void GAMEL1P_special_update(u8 *special);
 extern float GAMEL1P_anim_len(void *anim_data);
 extern char GAMEL1P_shake[];
 extern u8 GAMEL1P_cam[];
-extern u8 *GAMEL1P_vent_find(u8 *chr);                    /* 0x1606dc = LSW1 0x275558 */
+extern char GAMEL1P_teleport_find[];                      /* 0x15fe50 (f12 range or 0, a0 char) = LSW1 0x275558; bh_call */
 extern void GAMEL1P_belt_lsw2(u8 *chr, float *vel);       /* 0x1290d8: LSW2's per-area belt push (areas 0x6b/0x69/0xc) */
 extern u8 *GAMEL1_cut_find(u8 *area, const char *name);
 extern void l1_hint_complete(int lsw1_id);
@@ -266,7 +266,8 @@ void l1p_244_frame(u8 *area)                                  /* LSW1 0x2451b0 *
 /* ======================= Kamino_D (245) levers + vents ======================= */
 static u8 *kd_lv[6], *kd_trig, *kd_vents, *kd_sw; static u8 kd_open_cmd;
 u8 l1p_kd_lever01b_done;    /* LSW1 0x4aa4ba (switch_lever_01b finished) */
-static u8 kd_busy;          /* LSW1 0x550c98: vents in use (Kamino_D frame, and 0x2757a0 for any char in the vents) */
+static u8 kd_busy;          /* LSW1 0x550c98: teleports in use (Kamino_D frame, and 0x2757a0 for any char inside one) */
+#define ST_TELEPORT 0x0f    /* PSP state of a char inside a teleport_start vent (set only by 0x1823ac) = LSW1 0x12 (0x2757a0) */
 void l1p_245_start(u8 *area)
 {
     static const char *const n[6] = { "lightlever_off_01", "lightlever_off_02", "lightlever_off_03", "lightlever_off_04",
@@ -292,7 +293,7 @@ void l1p_245_frame(u8 *area)
     if (kd_trig) {
         u8 *a = GAMEL1_players[0], *b = GAMEL1_players[1];
         occ = (*(volatile u32 *)(kd_trig + 0x30) | *(volatile u32 *)(kd_trig + 0x34)) != 0
-            || (a && C_STATE(a) == 0x11) || (b && C_STATE(b) == 0x11);   /* LSW1 state 0x12 = PSP 0x11 (in a pod) */
+            || (a && C_STATE(a) == ST_TELEPORT) || (b && C_STATE(b) == ST_TELEPORT);   /* LSW1 0x245d28: state 0x12 */
     }
     if (kd_vents) {
         if (!occ) {
@@ -307,28 +308,35 @@ void l1p_245_frame(u8 *area)
         }
     }
     l1p_kd_lever01b_done = (u8)L1_SPECIAL_DONE(kd_sw);
-    /* 0x2757a0 also sets 0x550c98 = 1 for every char that is in the vents (state 0x12 = PSP 0x11) */
+    /* 0x2757a0 also sets 0x550c98 = 1 for every char that is inside a teleport (state 0x12 = PSP 0x0f) */
     kd_busy = (u8)occ;
-    for (i = 0; i < 8 && !kd_busy; i++) { u8 *c = GAMEL1P_chars[i]; if (c && C_STATE(c) == 0x11) kd_busy = 1; }
+    for (i = 0; i < 8 && !kd_busy; i++) { u8 *c = GAMEL1P_chars[i]; if (c && C_STATE(c) == ST_TELEPORT) kd_busy = 1; }
 }
 
-/* LSW1 0x2757a0 (vent entry, every char): with the entry button pressed in an idle state, Kamino_D (area index 0x38)
- * refuses any vent while 0x550c98 is set ("MenuNoEntry"); on entry a player completes hint 0x279 (cancels it if up).
- * PSP 0x1796b8 does `jal 0x1606dc(char)` (find vent) at 0x179bbc; s5 = its a1 (entry request, tested at 0x179bcc).
- * jal 0x179bbc -> l1p_vent_find (lsw1_puzzles_thunks.S passes s5 as a1). Returning 0 = "no vent" (stores +0xbc0 = 0). */
-u8 *l1p_vent_find_c(u8 *chr, u32 req)
+/* LSW1 0x2757a0 is the teleport_start ("vent", sfx AnakinOVent) code, run for every character. With the entry button
+ * pressed (pad & 0xa0) in state -1/1/2/3/4: in Kamino_D (area index 0x38) while 0x550c98 is set it plays "MenuNoEntry"
+ * and returns; otherwise 0x275558 looks for a teleport in range and, if one is found, 0x550c98 = 1, a player completes
+ * hint 0x279 (cancelled if it is up) and the character enters state 0x12.
+ * PSP twin: 0x1823ac (state 0x0f); the finder 0x15fe50(f12 0, a0 char) is the twin of 0x275558 (list area+0x1a8 /
+ * +0x1ac, 0xbc records, same radius / one-way / gizmo tests). It is called at 0x182a48 only after the same request,
+ * ground, alive and state tests, so the request is known to be set here.
+ * jal 0x182a48 -> l1p_teleport_find (lsw1_puzzles_thunks.S) -> this. Returning 0 = "no teleport" (branch at 0x182a54).
+ * The zip-up code 0x1796b8 (LSW1 0x275d70) is not touched: LSW1 has no block there and both games turn the head
+ * toward a zip-up point in range (LSW1 0x275d70 -> 0x28fd18 mode 3, PSP 0x1796b8 -> 0x167748 mode 4). */
+u8 *l1p_teleport_find_c(u8 *chr)
 {
-    u8 *v;
-    if (GAME_cur_area && *(volatile s32 *)(GAME_cur_area + 0x11c) == 245 && kd_busy) {
-        if (req) GAMEL1P_sfx("MenuNoEntry", 0);
-        return 0;
+    bh_args a = BH_ARGS0; bh_ret r; int kd = GAME_cur_area && *(volatile s32 *)(GAME_cur_area + 0x11c) == 245;
+    if (kd && kd_busy) { GAMEL1P_sfx("MenuNoEntry", 0); return 0; }      /* LSW1 0x1db8f8(0x3cc318, 0) */
+    a.f[0] = 0.0f; a.i[0] = (u32)chr;
+    bh_call((void *)GAMEL1P_teleport_find, &a, &r);
+    if (r.v0) {
+        if (kd) kd_busy = 1;                                             /* 0x550c98 = 1 (only Kamino_D reads it) */
+        if (*(volatile u32 *)(chr + 0x20c) & 0x80) {                      /* LSW1 +0x200 bit 39: player-controlled */
+            l1_hint_complete(0x279);
+            if (l1_hint_current() == 0x279) l1_hint_cancel();
+        }
     }
-    v = GAMEL1P_vent_find(chr);
-    if (v && req && (*(volatile u32 *)(chr + 0x20c) & 0x80)) {
-        l1_hint_complete(0x279);
-        if (l1_hint_current() == 0x279) l1_hint_cancel();
-    }
-    return v;
+    return (u8 *)r.v0;
 }
 
 /* ======================= Factory_B (255) colour mixing ======================= */

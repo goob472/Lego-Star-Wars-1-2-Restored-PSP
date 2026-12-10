@@ -1,0 +1,4 @@
+# symbols for lsw1_cut_translate.c / l1_sfx_preload.c (GAMEP_cut_centre 0x4b1c0 is already in game_syms_pod.txt)
+GAMEP_sfx_id           0x0009bf08   # [P] (name) -> sample index or -1 (hash 0x9bc84, table 0x31b2c0 stride 0x40) = LSW1 0x1d8e90 (same address as GAMEL1S_sfx_id)
+GAMEP_sfx_mark_list    0x0009c030   # [P] (s32 *ids ending -1, fn): fn(id) and fn(each Group member, 0x9bfcc/0x9bfe4) = LSW1 0x1db810; used by 0x15b84c
+GAMEP_sfx_mark         0x0009bd54   # [P] (sample index): 0x9bcfc(file index = flags & 0x7fff) sets the bit in load mask 0x329b40 = LSW1 0x1db640

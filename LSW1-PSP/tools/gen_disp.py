@@ -75,6 +75,58 @@ def sprite774_corners(P, w, h, r, first, w_first):
             (P[0] - rx, P[1] - dy - h, P[2] - rz), (P[0] + rx, P[1] + dy - h, P[2] + rz)]
 
 
+# VU 772 (prelit program 0x312d40, entry 772 -> 971..1070): GS SPRITE, corners = (clip position +- size.xy * (mem22.y,
+# mem22.w) * vf12.x) / w.  mem22.y = W16 * 0.75 / (fov * 10240), mem22.w = H16 * 0.75 / (fov * 3584) (FUN_00163f58; W16 =
+# 640 * 16, H16 = 224 * 16: both 0.75 / fov), vf12.x = sqrt(sum of the instance 3x3 squares / 3) (resident entry 8).
+# The viewport scales are (W16 + 32) / 2 = 5136 and (H16 + 32) / 2 = 1808 GS units (FUN_00166f38), the projection is
+# (aspect * cot(fov / 2), cot(fov / 2)) with aspect 0.75 (FUN_0011b400, camera +0x44), so the sprite is exactly a quad in
+# the camera plane through its centre with the world half sizes size.x * S * KX, size.y * S * KY along camera right / up:
+S772_VX, S772_VY, S772_ASPECT, S772_FOV0 = 5136.0, 1808.0, 0.75, 0.75
+
+
+def sprite772_k(fov):
+    """world half size per unit of (size * S): (KX, KY) for a camera fov (radians)"""
+    cot = 1.0 / math.tan(fov / 2)
+    return (0.75 / fov) / (S772_VX * S772_ASPECT * cot), (0.75 / fov) / (S772_VY * cot)
+
+
+def _inv3(m):
+    a = [[m[r * 4 + c] for c in range(3)] for r in range(3)]
+    det = (a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0])
+           + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]))
+    if det == 0.0: return None
+    return [[(a[(c + 1) % 3][(r + 1) % 3] * a[(c + 2) % 3][(r + 2) % 3]
+              - a[(c + 1) % 3][(r + 2) % 3] * a[(c + 2) % 3][(r + 1) % 3]) / det for c in range(3)] for r in range(3)]
+
+
+def sprite772_axes(m, R=(1.0, 0.0, 0.0), U=(0.0, 1.0, 0.0), fov=S772_FOV0):
+    """object-space offsets (a, b) per unit of size.x / size.y for camera right R and up U (world): the hook
+    (l1sprites.c l1s_fill772) recomputes them every frame; the file holds the ones of an identity camera."""
+    mi = _inv3(m)
+    if mi is None: return (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
+    S = math.sqrt(sum(m[r * 4 + c] ** 2 for r in range(3) for c in range(3)) / 3.0)
+    kx, ky = sprite772_k(fov)
+    a = tuple(S * kx * sum(R[i] * mi[i][j] for i in range(3)) for j in range(3))
+    b = tuple(S * ky * sum(U[i] * mi[i][j] for i in range(3)) for j in range(3))
+    return a, b
+
+
+def sprite772_corners(P, sx, sy, a, b):
+    """corners ST 00 10 01 11: the VU writes ST (0,0) at centre + size (GS x right, y down) and (1,1) at centre - size"""
+    return [tuple(P[i] + sx * a[i] - sy * b[i] for i in range(3)), tuple(P[i] - sx * a[i] - sy * b[i] for i in range(3)),
+            tuple(P[i] + sx * a[i] + sy * b[i] for i in range(3)), tuple(P[i] - sx * a[i] + sy * b[i] for i in range(3))]
+
+
+def sprite772_ext(m, recs):
+    """object-space radius bound of the 772 quads of one instance for any camera orientation and fov <= 2 rad"""
+    mi = _inv3(m)
+    if mi is None: return 0.0
+    S = math.sqrt(sum(m[r * 4 + c] ** 2 for r in range(3) for c in range(3)) / 3.0)
+    kx, ky = sprite772_k(2.0)
+    n = math.sqrt(sum(q * q for r in mi for q in r))
+    return max(math.hypot(Z[0] * kx, Z[1] * ky) for _, Z, *_ in recs) * S * n
+
+
 def encode_sprite_mesh(strips, hdr, xf, pre_, post_):
     """Billboard mesh (SPRITE_VTYPE) for the per-frame hook (work/lsw1_levels/pending/sprites/l1sprites.c).
     Vertex area: 3 dummy vertices (copies of vertex 0) + buffer A (4 vertices per sprite, ST 00 10 01 11).
@@ -112,8 +164,8 @@ def sprite_parts(objs, insts, mats, parts, obj_parts, norm):
     (the per-frame hook rewrites its corner positions, so instances cannot share it). Static instances stay static: BOOT
     0x13bc8 lists every visible static instance (t48 bit 0) for FUN_00033104, whose jal 0x3f590 the hook wraps; dynamic
     ones (LSW1 INST flag 0x20) are drawn through 0x33600, whose call sites the hook also wraps.
-    VU 772 (screen-aligned GS sprites, 131 in the cruiser scenes) is not ported yet: only with GEN_SPRITES_772=1 (then
-    as degenerate meshes that the hook leaves alone)."""
+    VU 772 (screen-aligned GS sprites: 131 in 9 scenes) are quads in the camera plane (sprite772_axes), re-aimed every
+    frame by the hook (l1s_fill772); GEN_SPRITES_772=0 leaves them out as before."""
     byobj = {}
     for ii, ins in enumerate(insts): byobj.setdefault(ins['obj'], []).append(ii)
     n = 0; used = set()
@@ -131,7 +183,7 @@ def sprite_parts(objs, insts, mats, parts, obj_parts, norm):
                 for j, (P, Z, col) in enumerate(bt['sprites']):
                     recs.append((tuple(P), tuple(Z), j == 0, w0, tuple(col), bt['prog']))
             for prog in sorted({r_[5] for r_ in recs}):
-                if prog == 772 and os.environ.get('GEN_SPRITES_772') != '1': continue
+                if prog == 772 and os.environ.get('GEN_SPRITES_772', '1') != '1': continue
                 rr = [r_ for r_ in recs if r_[5] == prog]
                 if (M['blend'] == 1 and M['tex'] < 0 and all(r_[4][3] == 0 for r_ in rr)): continue   # clear helper
                 for ii0 in byobj[k]:
@@ -147,12 +199,13 @@ def sprite_parts(objs, insts, mats, parts, obj_parts, norm):
                     if FLOATPOS: sc, cen = [1.0, 1.0, 1.0], [0.0, 0.0, 0.0]
                     else: sc = [h_ * 32768.0 / NORM for h_ in half]
                     r = sprite_r(m, (1.0, 0.0, 0.0, 0.0))
+                    a772, b772 = sprite772_axes(m) if prog == 772 else (None, None)
                     strips = []
                     for P, Z, first, w0, col, _ in rr:
                         if prog == 774: cs = sprite774_corners(P, Z[0], Z[1], r, first, w0)
-                        else: cs = [P] * 4            # 772: screen-aligned, placed by the hook every frame
+                        else: cs = sprite772_corners(P, Z[0], Z[1], a772, b772)   # identity camera; hook: every frame
                         strips.append([c_ + (u_, v_, col) for c_, (u_, v_) in zip(cs, ((0, 0), (1, 0), (0, 1), (1, 1)))])
-                    ext = max(abs(Z[0]) + abs(Z[1]) for _, Z, *_ in rr) if prog == 774 else 1.0
+                    ext = max(abs(Z[0]) + abs(Z[1]) for _, Z, *_ in rr) if prog == 774 else sprite772_ext(m, rr)
                     pts = [P for P, *_ in rr]
                     bc = [(min(q[i] for q in pts) + max(q[i] for q in pts)) / 2 for i in range(3)]
                     bh = [(max(q[i] for q in pts) - min(q[i] for q in pts)) / 2 + ext for i in range(3)]
@@ -665,6 +718,35 @@ SCENE_SKIP_DRAWS = {
 
 
 def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
+    # LOD (GEN_LOD=1): the engine's own LOD chains, as in TT's scenes (bonus_a, blockaderunner_b/d, moseisley_a/d,
+    # e5vehiclebonus_a...). The visibility pass BOOT 0x13bc8 walks two indices: the LOGICAL instance (+0x48 byte,
+    # BNDS record, count +0x84) and the draw ENTRY (+0x14 table, +0x18/+0x1c, +0x28 float, +0x2c, +0x30 bits, count
+    # +0x10). An entry whose +0x28 float is not 0 starts/continues a chain: `while (dist2 < t28[e]) e++`, the entry
+    # reached is drawn and the rest of the chain (up to the entry with 0.0) is skipped. That is LSW1's own walk
+    # (0x14f610: first chain object with dist2 <= d2), so one entry per LSW1 chain object, far to near, the empty LOD
+    # node first (0 parts: nothing is drawn from its distance on), t28 = the object's squared distance word.
+    # From here on `insts` / `ninst` are the ENTRIES, `linsts` / `nlog` the instances of the INST chunk, and
+    # ent_log[entry] = instance. Without chains the two are the same lists.
+    linsts = insts; ent_log = list(range(len(insts))); lod_info = dict(chains=0, entries=0, kept_max_detail=0)
+    if os.environ.get('GEN_LOD') == '1':
+        spec_insts = {s['tail'][0] for s in specs} | {p['only_inst'] for p in parts if p.get('sprite') and 'only_inst' in p}   # + billboard carriers
+        e_insts = []; ent_log = []
+        for li, ins in enumerate(linsts):
+            ch = geom.lod_chain(objs, ins['obj'])
+            if ch and (ins['flags'] & 0x20 or li in spec_insts or ins.get('anim') or 'spr_clone' in ins) and os.environ.get('GEN_LOD_DYN') != '1':
+                # animated / special-bound instances keep one entry: the most detailed chain object (as before).
+                # TT chains such instances too (bonus_a: 136 specials point at the first entry of a chain, +0x48
+                # byte 4), but which entry's matrix block the engine animates is not known: GEN_LOD_DYN=1 = untested
+                lod_info['kept_max_detail'] += 1
+                e_insts.append(dict(ins, obj=max((k for k, _ in ch), key=lambda k: (sum(len(s) for q in obj_parts[k] for s in parts[q]['strips']), k))))
+                ent_log.append(li); continue
+            if not ch: e_insts.append(ins); ent_log.append(li); continue
+            lod_info['chains'] += 1; lod_info['entries'] += len(ch)
+            for k, d2 in ch: e_insts.append(dict(ins, obj=k, lod_thr=d2)); ent_log.append(li)
+        insts = e_insts
+    nlog = len(linsts)
+    ent_first = {}
+    for e_, li in enumerate(ent_log): ent_first.setdefault(li, e_)
     ninst = len(insts); nmat = len(mats)
     # draws: one per (instance, part) ; sorted instances go into material blocks, dynamic into trailing list
     draws = []
@@ -674,9 +756,10 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     skip_part |= SCENE_SKIP_DRAWS.get(name.lower(), set())
     dummy = {}; skipped = set()
     for ii, ins in enumerate(insts):
-        if ins['obj'] >= len(objs) or ii in skip: continue
+        li = ent_log[ii]            # instance number of the INST chunk (skip rules, sprites)
+        if ins['obj'] >= len(objs) or li in skip: continue
         live = [q for q in obj_parts[ins['obj']] if parts[q]['strips']]
-        if os.environ.get('GEN_DYN_DUMMY') == '1' and ins['flags'] & 0x20 and ii not in nodyn and live:
+        if os.environ.get('GEN_DYN_DUMMY') == '1' and ins['flags'] & 0x20 and li not in nodyn and live:
             k = ins['obj']
             if k not in dummy:   # degenerate triangle: draws nothing, takes the instance's first record
                 q0 = min(live, key=lambda q: parts[q]['mat']); v = parts[q0]['strips'][0][0]
@@ -684,12 +767,12 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             draws.append(dict(inst=ii, part=dummy[k], mat=parts[dummy[k]]['mat'], dyn=True))
         for pi in sorted(obj_parts[ins['obj']], key=lambda q: (mats[parts[q]['mat']].get('ord', parts[q]['mat']),
                                                                parts[q]['mat'], parts[q].get('drank', 0))):
-            if (ii, parts[pi]['mat']) in skip_part: skipped.add((ii, parts[pi]['mat'])); continue
-            if parts[pi].get('only_inst', ii) != ii: continue      # SPRITES: per-instance billboard meshes
-            if 'spr_clone' in ins and parts[pi].get('only_inst') != ii: continue   # SPRITES: clone draws its part only
+            if (li, parts[pi]['mat']) in skip_part: skipped.add((li, parts[pi]['mat'])); continue
+            if parts[pi].get('only_inst', li) != li: continue      # SPRITES: per-instance billboard meshes
+            if 'spr_clone' in ins and parts[pi].get('only_inst') != li: continue   # SPRITES: clone draws its part only
             if parts[pi]['strips']:
                 draws.append(dict(inst=ii, part=pi, mat=parts[pi]['mat'],
-                                  dyn=bool(ins['flags'] & 0x20) and ii not in nodyn))
+                                  dyn=bool(ins['flags'] & 0x20) and li not in nodyn))
                 # MATFIX: extra passes of the same mesh (TT's PSP layout: one more instance part, same 0x82 mesh,
                 # in the pass material's block): AFAIL pass B and the PS2 0x168-linked gloss/env material
                 base_draw = draws[-1]
@@ -782,7 +865,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     B.labels[('matarr', len(flat))] = B.here()
     hptr(0x24, 'matarr')
     # scratch / runtime tables sized from counts (generous)
-    B.label('t28'); B.raw(bytes(4 * ninst + 16)); hptr(0x28, 't28')
+    B.label('t28'); [B.f32(ins.get('lod_thr', 0.0)) for ins in insts]; B.raw(bytes(16)); hptr(0x28, 't28')   # LOD chain floats (zero without GEN_LOD)
     B.label('t2c'); B.f32(20.0); B.raw(bytes(4 * ninst + 16)); hptr(0x2c, 't2c')
     # bitsets cleared by BOOT.BIN 0x102c4: sizes in 16-byte units, from #inst and #mat
     n30 = 16 * ((((ninst + 7) // 8) * 2) // 16 + 1)
@@ -791,7 +874,8 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     B.label('t34'); B.raw(bytes(n30)); hptr(0x34, 't34')
     B.label('t58'); B.raw(bytes(n58)); hptr(0x58, 't58')
     B.label('t5c'); B.raw(bytes(n58)); hptr(0x5c, 't5c')
-    B.label('t48'); B.raw(bytes(4 if insts[ii]['flags'] & 0x20 else (7 if os.environ.get('GEN_CLIP', '1') == '1' else 5) for ii in range(ninst)))   # bit 1: the engine's guard-band clipper (emit.encode_mesh); B.align(16)
+    # one byte per LOGICAL instance; TT's static chain instances carry bit 3 as well (13 = 5 | 8 in blockaderunner_d)
+    B.label('t48'); B.raw(bytes((4 if linsts[li]['flags'] & 0x20 else (7 if os.environ.get('GEN_CLIP', '1') == '1' else 5)) | (8 if 'lod_thr' in insts[ent_first[li]] and not linsts[li]['flags'] & 0x20 else 0) for li in range(nlog)))   # bit 1: the engine's guard-band clipper (emit.encode_mesh); B.align(16)
     hptr(0x48, 't48')
 
     # ---------------- per-material structs ----------------
@@ -841,7 +925,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         e = B.here(); ii = spc['tail'][0]
         for _ in range(2):
             for v in spc['m']: B.f32(v)
-        ob = insts[ii]['obj'] if ii < ninst else 0
+        ob = linsts[ii]['obj'] if ii < nlog else 0
         cen, half = norm[ob] if ob < len(norm) else ([0, 0, 0], [1, 1, 1])
         for k in range(3): B.f32(cen[k] - half[k])
         B.f32(1.0)
@@ -849,23 +933,23 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         B.f32(1.0)
         for k in range(3): B.f32(cen[k])
         B.f32(math.sqrt(sum(h * h for h in half)))
-        B.ptr(('instent', ii) if ii < ninst else None)
+        B.ptr(('instent', ent_first[ii]) if ii < nlog else None)   # entry pointer; the index below is the instance (TT: bonus_a, moseisley_a)
         if spc['tail'][1] is not None: name_fixes.append((B.here(), spc['tail'][1]))
         B.u32(0)
         # IABL index: LSW1's IABL (version 0) has one record per animated instance (INST tail word 2 != 0),
         # in instance order; the loader (BOOT 0x25b78) turns this index into a pointer and binds the record.
-        ia = sum(1 for q in insts[:ii] if q.get('anim')) if ii < ninst and insts[ii].get('anim') and spc.get('bind') and os.environ.get('GEN_NO_IABL') != '1' else -1
+        ia = sum(1 for q in linsts[:ii] if q.get('anim')) if ii < nlog and linsts[ii].get('anim') and spc.get('bind') and os.environ.get('GEN_NO_IABL') != '1' else -1
         B.u32(6); B.ptr(('specslot', i)); B.u32(ii); B.i32(ia); B.u32(0); B.u32(0)
     hval(0x6c, len(specs)); hptr(0x70, 'specials')
     for i in range(len(specs)): B.labels[('specslot', i)] = B.here(); B.u32(0)
     B.u32(0); B.align(16)
     for ii in range(ninst): B.labels[('instent', ii)] = B.labels['insttab'] + ii * 12
-    hval(0x68, sum(1 for i in insts if not i['flags'] & 0x20))
+    hval(0x68, sum(1 for i in linsts if not i['flags'] & 0x20))
     B.label('t80'); B.raw(bytes(416)); hptr(0x80, 't80')
     B.label('t88'); B.u32(0x00fffe00); B.raw(bytes(12 + 16 * (ninst // 128))); hptr(0x88, 't88')
     B.label('t7c'); B.u32(1); B.u32(ninst); B.raw(bytes(0x68)); hptr(0x7c, 't7c')
     B.fix.append((B.labels['t7c'] + 0x14, 't7cbuf'))
-    hval(0x84, ninst)
+    hval(0x84, nlog)
 
     # ---------------- meshes ----------------
     # LSW1 scenes repeat byte-identical meshes under different parts (Bonus_A: 321 copies, 497 KB); the area arena
@@ -965,7 +1049,8 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         T = [t[k] + sum(cen[r] * R[r][k] for r in range(3)) for k in range(3)]
         vals = [W[0][0], W[0][1], W[0][2], W[1][0], W[1][1], W[1][2], W[2][0], W[2][1], W[2][2], T[0], T[1], T[2]]
         B.align(16)
-        if ii in spr_inst: B.raw(bytes(0x20))   # SPRITES: ext slots A/B in front of the block (l1sprites.c)
+        li = ent_log[ii]
+        if li in spr_inst: B.raw(bytes(0x20))   # SPRITES: ext slots A/B in front of the block (l1sprites.c)
         B.labels[('mtx', ii)] = B.here()
         B.u32(0x10000000); B.u32(0x08000000)
         for _ in range(2):
@@ -979,8 +1064,8 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             B.u32(0)
         for k in range(3): B.f32(T[k])
         B.f32(1.0)
-        if ii in spr_inst:   # SPRITES: descriptor the per-frame hook (pending/sprites/l1sprites.c) finds at block +0xc0
-            B.u32(SPRITE_MAGIC); B.ptr(('sprtab', ii)); B.u32(len(spr_inst[ii])); B.u32(ins.get('spr_clone', -1) + 1)
+        if li in spr_inst:   # SPRITES: descriptor the per-frame hook (pending/sprites/l1sprites.c) finds at block +0xc0
+            B.u32(SPRITE_MAGIC); B.ptr(('sprtab', li)); B.u32(len(spr_inst[li])); B.u32(ent_first.get(ins.get('spr_clone', -1), -1) + 1)   # entry index of the base instance (= its instance index without chains)
             B.raw(bytes(0x20))                  # ext slots A/B behind it (the hook uses the pair in pb+0x40's 16 MB)
     for ii in sorted(erec):            # empty instances without an object: identity matrix block
         if ('mtx', ii) in B.labels: continue
@@ -1038,10 +1123,10 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     struct.pack_into('<I', B.b, 4, len(B.b))
     mat_recs = [(at, tgt[1]) for (at, t, tgt, cmd, base) in recs if tgt is not None and tgt[0] == 'mat']
     gen.name_fixes = name_fixes
-    gen.labels = dict(B.labels); gen.draws = draws; gen.parts = parts
+    gen.labels = dict(B.labels); gen.draws = draws; gen.parts = parts; gen.ent_log = ent_log; gen.lod_info = lod_info
     # PSP BNDS: one 32-byte record per instance {world centre xyz, radius, |half| xyz, 1.0}
-    bn = bytearray(b'BNDS' + bytes(4) + struct.pack('<II', 0x80000001, ninst))
-    for ins in insts:
+    bn = bytearray(b'BNDS' + bytes(4) + struct.pack('<II', 0x80000001, nlog))
+    for ins in linsts:    # one record per LOGICAL instance (a chain instance: its head object = the union of the chain)
         cen, half = norm[ins['obj']] if ins['obj'] < len(norm) else ([0, 0, 0], [1, 1, 1])
         bd = objs[ins['obj']].get('bounds') if ins['obj'] < len(objs) else None
         if bd: cen = [(bd[i] + bd[i + 3]) / 2 for i in range(3)]; half = [(bd[i + 3] - bd[i]) / 2 for i in range(3)]

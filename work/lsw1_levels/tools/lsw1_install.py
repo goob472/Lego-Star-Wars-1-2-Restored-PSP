@@ -99,7 +99,7 @@ def main():
     import l1elf
     AT, CT, ST, CH = l1elf.install(elf)               # BEFORE importing install_lsw1_levels (patches its anchors)
     import install_lsw1_levels as I
-    import forcefile, terfix, gen_disp
+    import forcefile, terfix, gen_disp, cnsfile
     if arg(argv, '--template'): I.TEMPLATE = arg(argv, '--template')
     ELV = l1elf.levels()
     elv = {l['path'].lower(): l for l in ELV}
@@ -275,6 +275,7 @@ def main():
                 d = open(f, 'rb').read() if os.path.exists(f) else (b'' if ext == 'txt' and cuts else None)
                 if d is None: continue
                 if ext == 'ptl': d = ptl_aug
+                if ext == 'cns': d, np = cnsfile.convert(d); report.setdefault('pickups', {})[a['name']] = np   # LSW2 ignores .cns other than v1
                 if ext == 'for': d, _ = forcefile.convert(d)       # LSW2 rejects .for newer than v6
                 if ext == 'anm':
                     d = I.anm_filter(d, gsc, an, ptl_aug)
@@ -395,6 +396,9 @@ def main():
         for f in glob.glob(root + '/**/*', recursive=True):
             if os.path.isfile(f) and f.lower().endswith(('.txt', '.scp', '.ai2', '.sfx', '.pad', '.par')):
                 q = os.path.join(scan, os.path.relpath(f, root)); os.makedirs(os.path.dirname(q), exist_ok=True); shutil.copyfile(f, q)
+    os.makedirs(os.path.join(scan, '_src'), exist_ok=True)    # sample names only the port's C code plays (+ l1_sfx_preload_tab.h)
+    for f in glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'src', '*.[ch]')):
+        shutil.copyfile(f, os.path.join(scan, '_src', os.path.basename(f)))
     I.FILES = scan                                           # install_sfx scans this dir for the sample names used
     if os.path.exists('work/lsw2psp/audio/audio.cfg') and os.path.isdir('work/lsw1/audio'):
         I.install_sfx(put, put_file)

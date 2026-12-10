@@ -150,6 +150,12 @@ def main():
     cr = os.path.join(HERE, '..', '..', '..', 'LSW1-PSP', 'work', 'lsw1', 'stuff', 'english_credits.txt')
     dst = os.path.join(out, 'files', 'stuff', 'text', 'lsw1_credits.txt'); os.makedirs(os.path.dirname(dst), exist_ok=True)
     open(dst, 'wb').write(open(cr, 'rb').read()); pairs.append('stuff/text/lsw1_credits.txt'.replace('/', chr(92)) + '=' + dst)
+    # the Diner's own placed studs (5 silver, 1 gold): LSW1 .cns v9, which the PSP ignores -> v1 (cnsfile.py)
+    sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'LSW1-PSP', 'tools')); import cnsfile
+    dn = 'levels/episode_iv/ending/episode4ending_a/episode4ending_a.cns'
+    src = os.path.join(HERE, '..', '..', '..', 'LSW1-PSP', 'work', 'lsw1', 'levels', 'map', 'map_e', 'map_e.cns')
+    dst = os.path.join(out, 'files', *dn.split('/')); os.makedirs(os.path.dirname(dst), exist_ok=True)
+    cn, n = cnsfile.convert(open(src, 'rb').read()); open(dst, 'wb').write(cn); pairs.append(dn.replace('/', chr(92)) + '=' + dst); print('  Diner: %d placed studs' % n)
     open(os.path.join(out, 'pairs_hubai.txt'), 'w', encoding='utf-8').write('\n'.join(pairs) + '\n')
     print('hub_ambient: %s' % os.path.join(out, 'pairs_hubai.txt'))
 

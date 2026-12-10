@@ -78,7 +78,7 @@ GAMEL1B_rand_vel        0x001110b8   # GAME ABI f12 speed, a0 out vel, a1 dir = 
 GAMEL1B_players8        0x002498dc   # u8* [8] = LSW1 0x35f4d0 (lead fact)
 GAMEL1B_pchar           0x0025c0fc   # [0] P1 char (gp-0x676c) = leader of FollowPlayer 0x1c7140 (game_syms_cmds GAMEL1_pchar)
 GAMEL1B_char_has_cat    0x001174f8   # (char, category idx) PSP table 0x24be48: 0 Jedi, 1 JediBaddie, 7 Blaster = LSW1 0x2535a8 (asm; CategoryIs 0x1b6264)
-GAMEL1B_follow          0x000ce16c   # GAME ABI f12 dist, a0 *(cr+0xac), a1 leader char, a2 flags: FollowPlayer's mover (asm 0x1c7384) ~ LSW1 0x213088
+GAMEL1B_moveto          0x000da018   # GAME ABI f12, f13, a0 creature, a1 pos*, a2 nav record*, a3 mode: the AI mover = LSW1 0x213088 (BoulderSection 0x24ca38)
 GAMEL1B_stristr         0x00005230   # (s, sub) (game_syms_cmds GAMEL1_stristr) = LSW1 0x106930
 
 # rain_frag.c - LSW1 rain splashes 0x2448c0 (Kamino_A/E/F). Evidence in rain_notes.md. [P] = proven from PSP code.

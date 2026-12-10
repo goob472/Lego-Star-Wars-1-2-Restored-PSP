@@ -43,4 +43,3 @@
         ACT2  l1a2_goto_collect,   l1a2_goto_collect_c
         ACT2  l1a2_dump_collect,   l1a2_dump_collect_c
         ACT2  l1a2_formation_cmdr, l1a2_formation_cmdr_c
-        ACT2  l1a2_boulder,        l1a2_boulder_c

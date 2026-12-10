@@ -6,6 +6,7 @@
  * from a wrap of the level-start call 0x12686c -> 0x1265c0 (hooks_setpiece.txt). */
 #include "lsw1_setpiece.h"
 #include "lsw1_puzzles.h"
+#include "chars_lsw1.h"
 
 /* ---------------------------------------------------------------- game functions / data (game_syms_setpiece.txt) */
 extern void GAMEL1S_special_show(u32 *h, u32 on);          /* 0x15f78  = LSW1 0x114e50 */
@@ -221,15 +222,18 @@ void lsw1_a273_frame(u8 *area)
 /* ================================================================ Cruiser_C (272; LSW1 90) frame 0x24b028
  * Story: while var FreePalpatine < 2, Palpatine (LSW1 char 100, any team, dead or alive) sits on locator
  * "Palpatine": position and yaw copied every frame. Handles re-looked-up until found (init 0x255728 zeroes them). */
-#ifndef L1S_PALPATINE
-#define L1S_PALPATINE 68        /* LSW2 id the converted level spawns (chars_lsw1.json lsw2_id of L1Palpatine) UNVERIFIED */
-#endif
+/* PSP id: the converted chapter_02.txt lists character="Palpatine" (party member); the engine resolves a name to the
+ * first table entry with that name (0x192068, table +0xc). The same lookup over the generated table (lsw1_char_id,
+ * chars_lsw1.c / gen chars_lsw1_table.c) gives the id: 68 (LSW2's own entry; the LSW1 copy 323 is "L1Palpatine" and
+ * is never spawned by a level file). 0x1351f8 compares it with char +0xf22. */
+static s32 cc_palp_id = -1;
 static u8 *cc_free, *cc_palp, *cc_loc;
 void l1s_272_init(u8 *area) { (void)area; cc_free = cc_palp = cc_loc = 0; }
 void lsw1_a272_frame(u8 *area)
 {
     if (!cc_free) cc_free = GAMEL1_var_get(GAMEL1_var_ctx, "FreePalpatine", 0);
-    if (!cc_palp) cc_palp = l1s_char_find(L1S_PALPATINE, 0, 0, 1);
+    if (cc_palp_id < 0) cc_palp_id = lsw1_char_id("Palpatine");
+    if (!cc_palp && cc_palp_id >= 0) cc_palp = l1s_char_find(cc_palp_id, 0, 0, 1);   /* -1 would match any char */
     if (!cc_loc) cc_loc = GAMEL1_locator_find(*(u8 *volatile *)(area + 0x26c), "Palpatine");
     if (!GAME_freeplay && cc_palp && cc_loc && cc_free && L1_VAR(cc_free) < 2.0f) {
         float *p = L1_LOC_POS(cc_loc);
@@ -736,7 +740,13 @@ void lsw1_a243_frame(u8 *area)
  * +0x90 is Slave I's position. A bolt that hits Slave I's collision makes the first live enabled turret Slave I's
  * target until it is destroyed. ResetTurrets == 1 (jango.scp) -> turrets inactive, 10 hp, doors closed + locked. */
 
-/* ---- settings (see kamino_e_notes.md "UNVERIFIED") ---- */
+/* ---- settings, each proven from the PSP decompile (pending/standins/REPORT.md item 5) ----
+ * BOLT_TYPE: BOOT 0x256508[0] = "red" 4.0 / 2.0 / radius 0.125 (LSW1 type 3 colour 0x36071c red, fx 0).
+ * BOLT_TEAM: 0x1db210 `if (a4 == 0) rec+0xfd = 0x132d50(owner)`; 0x132d50(0) = 0; then |= 0x80.
+ * BOLT_FX: name tables LSW1 0x369268[0x34] = PSP 0x254440[0x31] = "K_Bolt".
+ * DEF_NOTARGET: keyword "untargetable" LSW1 0x2ab070 `lui 0x80` / PSP 0x19334c `lui 8`, both or-ed into def+4.
+ * TURRETS_AIM_SLAVE1: PSP turret update 0x1d6124 reads only +0x90 and +0x78 through turret +0x1c.
+ * COMMIT_MATRIX: PSP 0x18b1f4 calls 0x16420 then 0x1673c (sets obj+0xb8 |= 0x400 for batched scenes only). */
 #ifndef KE2_BOLT_TYPE
 #define KE2_BOLT_TYPE 0            /* PSP projectile type for LSW1 type 3 (BDBlast): 0 = "red" (4.0/2.0/r 0.125 like LSW1) */
 #endif
@@ -1166,14 +1176,17 @@ extern char GAMEL1B_rand_vel[];                                                /
 extern u8 *volatile GAMEL1B_players8[8];                                       /* 0x2498dc = LSW1 0x35f4d0 */
 extern u8 *volatile GAMEL1B_pchar[2];                                          /* 0x25c0fc = LSW1 0x35f4f0 */
 extern u32 GAMEL1B_char_has_cat(u8 *chr, u32 cat);                             /* 0x1174f8 = LSW1 0x2535a8 */
-extern char GAMEL1B_follow[];                                                  /* 0xce16c  (f12 dist!) */
+extern char GAMEL1B_moveto[];                                                  /* 0xda018  = LSW1 0x213088 (f12, f13!) */
 extern char *GAMEL1B_stristr(const char *s, const char *sub);                  /* 0x5230   = LSW1 0x106930 */
 
 /* LSW1 0x114db0: handle valid = inst || obj. LSW1 tested only handle[1] (its scenes only had instance specials);
  * PSP-format scenes can resolve specials to the object table (handle[2]), so the port tests both. */
 #define KB2_VALID(h) ((h)[1] != 0 || (h)[2] != 0)
 /* LSW1 gizmo +0x18 & 0x80 ("DoorOpen": set when the door starts opening 0x2935a8, cleared on close 0x293998).
- * PSP gizmo +0x24 = obstacle anim state 0x1e8b84: 0 start, 1 opening, 2 open, 3 closing. UNVERIFIED in game. */
+ * PSP gizmo +0x24 = obstacle anim state, stored each frame by 0x18b1f4 from 0x1e8b84: an anim playing -> 1 (3 if any
+ * speed +0x40 < 0), none playing -> 2 if any anim time +0x4c > 1.0, else 0. So {1,2} = opening or open, 3 / 0 =
+ * closing / closed, as LSW1's bit (set at open start, cleared at close start); the PSP value follows one gizmo
+ * update after the command. */
 #define KB2_GZ_OPEN(g) (*(volatile s32 *)((u8 *)(g) + 0x24) == 1 || *(volatile s32 *)((u8 *)(g) + 0x24) == 2)
 #define KB2_SLOT_FLAGS(p) (*(volatile u32 *)((p) + 0x144))   /* LSW1 +0x128, bit0 active */
 #define KB2_SLOT_AGE(p)   (*(volatile float *)((p) + 0xfc))  /* same offset on both */
@@ -1354,7 +1367,7 @@ void l1s_285_frame(u8 *area)
 
 /* ---- AI action BoulderSection (LSW1 0x24ca38, action table 0x36c268). Registered through the existing ACT thunk
  * (lsw1_cmds_thunks.S): impl(creature, argv, argc, first) -> 1 done / 0 continue. See notes for the diff. */
-typedef struct { u8 *cr; float range, attack, dist, t; } kb2_bs;
+typedef struct { u8 *cr; float range, attack, t; } kb2_bs;
 static kb2_bs kb2_bss[8];
 static float kb2_atof(const char *s)
 {
@@ -1373,7 +1386,6 @@ static kb2_bs *kb2_bs_get(u8 *cr)
     for (i = 0; i < 8; i++) { if (kb2_bss[i].cr == cr) return &kb2_bss[i]; if (!fr && !kb2_bss[i].cr) fr = &kb2_bss[i]; }
     if (!fr) fr = &kb2_bss[(u32)cr % 8];
     fr->cr = cr; fr->range = 1.0f; fr->attack = 1.0f; fr->t = 0.0f;
-    fr->dist = *(volatile float *)(cr + 0x164);      /* LSW1 cr+0x124 is shared with FollowPlayer (PSP cr+0x164) */
     return fr;
 }
 int kb2_boulder_section_c(u8 *cr, char **argv, int argc, int first)
@@ -1387,7 +1399,7 @@ int kb2_boulder_section_c(u8 *cr, char **argv, int argc, int first)
             char *w;
             if ((w = GAMEL1B_stristr(argv[i], "boulder_range=")) != 0) s->range = kb2_atof(w + 14);
             else if ((w = GAMEL1B_stristr(argv[i], "attack_time=")) != 0) s->attack = kb2_atof(w + 12);
-            else s->dist = kb2_atof(argv[i]);
+            else *(volatile float *)(cr + 0x164) = kb2_atof(argv[i]);   /* LSW1 cr+0x124 = 0x207980(inst, word) */
         }
     }
     pad = *(u8 *volatile *)(c + 0xbb0);              /* LSW1 *(c+0xec8)+0x61c */
@@ -1406,12 +1418,19 @@ int kb2_boulder_section_c(u8 *cr, char **argv, int argc, int first)
         d2 = dx * dx + dy * dy + dz * dz;
         if (d2 < bd) { best = kb2_slot[i]; bd = d2; }
     }
-    if (!best) {                                     /* = FollowPlayer's own call (PSP 0x1c7140) */
-        u8 *lead = GAMEL1B_pchar[0];
-        if (lead) {
+    if (!best) {
+        /* LSW1: X = *(*(aictx+0x1380)+4); 0x213088(*(X+0x8c), cr+0x124, cr, X+0x114, X+0xfc, 1). aictx+0x1380 is the
+         * leader the AI update stores each frame (0x20b2d8, from DAT_0035f4f0 = first player-controlled character);
+         * +4 of a character is its creature. PSP keeps both (0xdd2ac from 0x1b10ec with 0x25c0fc[0]) and its own
+         * commands make the same call with the PSP creature offsets, e.g. MoveAwayFromPlayer 0xcf1e8:
+         * 0xda018(*(X+0xf4), cr+0x164, cr, X+0x154, X+0x13c, mode). */
+        u8 *ar = GAME_cur_area, *ctx = ar ? *(u8 *volatile *)(ar + 0x26c) : 0;
+        u8 *lead = ctx ? *(u8 *volatile *)(ctx + 0x1380) : 0, *x = lead ? *(u8 *volatile *)(lead + 4) : 0;
+        if (x) {
             bh_args a = BH_ARGS0; bh_ret r;
-            a.f[0] = s->dist; a.i[0] = (u32)link; a.i[1] = (u32)lead; a.i[2] = 0;
-            bh_call((void *)GAMEL1B_follow, &a, &r);
+            a.f[0] = *(volatile float *)(x + 0xf4); a.f[1] = *(volatile float *)(cr + 0x164);
+            a.i[0] = (u32)cr; a.i[1] = (u32)(x + 0x154); a.i[2] = (u32)(x + 0x13c); a.i[3] = 1;
+            bh_call((void *)GAMEL1B_moveto, &a, &r);
         }
     } else {
         *(u8 *volatile *)(cr + 0x1c4) = best + 0x30;   /* LSW1 cr+0x18c target (EngageObject 0x2c0c68 = 0x1bd778) */

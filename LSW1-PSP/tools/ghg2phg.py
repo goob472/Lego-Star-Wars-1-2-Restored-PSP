@@ -93,19 +93,70 @@ def bind_matrix(g, bone):
     return Rt, ti
 
 
+def _facing(a, b, c):
+    """+1 / -1: the triangle (a, b, c) faces along / against its summed vertex normals; 0 = degenerate or no normals."""
+    pa, pb, pc = a['pos'], b['pos'], c['pos']
+    u = (pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]); w = (pc[0] - pa[0], pc[1] - pa[1], pc[2] - pa[2])
+    gx, gy, gz = u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]
+    d = gx * (a["n"][0] + b["n"][0] + c["n"][0]) + gy * (a['n'][1] + b['n'][1] + c['n'][1]) \
+        + gz * (a['n'][2] + b['n'][2] + c['n'][2])
+    return (d > 0) - (d < 0)
+
+
+def orient_strips(strips, stats=None):
+    """Facing fix (CHAR_ORIENT=0 turns it off). The PS2 never culls character triangles, so the winding of the PS2
+    strips carries no meaning (rigid strips: 13% start against their normals; skinned: 1-5% of the triangles). The PSP
+    engine culls by material (BOOT 0x37430: attribute bits 12-13 = 0 -> CULL on, FFACE 1), and TT's own PSP characters
+    have 99.65% of their triangles wound along the vertex normals (GE strip order, right-hand rule). So every strip
+    is cut into runs of triangles with the same facing against the vertex normals and each run is emitted with the
+    start parity that makes it face along them (first vertex doubled when the parity has to change).
+    Vertex positions must already be the final s16 values (a sliver can turn over by the rounding alone)."""
+    if os.environ.get('CHAR_ORIENT', '1') != '1': return strips
+    out = []
+    for s in strips:
+        n = len(s)
+        if n < 3: out.append(s); continue
+        f = [0, 0] + [(_facing(s[k - 2], s[k - 1], s[k]) if k % 2 == 0 else _facing(s[k - 1], s[k - 2], s[k]))
+                      for k in range(2, n)]
+        k = 2
+        while k < n:
+            k0 = k; sign = 0
+            while k < n and (f[k] == 0 or sign == 0 or f[k] == sign):
+                if f[k]: sign = f[k]
+                k += 1
+            sub = s[k0 - 2:k]
+            # triangle k0 becomes triangle 0 of the new strip: odd k0 turns the run over once, a run against its
+            # normals has to be turned over once
+            if (k0 % 2 == 1) != (sign < 0): sub = [sub[0]] + sub
+            out.append(sub)
+            if stats is not None:
+                stats['runs'] = stats.get('runs', 0) + 1
+                if sign < 0: stats['runs_turned'] = stats.get('runs_turned', 0) + 1; stats['tris_turned'] = stats.get('tris_turned', 0) + sum(1 for x in f[k0:k] if x)
+        if stats is not None and any(x < 0 for x in f) and any(x > 0 for x in f): stats['strips_split'] = stats.get('strips_split', 0) + 1
+    return out
+
+
 def rigid_to_skinned(g, batches, bone):
-    """Rigid per-bone PS2 batches (bone-local, real units) -> bind-space skinned strips bound 100% to `bone`."""
+    """Rigid per-bone PS2 batches (bone-local, real units) -> bind-space skinned strips bound 100% to `bone`.
+    Normals: the PS2 data normal of the vertex (VU program 768 float format, geom.decode_packet 8th element) turned
+    into bind space; only a batch without them falls back to the direction from the part centre (the old guess for
+    every vertex: rigid heads, hands, hair and droid parts were lit by a ball's normals)."""
     R, t = bind_matrix(g, bone)
     xf = lambda p: [sum(p[k] * R[k][c] for k in range(3)) + t[c] for c in range(3)]
-    strips = emit.ps2_strips(dict(batches=batches))
+    rot = lambda p: [sum(p[k] * R[k][c] for k in range(3)) for c in range(3)]
+    data_n = os.environ.get('CHAR_DATA_NORMALS', '1') == '1'
+    strips = emit.ps2_strips(dict(batches=batches), normals=data_n)
     pts = [xf(v[:3]) for s in strips for v in s]
     cen = [sum(p[i] for p in pts) / len(pts) for i in range(3)] if pts else [0, 0, 0]
     out = []
     for s in strips:
         q = []
-        for x, y, z, u, v, c in s:
-            p = xf((x, y, z)); n = [p[i] - cen[i] for i in range(3)]
-            q.append(dict(pos=tuple(c_ * 2048 for c_ in p), uv=(u, v), n=n, w={bone: 128}))
+        for vx in s:
+            x, y, z, u, v, c = vx[:6]
+            p = xf((x, y, z))
+            n = rot(vx[6]) if len(vx) > 6 and any(vx[6]) else [p[i] - cen[i] for i in range(3)]
+            # final s16 position here, so that the facing test sees what the GE gets
+            q.append(dict(pos=tuple(float(max(-32768, min(32767, int(round(c_ * 2048))))) for c_ in p), uv=(u, v), n=n, w={bone: 128}))
         out.append(q)
     return out
 
@@ -165,9 +216,14 @@ def convert(g, name='char', target=None, keep=None):
         texs.append(tst0.downscale(t, tst0.pick_factor(t['w'], t['h'], int(os.environ.get('CHAR_TEXBUDGET', 128 * 128)))))
     # ---------------- materials ----------------
     mats_raw = [g[U(g, U(g, 0x14) + 4 * i):U(g, U(g, 0x14) + 4 * i) + 464] for i in range(nMat)]
+    if os.environ.get('CHAR_NOCULL') == '1':
+        # exact PS2 behaviour (no culling, both sides of every triangle drawn): attribute bits 12-13 = 2 makes the
+        # PSP material list (BOOT 0x37430) emit CULL off. Off by default: TT's PSP characters keep the PS2 bits.
+        mats_raw = [m[:0x16c] + struct.pack('<I', (struct.unpack_from('<I', m, 0x16c)[0] & ~0x3000) | 0x2000) + m[0x170:] for m in mats_raw]
     mats = [dict(tex=struct.unpack_from('<i', m, 0x1a4)[0], group=struct.unpack_from('<h', m, 0x1a8)[0]) for m in mats_raw]
     # ---------------- geometry: one object per ghg geometry pointer with meshes ----------------
     P = chargeom.parts(g)
+    ostats = {}
     geoms = []      # dict(ptr, part, slot, bone, meshes=[(mat, strips, palette)])
     for pi, pt in enumerate(P):
         for gm in pt['geoms']:
@@ -177,6 +233,11 @@ def convert(g, name='char', target=None, keep=None):
                 SB = chargeom.skinned_batches(g, m)
                 if SB:
                     strips = [s for b in SB for s in b['strips']]
+                    # PS2 q0.xyz / 2 -> s16: TT's PSP files truncate toward zero (99.6% of the odd coordinates of
+                    # LSW2 Leia / Vader / Yoda, tools/tt_rounding.py); round() went to the even neighbour
+                    if os.environ.get('CHAR_TRUNC', '1') == '1':
+                        for s_ in strips:
+                            for v in s_: v['pos'] = tuple(float(int(c_)) for c_ in v['pos'])
                     if bmap:                    # vertex dicts are shared between strips: remap each once
                         done_ = set()
                         for s_ in strips:
@@ -186,10 +247,11 @@ def convert(g, name='char', target=None, keep=None):
                                 for b_, x in v['w'].items(): w2[bmap[b_]] = w2.get(bmap[b_], 0) + x
                                 v['w'] = w2
                     pal = sorted({b for s in strips for v in s for b in v['w']})
+                    strips = orient_strips(strips, ostats)
                 else:
                     RB = chargeom.rigid_batches(g, m)
                     bone = gm['bone'] if gm['bone'] is not None else 0
-                    strips = rigid_to_skinned(g, RB, bone) if RB else []
+                    strips = orient_strips(rigid_to_skinned(g, RB, bone), ostats) if RB else []
                     if bmap: bone = bmap[bone]; [v.update(w={bone: 128}) for s_ in strips for v in s_]
                     pal = [bone]
                 if strips and len(pal) <= 8: ms.append((mat if mat < nMat else 0, strips, pal))
@@ -337,7 +399,7 @@ def convert(g, name='char', target=None, keep=None):
         out += struct.pack('<III', scr, 0, spec)
         struct.pack_into('<I', out, field, go)
     struct.pack_into('<I', out, 0, len(out))
-    return bytes(out), dict(info, geoms=len(geoms), live=len(live), textures=nTex, materials=nMat, bones=nBone)
+    return bytes(out), dict(info, geoms=len(geoms), live=len(live), textures=nTex, materials=nMat, bones=nBone, orient=ostats)
 
 
 if __name__ == '__main__':

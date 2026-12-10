@@ -146,6 +146,8 @@ def install_copies(copies, out, pairs):
         if os.path.exists(txt):
             layers = [l.strip() for l in open(txt, 'rb').read().decode('latin-1').splitlines()
                       if l.strip().lower().startswith('layers_')]
+            import char_lod_txt   # LSW1-PSP/tools: LSW1's own LOD distances (the LSW2 txt would give LSW2's)
+            layers += char_lod_txt.psp_lines(open(txt, 'rb').read().decode('latin-1'))
         tdata = ('txt_file="%s"\r\n\r\n' % treg + ''.join(l + '\r\n' for l in layers)).encode('latin-1')
         arcdir = 'chars/' + folder.lower()
         put(arcdir + '/' + out_name.lower() + '.phg', b); put(arcdir + '/' + out_name.lower() + '.txt', tdata)

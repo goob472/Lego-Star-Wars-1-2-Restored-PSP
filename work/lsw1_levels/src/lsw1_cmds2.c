@@ -8,20 +8,19 @@
  *   CanCollectCoins / CollectedCount / LocatedCollectable / GoToCollectable / DumpCollectables
  *                                   LSW1 0x2cd090 / 0x2c7be8 / 0x2be1f0 / 0x2ca5b8 / 0x2ca6b0 (Negotiations_A pkdroid).
  *   SetFormationCommander           LSW1 0x2cb4d8 (Kashyyyk_B landing.scp).
- *   BoulderSection                  LSW1 0x24ca38 (Kashyyyk_D party.scp / freeplay.scp).
+ *   BoulderSection                  LSW1 0x24ca38: lsw1_setpiece.c (kb2_boulder_section, next to the boulders it reads).
  * Script ABI: lsw1_cmds2_thunks.S (condition impl(resolved, creature); action impl(creature, argv, argc, first, inst)). */
 #include "lsw1_area.h"
 #include "lsw1_cmds2.h"
 #include "lsw1_hud.h"
 
-extern u8 *volatile GAMEL1_pchar[2];
 extern int GAMEL1_stricmp(const char *a, const char *b);
 extern char *GAMEL1_stristr(const char *s, const char *sub);
 extern u8 *GAMEL1_char_by_name(u32 aictx, const char *name);
 extern float GAMEL1_dist2(const float *a, const float *b, float *tmp3);
 extern char GAMEL1_ai_moveto[];
 /* game_syms_cmds2.txt */
-extern char GAMEL1Q_lookat[], GAMEL1Q_rumble[], GAMEL1Q_rumble2[], GAMEL1Q_speed_eval[];
+extern char GAMEL1Q_lookat[], GAMEL1Q_rumble[], GAMEL1Q_rumble2[], GAMEL1Q_speed_eval[], GAMEL1Q_nav_search[];
 extern u32 GAMEL1Q_rand16(void);
 extern s32 GAMEL1Q_damage(u8 *attacker, u8 *victim, s32 amount, u32 flags);
 extern void GAMEL1Q_state_cancel(u8 *chr, u32 flag);
@@ -30,10 +29,8 @@ extern s32 (*volatile GAMEL1Q_gait_fn)(const char *word, u8 *out);
 extern u16 *volatile GAMEL1Q_state_flags;
 extern char l1c2_using_ff[], l1c2_collected[], l1c2_located[];
 extern char l1a2_force_freeze[], l1a2_set_defensive[], l1a2_can_collect[], l1a2_goto_collect[], l1a2_dump_collect[];
-extern char l1a2_formation_cmdr[], l1a2_boulder[];
+extern char l1a2_formation_cmdr[];
 void *memset(void *, int, unsigned);
-
-u8 *volatile l1_kd_boulder[3];
 
 /* ---- PSP char / creature fields (proof per line in the report) ---- */
 #define C_POS(c)      ((float *)((u8 *)(c) + 0x6c))            /* LSW1 +0x68 */
@@ -58,7 +55,13 @@ u8 *volatile l1_kd_boulder[3];
 #define CR_POS(cr)    ((float *)((u8 *)(cr) + 0x130))
 #define CR_SPEED(cr)  (*(volatile float *)((u8 *)(cr) + 0x164))   /* LSW1 creature +0x124 */
 #define CR_FACE(cr)   (*(float *volatile *)((u8 *)(cr) + 0x1c4))  /* LSW1 creature +0x18c */
-#define CR_ROUTE(cr)  ((u8 *)(cr) + 0x13c)                        /* creature's own nav record (MoveForward 0x1c7420) */
+#define CR_ROUTE(cr)  ((u8 *)(cr) + 0x13c)                        /* creature's own nav record, 0x18 bytes = LSW1 creature +0xfc */
+/* nav location record (LSW1 0x18 bytes at creature +0xfc / char +0x64c; PSP creature +0x13c): graph, edge, side byte,
+ * search step u16 +0xc, flags u16 +0xe bit 0 = located (LSW1 dword +0xc & 0x10000, set by 0x20e6d8 = PSP 0xd69d0) */
+#define REC_GRAPH(r)  (*(u8 *volatile *)(r))
+#define REC_EDGE(r)   (*(u8 *volatile *)((u8 *)(r) + 4))
+#define REC_STEP(r)   (*(volatile u16 *)((u8 *)(r) + 0xc))
+#define REC_FLAGS(r)  (*(volatile u16 *)((u8 *)(r) + 0xe))
 #define CR_FORM(cr)   (*(u8 *volatile *)((u8 *)(cr) + 0x120))     /* LSW1 creature +0xe0 (0xd3fd8 = 0x20a5d0) */
 #define CR_FIDX(cr)   (*(volatile u8 *)((u8 *)(cr) + 0x124))      /* LSW1 creature +0xe4 */
 #define CR_FLAGS(cr)  (*(volatile u32 *)((u8 *)(cr) + 0x1c8))     /* LSW1 creature +0x190 (0xd9e4c = 0x20fbd8) */
@@ -129,21 +132,22 @@ static float l1_atof(const char *s)
 #define FF_RELEASE  0.2f     /* 0x3e4ccccd at 0x281718 */
 #define FF_HINT     0x26b    /* LSW1 text id 619 */
 #define ST_FROZEN   0x1f     /* PSP state = LSW1 0x23 (flags 0xb both; anim slot 5 = LSW1 6; gravity 0.2 both) */
-#define COIN_MAX    64
+#define COIN_MAX    256
 typedef struct {
     u8 *cr, *chr;
     /* ForceFreeze (LSW1 ext +0x648 target, state 0x22, +0x738 / +0x710 / +0x714 timers) */
-    u8 *ff_tgt; u8 ff_hold; u8 ff_hp; float ff_aim, ff_t, ff_rel;
-    /* coin droid (LSW1 char +0x640 target, +0x644, +0x1038 & 2, ext +0x140) */
-    u8 *coin; u8 can_collect; u32 studs; float c_best, c_still;
-    /* BoulderSection (LSW1 creature +0xa8 boulder_range, +0xac attack_time, instance +0x40) */
-    float b_range, b_attack, b_t;
+    u8 *ff_tgt; u8 ff_hold; float ff_aim, ff_t, ff_rel;
+    /* coin droid (LSW1 char +0x640 target, +0x648 search start step, +0x64c nav record, +0x1038 & 2, ext +0x140) */
+    u8 *coin; u8 can_collect; u8 c_start; u32 studs; u8 rec[0x18];
 } l2_ai;
 #define L2_MAX_AI 24
 static l2_ai g2_ai[L2_MAX_AI];
 __attribute__((noinline)) static l2_ai *ai2_at(int i) { return &g2_ai[i]; }
-static u8 g2_coin_bad[COIN_MAX];             /* LSW1 coin +0x3b & 1 (route failed): PSP stud records have no room */
-__attribute__((noinline)) static u8 *coin_bad(int i) { return &g2_coin_bad[i]; }
+/* LSW1 coin +0x3b: 1 = not on the nav graph (the locator went round every node), 2 = located before, with its node
+ * index kept in coin +0x3d. PSP stud records (0x34 bytes) have no room: side arrays by stud index. */
+static u8 g2_coin_fl[COIN_MAX], g2_coin_node[COIN_MAX], g2_coin_spare[2];
+__attribute__((noinline)) static u8 *coin_fl(int i) { return (i >= 0 && i < COIN_MAX) ? &g2_coin_fl[i] : &g2_coin_spare[0]; }
+__attribute__((noinline)) static u8 *coin_node(int i) { return (i >= 0 && i < COIN_MAX) ? &g2_coin_node[i] : &g2_coin_spare[1]; }
 static u8 *g2_area; static s32 g2_id = -1; static u8 g2_toggle;   /* LSW1 0x36b974 */
 
 static void ff_fx_off(l2_ai *s)
@@ -164,7 +168,7 @@ static void bind2(void)
     id = a ? *(volatile s32 *)(a + 0x11c) : -1;
     if (a == g2_area && id == g2_id) return;
     for (i = 0; i < L2_MAX_AI; i++) if (ai2_at(i)->cr && ai2_at(i)->ff_tgt) ff_release(ai2_at(i));
-    memset(g2_ai, 0, sizeof g2_ai); memset(g2_coin_bad, 0, sizeof g2_coin_bad);
+    memset(g2_ai, 0, sizeof g2_ai); memset(g2_coin_fl, 0, sizeof g2_coin_fl); memset(g2_coin_node, 0, sizeof g2_coin_node);
     g2_area = a; g2_id = id;
 }
 static l2_ai *ai2(u8 *cr, int alloc)
@@ -175,7 +179,6 @@ static l2_ai *ai2(u8 *cr, int alloc)
     for (i = 0; i < L2_MAX_AI; i++) { l2_ai *x = ai2_at(i); if (x->cr == cr) return x; if (!x->cr && !fr) fr = x; }
     if (!alloc || !fr) return 0;
     memset(fr, 0, sizeof *fr); fr->cr = cr; fr->chr = cr_char(cr);
-    if (fr->chr) fr->ff_hp = C_HP(fr->chr);
     return fr;
 }
 static l2_ai *ai2_by_char(u8 *chr, int alloc)   /* stud pickup hook: the char's record (creature unknown there) */
@@ -223,16 +226,9 @@ int l1a2_force_freeze_c(u8 *cr, char **argv, int argc, int first, u8 *inst)
 /* LSW1 0x281718 for one attacker (runs in the char update there; here once per frame) */
 static void ff_step(l2_ai *s, float dt)
 {
-    u8 *a = s->chr, *t = s->ff_tgt; u8 hp;
+    u8 *a = s->chr, *t = s->ff_tgt;
     if (!a || !(s->chr = cr_char(s->cr)) || s->chr != a) { ff_release(s); return; }
-    /* a hit on the attacker cancels its state (0x25bcc0 -> 0x2b66b8(attacker, 1)): hold -> 0x2b6894, aim -> target 0.
-     * PSP has no attacker state 0x22 to cancel: a hit is seen as a hit-point drop (UNVERIFIED equivalence). */
-    hp = C_HP(a);
-    if (hp < s->ff_hp && t) {
-        if (s->ff_hold && !human(1)) { l1_hint_complete(FF_HINT); if (l1_hint_current() == FF_HINT) l1_hint_cancel(); }
-        ff_release(s); s->ff_hp = hp; return;
-    }
-    s->ff_hp = hp;
+    /* a hit on the attacker (and every other state cancel) ends the freeze through l1c2_cancel_hook below */
     if (!t) { s->ff_aim = 0.0f; return; }
     if (C_DEAD(t) || C_DEAD(a)) { ff_release(s); return; }          /* 0x230d18(attacker) */
     C_FX_FLAGS(a) |= 0x400000u; C_FX_TGT(a) = t; C_FX_MODE(a) = 1;    /* ext +0x7d6 = 1, +0x69c = t, +0x7af = 1 */
@@ -268,6 +264,41 @@ static void ff_step(l2_ai *s, float dt)
     if (l1_hint_current() == FF_HINT) l1_hint_cancel();
 }
 
+/* LSW1 0x2b66b8(char, flag) "cancel the current state" ends with ext +0x648 = 0 on EVERY path (0x2b68fc..0x2b6908),
+ * so any state cancel of a ForceFreeze attacker drops its target; its case for attacker state 0x22 (0x2b6894, the
+ * hold) first sets the target's state to -1 and clears ext +0x738. Callers: the hit 0x25bcc0 (flag 1), kill 0x25abb8,
+ * type change 0x228a60, 0x229aa0, 0x230d18, 0x23f2b0, 0x23f8d8, 0x27fba8, 0x280278.
+ * PSP twin 0x1a73b4 (same jump table on the state byte, first case = same camera call + part flag loop): the PSP
+ * has no state 0x22 and no +0x648, so the cancel is done here. hook 0x1a73b4 (function entry): regs[4] = a0 = char. */
+void l1c2_cancel_hook(u32 *regs)
+{
+    u8 *c = (u8 *)regs[4]; int i;
+    if (!c) return;
+    for (i = 0; i < L2_MAX_AI; i++) {
+        l2_ai *s = ai2_at(i); u8 *t;
+        if (!s->cr || s->chr != c || !(t = s->ff_tgt)) continue;
+        ff_fx_off(s);
+        if (s->ff_hold) C_STATE(t) = -1;                         /* 0x2b6894: target state -1 (not tested first) */
+        s->ff_tgt = 0; s->ff_hold = 0; s->ff_aim = 0.0f; s->ff_rel = 0.0f;
+    }
+}
+/* LSW1 0x25bcc0, just before its 0x2b66b8(victim, 1): no second player and the victim is holding (state 0x22) ->
+ * hint 0x26b marked complete, and cancelled if it is the one showing. PSP twin of that call: `jal 0xf7e0c(victim, 0)`
+ * at 0x137ecc in 0x137694 (0xf7e0c -> 0x1a73b4), behind the same invulnerability gates. wrap PRE: regs[4] = victim. */
+void l1c2_hit_pre(u32 *regs)
+{
+    u8 *c = (u8 *)regs[4]; int i;
+    if (!c || human(1)) return;
+    for (i = 0; i < L2_MAX_AI; i++) {
+        l2_ai *s = ai2_at(i);
+        if (s->cr && s->chr == c && s->ff_tgt && s->ff_hold) {
+            l1_hint_complete(FF_HINT);
+            if (l1_hint_current() == FF_HINT) l1_hint_cancel();
+            return;
+        }
+    }
+}
+
 /* ======================= SetDefensive (LSW1 0x2c9158) ======================= */
 /* LSW1: +0xf00 |= 4, "false" clears it. Nothing in LSW1 reads bit 2 (report: scan of every +0xf00 load), so the
  * faithful PSP effect is none. Not aliased to CanDefend (PSP +0xdcc & 2), which would make Dooku/Grievous/Obi-Wan
@@ -280,7 +311,6 @@ int l1a2_set_defensive_c(u8 *cr, char **argv, int argc, int first, u8 *inst) { (
 #define STUD_LIST(a)  (*(u8 *volatile *)((a) + 0x10d8))
 #define STUD_COUNT(a) (*(volatile s32 *)((a) + 0x1100))
 #define STUD_ACTIVE(p) (*(volatile s8 *)((p) + 0x2e))
-#define COIN_NOPROGRESS_T 2.0f   /* stand-in for LSW1's route-planner failure (0x20f038) - see report, UNVERIFIED */
 
 int l1a2_can_collect_c(u8 *cr, char **argv, int argc, int first, u8 *inst)   /* LSW1 0x2cd090: +0x1038 |= 2 */
 {
@@ -316,51 +346,84 @@ void l1c2_stud_pre(u32 *regs)
 }
 static int coin_index(u8 *a, u8 *p) { u8 *l = STUD_LIST(a); return (l && p >= l) ? (int)((u32)(p - l) / 0x34u) : -1; }
 
-/* LSW1 0x2be1f0: nearest active, not route-failed silver stud (radius FLT_MAX at 0x3d00f8). LSW1 returns 1 once the
- * nav route to it exists; PSP movers route themselves, so 1 = a target is held (route planning not ported). */
+/* LSW1 0x20f038(ctx, pos, rec, 0, 1): the nav LOCATOR (not a route planner). It clears the located flag, tests the
+ * record's edge and the edges of its two nodes, then one more node (rec step, which it advances by one modulo the
+ * graph's node count, byte graph +0x10); 0x20e6d8 sets the flag when an edge holds the position. No return value.
+ * PSP twin 0xd79e4(ctx, char, nav block, n, 1): same body on a nav block whose record is at +0x13c. Set up as the
+ * PSP's own locator for a bare position does (0x1f58dc: zeroed char 0x2b8 with the position at +0x6c and the block at
+ * +4, zeroed block 0x1f0 with the position at +0x130), but with LSW1's n = 1 and the caller's record carried over. */
+static void nav_locate1(u32 ctx, const float *pos, u8 *rec)
+{
+    static u8 fc[0x2b8] __attribute__((aligned(4))), nb[0x1f0] __attribute__((aligned(4)));
+    bh_args a = BH_ARGS0; bh_ret r; int k; u8 *g = 0;
+    if (ctx && *(u8 *volatile *)(ctx + 0xc) && **(u8 *volatile *)(ctx + 0xc)) g = *(u8 *volatile *)(*(u8 *volatile *)(ctx + 0xc) + 8);
+    REC_FLAGS(rec) &= ~1u;
+    if (!g) return;
+    if (REC_GRAPH(rec) != g) memset(rec, 0, 0x18);              /* LSW1: graph = g, edge 0, step 0 (PSP 0xd5f18 fills it) */
+    memset(fc, 0, sizeof fc); memset(nb, 0, sizeof nb);
+    for (k = 0; k < 3; k++) { ((float *)(fc + 0x6c))[k] = pos[k]; ((float *)(nb + 0x130))[k] = pos[k]; }
+    *(u8 **)(fc + 4) = nb;
+    nb[0x10c] = 0xff;                                            /* path category: any (LSW1 passes 0xff; 0 = only edges of category 0) */
+    for (k = 0; k < 0x18; k++) nb[0x13c + k] = rec[k];
+    a.i[0] = ctx; a.i[1] = (u32)fc; a.i[2] = (u32)nb; a.i[3] = 1; a.i[4] = 1;
+    bh_call((void *)GAMEL1Q_nav_search, &a, &r);
+    for (k = 0; k < 0x18; k++) rec[k] = nb[0x13c + k];
+}
+
+/* LSW1 0x2be1f0. With a target (char +0x640) that is not flagged unreachable: 1 once its record is located; else one
+ * locator step; located -> coin +0x3b |= 2, coin +0x3d = first node of the edge, return 1; step back at the value it
+ * started from (char +0x648: every node tried) -> coin +0x3b |= 1 and the target is dropped; else 0.
+ * Then (no target, or it was just dropped or is flagged) the nearest active, unflagged silver stud is taken (radius
+ * FLT_MAX at 0x3d00f8; list walked from its first record, strict <): record = the creature's own located record
+ * with the flag cleared (same graph), else zero; a stud located before restarts at its kept node with edge 0 (the
+ * flag is left as it is, as LSW1). Returns 0 that frame. */
 float l1c2_located_c(void *res, u8 *cr)
 {
-    l2_ai *s; u8 *c = cr_char(cr), *a = GAME_cur_area, *l, *best = 0; int i, n; float bd = 3.4028235e38f, tmp[3];
+    l2_ai *s; u8 *c = cr_char(cr), *a = GAME_cur_area, *l, *t, *g = 0; int i; float bd = 3.4028235e38f, tmp[3]; u32 ctx;
     (void)res;
     if (!c || !a || !(s = ai2(cr, 1))) return 0.0f;
-    s->chr = c;
-    if (s->coin) return 1.0f;   /* LSW1 keeps its target even after a player took the stud (+0x39 not re-checked) */
-    l = STUD_LIST(a); n = STUD_COUNT(a);
-    if (!l) return 0.0f;
-    for (i = 0; i < n; i++) {
-        u8 *p = l + i * 0x34; float d;
-        if (!STUD_ACTIVE(p) || (i < COIN_MAX && *coin_bad(i))) continue;
-        d = GAMEL1_dist2(C_POS2(c), (float *)p, tmp);
-        if (d < bd) { bd = d; best = p; }
+    s->chr = c; ctx = ai_ctx();
+    if ((t = s->coin) != 0) {
+        int k = coin_index(a, t);
+        if (!(*coin_fl(k) & 1)) {
+            if (REC_FLAGS(s->rec) & 1) return 1.0f;
+            nav_locate1(ctx, (float *)t, s->rec);
+            if (REC_FLAGS(s->rec) & 1) {
+                *coin_fl(k) |= 2;
+                *coin_node(k) = REC_EDGE(s->rec) ? *(volatile u8 *)(REC_EDGE(s->rec) + 0x10) : 0;   /* LSW1 edge byte 0 */
+                return 1.0f;
+            }
+            if ((u16)s->c_start != REC_STEP(s->rec)) return 0.0f;
+            *coin_fl(k) |= 1; s->coin = 0;
+        }
     }
-    if (best) { s->coin = best; s->c_best = 3.4028235e38f; s->c_still = 0.0f; }
-    return 0.0f;   /* LSW1: the frame a target is chosen it returns 0 (route not yet planned) */
+    l = STUD_LIST(a);
+    if (!l) return 0.0f;
+    if (ctx && *(u8 *volatile *)(ctx + 0xc)) g = *(u8 *volatile *)(*(u8 *volatile *)(ctx + 0xc) + 8);
+    for (i = 0; i < STUD_COUNT(a); i++) {
+        u8 *p = l + i * 0x34; float d; int k;
+        if (!STUD_ACTIVE(p) || (*coin_fl(i) & 1)) continue;
+        d = GAMEL1_dist2(C_POS2(c), (float *)p, tmp);
+        if (!(d < bd)) continue;
+        bd = d; s->coin = p;
+        if (!(*coin_fl(i) & 2)) {
+            if ((REC_FLAGS(CR_ROUTE(cr)) & 1) && REC_GRAPH(CR_ROUTE(cr)) == g) {
+                for (k = 0; k < 0x18; k++) s->rec[k] = CR_ROUTE(cr)[k];
+                REC_FLAGS(s->rec) &= ~1u;
+            } else memset(s->rec, 0, 0x18);
+        } else { REC_EDGE(s->rec) = 0; REC_STEP(s->rec) = *coin_node(i); }
+        s->c_start = (u8)REC_STEP(s->rec);
+    }
+    return 0.0f;
 }
-/* LSW1 0x2ca5b8: speed from the args, then mover mode 1 to the stud (f12 0, f13 0); never finishes */
+/* LSW1 0x2ca5b8: speed from the args, then mover mode 1 to the stud with the stud's nav record (f12 0, f13 0);
+ * never finishes */
 int l1a2_goto_collect_c(u8 *cr, char **argv, int argc, int first, u8 *inst)
 {
     l2_ai *s; int i;
     if (!cr || !cr_char(cr) || !(s = ai2(cr, 1))) return 1;
     if (first) for (i = 0; i < argc; i++) set_speed(cr, inst, argv[i]);
-    if (!s->coin) return 0;
-    {   /* route-failure stand-in: no progress for COIN_NOPROGRESS_T s while > 0.5 away -> blacklist (LSW1 +0x3b |= 1) */
-        float tmp[3], d = GAMEL1_dist2(CR_POS(cr), (float *)s->coin, tmp);
-        if (d < s->c_best - 0.0025f) { s->c_best = d; s->c_still = 0.0f; }
-        else if (d > 0.25f && (s->c_still += GAME_dt) > COIN_NOPROGRESS_T) {
-            int k = coin_index(GAME_cur_area, s->coin);
-            if (k >= 0 && k < COIN_MAX) *coin_bad(k) = 1;
-            s->coin = 0; return 0;
-        }
-    }
-    {   /* LSW1 0x2ca5b8 passes the stud's located nav record (0x20f038 -> chr+0x64c) to the mover; the PSP locator is
-         * 0x1f58dc (audit). Located: route over the nav mesh. Not located (stud off the converted mesh): the creature's
-         * own record as before, with the no-progress timer above as the give-up rule. */
-        extern s32 GAMEL1_nav_locate(u8 *ter, float *pos, u8 *rec, float *outpos);
-        static u8 rec[0x18]; int k; u8 *ar = GAME_cur_area;
-        for (k = 0; k < 0x18; k++) rec[k] = 0;
-        if (ar && *(u8 *volatile *)(ar + 0x26c)) GAMEL1_nav_locate(*(u8 *volatile *)(ar + 0x26c), (float *)s->coin, rec, 0);
-        moveto(0.0f, 0.0f, cr, s->coin, (*(volatile u16 *)(rec + 0xe) & 1) ? rec : CR_ROUTE(cr), 1);
-    }
+    if (s->coin) moveto(0.0f, 0.0f, cr, s->coin, s->rec, 1);    /* 0x213088(0, 0, cr, coin, char +0x64c, 1) */
     return 0;
 }
 
@@ -388,37 +451,7 @@ int l1a2_formation_cmdr_c(u8 *cr, char **argv, int argc, int first, u8 *inst)
     return 1;
 }
 
-/* ======================= BoulderSection (LSW1 0x24ca38) ======================= */
-int l1a2_boulder_c(u8 *cr, char **argv, int argc, int first, u8 *inst)
-{
-    l2_ai *s; u8 *c = cr_char(cr), *best = 0; int i; float bd, tmp[3];
-    if (!c || !(s = ai2(cr, 1))) return 1;
-    if (first) {
-        s->b_range = 1.0f; s->b_attack = 1.0f;
-        for (i = 0; i < argc; i++) {
-            char *w;
-            if ((w = GAMEL1_stristr(argv[i], "boulder_range=")) != 0) s->b_range = l1_atof(w + 14);
-            else if ((w = GAMEL1_stristr(argv[i], "attack_time=")) != 0) s->b_attack = l1_atof(w + 12);
-            else set_speed(cr, inst, argv[i]);
-        }
-    }
-    /* LSW1 DAT_00360788 branch (pad |= 5 every 0.5 s) is not taken in play (0x360788 = 0: demo/attract only) */
-    C_FLAGS_DCC(c) |= 4;                                         /* +0xf00 |= 8 = KeepWeaponOut (PSP 0x1c4500) */
-    bd = s->b_range * s->b_range;
-    for (i = 0; i < 3; i++) {
-        u8 *b = l1_kd_boulder[i]; float d;
-        if (b && (d = GAMEL1_dist2(C_POS2(c), (float *)(b + 0x30), tmp)) < bd) { bd = d; best = b; }
-    }
-    if (!best) {
-        u8 *p = GAMEL1_pchar[0];                                 /* LSW1 *(aictx+0x1380)+4: the player (UNVERIFIED) */
-        if (p) moveto(C_NAVF(p), CR_SPEED(cr), cr, C_NAVPOS(p), C_NAVROUTE(p), 1);
-    } else {
-        u8 *pad = C_PAD(c);
-        CR_FACE(cr) = (float *)(best + 0x30);
-        if (pad) *(volatile u32 *)(pad + 8) |= 0x80;             /* ext+0x61c +8 |= 0x80 (same pad bits on PSP) */
-    }
-    return 0;
-}
+/* BoulderSection (LSW1 0x24ca38): kb2_boulder_section_c in lsw1_setpiece.c */
 
 /* ======================= per frame / registration ======================= */
 void l1cmd2_frame(void)
