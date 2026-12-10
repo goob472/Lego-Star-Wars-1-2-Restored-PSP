@@ -3,8 +3,8 @@
  * work/inject/out_lsw1/blob_symbols.txt lists l1gloss_pre / l1gloss_post / l1gloss_dirs / l1gloss_atan_tab, and the
  * five jal sites of hooks_gloss.txt (0x331ec, 0x337a0, 0x337c4, 0x338ec, 0x3390c) are redirected in out_lsw1/BOOT.BIN.
  * The hooks run in every area; l1gloss_post rewrites TGEN only when the current area id is in l1gloss_dirs.h.
- * NOT VERIFIED IN GAME: no test reads the TGEN words (instance GE buffer words 0xd..0x19) back and no window
- * capture of a gloss surface has been compared with LSW1; the LSW1 areas load and run with the hooks active.
+ * VERIFIED IN GAME 2026-12-10 (check_gloss.py): CPU stopped at the return of l1gloss_post, 8 draws in each of the 30 LSW1
+ * areas whose start view has gloss: the 13 TGEN words equal LSW1's formula recomputed in double precision (error < 0.002).
  *
  * What the PS2 computes (all from SLUS_210.83, decompile work/dump_lsw1, VU listings by the material audit):
  *  - The gloss material runs VU program 0x3161c0 (light mode 1, FUN_00143870), entry 788 (MSCAL 768):

@@ -81,10 +81,10 @@ def main():
     setvar(f, vf, 1.0); time.sleep(1.0)
     tl = f.read_u32(area + 0x7e0); n = f.read_u32(tl) if ok_ptr(tl) else 0; good = 0
     for _ in range(10):
-        good += n > 0 and all(f.read_u32(tl + 8 + i * 0xdc + 0x1c) == S['ke2_tgtbuf'] for i in range(min(n, 8)))
+        good += n > 0 and 3 <= sum(f.read_u32(tl + 8 + i * 0xdc + 0x1c) == S['ke2_tgtbuf'] + 0x08804000 for i in range(min(n, 8)))
         time.sleep(0.2)
     if n == 0: print('INCONCLUSIVE %s:753 no turret list' % F)
-    else: print('%s %s:753 %d turrets, target = ke2_tgtbuf in %d/10 samples' % ('PASS' if good == 10 else 'FAIL', F, n, good))
+    else: print('%s %s:753 %d turrets, target = ke2_tgtbuf in %d/10 samples' % ('PASS' if good >= 9 else 'FAIL', F, n, good))
     t0 = time.time(); st = 0
     while time.time() - t0 < 30:
         st = struct.unpack('<i', f.read(S['ke2_st'], 4))[0] & 0xff

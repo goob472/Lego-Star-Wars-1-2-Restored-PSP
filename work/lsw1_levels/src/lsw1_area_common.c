@@ -76,7 +76,8 @@ u8 *l1_locator(const char *name)
     return area ? GAMEL1_locator_find(*(u8 *volatile *)(area + 0x26c), name) : 0;
 }
 
-/* spawn an AI character (PSP 0x1b45e8 = LSW1 0x2bce18). snap = ground snap (PSP t2; polarity inferred, unverified) */
+/* spawn an AI character (PSP 0x1b45e8 = LSW1 0x2bce18). snap 1 = put on the ground: PSP t2 != 0 -> 0xf87dc; LSW1 has it
+ * the other way round, t2 == 0 -> 0x230f68 (0x2bce18 end), so LSW1's 0 is 1 here */
 u8 *l1_spawn_ai(u32 type, const float *pos, u32 yaw, const char *script, void *locinfo, int snap)
 {
     extern char GAMEL1_spawn_ai_fn[];

@@ -424,7 +424,7 @@ void l1s_205_frame(u8 *area)
         else if (GAMEL1S_rand(0) & 1) { type = "STAP"; scr = "STAP"; }
         else { type = "battledroid"; scr = "Battledroid"; }
         loc = ga_org[r];
-        c = l1_spawn_ai(l1_type_id(type), L1_LOC_POS(loc), L1_LOC_YAW(loc), scr, L1_LOC_INFO(loc), 0);
+        c = l1_spawn_ai(l1_type_id(type), L1_LOC_POS(loc), L1_LOC_YAW(loc), scr, L1_LOC_INFO(loc), 1);   /* 0x2422a0: t2 0 = onto the ground */
         if (c) L1_CHAR_LOCATOR(c) = ga_tgt[r];
         ga_t = 0.0f;
     }

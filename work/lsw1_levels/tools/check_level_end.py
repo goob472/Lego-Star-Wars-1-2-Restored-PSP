@@ -166,6 +166,12 @@ def start():
         except OSError: pass
         try:
             f = Fast.launch(game=lt.GAME, exe=lt.EXE, ini=os.path.join(lt.HERE, os.environ.get('PTEST_INI', 'ptest.ini')))
+            t0 = time.time(); last = None               # the loader sits at pc 0x8000000 for a while: wait until the CPU really runs
+            while time.time() - t0 < 40:
+                st = f.call('cpu.status')
+                if last is not None and st['ticks'] != last and st.get('pc') != 0x8000000: break
+                last = st['ticks']; time.sleep(0.5)
+            f._last_tick = None
             lt.attach = lambda: f
             lt.stage_newgame()
             if lt.area(f) == lt.HUB: return f
