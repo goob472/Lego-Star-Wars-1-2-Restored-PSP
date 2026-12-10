@@ -115,6 +115,7 @@ void *lsw1_char_avail(int id)
     if (lsw1_shop_active) {                                               /* Dexter's counter: LSW1 rules */
         const u8 *s = shop_rec(id);
         if (LSW1(id) ? lsw1_has(id) : CHARBIT(0x3a0, id)) return (void *)rec;
+        if (s && (lsw1_save_shop[0] >> ((const struct lsw1_grid_rec *)s - lsw1_shop_grid)) & 1) return (void *)rec;   /* code entered (LSW1 0x22fd28) */
         return (s && rec_rule(s)) ? (void *)rec : 0;
     }
     if (LSW1(id)) return lsw1_has(id) ? (void *)rec : 0;

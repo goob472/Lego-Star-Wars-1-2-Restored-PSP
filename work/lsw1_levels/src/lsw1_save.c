@@ -25,7 +25,8 @@ extern void *memcpy(void *, const void *, __SIZE_TYPE__);
 extern int memcmp(const void *, const void *, __SIZE_TYPE__);
 
 #define LSW1_MAGIC   0x3157534cu  /* "LSW1" */
-#define LSW1_VERSION 2      /* 2 (F1): + free-play-completed bits; version-1 payloads still load (bits zero) */
+#define LSW1_VERSION 3      /* 2 (F1): + free-play-completed bits; version-1 payloads still load (bits zero);
+                            * 3: + Dexter's shop words (entered codes, hints and extras bought) */
 #define LSW1_HDR     8
 
 /* the block (lsw1_save_levels is also the target of A1's level records +0x40, lsw1_gen.h) */
@@ -34,8 +35,9 @@ __attribute__((aligned(16))) static u16 lsw1_save_area[LSW1_SAVE_AREAS];
 __attribute__((aligned(16))) static u8  lsw1_save_unl[LSW1_SAVE_CHARS / 8];
 __attribute__((aligned(16))) static u8  lsw1_save_bought[LSW1_SAVE_CHARS / 8];
 __attribute__((aligned(16))) static u8  lsw1_save_fp[LSW1_SAVE_LEVELS / 8];   /* F1: level completed in free play */
+unsigned lsw1_save_shop[2];          /* Dexter's shop: see lsw1_save.h */
 #define PAYLOAD_LEN (sizeof(lsw1_save_levels) + sizeof(lsw1_save_area) + sizeof(lsw1_save_unl) + sizeof(lsw1_save_bought) \
-                     + sizeof(lsw1_save_fp))
+                     + sizeof(lsw1_save_fp) + sizeof(lsw1_save_shop))
 typedef char lsw1_tail_fits[(LSW1_HDR + PAYLOAD_LEN + 4 <= LSW1_SAVE_TAIL && (PAYLOAD_LEN & 3) == 0) ? 1 : -1];
 
 /* sinks for out-of-range indices (written by stock code that we redirect; never saved) */
@@ -81,6 +83,7 @@ void lsw1_save_defaults(void)
     memset(lsw1_save_unl, 0, sizeof(lsw1_save_unl));
     memset(lsw1_save_bought, 0, sizeof(lsw1_save_bought));
     memset(lsw1_save_fp, 0, sizeof(lsw1_save_fp));
+    memset(lsw1_save_shop, 0, sizeof(lsw1_save_shop));
     for (i = 0; i < LSW1_NUM_LEVELS && i < LSW1_SAVE_LEVELS; i++) {
         float t = (float)*(volatile u16 *)(LSW1_LEVEL_REC(LSW1_FIRST_LEVEL + i) + 0x38);
         if (t <= 0.0f) t = 600.0f;
@@ -110,6 +113,7 @@ unsigned lsw1_block_pack(u8 *t)
     memcpy(p, lsw1_save_unl, sizeof(lsw1_save_unl));       p += sizeof(lsw1_save_unl);
     memcpy(p, lsw1_save_bought, sizeof(lsw1_save_bought)); p += sizeof(lsw1_save_bought);
     memcpy(p, lsw1_save_fp, sizeof(lsw1_save_fp));         p += sizeof(lsw1_save_fp);
+    memcpy(p, lsw1_save_shop, sizeof(lsw1_save_shop));     p += sizeof(lsw1_save_shop);
     put32(p, sum32(t, LSW1_HDR + PAYLOAD_LEN));
     return LSW1_BLOCK_IMAGE;
 }
@@ -147,6 +151,7 @@ int lsw1_block_apply(const u8 *t, unsigned room)
     unpack_part(lsw1_save_unl, sizeof(lsw1_save_unl), &t, &len);
     unpack_part(lsw1_save_bought, sizeof(lsw1_save_bought), &t, &len);
     unpack_part(lsw1_save_fp, sizeof(lsw1_save_fp), &t, &len);
+    unpack_part(lsw1_save_shop, sizeof(lsw1_save_shop), &t, &len);
     return 1;
 }
 /* save-file tail: valid -> loaded (1); missing/invalid (old 0x410 saves) -> defaults (0) */
@@ -372,7 +377,8 @@ static u32 lsw1_block_hash(void)
     h = fnv(h, (const u8 *)lsw1_save_area, sizeof(lsw1_save_area));
     h = fnv(h, lsw1_save_unl, sizeof(lsw1_save_unl));
     h = fnv(h, lsw1_save_bought, sizeof(lsw1_save_bought));
-    return fnv(h, lsw1_save_fp, sizeof(lsw1_save_fp));
+    h = fnv(h, lsw1_save_fp, sizeof(lsw1_save_fp));
+    return fnv(h, (const u8 *)lsw1_save_shop, sizeof(lsw1_save_shop));
 }
 void lsw1_menu_push_hook(u32 *regs)
 {

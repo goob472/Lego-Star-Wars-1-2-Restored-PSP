@@ -28,6 +28,11 @@ void lsw1_char_set_bought(int char_id);
 int  lsw1_level_fp_done(int level);
 void lsw1_level_set_fp_done(int level);
 
+/* Dexter's shop. [0]: code entered for list entry n (LSW1 0x547b04: the character may be bought at once).
+ * [1]: bits 0..12 hints bought (LSW1 0x547ad8), bits 16..25 extras owned (LSW1 0x547ae8 / 0x547b18). */
+extern unsigned lsw1_save_shop[2];
+#define LSW1_EXTRAS_OWNED (lsw1_save_shop[1] >> 16)
+
 /* A2 internal (lsw1_flow.c): reset the whole block to new-game defaults. */
 void lsw1_save_defaults(void);
 
@@ -35,7 +40,7 @@ void lsw1_save_defaults(void);
  * (u32 'LSW1' | u16 version | u16 len | payload | u32 sum). lsw1_block_pack writes LSW1_BLOCK_IMAGE bytes;
  * lsw1_block_apply loads an image of at most `room` bytes if it is valid (returns 1) and otherwise leaves the
  * block untouched (returns 0). */
-#define LSW1_BLOCK_IMAGE  0x3d0   /* 0x3cc before F1's free-play bits (version 2) */
+#define LSW1_BLOCK_IMAGE  0x3d8   /* 0x3cc before F1's free-play bits (version 2), 0x3d0 before the shop words (3) */
 unsigned lsw1_block_pack(unsigned char *t);
 int  lsw1_block_apply(const unsigned char *t, unsigned room);
 

@@ -41,3 +41,39 @@ GAMED1_car_pos_src      0x003ab370   # vec3[7] carousel slot positions (hub init
 GAMED1_car_idx          0x003ab488   # page 1 s32[7] carousel item indices (+0xc = selected)
 GAMED1_car_pos          0x003ab4a8   # page 1 vec3[7] carousel positions
 GAMED1_shop_count       0x0025e28c   # gp-0x45dc page 1 item count (= C's GAMEC_shop_item_count)
+# LSW1's pages (lsw1_shop2.c): LSW2's shop functions and data
+GAMED1_shop_setup       0x001e254c   # void(void) shop set-up, once per Cantina load (hub init 0x152798)
+GAMED1_shop_draw        0x001e2258   # void(void) 3D draw (Cantina 0x153674)
+GAMED1_shop_hud         0x001e2288   # void(void) 2D draw (Cantina 0x157aac)
+GAMED1_buy_item         0x001df90c   # int(page items, index)
+GAMED1_can_buy          0x001e22bc   # int(void) Buy prompt lit
+GAMED1_hint_set         0x00140bac   # void(hint id, force)
+GAMED1_special_find     0x00015808   # int(scene, handle[3], name, warn)
+GAMED1_sound            0x0009c9fc   # void(name, pos)
+GAMED1_code_page        0x001e3724   # code entry page handler
+GAMED1_hint_items       0x003a8540   # page 0 items, 0x5c each
+GAMED1_char_items       0x00382180   # page 1 items
+GAMED1_extra_items      0x00384a90   # page 2 items
+GAMED1_shop_letters     0x003a80c0   # shop_a..shop_z, shop_0..shop_9 handles (12 bytes each)
+GAMED1_hint_count       0x0025e010   # page 0 item count
+GAMED1_extra_count      0x0025e290   # page 2 item count
+GAMED1_hint_idx         0x003ab410   # page 0 carousel s32[7]
+GAMED1_extra_idx        0x003ab500   # page 2 carousel s32[7]
+GAMED1_studs            0x0036ec4c   # SAVE stud total
+GAMED1_item_pulse       0x0025ce90   # gp-0x59d8 float: bought item's bounce
+GAMED1_item_pulse_len   0x0025ce8c   # gp-0x59dc
+GAMED1_stud_flash       0x0025e138   # gp-0x4730 float: stud counter flash (too expensive)
+GAMED1_code_known       0x0025ce88   # gp-0x59e0: 1 = "Cheat Unlocked!" (already known) under the name
+GAMED1_code_msg         0x0025cee0   # gp-0x5988 float: name shown after a code
+GAMED1_code_msg_len     0x0025cee4   # gp-0x5984
+GAMED1_code_bounce      0x0025ceec   # gp-0x597c: all letters bounce (code accepted)
+GAMED1_code_item        0x0025d898   # gp-0x4fd0 item whose name is shown
+GAMED1_code_pos         0x0025e2a0   # gp-0x45c8 s8 cursor
+GAMED1_code_letter      0x0025e2a8   # gp-0x45c0 index in A-Z0-9
+GAMED1_code_text        0x00257565   # char[6]
+GAMED1_shop_sound_pos   0x003ab394
+GAMED1_lights_icon      0x001d488c   # void(float k) fixed light set of the HUD's 3D icons
+GAMED1_stud_total       0x0013f25c   # void(int) stud total at the top of the screen (0x143bc4)
+GAMED1_level_icons      0x0025c088   # gp-0x67e0 scene of every character icon, loaded with the Cantina's level (0x127ae8)
+GAMED1_scene_load       0x00031650   # scene(u32 *cur, end, path)
+GAMED1_after_icons      0x0018e4c0   # void(area) next step of the area load (0x12f344)

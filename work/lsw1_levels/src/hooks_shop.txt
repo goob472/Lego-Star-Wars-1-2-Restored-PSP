@@ -1,3 +1,8 @@
 # Workstream D1 (Dexter's counter shop trigger): see notes/C.md "Shop trigger (D1)" and src/lsw1_shop2.c.
 hook 0x0012fd74 lsw1_shop_area_init      # area start 0x12f958 before the area-init callback: `lw a0,0x12c(s2) ; lw a0,0x14(a0)`; Diner -> area 59 record+0x1c = lsw1_diner_tick
 hook 0x0010d478 lsw1_shop_exit_hook      # shop exit routine entry (mode 0xe): `addiu sp,sp,-0x20 ; ori a0,zero,1`; -> lsw1_shop_leave()
+jal  0x001e04d4 lsw1_shop_buy_item       # 0x1e0438 buy in front: was jal 0x1df90c(page, index)
+jal  0x001e30c4 lsw1_shop_show_hint      # item grid 0x1e2fdc: was jal 0x140bac(hint id, 1), the bought hint's text
+jal  0x001e24bc lsw1_shop_can_buy        # prompts 0x1e2464: was jal 0x1e22bc()
+wrap 0x0010d52c lsw1_shop_update_pre,-   # shop mode update: jal 0x1e0cc4(menu) ; LSW1's codes on the code page
+jal  0x0012f344 lsw1_area_icons          # area load 0x12edf8: was jal 0x18e4c0(area); the Diner gets the all-icons scene

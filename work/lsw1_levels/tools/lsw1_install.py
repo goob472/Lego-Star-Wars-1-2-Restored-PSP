@@ -196,6 +196,7 @@ def main():
         for src in [x['sd'] + '/ai' for x in p['areas']] + [p['chap'] + '/ai']:
             for f in glob.glob(src + '/*.scp'):
                 hint_ids |= {int(v) for v in hrx.findall(open(f, 'rb').read())}
+    hint_ids |= set(range(624, 638)) | {640, 652} | set(range(665, 673))   # Dexter's shop: its 13 hints and the names of its 10 extras
     hint_ids |= {0x26a, 0x275, 0x27e}     # hints shown by LSW1 area CODE (Dogfight_A, Gungan_B JarJarHint, PodRace_B):
                                           # src/lsw1_hud.c finds their new ids in build/lsw1/lsw1_hint_map.h
     # ---- text additions (computed here: needs LSW2 english ids to find free ids) ----------------------------------
