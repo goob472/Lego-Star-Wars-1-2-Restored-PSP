@@ -18,7 +18,7 @@ A. Known gaps against LSW1 (not ported or knowingly different)
  7. 366 LSW1-only SFX names vs LSW2 audio.cfg: not rechecked.
  8. Stand-ins still in code: coin no-progress timer for LSW1's route-planner failure, hit seen as hp drop instead of
     attacker state 0x22 (lsw1_cmds2.c), Palpatine id mapping (lsw1_setpiece.c).
- 9. Vent head-turn; l1gloss.c header/unused switch; warp crash 0x8835d44; kamino_c first-load oddity.
+ 9. Vent head-turn; l1gloss.c header/unused switch; warp crash 0x8835d44. (kamino_c: settled, test artefact.)
 
 B. Ported but not verified in play
  1. Per-area code: vehicle levels (gunship, dogfights), set pieces / bosses, AI commands: 10 UNVERIFIED markers in
@@ -66,7 +66,10 @@ D. Packaging / publishing
 - [ ] Vent head-turn, unused L1GLOSS_SCENE_ONLY, warp crash 0x8835d44
 
 ## Levels
-- [ ] kamino_c: first load after kamino_a leaves the area within 300 frames (ok on an immediate retry)
+- [x] kamino_c "leaves the area": TEST ARTEFACT, settled 2026-12-09. A NEXT_LEVEL warp has no arrival door, so the player
+      spawns on the door10in trigger and crosses back to kamino_d. With the arrival door name set as the engine does it
+      (0x2531dc = "door10out", what 0x125d3c copies) the player arrives at (29.7, -0.77) and stays (40 s watched).
+      diag_kamino_door.py. Use this for any warp test into an area whose default spawn is on a door.
 - [ ] Full progression test of all 18 LSW1 levels (endings 16/16 passed earlier, before today's scene changes)
 - [ ] 366 LSW1-only SFX names not in LSW2's audio.cfg (PORT_NOTES line 520): still true?
 
