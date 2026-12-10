@@ -1,0 +1,3 @@
+# lsw1_fsparkle.c: Force object sparkles 0x1a79b0, one measurement per group and frame (was one per piece)
+jal  0x001a79fc l1fs_begin    # was jal 0xa3a0(flags, 0, 12)
+jal  0x001a7be0 l1fs_centre   # was jal 0x168c04(obj, 0, pos, size)

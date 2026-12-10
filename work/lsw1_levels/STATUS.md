@@ -35,8 +35,8 @@ Major bugs found on the way (all fixed 2026-12-09)
 
 Sweep of all 91 LSW1 areas (sweep.py): all load, models healthy, no sound missing, pickups = source file.
  - 197 hung on the sweep's first try, then loaded 2 of 2: not explained; set aside by the owner for now.
- - Slow, and just as slow in the build of 13:31, so not from this work: gungan_a 33 fps, l1bonus_a 24 fps;
-   ep3_ending_vader 49 fps (one sample). Not investigated; emulator figures, a real PSP may differ.
+ - The low frame rates seen then were the PC drawing at 4x resolution: at 1x every LSW1 area measured holds 60 fps.
+   Cost per area and what was improved: notes/PERF_2026-12-10.md. Real PSP speed still unproven.
 
 Warp tests into free-play areas: a bare NEXT_LEVEL write skips set-up every real entry does. 59 is LSW2's ending cutscene
 slot until fr_enter() makes it the Diner (hangs at 0x668b0); 60 reads the free-play list 0x381a70, which has no end mark until

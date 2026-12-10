@@ -1,0 +1,3 @@
+GAMEL1FS_memset        0x0000a3a0   # (ptr, value, size)
+GAMEL1FS_centre        0x00168c04   # (Force object, char or 0, float centre[3], float *size): where and how big the sparkles are
+GAMEL1FS_worldp        0x0025c4a0   # variable: pointer to the level's object data (+0x808 = Force groups, 0x350 each)
