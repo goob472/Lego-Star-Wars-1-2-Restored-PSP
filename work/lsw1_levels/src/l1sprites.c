@@ -1,7 +1,6 @@
 /* l1sprites.c - LSW1 VU 774 Y-axis billboards (prelit program 0x312d40, entry 1071) and VU 772 screen-aligned GS sprites
  * (entry 971, see l1s_fill772) on the PSP GE: per-frame camera facing of the billboard meshes gen_disp.sprite_parts builds. Compiles with the project flags and passes the host
- * test (pending/sprites_ready/test); NOT TESTED IN GAME: copy it with hooks_sprites.txt to work/lsw1_levels/src and
- * rebuild the blob (the installed scenes already carry the data: GEN_SPRITES=1 is the default).
+ * test (pending/sprites_ready/test); 774 and 772 checked in game 2026-12-09 (STATUS.md A2). Scenes: GEN_SPRITES=1.
  * Needs GAMEL1G_camera (src/game_syms_gloss.txt, 0x2dbda0) and l1gloss_atan.h (src/).
  *
  * Reviewed 2026-12-09 against the generator's guard-band clip layout (GEN_CLIP=1: static t48 = 7, emit.encode_mesh):

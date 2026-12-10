@@ -338,7 +338,7 @@ LSW1's vent code runs for every character.
 - **On entry** by a human, hint 0x279 is marked complete and cancelled if it is showing.
 
 PSP hook:
-- PSP 0x1796b8 is the vent code. At 0x179bbc it calls 0x1606dc(char) (= LSW1 0x275558, find vent). s5 = its a1, the entry request tested at 0x179bcc.
+- CORRECTION 2026-12-09: PSP 0x1796b8 is the zip-up code, not the vent code as written here. At 0x179bbc it calls 0x1606dc(char) (= LSW1 0x275558, find vent). s5 = its a1, the entry request tested at 0x179bcc.
 - `jal 0x179bbc l1p_vent_find` replaces that call. The thunk passes s5.
 - `l1p_vent_find_c`:
   - Kamino_D and busy → returns 0, plus MenuNoEntry if requested.

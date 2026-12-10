@@ -9,16 +9,39 @@ stage, "pause menu inside LSW1 levels" label (text 55 swap), Falcon door zone en
 A. Known gaps against LSW1 (not ported or knowingly different)
  1. Podrace (parked by owner): rival-contact slowdown not ported; rival bank sign/axis, timer source, Sebulba creature
     commands unproven (10 UNVERIFIED markers in lsw1_pod.c); never driven by a real player end to end.
- 2. Screen-aligned sprites (VU 772, 131 in the cruiser scenes) not ported; only the 774 billboards are.
- 3. Last chapter of an episode -> LSW1 goes on to the episode ending level; the port returns to the hub (ending
-    levels 46-48 not routed from the status screen).
- 4. Status-screen hint line (text 1033) never seen working.
- 5. Character winding flips (106 characters) and LOD distance switching (always max detail).
- 6. Cutscene `translate` keyword: unknown which LSW1 cuts use it and whether the PSP handles it.
- 7. 366 LSW1-only SFX names vs LSW2 audio.cfg: not rechecked.
- 8. Stand-ins still in code: coin no-progress timer for LSW1's route-planner failure, hit seen as hp drop instead of
-    attacker state 0x22 (lsw1_cmds2.c), Palpatine id mapping (lsw1_setpiece.c).
- 9. Vent head-turn; l1gloss.c header/unused switch; warp crash 0x8835d44. (kamino_c: settled, test artefact.)
+ 2. DONE 2026-12-09: VU 772 screen-aligned sprites; seen in negotiations_c, cruiser_f, cruiser_g, kamino_f.
+    cruiser_c / dogfight_a are converted, but no sprite was in view when sampled.
+ 3. DONE: story finish of 29 / 30 / 31 -> "Continue Story" alone -> ending level(s) -> LSW1 credits -> Diner
+    (check_ending.py, 3 of 3). Maul from the Cantina still returns to the Cantina, free play to the Diner
+    (check_ending_neg.py 180, 3 of 3). Reached by warps between areas, not by playing the levels.
+ 4. DONE: status-screen hint line (text 1033) drawn and captured.
+ 5. DONE: character winding (16 % of triangles were culled) and LOD distances for characters. Scene LOD (GEN_LOD=1)
+    stays off: it needs an engine word patch that would also change LSW2's levels -> owner's decision.
+ 6. DONE: `translate` is supported, but no LSW1 cutscene uses it.
+ 7. DONE: sounds, see the first major bug below. 6 names do not exist in LSW1's own data; 37 LSW1 names are never requested
+    by the port's code.
+ 8. DONE: stand-ins replaced. Dooku's ForceFreeze checked in his fight, BoulderSection in kashyyyk_d (check_boulder.py).
+    Power droids run to a placed stud and stay there. That IS LSW1: 0x259248 only collects placed studs for
+    characters with +0x200 bit 39, whose setters are all player slots, and CanCollectCoins' bit is never read. The
+    script's recycle states need a loose stud to touch the droid. Do not "fix".
+ 9. Vent / l1gloss: done. Warp crash 0x8835d44: never reproduced, cause unproven (probe in pending/standins/
+    item8_guard, not installed).
+
+Major bugs found on the way (all fixed 2026-12-09)
+ - Sound file table overflow: 536 tracks + 887 samples in a 931 slot table; 503 of 908 samples never loaded and LSW2's
+   own names were overwritten. Tracks have their own table now (l1_tracktab.c).
+ - No placed studs / hearts / minikits in any LSW1 level (the PSP takes .cns v1 only). cnsfile.py converts; each of the
+   15 LSW1 chapters with .cns files has exactly 10 minikits.
+ - Crash loading Ep3_Ending_MedicRoom: actor type ids >= 256 wrote past the area's type bitmap (l1_cuttypes.c).
+
+Sweep of all 91 LSW1 areas (sweep.py): all load, models healthy, no sound missing, pickups = source file.
+ - 197 hung on the sweep's first try, then loaded 2 of 2: not explained.
+ - Slow, and just as slow in the build of 13:31, so not from this work: gungan_a 33 fps, l1bonus_a 24 fps;
+   ep3_ending_vader 49 fps (one sample). Not investigated; emulator figures, a real PSP may differ.
+
+Warp tests into free-play areas: a bare NEXT_LEVEL write skips set-up every real entry does. 59 is LSW2's ending cutscene
+slot until fr_enter() makes it the Diner (hangs at 0x668b0); 60 reads the free-play list 0x381a70, which has no end mark until
+0x117b20 builds it (crash at 0x508c). Use check_pause_diner.py / realwarp.py. Neither is a game bug.
 
 B. Ported but not verified in play
  1. Per-area code: vehicle levels (gunship, dogfights), set pieces / bosses, AI commands: 10 UNVERIFIED markers in
@@ -44,15 +67,15 @@ D. Packaging / publishing
       podrace B floor intact at two former hole spots; all 94 scenes validate; 51/52 areas load (kamino_c: see below)
 - [ ] Clipper limits never measured in a worst view (0x200 swapped records per frame, render stream 0x100000): hang
       on overflow. High-water seen so far 0xdbd8.
-- [ ] Sprites / billboards (pending/sprites/l1sprites.c + hooks): written, never built
-- [ ] Character winding flips (106), LOD distance switching (geom.py draws the max-detail member)
+- [x] Sprites / billboards: 774 and 772 live (A2)
+- [x] Character winding and LOD distances (A5); scene LOD off, owner decision
 - [ ] refine.py is off by default; delete or keep as a tool once the clipper has had a full playthrough
 
 ## Cutscenes
 - [x] Podrace death cuts (podexplode / outoftime) at LSW1's fixed per-area origin; camera position checked in B
 - [ ] Same origin block for ep2_gunshipcavalry_explode (cut 0x3a): area 0x4c (10, -1, -20), others (0, -1, -150), yaw 0
 - [ ] ep3_generalgrievous_outro has rotate=90 (PSP has no such keyword): yaw 0x4000 origin
-- [ ] `translate` keyword (origin (0, slot*100+1000, 0)): which LSW1 cuts use it, and does the PSP handle it?
+- [x] `translate` keyword: supported, no LSW1 cut uses it (A6)
 
 ## Podrace
 - [x] Speed, wall-hit crash, death / restart cycle (B, C, A), music cues
@@ -71,7 +94,7 @@ D. Packaging / publishing
       (0x2531dc = "door10out", what 0x125d3c copies) the player arrives at (29.7, -0.77) and stays (40 s watched).
       diag_kamino_door.py. Use this for any warp test into an area whose default spawn is on a door.
 - [ ] Full progression test of all 18 LSW1 levels (endings 16/16 passed earlier, before today's scene changes)
-- [ ] 366 LSW1-only SFX names not in LSW2's audio.cfg (PORT_NOTES line 520): still true?
+- [x] LSW1-only SFX names: in audio.cfg and loading (A7)
 
 ## Status screen (user request 2026-12-08, with LSW1 screenshot)
 - [x] After an LSW1 stage the status screen offers "Continue Story" AND "Dexter's Diner" (lsw1_statusmenu.c): memory

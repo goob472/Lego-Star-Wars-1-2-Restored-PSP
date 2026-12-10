@@ -108,7 +108,7 @@ PSP `DISP` holds raw GE command words (BASE 0x10, JUMP 0x08, CALL 0x0a, RET 0x0b
 
 ## Format map (Rosetta stone = LSW2 shipped on both PS2 and PSP)
 LSW2's PS2 and PSP level folders are **byte-identical** except the scene file, so
-`.ter .ptl .rtl .txt .for .cns .anm .par .sfx .scp .ai2 .vag .bsa` are shared formats.
+`.ter .ptl .rtl .txt .for .cns .anm .par .sfx .scp .ai2 .vag .bsa` are shared formats, except `.cns`: LSW1 writes v9, the PSP loads only v1 (tools/cnsfile.py converts).
 
 | LSW1 PS2 | LSW2 PS2 | LSW2 PSP | Work needed |
 |---|---|---|---|
@@ -517,7 +517,7 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
 - Verified in PPSSPP: title, Negotiations (ep1_1_quiet), Tatooine slot (our Ep1_2_Quiet) and the Negotiations
   intro cutscene stream all pass SetData and decode.
 - All conversion happens at build time; the ISO holds only native PSP formats.
-- **Still open:** 366 LSW1-only SFX sample names (e.g. NegA_ChairDance) are not in LSW2's audio.cfg, so those
+- **Solved 2026-12-09** (names added to audio.cfg, tracks moved to their own file table, work/lsw1_levels/src/l1_tracktab.c). Was: 366 LSW1-only SFX sample names (e.g. NegA_ChairDance) are not in LSW2's audio.cfg, so those
   object sounds stay silent. The hardware crash ~1 s into the Negotiations intro is not reproduced in PPSSPP;
   that cutscene's audio stream previously failed SetData, which may be the trigger (unconfirmed).
 

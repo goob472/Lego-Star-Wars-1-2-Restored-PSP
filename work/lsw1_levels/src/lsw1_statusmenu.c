@@ -1,7 +1,6 @@
 /* lsw1_statusmenu.c - LSW1's end-of-level menu ("Continue Story" / hub) and hub labels on the LSW2 PSP engine.
- * DRAFT (pending/statusmenu): NOT BUILT, NOT TESTED IN GAME. Evidence and rules: REPORT.md in this folder.
- * Move to src/ together with hooks_statusmenu.txt, game_syms_statusmenu.txt, lsw1_statusmenu_text.h and apply
- * lsw1_flow.diff (three calls + two accessors in lsw1_flow.c).
+ * Built and tested in game (STATUS.md A3 / A4). Evidence and rules: pending/statusmenu/REPORT.md.
+ * Hooks: hooks_statusmenu.txt, hooks_endings.txt; lsw1_flow.c calls in (three calls + two accessors).
  *
  * LSW1 rules (ELF SLUS_210.83: results set-up 0x262150, menu draw 0x265798, input 0x263e58, exit 0x267f58):
  *   free play                         one option: text 55 (the hub's name)        -> hub
