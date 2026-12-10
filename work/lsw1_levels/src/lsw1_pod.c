@@ -1060,10 +1060,12 @@ static s32 pod_level(void)
     }
     return lv;
 }
+void lsw1_extras_level(int lv);
 void l1pod_level_hook(u32 *regs)
 {
     s32 lv = (s32)regs[19];                                 /* s3 = gp-0x6424 current level */
     bh_args a = BH_ARGS0; bh_ret r; u8 *sc, *m;
+    if (lv >= 0 && lv != GAMEP_prev_level) lsw1_extras_level(lv);        /* lsw1_extras.c: the extras' weapon models */
     if (lv < 0 || lv != pod_level() || lv == GAMEP_prev_level || GAMEP_vthings) return;
     GAME_pool_cur = (GAME_pool_cur + 3) & ~3u;
     a.i[0] = (u32)&GAME_pool_cur; a.i[1] = GAME_pool_end; a.i[2] = (u32)"stuff\\lsw1_vehicle_things.gsc";

@@ -1,0 +1,10 @@
+# LSW1's ten extras (src/lsw1_extras.c). Register wraps: the game passes more than four arguments in registers.
+word 0x0024a73c lsw1_extras_draw           # menu table row 7 (pause page Extras) draw, was 0x10b924
+word 0x0024a740 lsw1_extras_update         # ... update, was 0x10b770
+hook 0x0010ffe4 lsw1_extras_reset_hook     # 0x10ffe0(0) all extras off: `ori t3,zero,0 ; ori t2,zero,0xb`
+hook 0x000fddbc lsw1_weapon_hook           # weapon draw 0xfdac8, models chosen: `ori s2,zero,0 ; ori s1,zero,0`
+wrap 0x0018320c lsw1_trail_pre,-           # sabre trail: jal 0x190c50
+wrap 0x001832c8 lsw1_trail_pre,-           # ... its floor reflection
+wrap 0x001d4e68 lsw1_lights_pre,-          # character lights 0x1d4c5c: jal 0x1d4758
+wrap 0x001d5298 lsw1_lights_pre,-
+wrap 0x0019ff9c lsw1_cut_lights_pre,-      # cut scene character: jal 0x1d49dc

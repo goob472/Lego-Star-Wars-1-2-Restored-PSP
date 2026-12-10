@@ -399,6 +399,7 @@ def main(boot_path, out_dir, refresh=False):
          '#define LSW1_GRID_COUNT      %d' % (len(grid) + len(extra)),
          '#define LSW1_SHOP_COUNT      %d' % len(shop),
          '#define LSW1_STORY_LEVELS    %d' % len(story_levels),
+         '#define LSW1_WEAPON_ICON     0x%x   /* icon list entry of the first extras weapon model (gen_icons.py) */' % (ICON_N + 2 * len(mk_ship_icons.ICONS)),
          'struct lsw1_char_entry { void *w[18]; };   /* BOOT 0x245414 layout, 0x48 bytes */',
          'struct lsw1_grid_rec { void *w[4]; };      /* {s16 id,u8 type,s8 level}, price, code hash, char *code */',
          'extern struct lsw1_char_entry lsw1_chars_table[LSW1_CHARS_TOTAL];',

@@ -188,6 +188,10 @@ def main():
         for nm, data in SI.build(open(os.path.join('work/lsw2psp', SI.TEMPLATE), 'rb').read(), open(vt, 'rb').read()).items():
             put('stuff/icons/%s.psc' % nm, data)
         print('stuff/icons: %d LSW1 ship icons' % len(SI.ICONS))
+        # the weapon models of LSW1's extras (mug, brush, three blasters): one scene, src/lsw1_extras.c loads it
+        import mk_weapons
+        put('stuff/icons/lsw1_extras.psc', mk_weapons.build(lsw1_src('stuff/things.gsc'), out + '/psc/lsw1_extras.psc'))
+        print('stuff/icons/lsw1_extras.psc: %s' % ' '.join(mk_weapons.MODELS))
 
     # ---- SetHint remap: LSW1 hint ids 600-659 are LSW2 hints' ids; give LSW1's hints NEW text ids ------------------
     hint_ids = set()

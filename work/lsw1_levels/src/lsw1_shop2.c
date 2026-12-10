@@ -76,6 +76,7 @@ extern int  GAMED1_buy_item(u8 *page, int i), GAMED1_can_buy(void);            /
 extern void GAMED1_hint_set(int id, int force);                                /* 0x140bac */
 extern int  GAMED1_special_find(void *scene, void *handle, const char *name, int warn);   /* 0x15808 */
 extern void GAMED1_sound(const char *name, const void *pos);                   /* 0x9c9fc */
+void lsw1_extras_area(u8 *area);
 int  l1_hint_text(int lsw1_id);               /* lsw1_hud.c: LSW1 text id -> installed id */
 void l1_hint_show_text(int t, int force);
 
@@ -354,6 +355,7 @@ void lsw1_shop_area_init(u32 *regs)
 {
     u8 *area = (u8 *)regs[R_S2], *rec;
     if (!area) return;
+    lsw1_extras_area(area);                   /* lsw1_extras.c: LSW1's extras count here or not */
     if (lsw1_shop_active) lsw1_shop_leave();  /* never left open across a load */
     if (diner_rec) { *(volatile u32 *)(diner_rec + 0x1c) = *(volatile u32 *)(diner_rec + 0x24) = *(volatile u32 *)(diner_rec + 0x28) = 0; diner_rec = 0; }   /* stock area 59: no callback */
     if (*(volatile s32 *)(area + 0x11c) != AREA_DINER || !fr_on() || bh_on()) return;

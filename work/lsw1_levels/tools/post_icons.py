@@ -4,9 +4,9 @@ LSW1 ship icons that gen_icons.py appends. It is allocated, cleared and filled i
 usage: python work/lsw1_levels/tools/post_icons.py [--check] BOOT.BIN EBOOT.BIN     (in place)"""
 import os, struct, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mk_ship_icons
+import mk_ship_icons, mk_weapons
 
-N = 0x220; M = N + 2 * len(mk_ship_icons.ICONS)
+N = 0x220; M = N + 2 * len(mk_ship_icons.ICONS) + len(mk_weapons.MODELS)
 SITES = [(0x110b84, 0x24842200, M * 16, 'allocation'), (0x110bbc, 0x34062200, M * 16, 'clear'),
          (0x110d24, 0x2a240220, M, 'fill loop'), (0x110dfc, 0x2aa40220, M, 'texture loop')]
 

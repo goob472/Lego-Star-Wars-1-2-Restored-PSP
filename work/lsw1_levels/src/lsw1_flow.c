@@ -118,6 +118,7 @@ static int level_unlocked(int level)
 /* ---------------------------------------------------------------- state */
 static s32 ctx_level = -1;        /* LSW1 level we are in (its areas, status, cutscenes) or -1          */
 static s32 from_diner = -1;       /* level entered from the Diner (lets native 29-31 count as LSW1)     */
+int lsw1_flow_is_lsw1(int lvl) { return lvl >= LSW1_FIRST_LEVEL || (lvl >= 0 && lvl == from_diner); }   /* for lsw1_extras.c */
 static s32 door_pending = -1;     /* level whose door menu was opened in the Diner                      */
 static s32 ret_level = -1;        /* level we return from: spawn at its door                            */
 static s32 pend_valid, pend_freeplay, pend_mode_b, pend_fp_mode;

@@ -1,0 +1,14 @@
+# LSW1's extras (src/lsw1_extras.c). gp = 0x262868
+GAMEX_extras            0x0024a984   # LSW2 extras: u16 text id, s8 on, s8 red brick level, ... 0x14 each, 25 rows
+GAMEX_owned2            0x0036ec40   # SAVE: LSW2 extras owned
+GAMEX_scale             0x0025c260   # gp-0x6608 text size of the pause page Extras
+GAMEX_rowstep           0x0025ba04   # gp-0x6e64 row height
+GAMEX_text_scale        0x0025ba48   # gp-0x6e20 size of the next row
+GAMEX_alpha             0x0025b9d4   # gp-0x6e94 text alpha
+GAMEX_page_draw         0x0010b924
+GAMEX_page_update       0x0010b770
+GAMEX_row               0x000c2e24   # void(menu, text, alpha) one row
+GAMEX_sound             0x0009c9fc
+GAMEX_lights_dir        0x000357cc   # (dir0, col0, dir1, col1, dir2, col2)
+GAMEX_lights_amb        0x00035748   # (ambient)
+GAMEX_scene_load        0x00031650   # scene(u32 *cur, end, path)
