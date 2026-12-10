@@ -1,0 +1,2 @@
+# l1_cuttypes.c
+wrap 0x0019dc5c l1ct_pre,l1ct_post   # cutscene actor fix-up 0x19dc30: jal 0x19db08(area, name, flag, a3 = &type)
