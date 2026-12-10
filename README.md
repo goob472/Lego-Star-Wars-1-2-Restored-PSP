@@ -34,7 +34,8 @@ enemies), and from the Millennium Falcon on to Dexter's Diner, the hub of the fi
 | <img src="docs/screenshots/walkway_on.jpg" width="420" alt="On the walkway"> | On the walkway. Crossing it loads Mos Eisley. |
 | <img src="docs/screenshots/mos_eisley.jpg" width="420" alt="Mos Eisley free roam"> | Mos Eisley Spaceport in free roam mode. |
 | <img src="docs/screenshots/falcon.jpg" width="420" alt="Millennium Falcon in the docking bay"> | The Millennium Falcon in the docking bay at the end of Mos Eisley. Boarding it loads Dexter's Diner. |
-| <img src="docs/screenshots/pause_menu.jpg" width="420" alt="Pause menu with the Diner entry"> | The pause menu in free roam: "Dexter's Diner" goes straight to the Diner. The Cantina has the same entry. |
+| <img src="docs/screenshots/pause_menu_cantina.jpg" width="420" alt="Cantina pause menu with the Diner entry"> | New pause menu entry in the Cantina: "Dexter's Diner" goes straight to the Diner, without the walk. |
+| <img src="docs/screenshots/pause_menu.jpg" width="420" alt="Free roam pause menu with the Diner entry"> | The same entry in free roam Mos Eisley. |
 | <img src="docs/screenshots/diner.jpg" width="420" alt="Dexter's Diner"> | Dexter's Diner, with the doors to the episodes of the first game. |
 | <img src="docs/screenshots/diner_wa7.jpg" width="420" alt="WA-7 in the Diner"> | The waitress droid WA-7 on her round at the counter. |
 
@@ -65,11 +66,29 @@ set pieces and level endings.
 | <img src="docs/screenshots/lsw1_escape_naboo.jpg" width="420" alt="Escape from Naboo"> | Episode I: Escape from Naboo |
 | <img src="docs/screenshots/lsw1_podrace.jpg" width="420" alt="Mos Espa Pod Race"> | Episode I: Mos Espa Pod Race |
 | <img src="docs/screenshots/lsw1_retake_theed.jpg" width="420" alt="Retake Theed Palace"> | Episode I: Retake Theed Palace |
+| <img src="docs/screenshots/lsw1_darth_maul.jpg" width="420" alt="Darth Maul"> | Episode I: Darth Maul |
 | <img src="docs/screenshots/lsw1_kamino.jpg" width="420" alt="Discovery on Kamino"> | Episode II: Discovery on Kamino |
 | <img src="docs/screenshots/lsw1_jedi_battle.jpg" width="420" alt="Jedi Battle"> | Episode II: Jedi Battle |
+| <img src="docs/screenshots/lsw1_gunship.jpg" width="420" alt="Gunship Cavalry"> | Episode II: Gunship Cavalry |
+| <img src="docs/screenshots/lsw1_dogfight.jpg" width="420" alt="Battle over Coruscant"> | Episode III: Battle over Coruscant |
 | <img src="docs/screenshots/lsw1_grievous.jpg" width="420" alt="General Grievous"> | Episode III: General Grievous |
 | <img src="docs/screenshots/lsw1_kashyyyk.jpg" width="420" alt="Defense of Kashyyyk"> | Episode III: Defense of Kashyyyk |
 | <img src="docs/screenshots/lsw1_ruin.jpg" width="420" alt="Ruin of the Jedi"> | Episode III: Ruin of the Jedi |
+
+### Story flow of the first game
+
+| | |
+|---|---|
+| <img src="docs/screenshots/pause_menu_lsw1.jpg" width="420" alt="Pause menu in an LSW1 level"> | Inside the LSW1 levels the pause menu leads back to Dexter's Diner instead of the Cantina. |
+| <img src="docs/screenshots/status_screen.jpg" width="420" alt="LSW1 status screen"> | The status screen after a chapter, as in the first game: "Continue Story", "Dexter's Diner" and the hint about the newly opened episodes. |
+| <img src="docs/screenshots/story_ending.jpg" width="420" alt="Ending of Episode I"> | The last chapter of an episode leads to that episode's ending (here Episode I). |
+| <img src="docs/screenshots/lsw1_credits.jpg" width="420" alt="Credits of the first game"> | After the ending come the credits of the first game, then the Diner. |
+
+### Restored: power droids collect studs
+
+| | |
+|---|---|
+| <img src="docs/screenshots/power_droid.jpg" width="420" alt="Power droid at the recycling machine"> | In Negotiations, the power droids now pick up silver studs and carry them to the recycling machine. The first game ships the script for this, but going by its code it could not work there. |
 
 ### Other additions
 
