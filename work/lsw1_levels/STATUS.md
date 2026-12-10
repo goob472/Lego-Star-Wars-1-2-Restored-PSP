@@ -62,3 +62,7 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
   (exit_trace.py, veh_exit.py: Podrace, Gunship_A, Gunship_B, Dogfight by status screen and pause exit)
 - [x] Found on the way: Gungan_A's spawned animals and droids are put on the ground as in LSW1 (the spawn flag is inverted on the PSP)
 
+## Release (2026-12-10)
+- [x] Setup.exe rebuilt; clean install from the three disc folders + ISO through it: BUILD OK, about 20 minutes. Its output equals the tested
+  developer game (compare_trees.py: 10478 archive entries and all files identical). The ISO itself booted: retake_g ending, Gunship_B exit to
+  the Diner, LSW2 bonus level. Files: dist/LSW1-2-Restored-PSP-Setup(.zip), work/release/LSW1-2 Restored PSP(.iso). work/final is the old build.
