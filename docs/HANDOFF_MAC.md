@@ -201,9 +201,21 @@ errors for a wrong disc, resuming after an interruption, `--cli`, no game data i
   OK.** LSW2's own levels stay as they are.
 - Original bugs (audit section 2) and cut content (sections 3 and 4) wait for the owner's decision.
 - Commit at landmarks, **without attribution lines** in commits or pull requests.
-- The repository is public: never commit discs, extracted files, dumps or private data (name, e-mail). Publishing goes through a separate
-  scrubbed clone with the neutral author `lsw-port`, fast-forward only, scanned before every push. That clone and the GitHub sign-in are
-  on the PC; the owner has to sign in to GitHub again on the Mac.
+- The repository is public: never commit discs, extracted files, dumps or private data (name, e-mail). On the PC, publishing went
+  through a separate scrubbed clone and its own session. On the Mac, a separate session that the owner starts does the publishing,
+  with the same rules:
+  - Author and committer `lsw-port` with a no-reply address (set `git config user.name` / `user.email` in the clone), dates in UTC,
+    no attribution or session trailers in commit messages. The owner's name never appears; write "the owner".
+  - Push to `lsw1-faithful-port` as a fast-forward only; `main` and the tags of earlier releases stay as they are. No release without
+    the owner's OK.
+  - Before every push, scan every added or changed file: names, e-mails, home folders (`/Users/...`), machine names, tokens; no game
+    file types (`.dat .bin .iso .elf .prx .ter .psc .phg .ghg .at3 .vag .pmf`, saves, pictures other than `docs/screenshots`), and
+    no file identical to one from the discs (hash them against the extracted disc files). Upstream licence notices (atracdenc) stay.
+    Release data (`tools/release_data`) must pass `make_release_data.py`'s audit (0 hits). Anything that fails: stop and report.
+  - The public `.gitignore` hides `build/` folders except the tests: new test files must be `*.py`, `*.sh` or `*.ini` in
+    `work/lsw1_levels/build/test`.
+  - Mac Setup zip for v0.3.0: scan it the same way (unpack it, look inside the app's bundled code), then upload it to the existing
+    v0.3.0 pre-release with `gh release upload` and note its SHA-256 in the release text. The owner signs in to GitHub on the Mac.
 - Proof comes from memory, hashes and code, not from looking at pictures. Pictures for the owner: capture the window.
 - Report often and in plain words; stop after three failed tries and say so. Stop only processes you started.
 - Prefer fixes that do not use processor time on every frame: the PSP-2000 is the target.
