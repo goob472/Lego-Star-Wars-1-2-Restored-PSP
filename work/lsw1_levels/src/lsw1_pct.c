@@ -35,6 +35,7 @@ extern volatile s32 GAMEF1_pct_total;         /* 0x0025c2e0 gp-0x6588 % maximum 
 extern void GAMEF1_pct_recompute(void);       /* 0x00110338 rebuild SAVE+0x3d0 points / +0x3d2 bricks */
 int lsw1_char_unlocked(int char_id);
 int lsw1_char_bought(int char_id);
+int lsw1_story_only(int level);               /* lsw1_diner_info.c: LSW1 has no free play there, the story counts for it */
 
 #define PCT_STORY  6       /* LSW2 0x110480: story +6           */
 #define PCT_FREE   2       /* F1: completed in free play        */
@@ -55,7 +56,7 @@ static unsigned lsw1_pct_sum(int all)
         if (!(r = lsw1_level_rec(p->level))) continue;
         if (p->level == lsw1_bonus_level) { if (all || r[1]) n += PCT_BONUS; continue; }
         if (all || r[1]) n += PCT_STORY;
-        if (all || lsw1_level_fp_done(p->level)) n += PCT_FREE;
+        if (all || (lsw1_story_only(p->level) ? r[1] : lsw1_level_fp_done(p->level))) n += PCT_FREE;
         if (all || r[2] || r[3]) n += PCT_TJ;
         if (all || r[4]) n += PCT_KITS;
     }

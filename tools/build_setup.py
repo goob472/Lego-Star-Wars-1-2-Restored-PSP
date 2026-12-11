@@ -77,6 +77,7 @@ def main():
     print(' '.join(cmd), flush=True)
     subprocess.run(cmd, check=True)
     out = os.path.join(DIST, NAME)
+    shutil.copy2(os.path.join(PROJ, 'LICENSE'), os.path.join(out, 'LICENSE.txt'))       # the project's own (MIT)
     z = out + '.zip'
     with zipfile.ZipFile(z, 'w', zipfile.ZIP_DEFLATED) as zf:
         for dp, dn, fn in os.walk(out):

@@ -8,6 +8,7 @@
  *
  *  Chapter menu behind the door (screen 0x10): the same information above LSW1's two entries "Story" / "Replay Story" and
  *  "Free Play" (0x268858, 0x268620). LSW2 has "Challenge" there as a third entry and gold bricks.
+ *  Podrace, Gunship Cavalry and Battle over Coruscant have the story only (LSW1 chapter flag 1, 0x268620 / 0x26bfb0).
  *
  *  Status screen: the page list of 0x1475cc becomes the one LSW1's 0x262150 makes: no "Level complete / Free Play
  *  unlocked" and gold brick pages (LSW1 has neither); "Episode II / III unlocked..." after Episode I chapter 1,
@@ -210,6 +211,7 @@ void lsw1_info_menu(int level)                              /* lsw1_door_hook: t
     for (i = 0; i < NDOORS; i++) if (lsw1_doors[i].level == level) menu_row = i;
     GAMEI_hub_level = level;                                /* what 0x1569e8 keeps for the Cantina's doors */
 }
+int lsw1_story_only(int level) { return level == 35 || level == 40 || level == 41; }      /* LSW1 chapter table 0x3667d8 +0x32 bit 0 */
 static int menu_on(void) { return menu_row >= 0 && lsw1_diner_is_now() && GAMEI_hub_level == lsw1_doors[menu_row].level; }
 
 /* wraps of `jal 0x14f96c` (f12 alpha, a0 level) and `jal 0x14f5c8` (f12 alpha, a0 = 1: the cursor is live) */
@@ -217,11 +219,12 @@ void lsw1_menu_info(u32 *regs)
 {
     float a;
     if (!menu_on()) return;
+    if (lsw1_story_only(GAMEI_hub_level)) GAMEI_menu_cursor = 0;        /* the menu opens on "Free Play" once the story is done */
     *(u32 *)&a = regs[34 + 12];
     draw_chapter(menu_row, &a);
     regs[W_SKIP] = 1;
 }
-static __attribute__((noinline)) void menu_lines(void) { menu_y[0] = GAMEI_menu_y + 0.1f; menu_y[1] = menu_y[0] - 0.2f; }
+static __attribute__((noinline)) void menu_lines(int one) { menu_y[0] = GAMEI_menu_y; if (!one) menu_y[0] += 0.1f; menu_y[1] = menu_y[0] - 0.2f; }
 static __attribute__((noinline)) u32 menu_alpha(const u32 *bits, int full) { return (u32)(int)(*(const float *)bits * (full ? 128.0f : 32.0f)); }
 static void menu_entry(int id, int line, const volatile u8 *rgb, u32 alpha)
 {
@@ -233,11 +236,11 @@ static void menu_entry(int id, int line, const volatile u8 *rgb, u32 alpha)
 }
 void lsw1_menu_entries(u32 *regs)
 {
-    int done, i, live; u32 f12[1]; const volatile u8 *rgb;
+    int done, i, live, one; u32 f12[1]; const volatile u8 *rgb;
     if (!menu_on()) return;
     f12[0] = regs[34 + 12]; live = (int)regs[4]; done = door_story(menu_row);
-    menu_lines();
-    for (i = 0; i < 2; i++) {
+    one = lsw1_story_only(GAMEI_hub_level); menu_lines(one);
+    for (i = 0; i < (one ? 1 : 2); i++) {
         rgb = live && GAMEI_menu_cursor == i ? (GAMEI_menu_blink ? GAMEI_rgb_sel + 0 : GAMEI_rgb_sel + 3) : GAMEI_rgb_idle;
         menu_entry(i ? 824 : done ? 831 : 823, i, rgb, menu_alpha(f12, i == 0 || done));
     }
@@ -247,7 +250,12 @@ void lsw1_menu_entries(u32 *regs)
  * when the story is not done; 0x153fdc `addiu a1,a1,1`: cursor down */
 static const u8 no_type[0x30];
 void lsw1_menu_type(u32 *regs) { if (menu_on()) regs[4] = (u32)no_type; }
-void lsw1_menu_down(u32 *regs) { if (menu_on() && regs[5] >= 1) regs[5] = 0; }
+void lsw1_menu_down(u32 *regs)
+{
+    if (!menu_on()) return;
+    if (lsw1_story_only(GAMEI_hub_level)) regs[5] = (u32)-1;            /* + 1: stays on the only entry */
+    else if (regs[5] >= 1) regs[5] = 0;
+}
 
 /* ------------------------------------------------------------------------------------------ status pages */
 #define PAGE_TJ 1

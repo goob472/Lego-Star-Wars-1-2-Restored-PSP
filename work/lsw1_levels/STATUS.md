@@ -87,6 +87,18 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
       Co-op: both see one page, either player turns it, a confirmed player keeps the choice. Vehicle and bounty lists unchanged.
       Tests: grid_pages.py diner|cantina [cross], coop_grid.py (both PASS).
 
+## No Free Play in the three vehicle chapters (2026-12-11)
+- [x] LSW1's chapter table (0x3667d8, +0x32 bit 0) marks Podrace, Gunship Cavalry and Battle over Coruscant: their door menu has the
+      story only (0x268620, 0x26bfb0). The port offered Free Play there, with LSW2's ships to choose from for the Gunship and Coruscant,
+      all locked on a fresh save. lsw1_story_only() in lsw1_diner_info.c; the Free Play points of the % come with the story there.
+      Test: story_only.py DOOR 1|0 [start]: the three chapters one entry and the story starts, E1_01 two entries (PASS)
+
+## Regression of 2026-12-11 (items 1-5 of the audit, character pages)
+- LSW1 91 / 91 areas, 16 / 16 level endings, LSW2 165 / 165 areas + 7 bonus levels: no failure (244 and 300 = test artefacts)
+- Shop save, True Jedi targets, Yoda's hover, status pages, both character pages from the Diner and the Cantina (also with strict PSP
+  settings), co-op Diner and co-op grid PASS. A crowd guest can push a standing player off Dexter's counter pad (test retries other spots)
+- After it only the chapter menu above changed (tested on its own)
+
 ## Test notes
 - Some game functions overwrite s0-s7 / f20+ (the PSP compiler allocates registers across calls): run tools/check_clobbers.py
   (asm_psp, game_syms_all.txt, real.elf) after adding calls; call the ones it lists through bh_call only.
