@@ -61,6 +61,8 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
 - [x] Same as LSW1: chapter and episode unlock order, story character unlocks, shop prices, bonus level rule
 
 ## Owner items
+- [ ] AUDIT_2026-12-10.md: missing LSW1 details (True Jedi targets, droid panels, Free Play partner, movement values, door sounds ...),
+      original bugs and cut content. Nothing of it is changed yet; the owner decides what is done.
 - [ ] TODO (owner tests this): walk cantina -> walkway -> Mos Eisley -> Falcon door -> Diner. Not tested: whether the Diner's guests appear
       on that route. Mos Eisley and the Diner are one level, and the guests' models are only loaded with a level (lsw1_crowd_load).
 - [ ] Full playthrough; droid review; Falcon door zone (enlarged, unconfirmed); list of remaining blockers on the free-roam route
