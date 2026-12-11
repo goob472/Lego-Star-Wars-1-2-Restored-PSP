@@ -183,6 +183,13 @@ def main():
         if st.startswith('error'): raise SystemExit('lsw1_vehicle_things psc: ' + st)
         put('stuff/lsw1_vehicle_things.psc', open(vpsc, 'rb').read())
         print('stuff/lsw1_vehicle_things.psc: LSW1 vehicle_things (%s)' % st)
+        # the superkit (17 pieces) of the True Jedi status page; src/lsw1_statuskits.c loads it
+        rs = lsw1_src('levels/bonus/mini_runner/mini_runner.gsc')
+        if not os.path.exists(rs): raise SystemExit('no %s: LSW1 extract incomplete' % rs)
+        vpsc, st = I.gen_psc((rs, out + '/psc/mini_runner.psc'))
+        if st.startswith('error'): raise SystemExit('mini_runner psc: ' + st)
+        put('chars/minikits/mini_runner/mini_runner.psc', open(vpsc, 'rb').read())
+        print('chars/minikits/mini_runner: LSW1 superkit (%s)' % st)
         # LSW1's six ship HUD icons (pods, starfighters, gunships) as icon scenes the engine loads per character
         import mk_ship_icons as SI
         for nm, data in SI.build(open(os.path.join('work/lsw2psp', SI.TEMPLATE), 'rb').read(), open(vt, 'rb').read()).items():

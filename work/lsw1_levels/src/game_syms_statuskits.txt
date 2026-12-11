@@ -1,0 +1,9 @@
+# lsw1_statuskits.c
+GAMES_kit_draw  0x0014ad68   # f12 x, y, z, size, f16, f17, a0 pieces, a1 results; LSW1 0x264200 / 0x264a08
+GAMES_text      0x000c76a8   # f12 x, y, 1.0, f15..f17 size, a0 text, 0, r, g, t0 b, t1 alpha
+GAMES_area      0x0025c4a0
+GAMES_on        0x0025e1cc
+GAMES_fly       0x0025e1d0
+GAMES_meter_y   0x0025c7d0   # gp-0x6098
+GAMES_meter_s   0x0025c7cc   # gp-0x609c
+GAMES_blink     0x0036ecc8

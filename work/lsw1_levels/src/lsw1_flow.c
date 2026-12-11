@@ -121,9 +121,12 @@ int lsw1_rec_unlocked(int level) { return level_unlocked(level); }
 int lsw1_rec_tj(int level) { return tj_done(level); }
 int lsw1_rec_all_tj(void) { return all_tj(); }
 void lsw1_info_start(u8 *area);
+void lsw1_kits_start(u8 *area);
 void lsw1_info_menu(int level);
 void lsw1_pages_pre(int level);
 void lsw1_pages_post(int level);
+void lsw1_superkit_before(void);          /* lsw1_statuskits.c */
+void lsw1_superkit_after(void);
 
 /* ---------------------------------------------------------------- state */
 static s32 ctx_level = -1;        /* LSW1 level we are in (its areas, status, cutscenes) or -1          */
@@ -288,7 +291,7 @@ void lsw1_diner_setup_hook(u32 *regs)
     u8 *area = (u8 *)regs[R_S6];
     const lsw1_level_info *row;
     if (!diner_now(area)) return;
-    lsw1_info_start(area);               /* locks and lights of the doors */
+    lsw1_info_start(area); lsw1_kits_start(area);               /* locks and lights of the doors */
     row = row_of(ret_level);
     ret_level = -1;
     if (row && row->door) {
@@ -342,7 +345,7 @@ void lsw1_results_pre(u32 *regs)
     res_level = lvl;
     res_story_was = r[1];
     res_pct = GAMEA2_save_pct; res_bricks = GAMEA2_save_bricks;
-    lsw1_pages_pre(lvl);
+    lsw1_pages_pre(lvl); lsw1_superkit_before();
 }
 static void lsw1_results_post_body(u32 *regs)
 {
@@ -384,7 +387,7 @@ void lsw1_results_post(u32 *regs)
 {
     int handled = res_level >= 0, lvl = res_level;
     lsw1_results_post_body(regs);
-    if (handled) { lsw1_pct_refresh(); lsw1_pages_post(lvl); lsw1_sm_results(lvl); }
+    if (handled) { lsw1_pct_refresh(); lsw1_pages_post(lvl); lsw1_superkit_after(); lsw1_sm_results(lvl); }
 }
 
 

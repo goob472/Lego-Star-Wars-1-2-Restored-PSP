@@ -46,8 +46,10 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
       CallDexter added); crowd of unlocked characters, 4 per room and 9 outside, they come, sit, are served and leave; anybody can
       be tagged (src/lsw1_crowd.c, crowd.py: main room, episode rooms, outside, new game, TAG=1 tags + shop with guests there).
       Difference: LSW1 loads guests in the background, LSW2 PSP cannot; 12 to 15 random unlocked ones are loaded with the Diner.
-- [ ] Minikit models: parking lot display and the viewer at each chapter door (mini_*.gsc are on the LSW1 disc)
-- [ ] Superkit: the 17-piece model (mini_runner). Its rule (True Jedi in 17 chapters opens the bonus level) works.
+- [x] Minikit models in the car park, superkit, and the viewer at every floor panel (src/lsw1_diner_kits.c, kits_diner.py): as many
+      pieces as were found, LSW1's sway and shadows, name or count on the panel, camera after 2 s
+- [x] Status screen (src/lsw1_statuskits.c, status_kits.py, status_lsw2.py): minikit page with the chapter's model (LSW2's disc has
+      LSW1's 17), "Superkit Piece" page with the superkit and the new piece snapping on; LSW2's screen unchanged
 - [x] Doors (src/lsw1_diner_info.c, diner_info.py): locked episode and chapter doors stay shut with red lights, open ones are
       green; episode title on an episode door; chapter name with "Chapter N" or the full Jedi meter and the minikit canister n/10.
       Chapter menu = LSW1's two entries (Story / Replay Story, Free Play) with the same information; LSW2's "Challenge" and gold

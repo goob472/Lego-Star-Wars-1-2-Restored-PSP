@@ -1,0 +1,9 @@
+# lsw1_diner_kits.c
+GAMEK_special_draw  0x00015d0c   # (handle, matrix) draw a scene object with another matrix
+GAMEK_special_mtx   0x000167a0   # its matrix in the scene
+GAMEK_special_moved 0x0001673c   # (handle) after its matrix was written
+GAMEK_spline        0x00016890   # (scene, name) s16 count, +8 points
+GAMEK_ground        0x0013206c   # float (f12 reach, 0, pos, -1), 2e6 = nothing below
+GAMEK_mul           0x0000fab4   # (out, a, b) 4x4 row vectors: a, then b
+GAMEK_rand          0x0010fdd8
+GAMEK_view          0x0025df80   # gp-0x48e8

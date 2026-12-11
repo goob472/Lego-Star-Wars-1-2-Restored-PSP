@@ -16,18 +16,17 @@
 #include "bh_abi.h"
 #include "lsw1_gen.h"
 #include "lsw1_flow_gen.h"
+#include "lsw1_diner_info.h"
 
 extern u8  *GAMEA2_obstacle_find(u8 *area, const char *name);
 extern int  GAMED1_special_find(u32 scene, u32 *handle, const char *name, int warn);
 extern int  GAMED1_cur_screen(void);
 extern volatile float GAMED1_dt;
-extern u32  GAMEC_text_ptrs[];
 extern void GAMEP_show_special(u32 *h, u32 on);           /* 0x15f78 */
 extern char GAMEP_text_fn[], GAMEI_kits[], GAMEI_meter[];  /* 0xc8350, 0x14f7c0, 0x13f444 */
-extern int  GAMEI_sprintf(char *out, const char *fmt, ...);
 extern float GAMEI_sin(int angle);
 extern void GAMEI_obs_close(const char *name, u8 *obs);   /* 0x1884ac */
-extern volatile float GAMEI_fade, GAMEI_y1, GAMEI_s1, GAMEI_y2, GAMEI_s2;
+extern volatile float GAMEI_fade;
 extern volatile s32 GAMEI_brick_hint;                     /* 0x25c8ac: show the gold brick hint next */
 extern volatile u8 GAMEF1_results[];
 
@@ -42,7 +41,6 @@ extern volatile u8 GAMEI_rgb_idle[], GAMEI_rgb_sel[];
 
 #define OBS_STATE(o) (*(volatile u32 *)((o) + 0x24))      /* 0 closed, 3 closing                         */
 #define OBS_FLAGS(o) (*(volatile u8 *)((o) + 0x8b))       /* 2 = does not react to players: locked, or another door is open (LSW1 +0x18 bit 8) */
-#define NDOORS 18                                         /* lsw1_doors rows with a chapter (the 19th is a second spline of E1_06) */
 
 static u8 *ep_obs[3], *ch_obs[NDOORS];
 static s32 ep_cur, ch_cur;                                /* open episode door / chapter door, -1 none   */
@@ -51,14 +49,14 @@ static s32 ready;
 static u32 ep_shut, ch_shut;                              /* bit per door: locked by the story          */
 
 /* door row name "door_to_E1_03": episode 0..3, chapter 0.. */
-static int door_ep(int i) { return lsw1_doors[i].door[9] - '1'; }
+int lsw1_door_ep(int i) { return lsw1_doors[i].door[9] - '1'; }
 static int door_ch(int i) { return lsw1_doors[i].door[12] - '1'; }
 static int door_story(int i) { u8 *r = lsw1_rec_any(lsw1_doors[i].level); return r && r[1]; }
 
 static int ep_open(int ep)
 {
     int i;
-    for (i = 0; i < NDOORS; i++) if (door_ep(i) == ep && lsw1_rec_unlocked(lsw1_doors[i].level)) return 1;
+    for (i = 0; i < NDOORS; i++) if (lsw1_door_ep(i) == ep && lsw1_rec_unlocked(lsw1_doors[i].level)) return 1;
     return 0;
 }
 
@@ -93,8 +91,8 @@ void lsw1_info_start(u8 *area)
         ch_obs[i] = GAMEA2_obstacle_find(area, lsw1_doors[i].door + 8);
         open = lsw1_rec_unlocked(lsw1_doors[i].level);
         lock(ch_obs[i], open); if (!open) ch_shut |= 1u << i;
-        nm[0] = 'l'; nm[1] = 'o'; nm[2] = 'c'; nm[3] = 'k'; nm[4] = '_'; nm[5] = door_ep(i) == 3 ? 'b' : (char)('4' + door_ep(i)); nm[6] = 0;
-        if (door_ep(i) < 3) { nm[6] = '_'; nm[7] = (char)('1' + door_ch(i)); nm[8] = 0; }
+        nm[0] = 'l'; nm[1] = 'o'; nm[2] = 'c'; nm[3] = 'k'; nm[4] = '_'; nm[5] = lsw1_door_ep(i) == 3 ? 'b' : (char)('4' + lsw1_door_ep(i)); nm[6] = 0;
+        if (lsw1_door_ep(i) < 3) { nm[6] = '_'; nm[7] = (char)('1' + door_ch(i)); nm[8] = 0; }
         light(area, nm, "_off", open); light(area, nm, "_on", !open);
     }
     ep_cur = ch_cur = -1; *(volatile s32 *)&ep_a = 0; *(volatile s32 *)&ch_a = 0;
@@ -102,14 +100,14 @@ void lsw1_info_start(u8 *area)
 }
 
 /* ------------------------------------------------------------------------------------------ door state */
-static int find_open(u8 **o, int n)
+int lsw1_find_open(u8 **o, int n)
 {
     int i;
     for (i = 0; i < n; i++) if (o[i] && OBS_STATE(o[i]) != 0 && OBS_STATE(o[i]) != 3) return i;
     return -1;
 }
 /* one door of a group open: the others stay shut (LSW1 0x24f2ac / 0x24f518); none open: they react again */
-static void hold_others(u8 **o, int n, u32 shut, int hold, int keep)
+void lsw1_hold_others(u8 **o, int n, u32 shut, int hold, int keep)
 {
     int i;
     for (i = 0; i < n; i++) {
@@ -131,72 +129,73 @@ static __attribute__((noinline)) void follow(s32 *cur, float *a, int now)
     *a = v;
 }
 static __attribute__((noinline)) int shown(const float *a) { return *a > 0.0f; }
-static __attribute__((noinline)) int no_fade(void) { return GAMEI_fade == -0.1f; }
+__attribute__((noinline)) int lsw1_no_fade(void) { return GAMEI_fade == -0.1f; }
 
 /* every frame in the Diner (lsw1_diner_tick) */
 void lsw1_info_tick(void)
 {
     int ep, ch, i;
     if (!ready) return;
-    ep = find_open(ep_obs, 3); ch = find_open(ch_obs, NDOORS);
+    ep = lsw1_find_open(ep_obs, 3); ch = lsw1_find_open(ch_obs, NDOORS);
     i = ch_cur != -1 && shown(&ch_a);                       /* a chapter is shown: no episode door at all */
-    hold_others(ep_obs, 3, ep_shut, i || ep != -1, i ? -1 : ep);
+    lsw1_hold_others(ep_obs, 3, ep_shut, i || ep != -1, i ? -1 : ep);
     i = ep != -1 || (ep_cur != -1 && shown(&ep_a));         /* an episode door is open: no chapter door   */
-    hold_others(ch_obs, NDOORS, ch_shut, i || ch != -1, i ? -1 : ch);
-    if (!no_fade()) { ep_cur = ch_cur = -1; *(volatile s32 *)&ep_a = 0; *(volatile s32 *)&ch_a = 0; return; }
+    lsw1_hold_others(ch_obs, NDOORS, ch_shut, i || ch != -1, i ? -1 : ch);
+    if (!lsw1_no_fade()) { ep_cur = ch_cur = -1; *(volatile s32 *)&ep_a = 0; *(volatile s32 *)&ch_a = 0; return; }
     follow(&ep_cur, &ep_a, ep);
     if (GAMED1_cur_screen() == -1) follow(&ch_cur, &ch_a, ch);
     else { ep_cur = ch_cur = -1; *(volatile s32 *)&ep_a = 0; *(volatile s32 *)&ch_a = 0; }   /* 0x2538a8 */
 }
 
 /* ------------------------------------------------------------------------------------------ draw */
-static __attribute__((noinline)) void put_text(const char *s, volatile float *y, volatile float *size, const float *alpha)
+static __attribute__((noinline)) void text_rgb(const char *s, volatile float *y, volatile float *size, const float *alpha, u32 g, u32 b)
 {
     bh_args a = BH_ARGS0; bh_ret r;
-    a.i[0] = (u32)s; a.i[2] = 255; a.i[3] = 191; a.i[4] = 0; a.i[5] = 1;
+    a.i[0] = (u32)s; a.i[2] = 255; a.i[3] = g; a.i[4] = b; a.i[5] = 1;
     a.f[1] = *y; a.f[2] = 1.0f; a.f[3] = a.f[4] = a.f[5] = *size; a.f[6] = 1.7f;
     a.stk[0] = (u32)(int)(*alpha * 128.0f);
     bh_call(GAMEP_text_fn, &a, &r);
 }
+void lsw1_put_text(const char *s, volatile float *y, volatile float *size, const float *alpha) { text_rgb(s, y, size, alpha, 191, 0); }
+void lsw1_put_pink(const char *s, volatile float *y, volatile float *size, const float *alpha) { text_rgb(s, y, size, alpha, 0, 127); }
 static __attribute__((noinline)) int quarter(const float *alpha) { return (int)(*alpha * 16384.0f); }
-static __attribute__((noinline)) void put_meter(const float *alpha)
+__attribute__((noinline)) void lsw1_put_meter(const float *alpha, int big)
 {
     bh_args a = BH_ARGS0; bh_ret r;
     a.f[2] = GAMEI_sin(quarter(alpha));
-    a.f[1] = GAMEI_y1; a.f[3] = 1.0f; a.i[0] = 100; a.i[1] = 100;
+    a.f[1] = big ? GAMEI_y2 : GAMEI_y1; a.f[3] = big ? 1.25f : 1.0f; a.i[0] = 100; a.i[1] = 100;
     bh_call(GAMEI_meter, &a, &r);
 }
-static __attribute__((noinline)) void put_kits(const float *alpha, int beside, int n, int max)
+__attribute__((noinline)) void lsw1_put_kits(const float *alpha, int beside, int n, int max)
 {
     bh_args a = BH_ARGS0; bh_ret r;
     a.f[0] = beside ? -0.3f : 0.0f; a.f[1] = GAMEI_y1; a.f[2] = *alpha; a.i[0] = (u32)n; a.i[1] = (u32)max;
     bh_call(GAMEI_kits, &a, &r);
 }
 static const s16 ep_text[4] = { 569, 571, 573, 500 };       /* "Episode I", +1 = its title */
-#define TEXT(id) ((const char *)GAMEC_text_ptrs[id])
 
 static __attribute__((noinline)) void draw_chapter(int i, const float *alpha)
 {
     int lvl = lsw1_doors[i].level, tj;
-    const char *name = door_ep(i) == 3 ? TEXT(501) : TEXT(*(volatile s16 *)(LSW1_LEVEL_REC(lvl) + 0x18));
+    const char *name = lsw1_door_ep(i) == 3 ? TEXT(501) : TEXT(*(volatile s16 *)(LSW1_LEVEL_REC(lvl) + 0x18));
     u8 *r = lsw1_rec_any(lvl);
     char b[128];
-    if (name) put_text(name, &GAMEI_y2, &GAMEI_s2, alpha);
+    if (name) lsw1_put_text(name, &GAMEI_y2, &GAMEI_s2, alpha);
     if (!r || !r[1]) {
-        if (door_ep(i) == 3) put_text(TEXT(500), &GAMEI_y1, &GAMEI_s1, alpha);
-        else { GAMEI_sprintf(b, "%s %i", TEXT(60), door_ch(i) + 1); put_text(b, &GAMEI_y1, &GAMEI_s1, alpha); }
+        if (lsw1_door_ep(i) == 3) lsw1_put_text(TEXT(500), &GAMEI_y1, &GAMEI_s1, alpha);
+        else { GAMEI_sprintf(b, "%s %i", TEXT(60), door_ch(i) + 1); lsw1_put_text(b, &GAMEI_y1, &GAMEI_s1, alpha); }
         return;
     }
     tj = lsw1_rec_tj(lvl);
-    if (tj) put_meter(alpha);
-    if (*(volatile u8 *)(LSW1_LEVEL_REC(lvl) + 0x2e) & 0x10) put_kits(alpha, tj, r[5], 10);    /* levels with minikits */
+    if (tj) lsw1_put_meter(alpha, 0);
+    if (*(volatile u8 *)(LSW1_LEVEL_REC(lvl) + 0x2e) & 0x10) lsw1_put_kits(alpha, tj, r[5], 10);    /* levels with minikits */
 }
 void lsw1_info_draw(void)
 {
     if (!ready) return;
     if (ep_cur != -1 && shown(&ep_a)) {
-        put_text(TEXT(ep_text[ep_cur]), &GAMEI_y1, &GAMEI_s1, &ep_a);
-        put_text(TEXT(ep_text[ep_cur] + 1), &GAMEI_y2, &GAMEI_s2, &ep_a);
+        lsw1_put_text(TEXT(ep_text[ep_cur]), &GAMEI_y1, &GAMEI_s1, &ep_a);
+        lsw1_put_text(TEXT(ep_text[ep_cur] + 1), &GAMEI_y2, &GAMEI_s2, &ep_a);
     }
     if (ch_cur != -1 && shown(&ch_a)) draw_chapter(ch_cur, &ch_a);
 }
@@ -275,7 +274,7 @@ void lsw1_pages_pre(int level)                              /* before 0x1475cc *
 static int ep_complete(int ep)
 {
     int i;
-    for (i = 0; i < NDOORS; i++) if (door_ep(i) == ep && !door_story(i)) return 0;
+    for (i = 0; i < NDOORS; i++) if (lsw1_door_ep(i) == ep && !door_story(i)) return 0;
     return 1;
 }
 void lsw1_pages_post(int level)                             /* after it and our own bookkeeping */
@@ -291,8 +290,8 @@ void lsw1_pages_post(int level)                             /* after it and our 
     for (i = 0; i < cnt; i++) old[i] = list[i];
     for (i = 0; i < 32; i++) page_text[i] = 0;
     if (newstory && level == lsw1_first_story_level) list[n++] = PAGE_TWO_LINES;
-    if (newstory && row < NDOORS && door_ep(row) < 3 && ep_complete(door_ep(row))) {
-        page_text[n] = (u8)(T_COMPLETE - T_UNLOCK + door_ep(row) + 1); list[n++] = PAGE_ONE_LINE;
+    if (newstory && row < NDOORS && lsw1_door_ep(row) < 3 && ep_complete(lsw1_door_ep(row))) {
+        page_text[n] = (u8)(T_COMPLETE - T_UNLOCK + lsw1_door_ep(row) + 1); list[n++] = PAGE_ONE_LINE;
     }
     for (i = 0; i < cnt; i++) {
         p = old[i];

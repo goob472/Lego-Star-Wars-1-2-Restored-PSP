@@ -303,18 +303,22 @@ void lsw1_area_icons(u8 *area)
 }
 
 /* ------------------------------------------------------------------------------------------------ draws */
+void lsw1_kits_draw(void);                  /* lsw1_diner_kits.c */
 /* area 59 record +0x24 / +0x28 while it is the Diner (Cantina: 0x153674 -> 0x1e2258, 0x157aac -> 0x1e2288). The four
  * goods on the top shelf are always there; the character among them is drawn by the shop's availability rules. */
 void lsw1_diner_draw(u8 *area)
 {
     int was = lsw1_shop_active;
     (void)area;
+    lsw1_kits_draw();
     GAMED1_lights_icon(1.0f);                 /* the goods are engine-lit models and no general light of the scene
                                                   * reaches the shelf: the light set of the engine's own icon models   */
     lsw1_shop_active = 1; GAMED1_shop_draw(); lsw1_shop_active = was;
 }
 void lsw1_info_tick(void);
 void lsw1_info_draw(void);
+void lsw1_kits_tick(void);                  /* lsw1_diner_kits.c */
+void lsw1_kits_hud(void);
 void lsw1_diner_hud(u8 *area)
 {
     volatile u32 *fl = diner_rec ? (volatile u32 *)(diner_rec + 4) : 0; u32 was;
@@ -323,6 +327,7 @@ void lsw1_diner_hud(u8 *area)
     if (fl) { was = *fl; *fl = was | 2; bh_call((void *)GAMED1_stud_total, &a, &r); *fl = was; }      /* 0x13f25c draws for areas with bits 0x42 */
     GAMED1_shop_hud();
     lsw1_info_draw();
+    lsw1_kits_hud();
 }
 
 /* ------------------------------------------------------------------------------------------------ open */
@@ -362,6 +367,7 @@ void lsw1_diner_tick(u8 *area)
     (void)area;
     lsw1_crowd_frame();                                                    /* lsw1_crowd.c */
     lsw1_info_tick();                                                      /* lsw1_diner_info.c */
+    lsw1_kits_tick();
     if (GAMED1_shop_open) { GAMED1_hud_hide = 1.0f; return; }               /* 0x156c14..0x156c24 */
     on = GAMED1_cur_screen() != SCREEN_D && anyone_on_pad();               /* 0x156c28..0x156d18 */
     if (GAMED1_shop_rearm) { if (!on) GAMED1_shop_rearm = 0; return; }     /* 0x156d1c..0x156d34 */

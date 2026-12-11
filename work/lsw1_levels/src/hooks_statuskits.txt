@@ -1,0 +1,9 @@
+# lsw1_statuskits.c: LSW1's minikit models and superkit on the status screen
+wrap 0x0012f2dc lsw1_kit_load,-         # area load, status areas: jal 0x1de74c(area+0x158, level, pool, end)
+wrap 0x0012f2ec lsw1_kit_pieces,-       #                          jal 0x1de86c(area+0x158, pool, end)
+hook 0x0014e9d4 lsw1_kit_count1         # `lbu a0,0x1a5(a0) ; lw fp,0x26c(sp)`
+hook 0x0014ea3c lsw1_kit_count2         # `lbu a0,0x1a5(a0) ; lbu a1,0x98(fp)`
+hook 0x0014c1f0 lsw1_superkit_page      # `lbu a1,0x9b(s7) ; mtc1 zero,f24`   pages 1 and 2
+hook 0x0014975c lsw1_superkit_step      # `swc1 f24,0x38(s6) ; sb a0,0x9b(s6)`
+hook 0x0014e950 lsw1_superkit_stays     # `sltiu a0,s0,0x19 ; sub.s f15,f30,f13`
+wrap 0x0014c694 lsw1_superkit_title,-   # title of pages 1 and 2: jal 0xc76a8(text, ...)
