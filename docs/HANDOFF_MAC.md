@@ -206,12 +206,26 @@ errors for a wrong disc, resuming after an interruption, `--cli`, no game data i
   with the same rules:
   - Author and committer `lsw-port` with a no-reply address (set `git config user.name` / `user.email` in the clone), dates in UTC,
     no attribution or session trailers in commit messages. The owner's name never appears; write "the owner".
-  - Push to `lsw1-faithful-port` as a fast-forward only; `main` and the tags of earlier releases stay as they are. No release without
-    the owner's OK.
+  - **One source of truth.** From the move on, the public repository is the project's history: the Mac works in a clone of it and
+    pushes there directly (its commits are already clean). The PC's own repository has a different history (the public one is a
+    scrubbed rewrite with other commit ids), so the two cannot be merged or pushed to each other, and the PC's publishing (which copies
+    whole changed files into the public clone) must not run again, or it would overwrite the Mac's work. Any later work on the PC starts
+    from a fresh clone of the public repository.
+  - Push to `lsw1-faithful-port` as a fast-forward only; `main` stays as it is. Never delete or move an existing tag or release without
+    the owner's word. A release only on the owner's OK, given in the session or passed on by another session on the owner's behalf;
+    the same scan applies.
+  - The public `.gitignore` is the repository's own (it also covers `LSW1-2-restored-psp` and `docs/screenshots`): edit that one.
   - Before every push, scan every added or changed file: names, e-mails, home folders (`/Users/...`), machine names, tokens; no game
     file types (`.dat .bin .iso .elf .prx .ter .psc .phg .ghg .at3 .vag .pmf`, saves, pictures other than `docs/screenshots`), and
     no file identical to one from the discs (hash them against the extracted disc files). Upstream licence notices (atracdenc) stay.
     Release data (`tools/release_data`) must pass `make_release_data.py`'s audit (0 hits). Anything that fails: stop and report.
+    Details: also check commit messages and release and tag text; hash every added or changed file against all entries of the LSW2
+    `pspdat.dat` archive (size first, then SHA-256), not only against extracted folders; check magic bytes (ELF, PSP, PBP, RIFF, CSO,
+    PMF, VAG) and NUL bytes in added text files. Known harmless hits: the upstream atracdenc authors' e-mails, random letters inside
+    the base64 of `eboot_full.json`; in a Setup zip the compressed Python modules must be unpacked (zlib) and scanned, and show
+    Python/NumPy authors' e-mails, a CI runner path, the docstring name "Galahad" and private IP ranges, none of them ours.
+  - After a push: `git ls-remote` shows the new tip and GitHub shows the author `lsw-port`; for a release file, download it again and
+    compare its SHA-256.
   - The public `.gitignore` hides `build/` folders except the tests: new test files must be `*.py`, `*.sh` or `*.ini` in
     `work/lsw1_levels/build/test`.
   - Mac Setup zip for v0.3.0: scan it the same way (unpack it, look inside the app's bundled code), then upload it to the existing
