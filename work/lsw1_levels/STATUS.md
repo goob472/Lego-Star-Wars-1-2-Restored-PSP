@@ -56,8 +56,8 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
       brick are gone there. Tagged guest -> Free Play tested.
 - [x] Status screen pages of LSW1 (status_pages.py): "Episode II / III unlocked...", "Episode N complete...", "Episode IV
       unlocked..." after the 17th True Jedi; LSW2's "Level complete / Free Play unlocked" and gold brick pages are left out
-- [ ] Minor: LSW2's two custom characters (Stranger 1 / 2) have an empty portrait in the Free Play list opened in the Diner;
-      compare with the list opened in the Cantina
+- [x] LSW2's two custom characters (Stranger 1 / 2) have an empty portrait in the Free Play list: the same in LSW2's own Cantina list
+      (cantina_grid.py). LSW2 builds these two from face / hat parts that are loaded with their models (0x1fbef4), not touched by us
 - [x] Same as LSW1: chapter and episode unlock order, story character unlocks, shop prices, bonus level rule
 
 ## Owner items
@@ -99,3 +99,14 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
   the Diner, LSW2 bonus level. Files: dist/LSW1-2-Restored-PSP-Setup(.zip), work/release/LSW1-2 Restored PSP(.iso). work/final is the old build.
 - [x] Rebuilt again after the ship icons: clean install through Setup.exe BUILD OK, archive identical to the tested game (10484 entries);
   ship_icons.py PASS when booted from the new ISO. Previous build: work/release_prev.
+- [x] Rebuilt with all LSW1 Diner / shop / extras / status features: BUILD OK in 24 minutes, archive identical to the tested game (10486
+  entries) and all files; booted from the ISO: status_kits, kits_diner, shop_pages PASS. Previous build: work/release_prev.
+
+## Regression of 2026-12-10, evening (all features in)
+- LSW1 91 / 91 areas, 16 / 16 level endings, LSW2 165 / 165 areas + 7 bonus levels (realwarp.py): no failure (kamino_c = test artefact)
+- Shop purchases, studs and kit counts survive save + restart (shop_save.py)
+- Strict PSP settings (pslow.ini): shop, kit viewer, superkit, tagging guests (TAG=geo), doors PASS
+- Co-op (coop_diner.py): the guest gets the host's shop data and unlocks; pause menu entry takes both to the Diner, 9 guests at the same
+  places on both, kit viewer and shop open on both. Leaving a shop opens LSW2's save dialog on each console, and the worlds drift
+  while it is open: LSW2's own Cantina shop does exactly the same (coop_shop.py cantina), so it is left as it is
+- Our compiler passes a 5th argument on the stack, the game expects it in t0: call game functions with 5+ arguments through bh_call
