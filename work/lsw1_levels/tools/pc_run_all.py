@@ -32,7 +32,7 @@ PAIRS_L1 = os.path.join(BUILD, 'pairs_lsw1.txt')
 PSPDAT_OUT = os.path.join(BUILD, 'pspdat.dat')
 TEST_NEW = os.path.join('work', 'testgame', 'LSW2_LSW1_levels')
 TEST_TEMPLATE = os.path.join('work', 'testgame', 'LSW2_Diner_route')
-ZIG = os.path.join('tools', 'zig-x86_64-windows-0.17.1', 'zig.exe')
+ZIG = os.path.join('tools', 'zig-aarch64-macos-0.17.1', 'zig') if sys.platform == 'darwin' else os.path.join('tools', 'zig-x86_64-windows-0.17.1', 'zig.exe')
 MARKER = '.pc_run_all_created'
 STEPS = ['preflight', 'manifest', 'chars', 'install', 'addfiles', 'build', 'verify', 'assemble']
 # default per-step timeouts, seconds (install: gen_disp over ~260 MB of .gsc, ~75 min single core)

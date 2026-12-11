@@ -119,7 +119,7 @@ def gizmo_unlock(f, name):
 def set_blob_var(sym, value):
     """set the script var whose handle the port keeps in blob symbol `sym` (value float at handle+0x28)"""
     def trig(f):
-        S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(ROOT, 'work', 'inject', 'out_lsw1', 'blob_symbols.txt'))
+        S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(ROOT, 'work', 'lsw1_levels', 'build', 'image_symbols.txt'))
              if len(l.split()) == 2}
         h = f.read_u32(S[sym])
         if not h: return 'var handle %s not set' % sym
@@ -129,6 +129,33 @@ def set_blob_var(sym, value):
 
 def all_done(f, names):
     return '; '.join(set_special_done(f, n) for n in names)
+
+
+def maul_fight(f):
+    """Maul_F: the fight's third stage (script variable 0x25c408 = 3), then Maul beaten"""
+    h = f.read_u32(0x25c408)
+    if not h: return 'no stage variable'
+    f.write_u32(h + 0x28, struct.unpack('<I', struct.pack('<f', 3.0))[0]); time.sleep(1); return 'stage 3; ' + boss_beaten(f, 56)
+
+
+def vader_duel(f):
+    """Vader_C: both players put on one of the last rocks (platform numbers at 0x2c0650), as after the jumps -> the duel (door_fight,
+    FinalFight = 1); then one of the two loses his last heart over and over"""
+    ids = [x for x in struct.unpack('<10h', f.read(0x2c0650, 20)) if x != -1]; note = 'rocks %s' % ids
+    base = f.read_u32(f.read_u32(0x25db14) + 0x68); h = f.read_u32(0x2c05d0); val = lambda: struct.unpack('<f', f.read(h + 0x28, 4))[0]
+    for k in range(30):
+        if not ids or val(): break
+        x, y, z = struct.unpack('<3f', f.read(f.read_u32(base + ids[k % len(ids)] * 0x6c + 0x40) + 0x30, 12))
+        for p in range(2):
+            c = f.read_u32(0x2498dc + 4 * p)
+            for n, v in enumerate((x + 0.1 * p, y + 0.6, z)): f.write_u32(c + 0x6c + 4 * n, struct.unpack('<I', struct.pack('<f', v))[0])
+        time.sleep(1)
+    note += ', duel variable %s after %d tries, arrived %d' % (val(), k, f.read(0x2c0664, 1)[0]); time.sleep(4)
+    p = [f.read_u32(0x2498dc + 4 * k) for k in range(2)]
+    for k in range(40):
+        if lt.area(f) != AREA['l1vader_c']['id'] or f.read_u32(lt.NEXT_LEVEL) != 0xffffffff: break
+        w = f.read_u32(p[1] + 0xf34); f.write_u32(p[1] + 0xf34, w & 0xffff00ff); time.sleep(1)
+    return note + ', %d hits' % k
 
 
 # case: area to warp to, trigger(f) -> note, expected end area name, time limit (s)
@@ -154,6 +181,12 @@ CASES = {
                       want='gunship_status', limit=300),
     'l1bonus_a': dict(area='l1bonus_a', trigger=set_blob_var('ba_var', 1.0), want='l1bonus_status', limit=120),
     'l1bonus_a_fp': dict(area='l1bonus_a', trigger=set_blob_var('ba_var', 1.0), want='l1bonus_status', limit=120, freeplay=1),
+    'maul_f': dict(area='l1maul_f', trigger=maul_fight, want='l1maul_status', limit=300),
+    'maul_f_fp': dict(area='l1maul_f', trigger=maul_fight, want='l1maul_status', limit=120, freeplay=1),
+    'dooku_c': dict(area='l1dooku_c', trigger=lambda f: boss_beaten(f, 98), want='l1dooku_status', limit=300),
+    'dooku_c_fp': dict(area='l1dooku_c', trigger=lambda f: boss_beaten(f, 98), want='l1dooku_status', limit=200, freeplay=1),
+    'vader_b': dict(area='l1vader_b', trigger=set_blob_var('vb_done', 1.0), want='l1vader_c', limit=60),
+    'vader_c': dict(area='l1vader_c', trigger=vader_duel, want='l1vader_status', limit=300),
     'retake_g': dict(area='retake_g', trigger=lambda f: gizmo_unlock(f, 'R2_door_01'), want='retake_status', limit=300),
     'retake_g_fp': dict(area='retake_g', trigger=lambda f: gizmo_unlock(f, 'R2_door_01'), want='retake_status', limit=120, freeplay=1),
 }
@@ -161,7 +194,7 @@ CASES = {
 
 def start():
     for _ in range(8):      # a relaunch right after a kill often stalls at pc 0x8000000: wait longer, try more
-        os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1'); time.sleep(5)
+        __import__('killmine').killmine(); time.sleep(5)
         try: os.remove(os.path.join(ROOT, 'PPSSPP', 'memstick', 'PSP', 'SYSTEM', 'FailedGraphicsBackends.txt'))   # written after one bad launch; makes every later launch fail
         except OSError: pass
         try:
@@ -233,5 +266,5 @@ if __name__ == '__main__':
         try: res[n] = run(n, CASES[n])
         except Exception as e:
             log(case=n, result='FAIL', why='exception (emulator hung?): %s' % str(e)[:200]); res[n] = False
-    os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1')
+    __import__('killmine').killmine()
     print('RESULT: %s  %s' % ('PASS' if all(res.values()) else 'FAIL', ' '.join('%s=%s' % (k, 'ok' if v else 'FAIL') for k, v in res.items())))

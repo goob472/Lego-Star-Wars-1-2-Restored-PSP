@@ -145,7 +145,7 @@ def install_copies(copies, out, pairs):
     reg_fpk = fpk.read(open(reg_path, 'rb').read())
     reg = {f['name'].split(BS)[-1][:-4].lower(): f for f in reg_fpk['files']}
     ghgs = {}                                            # (folder, name) and name, lower -> LSW1 .ghg path
-    for g in glob.glob('work/lsw1/chars/*/*.ghg'):
+    for g in sorted(glob.glob('work/lsw1/chars/*/*.ghg'), key=lambda p: p.upper().replace('/', chr(92)).split(chr(92))):        # NTFS order on every system
         f, n = os.path.basename(os.path.dirname(g)).lower(), os.path.basename(g)[:-4].lower()
         ghgs[(f, n)] = g; ghgs.setdefault(n, g)
     files_dir = os.path.join(out, 'files'); creg, done, fail = {}, {}, {}

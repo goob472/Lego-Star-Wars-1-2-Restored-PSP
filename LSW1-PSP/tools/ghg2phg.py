@@ -12,7 +12,7 @@ PSP .phg layout produced (all offsets file-relative unless noted):
   0x1f4 scratch, geometry objects {ptr scratch, 0, ptr special|0}
 See PORT_NOTES.md "Characters".
 """
-import os, struct, sys, os, math
+import os, struct, sys, math, json, hashlib
 sys.path.insert(0, os.path.dirname(__file__))
 import chargeom, tst0, ms00, gen_disp, emit, disp
 
@@ -191,6 +191,16 @@ def trunc_map(g, keep):
     return m
 
 
+_twoside = None
+def twoside():
+    """{md5 of the .ghg: [materials drawn on both sides]} - made by mk_twoside.py"""
+    global _twoside
+    if _twoside is None:
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'char_twoside.json')
+        _twoside = json.load(open(p)) if os.path.exists(p) else {}
+    return _twoside
+
+
 def convert(g, name='char', target=None, keep=None):
     """target: optional .ghg whose skeleton (bones, inverse binds, locators) replaces g's; meshes are re-bound by bone name.
     keep: cut g's own skeleton to its first `keep` bones (LSW2's engine needs the animation bone count to match)."""
@@ -220,6 +230,11 @@ def convert(g, name='char', target=None, keep=None):
         # exact PS2 behaviour (no culling, both sides of every triangle drawn): attribute bits 12-13 = 2 makes the
         # PSP material list (BOOT 0x37430) emit CULL off. Off by default: TT's PSP characters keep the PS2 bits.
         mats_raw = [m[:0x16c] + struct.pack('<I', (struct.unpack_from('<I', m, 0x16c)[0] & ~0x3000) | 0x2000) + m[0x170:] for m in mats_raw]
+    elif os.environ.get('CHAR_TWOSIDE', '1') == '1':
+        # LSW1's models: the materials whose back faces the PS2 shows (insides of capes ...) are drawn on both sides
+        both = set(twoside().get(hashlib.md5(g).hexdigest(), ()))
+        mats_raw = [m[:0x16c] + struct.pack('<I', (struct.unpack_from('<I', m, 0x16c)[0] & ~0x3000) | 0x2000) + m[0x170:]
+                    if i in both else m for i, m in enumerate(mats_raw)]
     mats = [dict(tex=struct.unpack_from('<i', m, 0x1a4)[0], group=struct.unpack_from('<h', m, 0x1a8)[0]) for m in mats_raw]
     # ---------------- geometry: one object per ghg geometry pointer with meshes ----------------
     P = chargeom.parts(g)

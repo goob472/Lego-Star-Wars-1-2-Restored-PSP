@@ -28,7 +28,10 @@ import os, re, sys, json, struct
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 FIRST_LEVEL, FIRST_AREA = 32, 197
 MAX_AREAS = 12                     # LSW2 per-level cap (runtime array 0x3890c0 x 12, slti 12 sites; tables.md 4.6)
-NATIVE = {'episode_i\\chapter_07': 29, 'episode_ii\\chapter_07': 30, 'episode_iii\\chapter_07': 31}   # Maul/Dooku/Vader
+NATIVE = {}                        # LSW1 chapters played on LSW2's own level (none any more)
+# Maul, Dooku and Vader also exist in LSW2 (levels 29-31), but without minikits and with other studs, fights and looks. LSW1's
+# own versions were added later: they come last, so every older level and area number (and saved game) stays valid.
+LATE = ('episode_i\\chapter_07', 'episode_ii\\chapter_07', 'episode_iii\\chapter_07')
 LSW2_AREA_TAB, LSW2_NAREA = 0x24c15c, 197   # BOOT .data, 0x80 records (+8 path*, +0xc name*)
 TPL_PLATFORMS, TPL_TERLIST = 128, 256       # LSW2 area record +0x4a / +0x4c defaults (identical in every record)
 TEXT_MAX = 1550                    # text loader 0x15873c accepts ids 1..1549 only (slti 1550 at 0x1587b0 etc.)
@@ -239,11 +242,12 @@ def build(elf, boot, mapf, text_file):
     l2ids = lsw2_area_ids(boot); l2names = set(l2ids)
     dmap = doors(mapf)
 
-    # ---- level ids: chapters in LSW1 order (natives keep 29-31), then the 3 endings, then the bonus level
+    # ---- level ids: chapters in LSW1 order, then the 3 endings, the bonus level and the LATE ones
     def is_end(l): return l['path'].lower().endswith('\\ending')
     def is_bonus(l): return l['path'].lower() == 'bonus'
-    order = [l for l in L if not is_end(l) and not is_bonus(l) and l['path'].lower() not in NATIVE] + \
-            [l for l in L if is_end(l)] + [l for l in L if is_bonus(l)]
+    late = [l for l in L if l['path'].lower() in LATE]
+    order = [l for l in L if not is_end(l) and not is_bonus(l) and l['path'].lower() not in NATIVE and l not in late] + \
+            [l for l in L if is_end(l)] + [l for l in L if is_bonus(l)] + late
     lid = {l['index']: FIRST_LEVEL + k for k, l in enumerate(order)}
     for l in L:
         if l['path'].lower() in NATIVE: lid[l['index']] = NATIVE[l['path'].lower()]
@@ -278,7 +282,7 @@ def build(elf, boot, mapf, text_file):
     for dn, an in sorted(dmap.items()):
         li = area_level.get(an)
         if li is None: sys.exit('door %s -> %s: no LSW1 level lists that area' % (dn, an))
-        if lid[li] < FIRST_LEVEL: native_doors[dn] = lid[li]
+        if lid[li] < FIRST_LEVEL or li in door_of: native_doors[dn] = lid[li]   # second door of a chapter (E1_07 = Maul)
         door_of.setdefault(li, dn)                         # first door in name order (E1_06 before E1_07 for Maul)
 
     # ---- next level (LSW1 episode lists: chapter -> next, last chapter -> ending, ending -> none)
@@ -360,8 +364,8 @@ def check(m):
         assert all(m['areas'][a - FIRST_AREA]['level'] == l['id'] for a in l['areas'])
         if not l['is_ending']: assert l['status_area'] >= 0 and l['door'], l['code']
     assert sum(len(l['areas']) for l in L) == len(aids)
-    assert len(m['levels']) == 21 and len(L) == 18 and len(aids) == 106, (len(m['levels']), len(L), len(aids))
-    for d, i in m['native_doors'].items(): assert i in (29, 30, 31), d
+    assert len(m['levels']) == 21 and len(L) == 21 and len(aids) == 106 + 17, (len(m['levels']), len(L), len(aids))
+    for d, i in m['native_doors'].items(): assert i in ids, d
     assert all(len(a['name']) < 64 and len(a['path']) < 128 for a in m['areas'])
 
 

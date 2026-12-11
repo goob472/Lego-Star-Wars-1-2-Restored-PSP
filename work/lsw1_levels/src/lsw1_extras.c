@@ -140,9 +140,11 @@ static int model_ready(int e)
 }
 /* hook 0xfddbc, weapon draw 0xfdac8: sp+0x70 = the four model entries of this hand (handle / gun, blade, glow, glow 2),
  * s7 = the one drawn at handle size, sp+0x1c4 = hand */
+void lsw1_look_weapon(u32 *regs);             /* lsw1_look.c */
 void lsw1_weapon_hook(u32 *regs)
 {
     volatile s32 *m = (volatile s32 *)(regs[29] + 0x70); int e = 0;
+    lsw1_look_weapon(regs);
     if (!x_ctx || !(lsw1_extras_bits >> X_CUPS)) return;
     if (m[0] == 0xb || m[0] == 0xc) {                                       /* (double) sabre handle */
         if (fx(X_BRUSHES)) e = EX_MODEL(2);

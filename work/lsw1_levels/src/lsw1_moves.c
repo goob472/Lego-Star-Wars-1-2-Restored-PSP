@@ -141,6 +141,7 @@ void lsw1_yoda_height(u32 *regs)
     u8 *c = (u8 *)regs[W_A0];
     if (yoda(c) && (C8(c, 0xd69) == 1 || (CS8(c, 0xd7d) == 0x14 && GAMEM_anim(c + 8, 0x4a, 1, 0)))) regs[W_F12] = 0x3e333333;   /* 0.175 */
 }
+void lsw1_fx_yoda(u8 *c);                                /* lsw1_fx.c: the dust under him */
 /* wrap 0x186534 (jal 0x16cc34 at the end of the Jedi's choice of animation 0x186264), LSW1 0x289320.
  * Actions: hoverup 0x4a, hoverdown 0x4b, land4 0x4c, fly 0x25 = LSW1 "hoverforward", idle2 0xf = "hover",
  * extra_idle 0x7c = "hoveruseforce" (only Grievous uses the extra_ ones) */
@@ -154,7 +155,7 @@ void lsw1_yoda_anim(u32 *regs)
         else if (st == 0x1c || st == 0x1e || st == 0x13 || st == 8) C16(c, 0x4e) = 0x7c;
     } else if (st == 0x14) C16(c, 0x4e) = 0x4a;
     a = C16(c, 0x4e);
-    if (!C8(c, 0x29a) && (a == 0xf || a == 0x4a || a == 0x7c || a == 0x25)) GAMEM_sfx("Yoda_HoverLp", c + 0x90);
+    if (!C8(c, 0x29a) && (a == 0xf || a == 0x4a || a == 0x7c || a == 0x25)) { GAMEM_sfx("Yoda_HoverLp", c + 0x90); lsw1_fx_yoda(c); }
 }
 /* wrap 0x185d5c (jal 0x16d3b0, start of the frame): it ends every hover unless the character is an astromech; LSW1 0x270a98 leaves Yoda's */
 static u8 kept, *kept_c;

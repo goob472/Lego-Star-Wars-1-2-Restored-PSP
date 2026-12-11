@@ -24,7 +24,7 @@ def sym(name):
     raise SystemExit('no symbol ' + name)
 
 
-os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1'); time.sleep(2)
+__import__('killmine').killmine(); time.sleep(2)
 f = Fast.launch(game=lt.GAME, exe=lt.EXE, ini=os.path.join(lt.HERE, 'ptest.ini')); lt.attach = lambda: f
 FR = sym('fr_active')
 lt.stage_newgame()
@@ -51,5 +51,5 @@ for k in range(-96, 97):
 ok = all(slots[i] != 0xffff for i in IDS) and all(found[i] for i in IDS)
 lt.note('diner NPCs', ok, charsys=hex(cs), char_count=count, slot_table=hex(tab),
         model_slots={IDS[i]: slots[i] for i in IDS}, objects={IDS[i]: found[i] for i in IDS})
-os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1')
+__import__('killmine').killmine()
 print('RESULT:', 'PASS' if ok else 'FAIL'); sys.exit(0 if ok else 1)

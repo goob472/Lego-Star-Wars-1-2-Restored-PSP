@@ -1,0 +1,1 @@
+hook 0x0009c398 lsw1_variant    # a sound starts: a0 = sample number

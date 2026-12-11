@@ -42,7 +42,7 @@ def f24(w):
 # ------------------------------------------------------------------ PS2 truth
 def ps2_skinned(g, mesh):
     """-> list of triangles; vertex = (pos(PSP units), uv, normal, {bone: w}) - independent of chargeom's strips"""
-    chain = U(g, mesh + 0xc); slots = {}; tris = []
+    chain = U(g, mesh + 0xc); slots = {}; tris = []; S = []; start = 0      # S = the index stream: strips run on into the next batch
     for kind, p, info, data in dmachain.walk(g, chain):
         if kind == 'ref':
             dst = [inf['addr'] for o_, nm, inf, pl in vif.parse(data, 0, len(data)) if nm == 'UNPACK']
@@ -67,18 +67,18 @@ def ps2_skinned(g, mesh):
                 if w > 0 and slot in slots: W[slots[slot]] = W.get(slots[slot], 0) + min(128, w)
             V.append(((q0[0] / 2, q0[1] / 2, q0[2] / 2), (q1[0] / 4096, q1[1] / 4096),
                       ((q0[3] >> 8) / 16, (q1[2] >> 8) / 16, (q1[3] >> 8) / 16), W))
-        L = idx[1:1 + nloop]; start = 0
-        for k in range(len(L)):
+        for x in idx[1:1 + nloop]:
             # bit 7 marks the first two indices of a strip: the triangle closing there is not drawn and the winding
             # parity restarts (checked against the PS2 vertex normals: 3.9% disagree with strip parity, 38% with a
             # parity running over the whole index list)
-            if L[k] & 0x80:
-                if k == 0 or not L[k - 1] & 0x80: start = k
+            i = (x & 0x7f) // 3; S.append((x & 0x80, V[i] if i < len(V) else None)); k = len(S) - 1
+            if x & 0x80:
+                if k == 0 or not S[k - 1][0]: start = k
                 continue
             if k < 2: continue
-            a, b, c = ((L[j] & 0x7f) // 3 for j in (k - 2, k - 1, k))
-            if max(a, b, c) >= len(V): continue
-            tris.append((V[a], V[b], V[c]) if (k - start) % 2 == 0 else (V[b], V[a], V[c]))
+            a, b, c = (S[j][1] for j in (k - 2, k - 1, k))
+            if a is None or b is None or c is None: continue
+            tris.append((a, b, c) if (k - start) % 2 == 0 else (b, a, c))
     return tris
 
 

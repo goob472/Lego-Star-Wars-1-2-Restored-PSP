@@ -25,8 +25,9 @@ extern void *memcpy(void *, const void *, __SIZE_TYPE__);
 extern int memcmp(const void *, const void *, __SIZE_TYPE__);
 
 #define LSW1_MAGIC   0x3157534cu  /* "LSW1" */
-#define LSW1_VERSION 3      /* 2 (F1): + free-play-completed bits; version-1 payloads still load (bits zero);
-                            * 3: + Dexter's shop words (entered codes, hints and extras bought) */
+#define LSW1_VERSION 4      /* 2 (F1): + free-play-completed bits; version-1 payloads still load (bits zero);
+                            * 3: + Dexter's shop words (entered codes, hints and extras bought);
+                            * 4: LSW1's own Maul / Dooku / Vader (50-52); older files are not converted (nobody had one) */
 #define LSW1_HDR     8
 
 /* the block (lsw1_save_levels is also the target of A1's level records +0x40, lsw1_gen.h) */

@@ -69,7 +69,17 @@ def skinned_batches(g, mesh):
         if q and idx is not None:
             refs=[slots.get(i,-1) for i in range(max(slots)+1)] if slots else []
             raw.append((q,b8,idx,nloop,refs))
-    out=[]
+    # A strip runs on from one batch into the next: the index list is one stream, and bit 0x80 only means that the triangle closing at
+    # this vertex is not drawn (it is on the first two vertices of a strip). Until 2026-12-11 every batch started afresh, which lost two
+    # triangles at each join (a hole in Qui-Gon's cape, the head showing through hair; 7,500 triangles in 93 LSW1 models).
+    out=[]; S=[]; start=0; run=None
+    def close(k1):                           # the drawn run ends before k1: strip = two vertices before it .. its last one
+        nonlocal run
+        if run is not None:
+            t=[S[k][1] for k in range(run-2,k1)]
+            if (run-2-start)%2: t=[t[0]]+t   # keep the winding
+            out[-1]['strips'].append(t)
+        run=None
     for q,b8,idx,nloop,refs in raw:
         V=[]
         for k in range(len(q)//2):
@@ -81,17 +91,13 @@ def skinned_batches(g, mesh):
                     bone=refs[slot]; W[bone]=W.get(bone,0)+min(128,w)
             V.append(dict(pos=(q0[0]/2,q0[1]/2,q0[2]/2),uv=(q1[0]/4096,q1[1]/4096),
                           n=((q0[3]>>8)/16,(q1[2]>>8)/16,(q1[3]>>8)/16),w=W))
-        strips=[]; cur=[]
+        out.append(dict(bones=sorted({b for v in V for b in v['w']}),strips=[],refs=refs))
         for x in idx[1:1+nloop]:
-            vi=(x&0x7f)//3
-            if x&0x80 and len(cur)>=3:           # restart: first two vertices of a new strip carry the flag
-                strips.append(cur); cur=[]
-            elif x&0x80 and cur and not prev_flag:
-                strips.append(cur) if len(cur)>=3 else None; cur=[]
-            prev_flag=bool(x&0x80)
-            if vi<len(V): cur.append(V[vi])
-        if len(cur)>=3: strips.append(cur)
-        out.append(dict(bones=sorted({b for v in V for b in v['w']}),strips=strips,refs=refs))
+            vi=(x&0x7f)//3; v=V[vi] if vi<len(V) else None; k=len(S); S.append((x&0x80,v))
+            if x&0x80 and (k==0 or not S[k-1][0]): start=k
+            if x&0x80 or k<2 or v is None or S[k-1][1] is None or S[k-2][1] is None: close(k)
+            elif run is None: run=k
+    if out: close(len(S))
     return out
 
 

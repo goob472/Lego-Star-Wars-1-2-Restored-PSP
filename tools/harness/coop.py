@@ -19,6 +19,7 @@ Every command appends to work/harness/harness.log. A crash, CPU/memory exception
 stopped process or hung window is reported as FAIL and the command exits with 1.
 """
 import base64, json, os, subprocess, sys, time
+import killmine
 
 import websocket
 
@@ -172,7 +173,7 @@ def launch(game):
     for n in range(1, int(os.environ.get("COOP_PLAYERS", "2")) + 1):  # COOP_PLAYERS=1 for single-client tests
         cfg = os.path.join(HDIR, f"p{n}.ini")
         exe = EXE if n == 1 else os.path.join(HDIR, "PPSSPP2", "PPSSPPWindows64.exe")  # P2 has its own copy: own MAC/nickname, no server
-        p = subprocess.Popen([exe, f"--appendconfig={cfg}", "--windowed", game])
+        p = subprocess.Popen([exe, f"--appendconfig={cfg}", "--windowed", game]); killmine.own(p.pid)
         port = None
         want = 45000 + n  # set by RemoteISOPort in pN.ini
         for _ in range(60):

@@ -179,6 +179,7 @@ static int kc_player_in(void)
 {
     return (GAMEL1_pchar[0] && trig_has(kc.trig, GAMEL1_pchar[0])) || (GAMEL1_pchar[1] && trig_has(kc.trig, GAMEL1_pchar[1]));
 }
+int l1p_disco_done(void) { return kc.phase == 2; }
 void l1p_244_frame(u8 *area)                                  /* LSW1 0x2451b0 */
 {
     int i, k;

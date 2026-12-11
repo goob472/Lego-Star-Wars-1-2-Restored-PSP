@@ -47,7 +47,8 @@ CUT_AUDIO = lsw1_cuttab.cut_audio()   # cut name -> (LSW1 stream name, hold); tr
 MUSIC = {'e1_01': 'Ep1_1_Quiet', 'e1_02': 'Ep1_2_Quiet', 'e1_03': 'Ep1_3_Quiet', 'e1_04': 'Ep1_4_Action',
          'e1_05': 'Ep1_5_Quiet', 'e2_01': 'Ep2_1_QuietA_F', 'e2_02': 'Ep2_2_Quiet', 'e2_03': 'Ep2_3_Action',
          'e2_04': 'Ep2_4_Action', 'e3_01': 'Ep3_1_Action', 'e3_02': 'Ep3_2_Quiet', 'e3_03': 'Ep3_3_Action',
-         'e3_04': 'Ep3_4_Quiet', 'e3_05': 'Ep3_5_Quiet', 'e4_01': 'Ep4_Bonus_Quiet'}
+         'e3_04': 'Ep3_4_Quiet', 'e3_05': 'Ep3_5_Quiet', 'e4_01': 'Ep4_Bonus_Quiet',
+         'e1_06': 'Ep1_7_Quiet', 'e2_05': 'Ep2_5_Quiet', 'e3_06': 'Ep3_6_Action'}
 HUB_MUSIC = ('DexInside', 'DexOutside')      # map.txt music= / music_other=
 MUSIC_DIR = 'build/musicaudio'
 
@@ -60,6 +61,20 @@ def music_names():
     for m in re.finditer(rb'Audio\\_Music\\([A-Za-z0-9_]+)_L\x00', D):
         n = m.group(1).decode()
         if os.path.exists('%s/%s.at3' % (MUSIC_DIR, n.lower())) or n.lower() in disc: out[n.lower()] = n
+    return out
+
+
+def music_pairs():
+    """(quiet track, action track, switch points): LSW1's table 0x367a70, 0x1c each, stream numbers of the list 0x367cf0"""
+    D = open('work/lsw1_SLUS_210.83.elf', 'rb').read()
+    at = lambda a: a - 0x3ae900 + 0x276300 if a >= 0x3ae900 else a - 0x100000 + 0x80
+    def name(i):
+        a = at(struct.unpack_from('<I', D, at(0x367cf0 + 0x14 * i))[0])
+        return D[a:D.index(b'\0', a)].decode('latin-1').split(chr(92))[-1][:-2]
+    out, a = [], 0x367a70
+    while struct.unpack_from('<h', D, at(a))[0] != -1:
+        q, x, n = struct.unpack_from('<hhi', D, at(a))
+        out.append((name(q), name(x), ['%05.2f' % t for t in struct.unpack_from('<%df' % n, D, at(a) + 8)])); a += 0x1c
     return out
 
 
@@ -107,7 +122,16 @@ def install_globals(put, put_file):
     print('  globals: %d files (%s), script.txt +%s' % (len(added), ', '.join(sorted({a.split('/')[0] for a in added})), extra))
 
 
-SFX_MAX = 920   # sample table capacity (~933 slots), with a small margin
+SFX_MAX = 929   # sample table capacity (~933 slots), with a small margin
+
+
+# Samples of LSW1's list that neither its program nor any of its files names: no use for the port, and the table is small.
+DEAD_SFX = set("""NegA_CoinMLoop NegX_PlasmaLp GunC_StCubeDown GunX_Wind_Lp GunX_MTTEngLp ResX_PlatRiseLp PodX_Crowd_Lp PodX_CrowdBoo
+PodX_CrowdCheer PodX_CrowdOoh PodX_WhtCanEject PodX_WhtCanBnce PodX_BouldBnce PodX_BouldBnce3 PodX_BouldRoll_Lp Ep1_5_BluePanelSlide
+Ep1_5_ExtPalaceDoorOpen Ep1_5_ReleasePrisoner Ep1_7_MaulForceLeviLp Kam_CloneMachRotate Kam_ForceFieldLp Kam_JangoFloorPanel
+Kam_PodsRising Kam_BubbleLp Fac_GeoFFieldLp Jed_BDroid_MarchLp GC_DwrfSpiderGun GC_DwrfSpiderWalkLp GC_HailfireMissileFire
+GC_ForceFieldLp GC_ForceFieldPwrDown GC_FedShieldLp GC_FedShieldPwrDown Ep3_1_ProtoXWingBlaster Cru_CeilingSteamVentLp Cru_LightSteamLp
+Cru_SparkLp Kas_FireLoop Kas_FireflyLoop Kas_DarkInsectLp Tem_ForceFieldLp Tem_ForceFieldOff Tem_SwitchFinal Bonus_GasCylPop""".lower().split())
 
 
 def install_sfx(put, put_file):
@@ -136,22 +160,16 @@ def install_sfx(put, put_file):
         if not m or m.group(1).lower() in have or m.group(1).lower() in new: continue
         if re.search(r'\bGLOBAL\b', m.group(3), re.I) and not re.search(r'(?<![a-z0-9_])%s(?![a-z0-9_])' % re.escape(m.group(1).lower()), used):
             continue
+        if m.group(1).lower() in DEAD_SFX and not re.search(r'(?<![a-z0-9_])%s(?![a-z0-9_])' % re.escape(m.group(1).lower()), used): continue
         src = 'work/lsw1/' + m.group(2).replace(BS, '/').lower() + '.vag'
         if not os.path.exists(src): continue
         put_file(m.group(2).replace(BS, '/').lower() + '.vag', src); size += os.path.getsize(src)
         add.append(re.sub(r'\s+GLOBAL\b', '', l.rstrip(), flags=re.I)); new.add(m.group(1).lower())
-    # Group lines: LSW1's line when its leader is a new sample; and, for a leader LSW2 has but left ungrouped, a group of
-    # the LSW1 variants added above (Ami_Hurt2, TC_Death2, TrainDroidMove3 ...), which nothing played otherwise. LSW2's
-    # own groups are left exactly as they are.
-    lsw2g = {q[0].lower() for l in t2.replace(CR, '').split(LF) if re.match(r'\s*Group\b', l, re.I)
-             for q in [re.findall(r'"([^"]+)"', l.split(';')[0])] if q}
+    # Group lines: only where the leader is a new sample. The leaders both games have keep LSW2's group (or none) in LSW2's
+    # levels; src/lsw1_variants.c picks among all of LSW1's variants in LSW1's.
     for l in t1:
         q = re.findall(r'"([^"]+)"', l.split(';')[0]) if re.match(r'\s*Group\b', l, re.I) else []
-        if not q: continue
-        if q[0].lower() in new: add.append(l.split(';')[0].rstrip()); continue
-        if q[0].lower() not in have or q[0].lower() in lsw2g: continue
-        extra = [x for x in q[1:] if x.lower() in new]
-        if extra: add.append('Group "%s" %s' % (q[0], ' '.join('"%s"' % x for x in extra)))
+        if q and q[0].lower() in new: add.append(l.split(';')[0].rstrip())
     # the trailing count line ("Audio 1.00 <n>") is not required by the parser: samples are counted as read
     if len(have) + len(new) > SFX_MAX: raise ValueError('audio.cfg: %d samples > %d' % (len(have) + len(new), SFX_MAX))
     put('audio/audio.cfg', (t2.rstrip() + CR + LF + (CR + LF).join(add) + CR + LF).encode('latin-1'))
@@ -159,8 +177,8 @@ def install_sfx(put, put_file):
 
 
 def install_music(put, audio, cut_tracks=()):
-    """Add LSW1's tracks to LSW2's music.txt (music + quiet/ambience pairs) and list their .at3 for the disc tree.
-    No quiactpair: those need musical switch points LSW1 does not store (the quiet track just keeps playing)."""
+    """Add LSW1's tracks to LSW2's music.txt (music, quiet/action pairs with LSW1's switch points, quiet/ambience pairs)
+    and list their .at3 for the disc tree."""
     names = music_names()
     CR, LF = chr(13), chr(10)
     txt = open('work/lsw2psp/audio/music.txt', 'rb').read().decode('latin-1')
@@ -182,6 +200,9 @@ def install_music(put, audio, cut_tracks=()):
             add.append('quiambpair "DexInside" "DexInside_Ambience"')
         if k == 'dexoutside' and 'dexoutside_ambience' in names:
             add.append('quiambpair "DexOutside" "DexOutside_Ambience"')
+    for q, x, pts in music_pairs():
+        if q.lower() not in have and q.lower() in names and x.lower() in names:
+            add.append('quiactpair "%s" "%s"  %s' % (q, x, ' '.join(pts)))
     # cutscene streams are looked up in the same list: a cut's sfx="X" plays only if music.txt has cutscene "X"
     listed = {m.lower() for m in re.findall(r'(?im)^\s*cutscene\s+"([^"]+)"', txt)}
     add += ['cutscene "%s"' % t for t in sorted(cut_tracks, key=str.lower) if t.lower() not in listed]
@@ -1159,7 +1180,7 @@ EPISODE_TEXT = {500: 500, 501: 501, 510: 573, 520: 530, 521: 531, 530: 574, 540:
 
 def lsw1_hint_ids():
     out = set()
-    for f in glob.glob('work/lsw1/levels/**/*.scp', recursive=True):
+    for f in sorted(glob.glob('work/lsw1/levels/**/*.scp', recursive=True), key=lambda p: p.upper().replace('/', chr(92)).split(chr(92))):
         out |= {int(x) for x in re.findall(rb'SetHint "id=(\d+)"', open(f, 'rb').read())}
     return sorted(h for h in out if 600 <= h < 660)
 

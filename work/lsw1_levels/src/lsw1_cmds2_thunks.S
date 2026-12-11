@@ -38,6 +38,10 @@
         COND2 l1c2_collected,      l1c2_collected_c
         COND2 l1c2_located,        l1c2_located_c
         ACT2  l1a2_force_freeze,   l1a2_force_freeze_c
+        COND2 l1c2_using_fl,       l1c2_using_fl_c
+        ACT2  l1a2_fl_target,      l1a2_fl_target_c
+        ACT2  l1a2_end_looping,    l1a2_end_looping_c
+        ACT2  l1a2_remove_thrown,  l1a2_remove_thrown_c
         ACT2  l1a2_set_defensive,  l1a2_set_defensive_c
         ACT2  l1a2_can_collect,    l1a2_can_collect_c
         ACT2  l1a2_goto_collect,   l1a2_goto_collect_c

@@ -16,9 +16,9 @@
  *     PRE gp-0x6588 += LSW1 total, once.
  * Every display, the slot list (header = SAVE+0x3d0 at save time) and the % thresholds then use the combined value
  * with no per-reader change. LSW1 items (LSW1 PS2 has no % of its own, notes/F1.md), weighted like LSW2's items:
- *    per LSW1 story chapter with its own record (levels 32..45): story 6, free play 2, True Jedi 2 (story or free
+ *    per LSW1 story chapter with its own record (levels 32..45, 50..52): story 6, free play 2, True Jedi 2 (story or free
  *    play, LSW1's single flag), all minikits 2  -> 12;   bonus E4_01 (49): story 3 (like LSW2's bonus level 27);
- *    endings 46-48: 0 (never played); natives 29-31: 0 here (LSW2's own records, already in LSW2's 415: story 6 each);
+ *    endings 46-48: 0 (never played);
  *    LSW1 characters: 0 unless LSW1_PCT_CHARS=1 (LSW1 had no %, so the owner's "if LSW1's % counted them" is false).
  * Gold bricks (SAVE+0x3d2 / gp-0x6584) stay LSW2-only: they are LSW2's currency/door counter, not a percentage. */
 #include "bh.h"
@@ -52,7 +52,7 @@ static unsigned lsw1_pct_sum(int all)
     for (i = 0; i < lsw1_levels_count; i++) {
         const lsw1_level_info *p = &lsw1_levels[i];
         u8 *r;
-        if (p->level < LSW1_FIRST_LEVEL || p->is_ending || p->native) continue;   /* natives: LSW2's own % */
+        if (p->level < LSW1_FIRST_LEVEL || p->is_ending) continue;
         if (!(r = lsw1_level_rec(p->level))) continue;
         if (p->level == lsw1_bonus_level) { if (all || r[1]) n += PCT_BONUS; continue; }
         if (all || r[1]) n += PCT_STORY;

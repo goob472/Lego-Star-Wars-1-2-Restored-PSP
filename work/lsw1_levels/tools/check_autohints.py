@@ -54,7 +54,7 @@ def ab(f, place):
 
 
 def launch():
-    os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1'); time.sleep(2)
+    __import__('killmine').killmine(); time.sleep(2)
     f = Fast.launch(game=lt.GAME, exe=lt.EXE, ini=os.path.join(lt.HERE, 'ptest.ini')); lt.attach = lambda: f
     lt.stage_newgame(); return f
 
@@ -66,6 +66,6 @@ results.append(lt.wait_area(f, 199, 150, presses_max=0) and ab(f, 'Negotiations 
 f = launch()
 lt.stage_todiner()
 results.append(lt.area(f) == lt.DINER and ab(f, 'Dexter\'s Diner (59)'))
-os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1')
+__import__('killmine').killmine()
 print('RESULT:', 'PASS' if all(results) else 'FAIL', flush=True)
 sys.exit(0 if all(results) else 1)

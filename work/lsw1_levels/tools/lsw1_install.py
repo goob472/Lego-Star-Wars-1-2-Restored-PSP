@@ -42,6 +42,7 @@ warnings.filterwarnings('ignore', category=SyntaxWarning)
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.getcwd(), 'tools'))
+import ptlfile
 BS = chr(92)
 CR, LF = chr(13), chr(10)
 CHAR_ALIAS = {'anakin_vader': 'darthvader'}      # as install_lsw1_levels.CHAR_ALIAS
@@ -205,7 +206,7 @@ def main():
     hrx = re.compile(rb'SetHint\s+"id=(\d+)"', re.I)
     for p in plan:
         for src in [x['sd'] + '/ai' for x in p['areas']] + [p['chap'] + '/ai']:
-            for f in glob.glob(src + '/*.scp'):
+            for f in sorted(glob.glob(src + '/*.scp'), key=lambda p: p.upper().replace('/', chr(92)).split(chr(92))):
                 hint_ids |= {int(v) for v in hrx.findall(open(f, 'rb').read())}
     hint_ids |= set(range(624, 638)) | {640, 652} | set(range(665, 673))   # Dexter's shop: its 13 hints and the names of its 10 extras
     hint_ids |= {0x26a, 0x275, 0x27e}     # hints shown by LSW1 area CODE (Dogfight_A, Gungan_B JarJarHint, PodRace_B):
@@ -283,15 +284,17 @@ def main():
             psc = '%s/psc/%s.psc' % (out, rn)
             if os.path.exists(psc): pairs['%s/%s.psc' % (rdir, rn)] = os.path.abspath(psc)   # referenced in place (big)
             rd = lambda e: open(os.path.join(sd, an + '.' + e), 'rb').read() if os.path.exists(os.path.join(sd, an + '.' + e)) else b''
-            ptl_aug, added = I.ptl_add_shared(rd('ptl'), rd('anm'))
+            ptl0 = rd('ptl')
+            ptl_aug, added = I.ptl_add_shared(ptlfile.upgrade(ptl0) if ptl0 else ptl0, rd('anm'))
+            if x['kind'] != 'cut': ptl_aug, eng = ptlfile.add_engine(ptl_aug, an, os.path.join('work', 'lsw1'))     # what LSW1's program plays
             if added: print('  %s.ptl: +LSW1 shared %s' % (an, b', '.join(added).decode()))
             gscp = os.path.join(sd, an + '.gsc')
             gsc = open(gscp, 'rb').read() if os.path.exists(gscp) else b''
             for ext in ('anm', 'cns', 'for', 'par', 'ptl', 'rtl', 'ter', 'txt'):      # par: flying debris, every old version still loads (0xbf090)
                 f = os.path.join(sd, an + '.' + ext)
                 d = open(f, 'rb').read() if os.path.exists(f) else (b'' if ext == 'txt' and cuts else None)
+                if ext == 'ptl': d = ptl_aug or None
                 if d is None: continue
-                if ext == 'ptl': d = ptl_aug
                 if ext == 'rtl':
                     d2 = haze(d, rd('txt'))
                     if d2 != d: print('  %s.rtl: +distance haze' % an); d = d2
@@ -324,6 +327,8 @@ def main():
                         if bu:
                             print('  %s.txt: +blowup %s' % (an, re.findall(r'force_name="([^"]+)"', bu)))
                             d = d.rstrip() + b'\r\n\r\n' + bu.encode('latin-1')
+                    if a['name'].lower() in AREA_MUSIC:
+                        d = ''.join('%s="%s"' % t + CR + LF for t in zip(('music', 'music_other'), AREA_MUSIC[a['name'].lower()])).encode() + d
                     if cuts:      # LSW2 declares an area's cutscenes in its .txt (LSW1 kept them in the ELF)
                         d = ('cutscenes_start' + CR + LF + ''.join(chr(9) + 'cutscene="lsw1' + BS + c + '"' + CR + LF for c in cuts) +
                              'cutscenes_end' + CR + LF + CR + LF).encode('latin-1') + d
@@ -531,6 +536,12 @@ def script_words(d):
     return re.sub(rb'(?i)Catagory\s*=', b'Category=', d)
 
 
+# Areas whose track is not their chapter's first one (LSW1 area record +0x30); Kamino_A has two (src/lsw1_music.c chooses)
+AREA_MUSIC = {'gungan_a': ['Ep1_2_Action'], 'kamino_a': ['Ep2_1_QuietA_F', 'Ep2_1_QuietB_E'], 'kamino_c': ['Ep2_1_QuietB_E'],
+              'kamino_d': ['Ep2_1_QuietB_E'], 'kamino_e': ['Ep2_1_ActionB_E'], 'kamino_f': ['Ep2_1_ActionA_F'],
+              'cruiser_d': ['Ep3_2_Action'], 'bonus_a': ['Ep4_Bonus_Action']}
+
+
 def level_txt(lt, l, alist, I):
     """Level .txt: ONE LSW2 story-level txt as template; characters_start/streaming_start blocks regenerated from the
     manifest (names, not LSW1 table indices); music= LSW1's track when its .at3 exists. Copied from
@@ -563,6 +574,7 @@ def level_txt(lt, l, alist, I):
     if code in I.MUSIC and I.music_available(I.MUSIC[code]):
         m = 'music="%s"' % I.MUSIC[code]
         lt = re.sub(r'(?m)^music=.*$', m, lt) if re.search(r'(?m)^music=', lt) else m + CR + LF + lt
+    else: lt = re.sub(r'(?m)^music=[^\r\n]*[\r\n]*', '', lt)      # episode endings: none, the cutscenes bring their own
     # True Jedi targets: LSW1's level table; the template's are its own level's. Episode endings have none (0 = no meter).
     for key in ('story_coins', 'freeplay_coins'):
         v = int(l.get(key) or 0); line = '%s=%d' % (key, v)

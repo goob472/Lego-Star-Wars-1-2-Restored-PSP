@@ -61,7 +61,7 @@ static kit_t kit[NDOORS];
 static u32   piece[MAX_PIECES][3];
 static u8   *ctl[NDOORS];
 static u32   cam[NDOORS], ctl_shut;
-static s32   cur, ready;
+static s32   cur, kits_ready;   /* own name: the tests find it in the symbol list */
 static float alpha, held;
 
 /* ------------------------------------------------------------------------------------------ Diner start */
@@ -116,7 +116,7 @@ static void place(u32 scene, int i)
 void lsw1_kits_start(u8 *area)                            /* lsw1_flow.c, after lsw1_info_start */
 {
     u32 scene = *(volatile u32 *)(area + 0x144); int i, p, x, at = 0; char b[48];
-    ready = 0; cur = -1; ctl_shut = 0; *(volatile s32 *)&alpha = 0; *(volatile s32 *)&held = 0;
+    kits_ready = 0; cur = -1; ctl_shut = 0; *(volatile s32 *)&alpha = 0; *(volatile s32 *)&held = 0;
     for (i = 0; i < NDOORS; i++) {
         kit[i].first = (u8)at; kit[i].pieces = (u8)total_of(i); kit[i].n = (u8)found(i);
         for (p = 1; p <= total_of(i); p++, at++) {
@@ -143,7 +143,7 @@ void lsw1_kits_start(u8 *area)                            /* lsw1_flow.c, after 
         piece_name(b, "mini_control_ship", x, p);
         if (GAMED1_special_find(scene, h, b, 0)) GAMEP_show_special(h, 0);
     }
-    ready = 1;
+    kits_ready = 1;
 }
 
 /* ------------------------------------------------------------------------------------------ models */
@@ -199,7 +199,7 @@ void lsw1_kits_draw(void)                                 /* lsw1_diner_draw: ar
 {
     float t[16] __attribute__((aligned(16))), o[16] __attribute__((aligned(16)));
     int i, p; u32 *h; float *m; kit_t *k;
-    if (!ready) return;
+    if (!kits_ready) return;
     for (i = 0; i < NDOORS; i++) {
         k = &kit[i];
         if (!k->n) continue;
@@ -229,7 +229,7 @@ static void no_hold(void) { *(volatile s32 *)&held = 0; }
 void lsw1_kits_tick(void)                                 /* lsw1_diner_tick */
 {
     int i, now, scr;
-    if (!ready) return;
+    if (!kits_ready) return;
     for (i = 0; i < NDOORS; i++) if (kit[i].n) { sway(&kit[i]); move_shadow(&kit[i]); }
     now = lsw1_find_open(ctl, NDOORS);
     lsw1_hold_others(ctl, NDOORS, ctl_shut, now != -1, now);
@@ -248,7 +248,7 @@ void lsw1_kits_tick(void)                                 /* lsw1_diner_tick */
 void lsw1_kits_hud(void)                                  /* lsw1_diner_hud */
 {
     char b[128]; const char *name; int n;
-    if (!ready || cur < 0 || hidden()) return;
+    if (!kits_ready || cur < 0 || hidden()) return;
     n = kit[cur].n;
     if (cur == SUPERKIT) {
         if (n >= 17) {

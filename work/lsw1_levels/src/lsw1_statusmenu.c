@@ -21,13 +21,13 @@
  *   S3 draws LSW1's hint 682 (new text id) with the stock hint draw 0x140ecc, options at the stock "hint" y;
  *   S4 while inside an LSW1 level (ctx) text 55 / 56 point at LSW1's strings (status option, pause menu entry
  *      0x10ce10, its confirm prompt 0x10d064). In the Diner and everywhere in LSW2 they are the stock strings.
- *   S5 (pending/endings) the last chapter of an episode (in the port always a native 29-31 entered from the Diner;
+ *   S5 (pending/endings) the last chapter of an episode (Darth Maul, Count Dooku, Darth Vader: 50-52;
  *      next row is_ending): story mode shows "Continue Story" (57) alone and option 0 goes to the first area of
  *      the episode's ending level (46-48), as LSW1's exit 0x267f58 does for a next level of type 4; the ending
  *      level loads without the story crawl and its last cut (goto_level="map") goes to the credits area and
  *      from there to the hub (LSW1 0x2ada7c..0x2adacc, credits 0x238828 -> 0x7b). Free play: hub option only.
- * LSW2 levels and natives 29-31 entered from the Cantina never get here: lsw1_results_post only calls S1 for the
- * runs lsw1_flow.c handles (levels >= 32, natives only when entered from the Diner), and ctx is -1 for them. */
+ * LSW2 levels never get here: lsw1_results_post only calls S1 for the
+ * runs lsw1_flow.c handles (levels >= 32), and ctx is -1 for them. */
 #include "bh.h"
 #include "bh_abi.h"
 #include "lsw1_gen.h"
@@ -45,7 +45,7 @@ extern volatile float GAMESM_menu_y_hint;     /* 0x0025c858 gp-0x6010: the same 
 extern char GAMESM_hint_draw[];               /* 0x00140ecc (a0 = -1) draws *GAME_hint_cur                */
 
 int  lsw1_flow_ctx(void);                     /* lsw1_flow.c (lsw1_flow.diff): ctx_level                   */
-void lsw1_flow_continue_to(int level);        /* lsw1_flow.c: from_diner = level (native 29-31 stays LSW1) */
+void lsw1_flow_continue_to(int level);        /* lsw1_flow.c: from_diner = level  */
 /* S5 (game_syms_endings.txt; all four are written together by the stock cut-end code 0x1a0cbc..0x1a0ce4) */
 extern volatile s32 GAMEA2_hub_menu_flag;     /* 0x0025cfac gp-0x58bc: area change requested (LSW1 0x345d90)       */
 extern volatile s32 GAMEEND_cf94;             /* 0x0025cf94 gp-0x58d4: set with the credits route (0x1a0cc8)       */
@@ -110,7 +110,6 @@ void lsw1_sm_results(int level)
         if (nrow->level >= LSW1_FIRST_LEVEL && nrow->level < LSW1_LEVEL_TOTAL) { sm_end_level = level; sm_end_next = nrow->level; }
         return;
     }
-    if (row->native) return;                                 /* a native with a next chapter: none in the table */
     GAMEF1_results[RES_TWO] = 1;
     sm_level = level; sm_next = nrow->level;
     sm_hint = GAMEF1_results[RES_NEWSTORY] && level == lsw1_first_story_level;   /* LSW1 draw 0x265798: res+0x68 && level 0 */

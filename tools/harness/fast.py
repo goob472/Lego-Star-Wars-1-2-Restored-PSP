@@ -15,6 +15,7 @@ Python:
 CLI:  fast.py -h
 """
 import base64, ctypes, json, os, shutil, socket, struct, subprocess, sys, time
+import killmine
 
 import websocket
 
@@ -117,7 +118,7 @@ class Fast:
             args.append("--state=" + state_path(state))
         args.append(game or DEFAULT_GAME)
         t0 = time.time()
-        proc = subprocess.Popen(args, cwd=os.path.dirname(exe))
+        proc = subprocess.Popen(args, cwd=os.path.dirname(exe)); killmine.own(proc.pid)
         end = t0 + timeout
         while time.time() < end:
             if proc.poll() is not None:

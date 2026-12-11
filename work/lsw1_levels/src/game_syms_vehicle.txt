@@ -30,3 +30,4 @@ GAMEL1V_emit_mtx_fn    0x0006ade8   # (handle, mtx[16]) emitter matrix = LSW1 0x
 GAMEL1V_atrac_decode   0x00218568   # sceAtracDecodeData import stub (id, buf, &samples, &end, &remain); 5th arg in t0 -> bh_call
 GAMEL1V_reset_req      0x0025c2f4   # s32 = LSW1 0x345d90
 GAMEL1V_reset_bits     0x0025c2f8   # u32 = LSW1 0x3606ac (0x1149cc: 1 AI scripts, 2 | 4 players, 0x10 characters, 0x20 gizmos, 0x80 scene)
+GAMEV_heart_draw       0x001cfaf0   # int (part): draws a heart

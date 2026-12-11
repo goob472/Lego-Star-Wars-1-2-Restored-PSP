@@ -207,6 +207,13 @@ Found with a memory-write watchpoint on Leia's part table (`tools/ppwatch.py <ad
 - **Rigid mesh struct** (+0xc = 0): +8 → an ordinary scene-style VIF packet → `geom.decode_packet` (`chargeom.rigid_batches`).
 - **Next: the ghg → phg writer.** Header (version 2, offsets), PSP texture records (tst0), materials (ms00, 0x2e0 stride), skeleton sections copied with pointer relocation (loader semantics: bones 0x60 +0x4c ptr; 0x50-records +0x40 ptr; +0x80 struct), part table → geometry objects as DISP specials, and the embedded DISP (instances / matrix lists / skinned meshes with the inline palette at header +0x30, terminated by -1).
 
+### Character strips and back faces (2026-12-11)
+- The index list of a skinned PS2 mesh is ONE stream over all its batches (VIF packets). Index bit 0x80 means "the triangle closing here is not
+  drawn"; it stands on the first two vertices of a strip, and a batch may start in the middle of a strip. Starting afresh per batch loses two
+  triangles per join. Rigid meshes always restart (ADC on the first two vertices of every batch), so they are not affected.
+- The PS2 draws both sides of every character triangle; the PSP engine culls unless attribute bits 12-13 are 2. TT set that on LSW2's capes; LSW1's
+  files mostly lack it. `tools/mk_twoside.py` finds the materials whose back is ever visible, `tools/char_twoside.json` holds them by file md5.
+
 ### Characters working in engine (ghg → phg, `tools/ghg2phg.py`) — 2026-12-02
 - **Bone palette:** the mesh header's +8 pointer is relative to *header+8* (TT palettes sit at +0x24..+0x30). TT palettes are the **full** PS2 ref list, and the PS2 vertex slot index is the VU matrix slot (ref UNPACK dst − 24). The earlier "last ≤4 refs / suffix" rule was a misreading. `chargeom.skinned_batches` now tracks slot→bone per batch from the UNPACK destination.
 - **Inverse-bind matrices (skeleton +0x24):** PSP = PS2 with only the **3×3 rotation part ×16**. Translation row and w stay unchanged. Scaling all 16 floats was what stretched the limbs.
@@ -503,7 +510,7 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
 - **Level music names not in music.txt:** the engine resolves `music="X"` through `audio\music.txt`; LSW2-PSP ships
   ep1_1_* and credits2m as loose files but never lists them, and every other LSW1 slot named a missing track.
   A level whose track does not resolve was silent apart from a few SFX. `install_music` now appends LSW1's tracks
-  (`music`, plus `quiambpair` quiet/ambience; no `quiactpair`, LSW1 stores no switch points) and gives each slot
+  (`music`, plus `quiambpair` quiet/ambience; at that time no `quiactpair`; since 2026-12-11 also LSW1's 39 calm / battle pairs) and gives each slot
   its own LSW1 track (MUSIC, chapter order: Ep1_7 Maul, Ep2_5 Dooku, Ep3_6 Vader per LSW2's labels); hub
   `music="DexInside"` / `music_other="DexOutside"`. Files the original disc already has (lsw2_disc_audio(),
   cached in build/lsw2_disc_audio.json) are never replaced.

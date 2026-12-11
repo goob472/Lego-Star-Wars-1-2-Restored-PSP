@@ -1,0 +1,11 @@
+GAMEB_copy_after       0x0025ad38   # s32: 0x2f384 copies the screen after this section, -1 = none
+GAMEB_section          0x0025ab08   # s32: sections of this frame so far
+GAMEB_section_end      0x0001ddcc   # closes a section (camera, fog, lights are kept, the clear flag is reset)
+GAMEB_gu               0x002ca0e8   # sceGu context; +8 list pointer
+GAMEB_gu_target        0x002099dc   # sceGuDrawBufferList(fmt, address, stride)
+GAMEB_gu_scissor       0x0020a3f4   # sceGuScissor
+GAMEB_fb               0x0025da70   # video memory offset of the buffer being drawn
+GAMEB_bits             0x0025da58   # 16 / 32 bit picture
+GAMEB_w                0x0025da60
+GAMEB_h                0x0025da64
+GAMEB_clear            0x0025d958   # what the section being filled clears first (0x1dd50); 0x1ddcc leaves it set

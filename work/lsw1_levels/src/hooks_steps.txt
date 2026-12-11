@@ -1,0 +1,7 @@
+wrap 0x0018fd1c lsw1_step,-    # jal 0x159c58 (a footstep)
+hook 0x00159af4 lsw1_land     # a landing
+wrap 0x00132c84 lsw1_crate_sound,-    # 0x132bec (a crate bursts): jal 0x9c9fc("Explode1")
+wrap 0x00132ca4 lsw1_crate_still,-    # ... camera shake
+wrap 0x00132cb4 lsw1_crate_still,-    # ... rumble
+wrap 0x001d9f58 lsw1_tusk_hit,-    # 0x1d9adc (a bolt hits a character): jal 0x15a15c
+wrap 0x001da104 lsw1_tusk_hit,-    # 0x1d9adc (a bolt hits a character): jal 0x15a15c

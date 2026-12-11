@@ -1,0 +1,16 @@
+# lsw1_fx.c: effects LSW1's code plays and LSW2's does not any more
+GAMEF_emit             0x000e1338   # (table, index, pos, count, vel | 0) = LSW1 0x200e50 (5 args: bh_call)
+GAMEF_rate60           0x000e0c50   # (f12 per 1/60 s, f13 dt) -> count = LSW1 0x200b40; bh_call
+GAMEF_rate             0x000e0cd4   # (f12 per second, f13 dt) -> count = LSW1 0x200bc0; bh_call
+GAMEF_beam             0x0002bc0c   # (f12..f16 sizes + length, a0 u8, a1 pos, a2 vector, a3 colour) = LSW1 0x13cb88 (same body); bh_call
+GAMEF_hands            0x00167aa0   # (char, out1, out2): its hands; out2[1] = 1e9 when there is only one [TT force lightning 0x17a380]
+GAMEF_proj_create      0x000b5610   # (u32 template[50]) -> slot = LSW1 0x214280
+GAMEF_proj_kill        0x000b4898   # (slot, reason) = LSW1 0x216750
+GAMEF_proj_tpl         0x00242f88   # default template = LSW1 0x3459c0
+GAMEF_hit_chars        0x00111f0c   # slot callback = LSW1 0x23f2b0
+GAMEF_unforce          0x00111f98   # slot killed: whoever pushes it stops = LSW1 0x23f8d8
+GAMEF_thrown_broke     0x001120dc   # slot killed: a thrown object breaks = LSW1 0x23fa50
+GAMEF_slots            0x0025dd54   # pool pointer, 0x220 bytes each = LSW1 0x52aff8
+GAMEF_nslots           0x0025b820
+GAMEF_chars            0x0025c558   # characters, 0xf68 each = LSW1 0x3671c0
+GAMEF_nchars           0x0025de9c

@@ -206,7 +206,7 @@ static u8 *g_pace;                    /* DAT_0036cc40 pacemaker char */
 static float g_pace_glow;             /* DAT_0057da88 */
 static s8 g_pod_dmg[16];              /* LSW1 chr +0xf00 bit 53, per rival slot */
 static s8 g_failed;                   /* DAT_0036cc50 out of time (death cut 0x1f instead of 0x1e) */
-static float g_race_scale;            /* DAT_0055becc (0x2905b0: mean player speed factor; 0 in the countdown) */
+static float g_race_scale; float lsw1_pod_race_scale(void) { return g_race_scale; }           /* DAT_0055becc (0x2905b0: mean player speed factor; 0 in the countdown) */
 static float g_area_time;             /* DAT_005478a0: own timer, equal to the engine's 0x36ecc0 (audit_pod_area_time.py) */
 /* HUD fades (0x2e2298) */
 static s32 g_hud_sec = -1;            /* DAT_0057e324 */
@@ -1362,7 +1362,29 @@ void l1pod_move_pre(u32 *regs)
 static float vlen(u8 *c) { return p_sqrt(CF(c, 0x78) * CF(c, 0x78) + CF(c, 0x7c) * CF(c, 0x7c) + CF(c, 0x80) * CF(c, 0x80)); }
 static u8 *g_coll_c;                          /* a0 is not preserved across the wrapped call */
 void l1pod_coll_pre(u32 *regs) { u8 *c = (u8 *)regs[4]; l1pod_pl *q = pl_of(c); g_coll_c = c; if (q) q->v_pre = vlen(c); }
-void l1pod_coll_post(u32 *regs) { l1pod_pl *q = pl_of(g_coll_c); (void)regs; if (q) q->v_post = vlen(g_coll_c); g_coll_c = 0; }
+/* A pod or gunship (Gunship_A) that scrapes along the scenery where nobody can see it is destroyed, and a player loses 1000 studs: LSW1 0x22c6f8,
+ * so that no one gets stuck outside the picture. Not in the first second of the race. +0x298 on screen, +0xdd0 & 0x8000 was on screen
+ * before, +0xf2e touches scenery, +0x690 which surface */
+extern s32 GAMEP_invulnerable(u8 *c);                           /* 0x1373d8 = LSW1 0x25d150 */
+volatile u32 l1pod_unseen;                                      /* test */
+NOINL static void unseen_scrape(u8 *c)
+{
+    s32 area = GAME_cur_area ? *(volatile s32 *)(GAME_cur_area + 0x11c) : -1; int i;
+    if (area == 265) { if (C_PIDX(c) < 0 || !C_PLAYER(c)) return; }
+    else { if (!in_race() || R.elapsed < 1.0f) return; for (i = 0; i < 16; i++) if (R.pod[i].active && R.pod[i].chr == c) return; }
+    if (*(volatile u8 *)(c + 0x298) || !(*(volatile u32 *)(c + 0xdd0) & 0x8000) || !*(volatile u8 *)(c + 0xf2e) || C_DEAD(c)) return;
+    if (*(volatile u8 *)(c + 0x690) >= 0x1e || GAMEP_invulnerable(c)) return;
+    l1pod_unseen++;
+    if (C_PLAYER(c)) GAMEP_studs_lose(c, 2);
+    GAMEP_kill(c, 3);
+}
+void l1pod_coll_post(u32 *regs)
+{
+    u8 *c = g_coll_c; l1pod_pl *q = pl_of(c);
+    (void)regs; g_coll_c = 0;
+    if (q) q->v_post = vlen(c);
+    if (c) unseen_scrape(c);
+}
 
 /* ---------------------------------------------------------------- script commands */
 static u8 *cr_char(u8 *cr) { u8 **pp; if (!cr) return 0; pp = *(u8 ***)(cr + 0xac); return pp ? *pp : 0; }

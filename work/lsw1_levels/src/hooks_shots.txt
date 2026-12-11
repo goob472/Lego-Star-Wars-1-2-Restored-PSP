@@ -1,0 +1,1 @@
+wrap 0x001db5a4 lsw1_shot_sound,-    # 0x1db210 (a shot): jal 0x9c96c(sample, pos); s3 = shooter

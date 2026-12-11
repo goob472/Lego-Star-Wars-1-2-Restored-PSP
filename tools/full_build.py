@@ -255,8 +255,12 @@ class Build:
         return dict(files=n)
 
     def tools_env(self):
-        ff = os.environ.get('FFMPEG') or os.path.join(PROJ, 'tools', 'downloads', 'ffmpeg', 'ffmpeg-n9.1-latest-win64-gpl-9.1', 'bin', 'ffmpeg.exe')
-        at = os.environ.get('ATRACDENC') or os.path.join(PROJ, 'tools', 'atracdenc_build', 'build', 'atracdenc.exe')
+        if sys.platform == 'darwin':              # built by tools/mac/build_tools.sh; vag2wav decodes the VAGs instead of FFmpeg
+            ff, at = (os.path.join(PROJ, 'build_setup', 'mac', 'bin', n) for n in ('vag2wav', 'atracdenc'))
+        else:
+            ff = os.path.join(PROJ, 'tools', 'downloads', 'ffmpeg', 'ffmpeg-n9.1-latest-win64-gpl-9.1', 'bin', 'ffmpeg.exe')
+            at = os.path.join(PROJ, 'tools', 'atracdenc_build', 'build', 'atracdenc.exe')
+        ff = os.environ.get('FFMPEG') or ff; at = os.environ.get('ATRACDENC') or at
         for x, what in ((ff, 'FFmpeg'), (at, 'atracdenc')):
             if not os.path.isfile(x): raise BuildError('%s not found (%s)' % (what, x))
         return dict(FFMPEG=ff, ATRACDENC=at, PYTHONIOENCODING='utf-8')
@@ -350,10 +354,12 @@ class Build:
         """LSW1 levels: work/lsw1_levels/tools/pc_run_all.py steps manifest -> verify on top of the fresh Diner archive
         (its tested pipeline, unchanged). --dev also compiles the EBOOT with zig (junction to the project's zig)."""
         R = self.root
-        zig_src = os.path.join(PROJ, 'tools', 'zig-x86_64-windows-0.17.1'); zig_dst = os.path.join(R, 'tools', 'zig-x86_64-windows-0.17.1')
+        zig = 'zig-aarch64-macos-0.17.1' if sys.platform == 'darwin' else 'zig-x86_64-windows-0.17.1'
+        zig_src = os.path.join(PROJ, 'tools', zig); zig_dst = os.path.join(R, 'tools', zig)
         if self.a.dev and not os.path.exists(zig_dst):
             os.makedirs(os.path.dirname(zig_dst), exist_ok=True)
-            subprocess.run(['cmd', '/c', 'mklink', '/J', zig_dst, zig_src], check=True, capture_output=True)
+            if os.name == 'nt': subprocess.run(['cmd', '/c', 'mklink', '/J', zig_dst, zig_src], check=True, capture_output=True)
+            else: os.symlink(zig_src, zig_dst)
         fsp_h = os.path.join(R, 'work', 'lsw1_levels', 'src', 'lsw1_vehicle_fsp.h')
         if self.a.dev and not os.path.isfile(fsp_h):   # made from the player's own disc: it is not in the repository
             self.run([sys.executable, '-I', os.path.join(PROJ, 'work', 'lsw1_areacode', 'gen_vehicle_fsp.py'),

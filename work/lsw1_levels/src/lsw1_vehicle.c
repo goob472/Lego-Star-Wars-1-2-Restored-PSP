@@ -306,6 +306,7 @@ typedef struct {
     u8 *chr;                      /* PSP character drawing this ship */
     float pos[3], vel[3], seek[4], up[3];
     float u, speed, fire_t, fall, aim, spawn_t;   /* +0xd8, +0xf4, +0xe0, +0xe4, +0xcc, +0xf8 */
+    s16 hp; float spin[2], R[9];                  /* +0x10c; falling: +0xe8, +0xec and the rows it tumbles with */
 } l1v_ship;
 l1v_ship l1v_df_ship[L1V_SHIPS];
 float l1v_df_next[L1V_FSP_N]; s16 l1v_df_left[L1V_FSP_N];
@@ -388,6 +389,7 @@ static void df_place(l1v_ship *s)
         *(volatile u8 *)(c + 0xf30) = 3;
     }
 }
+#define DF_HP 100
 static void df_drop_char(l1v_ship *s)
 {
     if (s->chr) {
@@ -409,7 +411,7 @@ static void df_spawn_char(l1v_ship *s)
     if (type == 0xff) return;                            /* not loaded in this level (DroidStarFighter: see report) */
     c = l1_spawn_ai(type, s->pos, (u32)(u16)yaw, 0, 0, 0);
     if (!c) return;
-    *(volatile s8 *)(c + 0xf34) = 1; *(volatile s8 *)(c + 0xf35) = 1;   /* LSW1 hit points 1 (+0x10c) */
+    *(volatile s8 *)(c + 0xf34) = DF_HP; *(volatile s8 *)(c + 0xf35) = DF_HP;   /* it must not die by itself: df_hit counts */
     s->chr = c; l1v_df_nchars++;
     df_place(s);
 }
@@ -430,6 +432,7 @@ static void df_ship_init(l1v_ship *s, const l1v_spline *sp, float spawn_t)
     s->fired = 0; s->done = 0; s->fire_t = 0.0f; s->fall = 0.0f; s->aim = 0.0f; s->fin = 0;
     s->ally = (s8)(sp->type == 84 || sp->type == 85);
     s->model = sp->type == 87 ? -0x114 : sp->type == 86 ? -0x116 : sp->type == 54 ? -0x115 : (sp->type == 84 || sp->type == 85) ? -0x117 : sp->type;
+    s->hp = 1;
     s->kind = sp->link; s->sid = sp->id; s->ammo = 1;   /* LSW1 leaves +0x102 has / +0x104 target of the slot's previous ship */
     s->speed = (sp->type >= 84 && sp->type <= 87) ? 22.5f : 50.0f;     /* 0x36: 50, scale 2.0 (+0xf0) */
     df_spawn_char(s);
@@ -596,6 +599,81 @@ NOINL_V static void df_engine(const l1v_ship *s)
     a.f[0] = d; a.i[0] = (u32)nm; a.i[1] = (u32)s->pos;
     bh_call((void *)GAMEL1V_sfx_loop_fn, &a, &r);
 }
+/* ---- a ship is hit (LSW1 0x2d8cc0, 0x2d6640): DogBits fly off, studs once per ship, the ship falls tumbling for 2 s with smoke,
+ * EXPOL_02 when it is hit and when it is gone. A third hit ends the fall at once. */
+extern char GAMEL1S_stud_spawn_fn[]; extern u32 GAMEL1S_pickup_type(void); extern char GAMEP_emit_start[];
+extern int GAMEL1_stricmp(const char *a, const char *b);
+extern s32 lsw1_effect_index(const char *name);
+extern char GAMEF_emit[];
+extern float GAMEL1V_sin16(u32 a);
+static s32 fx_trail = -1, fx_boom = -1, fx_smoke = -1, fx_bits = -1;
+static struct { s16 type; float t; } df_paid[256]; static int df_npaid;
+static void df_fx_find(void)
+{
+    u8 *area = GAME_cur_area, *t = area ? *(u8 *volatile *)(area + 0x140) : 0, *e; int i, n;
+    fx_boom = lsw1_effect_index("EXPOL_02"); fx_smoke = lsw1_effect_index("DogSmoke"); fx_trail = lsw1_effect_index("DogTrail"); fx_bits = -1; df_npaid = 0;
+    if (!t) return;
+    n = *(volatile s32 *)(t + 4); e = *(u8 *volatile *)(t + 8);
+    for (i = 0; i < n; i++, e += 0x14)
+        if (*(volatile s32 *)e != -1 && GAMEL1_stricmp((char *)e + 4, "DogBits") == 0) { fx_bits = *(volatile s32 *)e; return; }
+}
+static void df_play(s32 idx, float *pos)
+{
+    bh_args a = BH_ARGS0; bh_ret r;
+    if (idx < 0 || !GAME_cur_area) return;
+    a.i[0] = *(volatile u32 *)(GAME_cur_area + 0x13c); a.i[1] = (u32)idx; a.i[2] = (u32)pos; a.i[3] = 1;
+    bh_call((void *)GAMEF_emit, &a, &r);
+}
+static u32 df_reward(const l1v_ship *s)                 /* 0x2d8bf0: each ship pays once, also after a restart from a checkpoint */
+{
+    int i;
+    for (i = 0; i < df_npaid; i++) if (df_paid[i].type == s->sp->type && df_paid[i].t == s->spawn_t) return 0;
+    if (df_npaid >= 256) return 0;
+    df_paid[df_npaid].type = s->sp->type; df_paid[df_npaid].t = s->spawn_t; df_npaid++;
+    return s->model == -0x116 ? 500 : 1000;
+}
+NOINL_V static void df_hit(l1v_ship *s)
+{
+    bh_args a = BH_ARGS0; bh_ret r; u32 v = df_reward(s); int k;
+    if (v) {
+        a.f[0] = 2.0f; a.f[1] = 1.0f; a.f[2] = 2000000.0f;
+        a.i[0] = v; a.i[1] = GAMEL1S_pickup_type(); a.i[2] = 0; a.i[3] = (u32)s->pos; a.i[4] = 0; a.i[5] = 0xffffffffu; a.i[6] = 0; a.i[7] = 1; a.stk[0] = 0;
+        bh_call((void *)GAMEL1S_stud_spawn_fn, &a, &r);
+    }
+    if (fx_bits != -1) { bh_args b = BH_ARGS0; b.i[0] = (u32)fx_bits; b.i[1] = (u32)s->pos; b.i[2] = 1; bh_call((void *)GAMEP_emit_start, &b, &r); }
+    if (df_cam_d2(s->pos) < 40000.0f) {
+        if (s->hp < 1) GAMEL1V_sfx("Ep3_1_ExplosionXXL", s->pos);
+        else if (s->model == -0x116) GAMEL1V_sfx("Dog_TriFighterHit", s->pos);
+        else if (s->model == -0x114 || s->model == -0x115) GAMEL1V_sfx("Dog_DroidFighterHit", s->pos);
+    }
+    if (--s->hp == 0) {
+        s->fall = 2.0f;
+        s->vel[1] += l1v_randf() * 11.0f;
+        for (k = 0; k < 2; k++) s->spin[k] = l1v_randf() * 65536.0f - 32768.0f;
+        df_play(fx_boom, s->pos);
+    } else if (s->hp == -2) s->fall = 0.0f;
+}
+NOINL_V static void df_turn(float *a, float *b, float ang)   /* LSW1 0x10c628 / 0x10c938: two rows turned into each other */
+{
+    u32 w = (u32)(s32)ang & 0xffff; float s = GAMEL1V_sin16(w), c = GAMEL1V_sin16((w + 0x4000) & 0xffff), t; int k;
+    for (k = 0; k < 3; k++) { t = a[k]; a[k] = c * t + s * b[k]; b[k] = c * b[k] - s * t; }
+}
+NOINL_V static void df_fall(l1v_ship *s)
+{
+    static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };
+    u8 *c = s->chr; int k; float *R = s->R, h; s16 yaw;
+    s->fall -= GAME_dt;
+    if (s->fall <= 0.0f) { df_play(fx_boom, s->pos); df_drop_char(s); s->alive = 0; return; }
+    df_turn(&R[3], &R[6], s->spin[0] * GAME_dt * 4.0f); df_turn(&R[0], &R[3], s->spin[1] * GAME_dt * 4.0f);
+    for (k = 0; k < 3; k++) s->pos[k] += s->vel[k] * GAME_dt;
+    df_play(fx_smoke, s->pos);
+    if (!c) return;
+    for (k = 0; k < 4; k++) { float *q = (float *)(c + off[k]); q[0] = s->pos[0]; q[1] = s->pos[1]; q[2] = s->pos[2]; }
+    h = l1v_sqrt(R[6] * R[6] + R[8] * R[8]); yaw = l1v_atan(R[6], R[8]);
+    *(volatile s16 *)(c + 0x68) = yaw; *(volatile s16 *)(c + 0x6a) = yaw; *(volatile s16 *)(c + 0x28a) = yaw;
+    *(volatile s16 *)(c + 0x288) = (s16)-l1v_atan(R[7], h); *(volatile s16 *)(c + 0x28c) = l1v_atan(R[1], R[4]);
+    *(volatile u8 *)(c + 0xf30) = 3;
+}
 /* LSW1 0x2d6640 for a spline ship (group pointer 0) */
 static void df_ship_frame(int idx, int both_players)
 {
@@ -604,17 +682,18 @@ static void df_ship_frame(int idx, int both_players)
     int k;
     u8 *p1 = L1V_PLAYER(0);
     if (p1 && L1_CHAR_PATHPOS(p1) > 435.0f) l1v_df_k918 = 2.0f;
-    /* hit: LSW1 counts player-bolt hits (0x2d97d0/0x2d8cc0) -> hp 0 -> enemy falls 2 s (ally keeps flying). The PSP
-     * character takes the bolt, dies and explodes itself; the ship stays "alive" (targetable) for LSW1's 2 s fall. */
+    if (s->chr && L1V_INUSE(s->chr) && !L1V_DEAD(s->chr) && (k = DF_HP - *(volatile s8 *)(s->chr + 0xf35)) > 0) {
+        *(volatile s8 *)(s->chr + 0xf35) = DF_HP;
+        if (!s->ally) {
+            if (s->hp > 0) { float a = s->seek[3]; df_rows(s, s->R); df_turn(&s->R[0], &s->R[3], a); }
+            for (; k > 0 && s->hp > -2; k--) df_hit(s);
+        }
+    }
     if (s->chr && (!L1V_INUSE(s->chr) || L1V_DEAD(s->chr))) {
         s->chr = 0; l1v_df_nchars--;
-        if (!s->ally) s->fall = 2.0f;
+        if (!s->ally && s->hp > 0) { df_rows(s, s->R); df_hit(s); }        /* something else removed it */
     }
-    if (s->fall > 0.0f && !s->ally) {
-        s->fall -= GAME_dt;
-        if (s->fall <= 0.0f) s->alive = 0;
-        return;
-    }
+    if (s->hp < 1) { df_fall(s); return; }
     if (!s->sp) return;
     for (k = 0; k < 3; k++) d[k] = s->seek[k] - s->pos[k];
     d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
@@ -637,6 +716,7 @@ static void df_ship_frame(int idx, int both_players)
         if (dist != 0.0f) for (k = 0; k < 3; k++) { s->vel[k] = d[k] * (s->speed / dist); s->pos[k] += s->vel[k] * GAME_dt; }
         df_place(s);
         df_engine(s);
+        if (s->model == L1V_MISSILE) df_play(fx_trail, s->pos);        /* DogTrail: LSW1 0x2d7198 */
     }
     /* firing */
     if (s->done) return;
@@ -705,7 +785,7 @@ void l1v_df_prox_shake(void);
 void l1v_df_music_tick(void);
 void lsw1_a268_start(u8 *area)                           /* LSW1 0x2d95a8 */
 {
-    l1v_last_door = 0; df_hint = 0;
+    l1v_last_door = 0; df_hint = 0; df_fx_find();
     df_init(area);
 }
 void lsw1_a268_init(u8 *area)                            /* LSW1 0x2d9760 */
@@ -1376,4 +1456,74 @@ void l1v_atrac_post(u32 *regs)
         bh_call((void *)GAMEL1V_atrac_decode, &a, &r);
         if ((s32)r.v0 < 0) { *n = 0; regs[2] = 0; return; }  /* buffer empty: go on after the refill */
     }
+}
+
+/* ---- dropped hearts in Podrace, Gunship and Dogfight fly to the player in one second: LSW1 0x2cea50 (vehicle branch), 0x2d1788 (path),
+ * 0x2d18a8 (size). In LSW2 they float until somebody touches them. Post of jal 0xb5610 for hearts in 0x1d2b10 (v0 = the piece) */
+extern char GAMEV_heart_draw[];                             /* 0x1cfaf0 */
+extern u8 *volatile GAMEL1_players[];
+#define HPF(p, o) (*(volatile float *)((p) + (o)))
+static struct { u8 *part, *to; float off[3]; } l1v_heart[6];
+static u8 l1v_heart_n;
+static int l1v_heart_level(void)
+{
+    s32 l = GAME_cur_area ? *(volatile s32 *)(GAME_cur_area + 0x120) : -1;
+    return l == 35 ? 1 : l == 40 ? 2 : l == 41 ? 3 : 0;
+}
+static int heart_slot(u8 *p) { int i; for (i = 0; i < 6; i++) if (l1v_heart[i].part == p) return i; return -1; }
+static __attribute__((noinline)) float heart_arc(float t) { return GAMEL1V_sin16((int)(t * 32768.0f) & 0xffff); }
+static __attribute__((noinline)) void heart_place(u8 *p, int i, float t, float arc)
+{
+    u8 *c = l1v_heart[i].to; int k, pod = l1v_heart_level() == 1; float h = arc * (pod ? 2.0f : 3.0f);
+    for (k = 0; k < 3; k++) {
+        float e = HPF(c, 0x90 + 4 * k), s = pod ? e + l1v_heart[i].off[k] : HPF(p, 0xc8 + 4 * k);
+        HPF(p, 0x30 + 4 * k) = s + (e - s) * t + (k == 1 ? h : 0.0f);
+    }
+}
+void l1v_heart_move(u8 *p)
+{
+    int i = heart_slot(p); volatile float t = 1.0f - HPF(p, 0x100), a;
+    if (i < 0) return;
+    if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
+    a = heart_arc(t); heart_place(p, i, t, a);
+}
+int l1v_heart_draw(u8 *p)
+{
+    int l = l1v_heart_level(), k, r; float was[12], s = (1.0f - HPF(p, 0x100)) * (l == 1 ? 4.0f : l == 2 ? 7.5f : 5.0f);
+    if (!(s > 0.0f)) return 1;
+    for (k = 0; k < 12; k++) { was[k] = HPF(p, 4 * k); if ((k & 3) != 3) HPF(p, 4 * k) = was[k] * s; }
+    r = ((int (*)(u8 *))GAMEV_heart_draw)(p);
+    for (k = 0; k < 12; k++) HPF(p, 4 * k) = was[k];
+    return r;
+}
+void l1v_heart_made(u32 *regs)
+{
+    u8 *p = (u8 *)regs[2], *h[2]; int i, k, n = 0;
+    if (!p || !l1v_heart_level()) return;
+    for (i = 0; i < 2; i++) { u8 *c = GAMEL1_players[i]; if (c && (*(volatile u32 *)(c + 0x20c) & 0x80)) h[n++] = c; }
+    if (!n) return;
+    i = heart_slot(p); if (i >= 0) l1v_heart[i].part = 0;       /* the piece was an older heart */
+    i = l1v_heart_n++ % 6; l1v_heart[i].part = p; l1v_heart[i].to = h[n == 2 ? i & 1 : 0];
+    for (k = 0; k < 3; k++) l1v_heart[i].off[k] = HPF(p, 0xc8 + 4 * k) - HPF(l1v_heart[i].to, 0x90 + 4 * k);
+    HPF(p, 0x100) = 1.0f;
+    *(volatile u32 *)(p + 0x1b4) = (u32)l1v_heart_move; *(volatile u32 *)(p + 0x1d4) = (u32)l1v_heart_draw;
+}
+
+/* An explosion near a ship in Gunship: the ship stops, bursts into sparks and loses one hit point; everywhere else it would be gone at once.
+ * LSW1 0x23e888; here the pre of jal 0x137694 (by whom, who, hit points -1 = all, flags) in the blast 0x1ddce0 */
+void l1v_blast_pre(u32 *regs)
+{
+    u8 *c = (u8 *)regs[5];
+    if ((s32)regs[6] != -1 || !c || l1v_heart_level() != 2 || *(volatile s8 *)(c + 0x290) != -1) return;
+    HPF(c, 0x78) = 0.0f; HPF(c, 0x80) = 0.0f; regs[6] = 1;
+    GAMEL1V_particle(*(u8 *volatile *)(GAME_cur_area + 0x13c), 0x3c, (const float *)(c + 0x90));   /* BeamHit: LSW1 0x40 */
+}
+
+/* How often a heart drops: a quarter as often in the ship levels, but three times that in Gunship; twice as often in the arena of Jedi
+ * Battle (LSW1 0x2d10d0). Post of the dice roll (jal 0x10fdd8, v0 = 0..65535, a heart if below the chance) in 0x1d28f8 */
+void l1v_heart_chance(u32 *regs)
+{
+    int l = l1v_heart_level(); u32 r = regs[2];
+    if (l) regs[2] = l == 2 ? r * 4 / 3 : r * 4;
+    else if (GAME_cur_area && *(volatile s32 *)(GAME_cur_area + 0x11c) == 262) regs[2] = r / 2;
 }

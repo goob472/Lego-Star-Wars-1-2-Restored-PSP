@@ -1,0 +1,8 @@
+wrap 0x0015d178 -,lsw1_music_rule        # 0x15aa1c = LSW1 0x26e540: areas with their own music rules (v0 = 1: the rule chose quiet / action)
+wrap 0x0015b0ec -,lsw1_music_other       # 0x15aedc, which of the area's two tracks (music= / music_other=): Kamino_A outside / inside
+wrap 0x0015d170 -,lsw1_music_other
+wrap 0x0015d19c lsw1_music_cut,-         # 0x15abc8 = LSW1 0x26ecf8 + table 0x367c60: what plays after a cutscene
+wrap 0x0015aad8 lsw1_music_start,-       # 0x15a670 = LSW1 0x26f320: the bonus level starts with the action track once
+wrap 0x0015ab98 lsw1_music_start,-
+wrap 0x0015b19c lsw1_music_start,-
+wrap 0x001b2588 lsw1_count_bad,-         # 0xe2b9c in 0x1b10ec: t0 = enemies alive = LSW1 0x344f8c

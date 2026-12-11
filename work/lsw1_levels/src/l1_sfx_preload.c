@@ -25,9 +25,8 @@ void lsw1_obsfx_want(u8 *area, void (*list)(s32 *, void (*)(s32)), void (*mark)(
 int lsw1_obsfx_area(u8 *area);                                   /* lsw1_flow.c: an LSW1 level or the Diner */
 volatile s32 l1sp_last_area = -1, l1sp_last_n = -1;              /* test aid: last LSW1 area handled, ids marked */
 
-void l1sp_preload_pre(u32 *regs)
+static void marks(u8 *area)
 {
-    u8 *area = (u8 *)regs[18];                                   /* s2 (0x15ca40: lw s2,0x1090(sp) = param_1) */
     s32 ids[80], id, a; int i, n = 0;
     if (!area) return;
     a = *(volatile s32 *)(area + 0x11c);
@@ -42,4 +41,11 @@ void l1sp_preload_pre(u32 *regs)
     if (!n) return;
     ids[n] = -1;
     GAMEP_sfx_mark_list(ids, GAMEP_sfx_mark);
+}
+void lsw1_variants_area(int lsw1, void (*mark)(s32));            /* lsw1_variants.c: last, when everything else is marked */
+void l1sp_preload_pre(u32 *regs)
+{
+    u8 *area = (u8 *)regs[18];                                   /* s2 (0x15ca40: lw s2,0x1090(sp) = param_1) */
+    marks(area);
+    if (area) lsw1_variants_area(*(volatile s32 *)(area + 0x11c) >= 197 || lsw1_obsfx_area(area), GAMEP_sfx_mark);
 }

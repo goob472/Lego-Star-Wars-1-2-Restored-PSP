@@ -4,3 +4,6 @@ GAMEO_sfx_play          0x0009c96c
 GAMEO_sfx_loops         0x0009c9cc
 GAMEO_sfx_name          0x0009c9fc
 GAMEO_find              0x00005230
+GAMEO_gizmo_close       0x001884ac
+GAMEO_same              0x00016818
+GAMEO_area              0x0025c4a0

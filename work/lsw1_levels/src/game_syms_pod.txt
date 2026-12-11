@@ -55,3 +55,4 @@ GAMEP_cut_centre 0x0004b1c0
 GAMEP_cam_sockd        0x0036ed2c   # [S] f32 camera sock distance = LSW1 DAT_0054765c (audit)
 GAMEP_reset_req        0x0025c2f4   # s32 = LSW1 0x345d90
 GAMEP_reset_bits       0x0025c2f8   # u32 = LSW1 0x3606ac
+GAMEP_invulnerable     0x001373d8   # (char) = LSW1 0x25d150

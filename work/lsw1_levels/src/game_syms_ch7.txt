@@ -1,0 +1,24 @@
+# LSW1's Darth Maul, Count Dooku and Darth Vader (lsw1_area_ch7.c): LSW2 has TT's own port of their area code for its areas
+# 178-192. The functions look everything up by name in the area they are given, so LSW1's areas can use them.
+TT_maul_a_start        0x00124764   # (area) = LSW1 0x2437b8
+TT_maul_a_init         0x001248b4   # ()     hides / shows the starfighters' parts after a restart (LSW2 only)
+TT_maul_a_frame        0x0012494c   # ()     = the first part of LSW1 0x243948
+TT_maul_a_hud          0x00124ab4   # ()     = LSW1 0x254a58
+TT_maul_b_start        0x00124b64   # (area) = LSW1 0x243f08
+TT_maul_b_frame        0x00124c30   # ()     = LSW1 0x254b00
+TT_maul_f_start        0x00124d08   # (area) = LSW1 0x244000
+TT_maul_f_frame        0x00124e54   # (area) = LSW1 0x244178 without its sounds
+TT_maul_f_hud          0x00124fa4   # ()     = LSW1 0x254bc0
+TT_dooku_c_init        0x0012500c   # (area) = LSW1 0x2554f8
+TT_dooku_c_hud         0x001250fc   # ()     = LSW1 0x255598
+TT_force_glow          0x00168384   # (handle[3]) = LSW1 0x290818
+TT_dooku_force         0x002c059c   # handle of dooku_force (set by TT_dooku_c_init)
+TT_vader_a_start       0x00125168   # (area) = LSW1 0x256148
+TT_vader_a_init        0x001253ec   # (area) = LSW1 0x256200
+TT_vader_a_frame       0x00125458   # (area) = LSW1 0x24d1f8
+TT_vader_a_hud         0x00125718   # ()     = LSW1 0x256250
+TT_vader_b_init        0x00125770   # ()     = LSW1 0x2562a8
+TT_vader_c_start       0x001257e4   # (area) = LSW1 0x24d588
+TT_vader_c_init        0x00125950   # ()     = LSW1 0x256348
+TT_vader_c_frame       0x001260f4   # (area) = LSW1 0x24d6e0
+TT_vader_c_hud         0x0012631c   # ()     = LSW1 0x256358

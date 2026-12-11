@@ -7,7 +7,8 @@
  * starts to open or close, moves, or (gadgets) comes to rest. LSW2's own areas are never touched. */
 #include "bh.h"
 #include "bh_abi.h"
-typedef struct { u8 *obs; s16 open, open1, close, anim; u8 door, small, panel, state, going, live, all, held; } obsfx;
+typedef struct { u8 *obs; s16 open, open1, close, anim; u8 door, small, panel, state, going, live, all, held, word, was; } obsfx;
+enum { W_RELOCK = 1, W_NOCAM = 2, W_COMPLETE = 4, W_SURFACE = 8, W_GROUND = 16, W_NORMAL = 32 };
 enum { NONE = -1, MUTE = -2, MAXOBS = 256 };
 static obsfx tab[MAXOBS]; static int ntab, fresh;
 
@@ -17,6 +18,7 @@ extern void GAMEO_sfx_play(int id, float *pos);         /* 0x9c96c */
 extern int  GAMEO_sfx_loops(int id);                    /* 0x9c9cc */
 extern void GAMEO_sfx_name(const char *name, float *pos);   /* 0x9c9fc */
 extern char *GAMEO_find(const char *s, const char *sub);    /* 0x5230: first sub in s, any case */
+extern u8 *volatile GAMEO_area;                         /* 0x25c4a0 */
 int lsw1_obsfx_area(u8 *area);                          /* lsw1_flow.c: an LSW1 level or the Diner */
 
 static int low(int c) { return c >= 'A' && c <= 'Z' ? c + 32 : c; }
@@ -55,6 +57,10 @@ void lsw1_obsfx_parse(u32 *regs)
     e->open1 = sound(t, "sfx_open1=\""); e->close = sound(t, "sfx_close=\""); e->anim = sound(t, "sfx_animating=\"");
     e->door = GAMEO_find(t, "type=door") != 0; e->small = small_pad(t);
     e->panel = e->state = e->going = e->live = e->held = 0; e->obs = obs;
+    e->was = 0;
+    e->word = (GAMEO_find(t, "relock") ? W_RELOCK : 0) | (GAMEO_find(t, "no_camera_trigger") ? W_NOCAM : 0) | (GAMEO_find(t, "force_complete") ? W_COMPLETE : 0)
+            | (GAMEO_find(t, "ter_type=") ? W_SURFACE : 0) | (GAMEO_find(t, "check_ground") ? W_GROUND : 0)
+            | (GAMEO_find(t, "door_become_normal") ? W_NORMAL : 0);
     /* all_players (the Kamino lifts; LSW1 0x800000): only players count, and the lift waits for every one of them */
     e->all = GAMEO_find(t, "all_players") != 0;
     if (e->all) *(volatile u32 *)(obs + 0x70) |= 0x40;                     /* players_only */
@@ -103,6 +109,12 @@ void lsw1_obsfx_want(u8 *area, void (*list)(s32 *, void (*)(s32)), void (*mark)(
     if (k >= 205 && k <= 208) want(GAMEO_sfx_id("StapEngLp"), list, mark);
     if (k == 268) want(GAMEO_sfx_id("Dog_JediStFighterEngLp"), list, mark);
     if (k == 268) want(GAMEO_sfx_id("Dog_JediStFighterGun"), list, mark);
+    /* steps (lsw1_steps.c) */
+    want(GAMEO_sfx_id("FS_JWalkS"), list, mark); want(GAMEO_sfx_id("FS_DWalkS"), list, mark); want(GAMEO_sfx_id("FS_PWalkM"), list, mark);
+    if ((k >= 241 && k <= 250) || k == 258 || k == 259) { want(GAMEO_sfx_id("FS_JWalkM"), list, mark); want(GAMEO_sfx_id("FS_DWalkM"), list, mark); }
+    if ((k >= 241 && k <= 250)) { want(GAMEO_sfx_id("FS_JLandM"), list, mark); want(GAMEO_sfx_id("FS_DLandM"), list, mark); }
+    if (k >= 205 && k <= 208) want(GAMEO_sfx_id("FS_CreaRun"), list, mark);
+    if (k >= 282 && k <= 285) want(GAMEO_sfx_id("Kas_Walker_FS"), list, mark);
     if (k < 197) want(GAMEO_sfx_id("Dex_WaitBotMoveLp"), list, mark);      /* the Diner: lsw1_crowd.c */
     if (cnt < 0 || cnt > MAXOBS) return;
     for (i = 0, e = tab; i < ntab; i++, e++) {
@@ -143,6 +155,63 @@ static void wait_for_all(obsfx *e, int now)
     if (missing && !now && !(*flags & 1)) { *flags |= 1; e->held = 1; }
     else if (!missing && e->held) { *flags &= ~1u; e->held = 0; }
 }
+/* LSW1 0x292e70 / 0x293e18: a player stands on the obstacle's surface (ter_type) or touches it */
+static int touched(u8 *obs, int grounded)
+{
+    u8 *c; int i, ter = *(volatile s8 *)(obs + 0x86);
+    for (i = 0; i < 8; i++) {
+        c = (u8 *)GAME_players[i];
+        if (!c || *(volatile u8 *)(c + 0x29b)) continue;
+        if (grounded && !*(volatile u8 *)(c + 0x291)) continue;
+        if (*(volatile u8 *)(c + 0xf2e) && *(volatile s8 *)(c + 0x690) == ter) return 1;
+        if (*(volatile u8 *)(c + 0x291) && *(volatile s8 *)(c + 0xd81) == ter) return 1;
+    }
+    return 0;
+}
+extern int GAMEO_gizmo_close(int zero, u8 *obs);        /* 0x1884ac */
+extern int GAMEO_same(u8 *special_handle, u8 *object);  /* 0x16818 */
+/* force_complete (LSW1 0x2948b0 / 0x294b68 -> 0x2b6e78): the Force objects of a gadget that plays are done for good */
+static void complete(u8 *obs)
+{
+    u8 *area = GAMEO_area, *group = *(u8 *volatile *)(obs + 0x20), *o, *sp; int k, i, n = *(volatile s32 *)(area + 0x7fc);
+    if (!group) return;
+    for (k = 0, o = *(u8 *volatile *)(group + 0x14); k < group[0xf]; k++, o += 0x1c) {
+        if (*(volatile u32 *)(o + 0xc)) continue;       /* it has an animation of its own: played, not completed */
+        for (i = 0, sp = *(u8 *volatile *)(area + 0x7f8); i < n; i++, sp += 200)
+            if (GAMEO_same(sp + 0xc, o)) { *(volatile u16 *)(sp + 0x20) = (*(volatile u16 *)(sp + 0x20) & 0xefff) | 0x100; break; }
+    }
+}
+/* obstacle words LSW2 does not have; LSW1 areas only */
+static void words(obsfx *e)
+{
+    u8 *obs = e->obs; int state = *(volatile s32 *)(obs + 0x24), locked = *(volatile u8 *)(obs + 0x8b) & 2;
+    if (e->word & W_SURFACE) {                          /* +0x77: what starts it (4 = surface, 0 = nothing) */
+        if (e->door) {                                  /* LSW1 doors: not while locked; shut again when nobody is on the surface */
+            *(volatile u8 *)(obs + 0x77) = locked ? 0 : 4;
+            if (!locked && state == 2 && *(volatile u8 *)(obs + 0x76) && !touched(obs, 0)) GAMEO_gizmo_close(0, obs);
+        } else if (e->word & W_GROUND) *(volatile u8 *)(obs + 0x77) = touched(obs, 1) ? 4 : 0;
+    }
+    if (e->word & W_RELOCK) {                           /* Kamino_F's lift: shut again = locked again, its panel works anew (0x293f64) */
+        if (state) e->was = 1;
+        else if (e->was) { e->was = 0; *(volatile u8 *)(obs + 0x8b) |= 2; }
+    }
+    if ((e->word & W_NORMAL) && !locked) { *(volatile u8 *)(obs + 0x77) = 3; *(volatile u8 *)(obs + 0x76) = 1; }   /* unlocked: opens by range, shuts again */
+    if (e->word & W_COMPLETE) { if (state && !e->was) complete(obs); e->was = state != 0; }
+}
+/* 0x18bbc8, LSW2's doors open for the camera too (LSW1: not with no_camera_trigger) */
+int lsw1_obs_nocam(u8 *obs)
+{
+    int i;
+    for (i = 0; i < ntab; i++) if (tab[i].obs == obs) return tab[i].live && (tab[i].word & W_NOCAM);
+    return 0;
+}
+/* door_become_normal (two doors of Kamino_D): the panel only unlocks the door, which then opens for whoever comes near and shuts again; every
+ * other one opens at once and stays open. LSW1 0x285df8; here the pre of jal 0x188408(0, obstacle, 1, 0) in the panel action 0x1704c4 */
+void lsw1_obs_panel(u32 *regs)
+{
+    int i;
+    for (i = 0; i < ntab; i++) if (tab[i].obs == (u8 *)regs[5]) { if (tab[i].live && (tab[i].word & W_NORMAL)) regs[W_SKIP] = 1; return; }
+}
 /* once per frame in an LSW1 area (from lsw1_autohint_pre) */
 /* the engine of every STAP (LSW1 0x291000; Gungan levels only) */
 extern u8 *volatile GAMEW_chars; extern volatile s32 GAMEW_nchars;      /* 0x25c558 / 0x25de9c */
@@ -160,6 +229,7 @@ void lsw1_obsfx_frame(void)
     obsfx *e; int i, k, n, now; u8 *group, *o, *inst;
     if (GAMEA2_cur_area_id >= 205 && GAMEA2_cur_area_id <= 208) stap_engines();
     for (e = tab, i = 0; i < ntab; i++, e++) {
+        if (e->live && e->word) words(e);
         if (!e->live || !(group = *(u8 *volatile *)(e->obs + 0x20))) continue;
         n = group[0xf]; o = *(u8 *volatile *)(group + 0x14); now = 0;
         for (k = 0; k < n; k++, o += 0x1c) {

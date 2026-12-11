@@ -140,3 +140,15 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
   places on both, kit viewer and shop open on both. Leaving a shop opens LSW2's save dialog on each console, and the worlds drift
   while it is open: LSW2's own Cantina shop does exactly the same (coop_shop.py cantina), so it is left as it is
 - Our compiler passes a 5th argument on the stack, the game expects it in t0: call game functions with 5+ arguments through bh_call
+
+## Second audit (2026-12-11)
+- [x] Table of what it found and what was seen working: AUDIT_2026-12-10.md section 0. New sources: lsw1_music.c, lsw1_look.c, lsw1_fx.c,
+      lsw1_blur.c, lsw1_variants.c, lsw1_steps.c, lsw1_shots.c, lsw1_area_ch7.c, lsw1_areaid.c; ground table in lsw1_flow.c
+- [x] Darth Maul, Count Dooku and Darth Vader from the Diner are LSW1's own levels now (50-52, areas 303-319); the Cantina keeps LSW2's.
+      Saves from before (format version 3) are not converted: nobody had installed the port (owner, 2026-12-11)
+- [~] By code only: the two Gunship rules (hit points after a blast, hearts dropped there), scraping along the scenery out of sight
+- [x] Capes and hair: strips run on across data packets (chargeom.py), back faces drawn where the PS2 shows them (LSW1-PSP/tools/mk_twoside.py -> char_twoside.json)
+- 2026-12-11 test run: all areas of both games load; level endings 21/22. vader_c fails, and fails the same way on LSW2's own
+  Vader_C (build/test/vader_lsw2.py, same code): zeroing the opponent's hearts is not a defeat, so the test cannot prove the ending.
+  Co-op tests set aside by the owner (both failed to launch: debugger connection refused). Full run: build/test/regress_all.sh.
+- Tests end only the emulators they started (tools/harness/killmine.py)

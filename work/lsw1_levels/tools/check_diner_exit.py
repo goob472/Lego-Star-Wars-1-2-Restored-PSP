@@ -23,7 +23,7 @@ def sym(name):
     raise SystemExit('no symbol ' + name)
 FR = sym('fr_active')
 
-os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1'); time.sleep(2)
+__import__('killmine').killmine(); time.sleep(2)
 f = Fast.launch(game=lt.GAME, exe=lt.EXE, ini=os.path.join(lt.HERE, 'ptest.ini')); lt.attach = lambda: f
 import struct
 BANK = 0x0036e880 + 0x3cc                      # SAVE+0x3cc persistent stud total
@@ -93,5 +93,5 @@ state('end')
 f.wait_frames(120); bank1 = f.read_u32(BANK)
 lt.note('studs banked', bank1 == bank0 + gain, bank_before=bank0, gain=gain, bank_after=bank1)
 res = ok and f.read_u32(FR) == 0 and f.player() > 0x08800000 and bank1 == bank0 + gain
-os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1')
+__import__('killmine').killmine()
 print('RESULT:', 'PASS' if res else 'FAIL'); sys.exit(0 if res else 1)

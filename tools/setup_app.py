@@ -23,7 +23,8 @@ for _d in TOOL_DIRS:
     _p = os.path.join(CODE, *_d.split('/'))
     if _p not in sys.path: sys.path.append(_p)
 if FROZEN:                                        # bundled third-party tools (FFmpeg: GPL, atracdenc: LGPL; see bin/)
-    for exe, var in (('ffmpeg.exe', 'FFMPEG'), ('atracdenc.exe', 'ATRACDENC')):
+    for exe, var in ((('vag2wav', 'FFMPEG'), ('atracdenc', 'ATRACDENC')) if sys.platform == 'darwin' else      # tools/mac
+                     (('ffmpeg.exe', 'FFMPEG'), ('atracdenc.exe', 'ATRACDENC'))):
         p = os.path.join(BUNDLE, 'bin', exe)
         if os.path.isfile(p): os.environ.setdefault(var, p)
 
@@ -61,7 +62,8 @@ def gui():
     ttk.Label(frm, text='Builds the modded game from your own extracted discs. No game data is included or downloaded.',
               wraplength=680).grid(row=0, column=0, columnspan=3, sticky='w', pady=(0, 10))
     var = {k: tk.StringVar() for k, _, _ in DISC_SLOTS}
-    out = tk.StringVar(value=os.path.join(os.path.dirname(os.path.abspath(sys.executable)), 'LSW1-2 Restored PSP'))
+    mac = sys.platform == 'darwin'               # inside a .app nothing may be written: the home folder instead of "next to Setup"
+    out = tk.StringVar(value=os.path.join(os.path.expanduser('~') if mac else os.path.dirname(os.path.abspath(sys.executable)), 'LSW1-2 Restored PSP'))
 
     def browse(k, title, probe):
         p = filedialog.askdirectory(title=title)
@@ -86,7 +88,7 @@ def gui():
     status = tk.StringVar(value='Choose your three disc folders, then press Install.')
     ttk.Label(frm, textvariable=status).grid(row=7, column=0, columnspan=3, sticky='w', pady=(8, 0))
     bar = ttk.Progressbar(frm, maximum=1.0); bar.grid(row=8, column=0, columnspan=3, sticky='ew', pady=4)
-    logbox = tk.Text(frm, height=14, wrap='none', state='disabled', font=('Consolas', 9))
+    logbox = tk.Text(frm, height=14, wrap='none', state='disabled', font=('Menlo', 11) if mac else ('Consolas', 9))
     logbox.grid(row=9, column=0, columnspan=3, sticky='nsew'); frm.rowconfigure(9, weight=1)
     q = queue.Queue(); state = dict(busy=False)
 

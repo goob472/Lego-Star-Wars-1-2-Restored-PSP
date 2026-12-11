@@ -461,12 +461,13 @@ static void l1s_link_apply(u8 *lk)
         }
     }
 }
-/* Retake_F (237; LSW1 40) start 0x243670 / init 0x2548f8: platform1..3 (ray2a / ray3a are only looked up) */
+/* Retake_F (237; LSW1 40) start 0x243670 / init 0x2548f8: platform1..3 (ray2a / ray3a: lsw1_look.c) */
 static u8 *rf_lk[3];
 void lsw1_a237_start(u8 *area)
 {
     rf_lk[0] = l1s_link(area, "platform1"); rf_lk[1] = l1s_link(area, "platform2"); rf_lk[2] = l1s_link(area, "platform3");
 }
+int l1s_237_open(int i) { return !rf_lk[i] || (*(volatile u16 *)(*(u8 *volatile *)rf_lk[i] + 0x20) & 0x101) != 0; }
 void lsw1_a237_init(u8 *area) { int i; (void)area; for (i = 0; i < 3; i++) l1s_link_apply(rf_lk[i]); }
 /* Retake_B (234; LSW1 37) start 0x242ab8 / init 0x254540 / +0x1c 0x242f28: 15 window links, shutter2 loop sound */
 static u8 *rb_lk[15]; static u32 rb_shutter[3];
@@ -1623,4 +1624,9 @@ float l1s_prox_dist(const float *a, const float *b, float *out)
     if (GAMEL1S_cam_blend != 0 || (re_claim && re_claim != g)) return 1000000.0f;
     if (!(*(volatile u32 *)(g + 0x70) & 0x20000) && d <= *(volatile float *)(g + 0x40)) re_claim = g;
     return d;
+}
+int lsw1_obs_nocam(u8 *obs);                            /* lsw1_obsfx.c */
+float l1s_cam_dist(const float *cam, const float *giz, float *out)   /* 0x18bbc8: the camera as a door opener */
+{
+    return lsw1_obs_nocam((u8 *)giz - 0x10) ? 100000000.0f : l1s_prox_dist(cam, giz, out);
 }

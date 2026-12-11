@@ -306,10 +306,11 @@ void lsw1_area_icons(u8 *area)
 void lsw1_kits_draw(void);                  /* lsw1_diner_kits.c */
 /* area 59 record +0x24 / +0x28 while it is the Diner (Cantina: 0x153674 -> 0x1e2258, 0x157aac -> 0x1e2288). The four
  * goods on the top shelf are always there; the character among them is drawn by the shop's availability rules. */
+void lsw1_diner_windows(u8 *area);          /* lsw1_look.c */
 void lsw1_diner_draw(u8 *area)
 {
     int was = lsw1_shop_active;
-    (void)area;
+    lsw1_diner_windows(area);
     lsw1_kits_draw();
     GAMED1_lights_icon(1.0f);                 /* the goods are engine-lit models and no general light of the scene
                                                   * reaches the shelf: the light set of the engine's own icon models   */

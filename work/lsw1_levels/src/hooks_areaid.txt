@@ -1,0 +1,1 @@
+hook 0x00128324 lsw1_areaid_set    # area record set up: displaced `sw s2,0x894(s0) ; sw s2,0x89c(s0)`

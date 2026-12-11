@@ -7,6 +7,8 @@ app starts those without unpacking. Bundled:
   code/   our build scripts, laid out like the project (full_build.CODE + CODE_FILES + the installer repo's delta/ttdat
           and its LSW2 mod data installer/data/main.js) and tools/release_data (EBOOT delta)
   bin/    ffmpeg.exe (GPL; LICENSE + SOURCE.txt) and atracdenc.exe (LGPL-2.1; LICENSE) for the LSW1 audio
+On a Mac the same command builds dist/LSW1-2-Restored-PSP-Setup-mac/Setup.app (+ zip); use tools/mac/build_setup_mac.sh, which prepares
+everything. bin/ then holds vag2wav (ours, replaces FFmpeg) and atracdenc, both from tools/mac/build_tools.sh.
 No game data: tools/release_data and main.js hold only our code/bytes (audited by make_release_data.py/audit_data.py).
 """
 import os, shutil, subprocess, sys, zipfile
@@ -14,7 +16,8 @@ HERE = os.path.dirname(os.path.abspath(__file__)); PROJ = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import full_build as FB                              # noqa: E402
 
-DIST = os.path.join(PROJ, 'dist'); NAME = 'LSW1-2-Restored-PSP-Setup'
+MAC = sys.platform == 'darwin'
+DIST = os.path.join(PROJ, 'dist'); NAME = 'LSW1-2-Restored-PSP-Setup' + ('-mac' if MAC else '')
 STAGE = os.path.join(PROJ, 'build_setup', 'stage')
 FFMPEG_DIR = os.path.join(PROJ, 'tools', 'downloads', 'ffmpeg', 'ffmpeg-n9.1-latest-win64-gpl-9.1')
 ATRAC = os.path.join(PROJ, 'tools', 'atracdenc_build')
@@ -34,12 +37,15 @@ def stage():
         d = os.path.join(code, rel); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(os.path.join(PROJ, rel), d)
     shutil.copytree(os.path.join(HERE, 'release_data'), os.path.join(code, 'tools', 'release_data'))
     b = os.path.join(STAGE, 'bin'); os.makedirs(b)
-    shutil.copy2(os.path.join(FFMPEG_DIR, 'bin', 'ffmpeg.exe'), b)
-    shutil.copy2(os.path.join(FFMPEG_DIR, 'LICENSE.txt'), os.path.join(b, 'ffmpeg-LICENSE.txt'))
-    open(os.path.join(b, 'ffmpeg-SOURCE.txt'), 'w').write(
-        'ffmpeg.exe is an unmodified FFmpeg 9.1 build (BtbN/FFmpeg-Builds, "n9.1-latest-win64-gpl-9.1"), GPL.\n'
-        'Source: https://github.com/FFmpeg/FFmpeg (tag n9.1) and the build scripts at https://github.com/BtbN/FFmpeg-Builds\n')
-    shutil.copy2(os.path.join(ATRAC, 'build', 'atracdenc.exe'), b)
+    if MAC:                                       # the two programs themselves: --add-binary in main(), so that they are signed as code
+        shutil.copy2(os.path.join(HERE, 'mac', 'vag2wav.c'), os.path.join(b, 'vag2wav-SOURCE.c'))
+    else:
+        shutil.copy2(os.path.join(FFMPEG_DIR, 'bin', 'ffmpeg.exe'), b)
+        shutil.copy2(os.path.join(FFMPEG_DIR, 'LICENSE.txt'), os.path.join(b, 'ffmpeg-LICENSE.txt'))
+        open(os.path.join(b, 'ffmpeg-SOURCE.txt'), 'w').write(
+            'ffmpeg.exe is an unmodified FFmpeg 9.1 build (BtbN/FFmpeg-Builds, "n9.1-latest-win64-gpl-9.1"), GPL.\n'
+            'Source: https://github.com/FFmpeg/FFmpeg (tag n9.1) and the build scripts at https://github.com/BtbN/FFmpeg-Builds\n')
+        shutil.copy2(os.path.join(ATRAC, 'build', 'atracdenc.exe'), b)
     shutil.copy2(os.path.join(ATRAC, 'LICENSE'), os.path.join(b, 'atracdenc-LICENSE.txt'))
     if os.path.isfile(os.path.join(ATRAC, 'README.md')): shutil.copy2(os.path.join(ATRAC, 'README.md'), os.path.join(b, 'atracdenc-README.md'))
     check_clean(STAGE)
@@ -66,19 +72,26 @@ def check_clean(top):
 
 def main():
     code, b = stage()
-    sep = ';'
+    sep = os.pathsep; mac = os.path.join(PROJ, 'build_setup', 'mac', 'bin')
     cmd = [sys.executable, '-m', 'PyInstaller', '--noconfirm', '--clean', '--onedir', '--windowed', '--name', 'Setup',
            '--distpath', os.path.join(DIST, NAME), '--workpath', os.path.join(PROJ, 'build_setup', 'pyi'),
            '--specpath', os.path.join(PROJ, 'build_setup'),
            '--add-data', code + sep + 'code', '--add-data', b + sep + 'bin',
            '--hidden-import', 'numpy', '--hidden-import', 'PIL.Image', '--hidden-import', 'mkiso', '--collect-submodules', 'numpy',
            '--paths', os.path.join(code, 'LSW1-PSP', 'tools'), '--paths', os.path.join(code, 'tools'),   # LSW1-PSP first: full_build needs ITS ttdat (class TTDat); tools/ttdat.py is the installer repo's script, run as a file
-           os.path.join(HERE, 'setup_app.py')]
+           ] + (['--osx-bundle-identifier', 'io.github.lsw12-restored-psp.setup', '--add-binary', os.path.join(mac, 'vag2wav') + sep + 'bin',
+                 '--add-binary', os.path.join(mac, 'atracdenc') + sep + 'bin'] if MAC else []) + [os.path.join(HERE, 'setup_app.py')]
     print(' '.join(cmd), flush=True)
     subprocess.run(cmd, check=True)
     out = os.path.join(DIST, NAME)
     shutil.copy2(os.path.join(PROJ, 'LICENSE'), os.path.join(out, 'LICENSE.txt'))       # the project's own (MIT)
     z = out + '.zip'
+    if MAC:                                       # ditto keeps the links and rights inside Setup.app (zipfile would not)
+        shutil.rmtree(os.path.join(out, 'Setup'), ignore_errors=True)        # PyInstaller's bare folder next to the .app
+        subprocess.run(['codesign', '--verify', '--deep', '--strict', os.path.join(out, 'Setup.app')], check=True)
+        if os.path.exists(z): os.remove(z)
+        subprocess.run(['ditto', '-c', '-k', '--keepParent', out, z], check=True)
+        print('built %s and %s (%.1f MB)' % (out, z, os.path.getsize(z) / 2 ** 20)); return
     with zipfile.ZipFile(z, 'w', zipfile.ZIP_DEFLATED) as zf:
         for dp, dn, fn in os.walk(out):
             for n in fn:

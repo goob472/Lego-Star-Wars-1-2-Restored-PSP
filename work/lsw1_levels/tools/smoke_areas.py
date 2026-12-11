@@ -26,7 +26,7 @@ def log(**kw):
 
 def start():
     for _ in range(3):
-        os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1'); time.sleep(2)
+        __import__('killmine').killmine(); time.sleep(2)
         try:
             f = Fast.launch(game=lt.GAME, exe=lt.EXE, ini=os.path.join(lt.HERE, 'ptest.ini'))
             lt.attach = lambda: f
@@ -50,5 +50,5 @@ for aid in todo:
     except Exception as e:
         log(area=aid, name=a['name'], level=a['level'], ok=False, err=str(e)[:200], s=round(time.time() - t0))
         f = start()
-os.system('taskkill /IM PPSSPPWindows64.exe /F >nul 2>&1')
+__import__('killmine').killmine()
 print('done', flush=True)

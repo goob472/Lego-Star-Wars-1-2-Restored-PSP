@@ -1,0 +1,19 @@
+# music manager (LSW2 0x15d14c = LSW1 0x26f070)
+GAMEMU_cue             0x0009d338   # (id) load a stream silently = LSW1 0x1da668
+GAMEMU_cue_at          0x0009d264   # (position) where the next cued stream starts = LSW1 0x1dbfc8
+GAMEMU_uncue           0x0009d2f8   # () = LSW1 0x1dbf88
+GAMEMU_play            0x0009dc5c   # (id, 1) = LSW1 0x1dae28
+GAMEMU_now             0x0009d244   # () -> track = LSW1 0x1dbba0
+GAMEMU_cut             0x0009d254   # () -> cutscene stream = LSW1 0x1dbbb0
+GAMEMU_on              0x0036e88a   # u8 music option
+GAMEMU_other           0x0025c9e4   # s32 track to change to (-1 none) = LSW1 0x55be60
+GAMEMU_pairs           0x0025d7a0   # s16* quiet/action pairs, 0x1c each = LSW1 0x367a70
+GAMEMU_pair            0x0025d7a4   # s32 pair in use = LSW1 0x55be6c
+GAMEMU_entry           0x0025d7ac   # void* cutscene entry in use = LSW1 0x55be84
+GAMEMU_wait            0x0025e210   # float = LSW1 0x55be54
+GAMEMU_is              0x0025e214   # s32 1 action is playing = LSW1 0x55be58
+GAMEMU_want            0x0025e218   # s32 1 action wanted = LSW1 0x55be5c
+GAMEMU_cued            0x0025e21c   # s32 = LSW1 0x55be64
+GAMEMU_point           0x0025e220   # s32 next switch point = LSW1 0x55be68
+GAMEMU_nocut           0x0025e224   # s32 = LSW1 0x55be78
+GAMEMU_aftercut        0x0025e228   # s32 = LSW1 0x55be7c

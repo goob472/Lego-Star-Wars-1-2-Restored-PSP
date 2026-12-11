@@ -82,8 +82,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import pspelf, mipsdis as m, allegrex_check
 
-ARMIPS = os.path.join(HERE, 'armips', 'armips.exe')
-ZIG = os.path.join(HERE, 'zig-x86_64-windows-0.17.1', 'zig.exe')
+MAC = sys.platform == 'darwin'
+ARMIPS = os.path.join(HERE, 'armips', 'armips' if MAC else 'armips.exe')
+ZIG = os.path.join(HERE, 'zig-aarch64-macos-0.17.1', 'zig') if MAC else os.path.join(HERE, 'zig-x86_64-windows-0.17.1', 'zig.exe')
 RT_DIR = os.path.join(HERE, 'rt')
 CFLAGS = ['-target', 'mipsel-freestanding-none', '-mcpu=mips2', '-msingle-float', '-Os',
           '-ffreestanding', '-fno-builtin', '-nostdlib', '-fno-pic', '-mno-abicalls', '-G0', '-mgpopt', '-mno-check-zero-division',

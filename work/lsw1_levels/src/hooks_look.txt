@@ -1,0 +1,18 @@
+wrap 0x0013b22c lsw1_look_pre,lsw1_look_post    # (char): which parts of the model are drawn = LSW1 0x25b680
+wrap 0x0013b79c lsw1_look_pre,lsw1_look_post
+hook 0x001831ac lsw1_look_trail                 # sabre trail 0x182f80: a0 = row of the colour table, s4 = char, s5 = char + hand
+wrap 0x001627e4 lsw1_look_quiet,-               # jal 0x9c9fc("SaberOn" / "SaberOff", char + 0x90)
+wrap 0x00162ba8 lsw1_look_quiet,-
+wrap 0x00162d64 lsw1_look_quiet,-
+wrap 0x0016314c lsw1_look_quiet,-
+wrap 0x000f8674 lsw1_floor_pre,lsw1_floor_post    # (f12, char, ...): what the character stands on = LSW1 0x25a700
+wrap 0x000f86e4 lsw1_floor_pre,lsw1_floor_post
+wrap 0x000f8758 lsw1_floor_pre,lsw1_floor_post
+wrap 0x00103af8 lsw1_floor_pre,lsw1_floor_post
+wrap 0x00103b0c lsw1_floor_pre,lsw1_floor_post
+wrap 0x00104534 lsw1_floor_pre,lsw1_floor_post
+wrap 0x0010454c lsw1_floor_pre,lsw1_floor_post
+wrap 0x001826c8 lsw1_floor_pre,lsw1_floor_post
+wrap 0x001826e0 lsw1_floor_pre,lsw1_floor_post
+wrap 0x001828e4 lsw1_floor_pre,lsw1_floor_post
+wrap 0x001868c4 lsw1_pal_pre,lsw1_pal_post       # control function 0x1865f0 of plain characters: jal 0x17ba2c(char, pressed)

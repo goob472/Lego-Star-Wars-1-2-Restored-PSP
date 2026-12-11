@@ -1,0 +1,8 @@
+GAMEQ_char_state       0x003707f0   # characters' definitions, 0x11c each (moved to lsw1_chars_state): +0xea weapon model, +0x115 sabre colour
+GAMEQ_sabre_cols       0x00253e68   # sabre colours, 0x10 each: red, green, blue, purple; +0xa r, g, b
+GAMEQ_draw_alpha       0x0002f824   # (f12 alpha, handle, matrix) = LSW1 0x15d878
+GAMEQ_rand             0x0010fdd8   # () -> 0..65535 = LSW1 0x240448
+GAMEQ_force            0x001714e8   # (char, pressed, held, effect, 1): choose and move a Force object = LSW1 0x27e6b0
+GAMEQ_force_glow       0x00169180   # (char, effect): sparkles on what the Force can move = LSW1 0x282a88
+GAMEQ_things           0x003a3068   # u8*[]: Force objects
+GAMEQ_nthings          0x0025e238   # gp-0x4630 their number

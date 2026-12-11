@@ -28,6 +28,9 @@ extern s32 GAMEL1Q_chtype(u8 *chr, s32 newtype, s32 oldtype);
 extern s32 (*volatile GAMEL1Q_gait_fn)(const char *word, u8 *out);
 extern u16 *volatile GAMEL1Q_state_flags;
 extern char l1c2_using_ff[], l1c2_collected[], l1c2_located[];
+extern char l1c2_using_fl[], l1a2_fl_target[], l1a2_end_looping[], l1a2_remove_thrown[];
+extern u8 *GAMEL1_gizmo_find(u8 *area, const char *name);
+void lsw1_lightning_target(u8 *c, u8 *tgt); int lsw1_lightning_on(u8 *c); void lsw1_remove_thrown(void);   /* lsw1_fx.c */
 extern char l1a2_force_freeze[], l1a2_set_defensive[], l1a2_can_collect[], l1a2_goto_collect[], l1a2_dump_collect[];
 extern char l1a2_formation_cmdr[], l1a2_set_table[], l1a2_set_counter[], l1a2_call_dexter[];
 void *memset(void *, int, unsigned);
@@ -478,6 +481,36 @@ int l1a2_formation_cmdr_c(u8 *cr, char **argv, int argc, int first, u8 *inst)
 
 /* BoulderSection (LSW1 0x24ca38): kb2_boulder_section_c in lsw1_setpiece.c */
 
+/* ======================= Dooku_C and Maul_A (LSW1 episode_ii/chapter_07, episode_i/chapter_07) ======================= */
+float l1c2_using_fl_c(void *res, u8 *cr) { (void)res; return lsw1_lightning_on(cr_char(cr)) ? 1.0f : 0.0f; }
+int l1a2_fl_target_c(u8 *cr, char **argv, int argc, int first, u8 *inst)      /* "character=" who does it, "target=" at whom */
+{
+    u8 *c = cr_char(cr), *t = 0; int i; char *a;
+    (void)inst;
+    if (!first) return 1;
+    for (i = 0; i < argc; i++) {
+        if ((a = GAMEL1_stristr(argv[i], "character=")) != 0) c = GAMEL1_char_by_name(ai_ctx(), a + 10);
+        else if ((a = GAMEL1_stristr(argv[i], "target=")) != 0) t = GAMEL1_char_by_name(ai_ctx(), a + 7);
+    }
+    if (c && t) lsw1_lightning_target(c, t);
+    return 1;
+}
+int l1a2_remove_thrown_c(u8 *cr, char **argv, int argc, int first, u8 *inst)  /* 0x2cb5d8 */
+{
+    (void)cr; (void)argv; (void)argc; (void)first; (void)inst;
+    lsw1_remove_thrown(); return 1;
+}
+int l1a2_end_looping_c(u8 *cr, char **argv, int argc, int first, u8 *inst)    /* 0x2cce60: the animation runs to its end and stays there */
+{
+    u8 *g, *grp, *o, *an; int n;
+    (void)cr; (void)inst;
+    if (!first || argc < 1 || !GAME_cur_area || !(g = GAMEL1_gizmo_find(GAME_cur_area, argv[argc - 1]))) return 1;
+    if (!(grp = *(u8 *volatile *)(g + 0x20))) return 1;
+    for (n = grp[0xf], o = *(u8 *volatile *)(grp + 0x14); o && n > 0; n--, o += 0x1c)
+        if ((an = *(u8 *volatile *)(o + 0xc)) != 0) *(volatile u32 *)(an + 0x50) = (*(volatile u32 *)(an + 0x50) | 1) & ~0x1cu;
+    return 1;
+}
+
 /* ======================= per frame / registration ======================= */
 void l1cmd2_frame(void)
 {
@@ -496,6 +529,7 @@ int l1cmd2_add_conds(void *tab, int n, int max)
     C("UsingForceFreeze", l1c2_using_ff);
     C("CollectedCount", l1c2_collected);
     C("LocatedCollectable", l1c2_located);
+    C("UsingForceLightning", l1c2_using_fl);
 #undef C
     return n;
 }
@@ -512,6 +546,9 @@ int l1cmd2_add_acts(void *tab, int n, int max)
     A("SetTableLocator", l1a2_set_table);          /* lsw1_crowd.c: the Diner */
     A("SetCounterLocator", l1a2_set_counter);
     A("CallDexter", l1a2_call_dexter);
+    A("SetForceLightningTarget", l1a2_fl_target);
+    A("EndLoopingAnimation", l1a2_end_looping);
+    A("RemoveThrownForceObjects", l1a2_remove_thrown);
     /* BoulderSection: lsw1_setpiece.c (kb2_boulder_section, drives the real Kashyyyk_D boulders) */
 #undef A
     return n;

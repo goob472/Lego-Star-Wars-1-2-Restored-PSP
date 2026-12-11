@@ -2,3 +2,4 @@
 wrap 0x00189aec lsw1_obsfx_parse,-
 # LSW1's enemy scripts in LSW1 areas
 wrap 0x000c939c lsw1_script_name,-
+wrap 0x00170838 lsw1_obs_panel,-       # panel action 0x1704c4: after unlocking, jal 0x188408 opens the door

@@ -1,7 +1,7 @@
 /* lsw1_flow.c - workstream A2: LSW1 level flow around Dexter's Diner (area 59), notes/A2.md.
  *
  *  F1 commit hook 0xf6b1c (the level loop's single "next area becomes current" point, analysis/save_flow.md 3.3):
- *     - an LSW1 level (>= 32, or native 29-31 entered from the Diner) going to the Cantina (0xb0, every exit path:
+ *     - an LSW1 level (>= 32) going to the Cantina (0xb0, every exit path:
  *       status exit, pause quit, ...) goes to the Diner (59) instead, with the Diner's FR set-up (fr_mode.c);
  *     - leaving the Diner through one of our doors: remember the story/free-play choice of the door menu.
  *  F2 area-start hook 0x12d9d4 (after fr_mode.c's FR2 at 0x12d9c4): tracks "inside an LSW1 level" and re-applies
@@ -12,7 +12,7 @@
  *     level is refused, an unlocked one opens the stock hub door menu (0x10: story / free play) exactly like the
  *     Cantina hub does (0x126030..0x1260b0).
  *  F5 wraps of `jal 0x1475cc` (results) at 0xf603c / 0xf6c74: LSW2's own % increments / gold bricks undone for
- *     LSW1 levels, then the combined % is rebuilt (F1, lsw1_pct.c); free-play completion and the natives' True Jedi
+ *     LSW1 levels, then the combined % is rebuilt (F1, lsw1_pct.c); free-play completion
  *     recorded (F1, notes/F1.md); newly completed story -> next level, Ep II/III ch1 (after Ep I ch1 only), story characters (C's
  *     lsw1_chars_story_unlock_name). The Ep IV bonus opens after True Jedi in all 17 chapters (level_unlocked).
  * Everything runs at a transition (door, area load, results); nothing per frame. */
@@ -97,8 +97,7 @@ static int all_tj(void)
 
 /* LSW1 door rules (traced in the LSW1 ELF, notes/D3.md): new-game levels (Ep I ch1); a record unlocked by our
  * results code; the previous chapter's story done (results 0x262448/0x26260c: next chapter of the episode; this is
- * also the Maul / Dooku / Vader rule: native 29/30/31 open when ch5 / ch4 / ch5 of their episode is done, their own
- * LSW2 record is not consulted); Ep II/III ch1 after the story of Ep I ch1 (0x2625b0..0x2625ec: level index 0 only);
+ * also the Maul / Dooku / Vader rule: open when ch5 / ch4 / ch5 of their episode is done); Ep II/III ch1 after the story of Ep I ch1 (0x2625b0..0x2625ec: level index 0 only);
  * the Ep IV bonus after True Jedi in all 17 story chapters (0x262828..0x2628c8). */
 static int level_unlocked(int level)
 {
@@ -130,7 +129,7 @@ void lsw1_superkit_after(void);
 
 /* ---------------------------------------------------------------- state */
 static s32 ctx_level = -1;        /* LSW1 level we are in (its areas, status, cutscenes) or -1          */
-static s32 from_diner = -1;       /* level entered from the Diner (lets native 29-31 count as LSW1)     */
+static s32 from_diner = -1;       /* level entered from the Diner                                        */
 int lsw1_flow_is_lsw1(int lvl) { return lvl >= LSW1_FIRST_LEVEL || (lvl >= 0 && lvl == from_diner); }   /* for lsw1_extras.c */
 static s32 door_pending = -1;     /* level whose door menu was opened in the Diner                      */
 static s32 ret_level = -1;        /* level we return from: spawn at its door                            */
@@ -142,9 +141,10 @@ void lsw1_sm_results(int level);
 void lsw1_sm_labels(int on);
 void lsw1_grid_area(void);                     /* lsw1_grid2.c */
 void lsw1_moves_side(int lsw1);                 /* lsw1_moves.c: LSW1's or LSW2's movement values */
-void lsw1_obsfx_start(u8 *area); void lsw1_obsfx_frame(void);   /* lsw1_obsfx.c: sounds of doors and lifts */
+void lsw1_fx_start(void); void lsw1_fx_frame(void);                /* lsw1_fx.c: effects only LSW1's code plays */
+void lsw1_obsfx_start(u8 *area); void lsw1_obsfx_frame(void); void lsw1_vent_frame(void);   /* lsw1_obsfx.c: sounds of doors and lifts */
 int  lsw1_flow_ctx(void) { return ctx_level; }
-/* "Continue Story" on the status screen goes straight to the next chapter: a native 29-31 reached that way is
+/* "Continue Story" on the status screen goes straight to the next chapter: a chapter reached that way is
  * still an LSW1 run (results, exit to the Diner), exactly as if its Diner door had been used. */
 void lsw1_flow_continue_to(int level) { from_diner = level; }
 
@@ -173,10 +173,13 @@ static int diner_now(u8 *area)
 /* ---------------------------------------------------------------- F1 commit */
 /* hook 0x000f6b1c, displaced `lw a0,-0x644c(gp) ; lw a1,-0x6448(gp)` (cur, next; both re-read after us) */
 void lsw1_credits_commit(int next, int lsw1);
+void lsw1_areaid_next(void);                    /* lsw1_areaid.c */
 void lsw1_commit_hook(u32 *regs)
 {
-    s32 next = GAME_next_level, cur = GAMEA2_cur_area_id;
+    s32 next, cur = GAMEA2_cur_area_id;
     (void)regs;
+    lsw1_areaid_next();
+    next = GAME_next_level;
     if (next < 0 || bh_on()) return;
     lsw1_credits_commit(next, ctx_level >= 0 && row_of(ctx_level) && row_of(ctx_level)->is_ending);   /* lsw1_credits.c */
     if (door_pending >= 0) {
@@ -216,17 +219,6 @@ void lsw1_commit_hook(u32 *regs)
     }
 }
 
-/* Darth Maul, Count Dooku and Darth Vader (29-31) are in both games: LSW1's True Jedi targets (its level table, Story / Free Play)
- * when entered from the Diner, LSW2's (10000 / 20000, what its parser leaves there) from the Cantina. */
-static void native_targets(int lvl)
-{
-    static const u16 lsw1_tj[3][2] = { { 25010, 42840 }, { 3000, 4500 }, { 14000, 18000 } };
-    int k;
-    if (lvl < 29 || lvl > 31) return;
-    for (k = 0; k < 2; k++)
-        *(volatile u32 *)(LSW1_LEVEL_REC(lvl) + 0x30 + 4 * k) = lvl == from_diner ? lsw1_tj[lvl - 29][k] : 10000u * (k + 1);
-}
-
 /* ---------------------------------------------------------------- automated hints */
 /* wrap 0x000f56e0: the per-frame call of LSW2's automated tutorial hints 0x1444e0 (texts 600-611: "Walk up to friendly
  * characters and press [TAG]...", Free Play R/L, Force...). LSW2 shows 602 whenever a taggable friendly character that
@@ -246,7 +238,7 @@ void lsw1_autohint_pre(u32 *regs)
 {
     u8 *area = GAME_cur_area, *rec;
     (void)regs; hint_rec = 0;
-    if (area && (ctx_level >= 0 || diner_now(area))) lsw1_obsfx_frame();
+    if (area && (ctx_level >= 0 || diner_now(area))) { lsw1_obsfx_frame(); lsw1_fx_frame(); lsw1_vent_frame(); }
     if (!lsw1_autohint_off || !area || bh_on()) return;
     if (ctx_level < 0 && !diner_now(area)) return;
     rec = *(u8 *volatile *)(area + 0x130);
@@ -265,6 +257,28 @@ void lsw1_autohint_post(u32 *regs)
 }
 
 /* ---------------------------------------------------------------- F2 area start */
+/* What the kinds of ground do: LSW1's table (0x3671d0) in its levels and the Diner, LSW2's everywhere else. Same numbers, other meanings:
+ * 16 is ground with little grip in LSW1 (Kashyyyk_A, Rescue_C) and ice one slips on in LSW2; 9, 25 and 27 mirror the characters.
+ * LSW2's bits: 1 deadly, 2 mirrors, 8 lean with the slope, 0x10 = LSW1 0x20, 0x40 no place to come back to (1, 0x80),
+ * 0x80 costs a hit (0x100), 0x100 conveyor (0x200). LSW1's 0x10 is set but never used. Grip 1.0 unless listed. */
+static void surfaces(int lsw1)
+{
+    static const u16 flags[32] = { 0, 0x41, 2, 8, 0, 0, 0, 0, 0, 2, 0xa, 0x43, 0x10, 0x10, 0, 8, 0, 0, 0x51, 0, 0, 0, 0x40, 0x80, 0x10, 0x12, 0, 2, 0x100, 0x140, 0, 0 };
+    static u16 own_flags[32]; static float own_grip[32]; static u8 kept;
+    volatile float *grip = (volatile float *)GAME_surface_tab; int i;
+    if (!kept) { for (i = 0; i < 32; i++) { own_flags[i] = GAME_surface_tab[i * 4 + 3]; own_grip[i] = grip[i * 2]; } kept = 1; }
+    for (i = 0; i < 32; i++) {
+        if (!lsw1 && (i == 9 || i == 14 || i == 15 || i == 20 || i == 24)) continue;     /* the engine's own, set per area */
+        GAME_surface_tab[i * 4 + 3] = lsw1 ? flags[i] : own_flags[i];
+        grip[i * 2] = !lsw1 ? own_grip[i] : i == 16 ? 0.2f : i == 17 ? 0.0f : 1.0f;
+    }
+}
+/* pre of jal 0x1d0e9c(area, 1) at the end of the area start 0x12f958, which has just set entries 9, 14, 15, 20 and 24 for LSW2 */
+void lsw1_surfaces_area(u32 *regs)
+{
+    u8 *area = (u8 *)regs[W_A0];
+    if (area) surfaces(*(volatile s32 *)(area + 0x11c) >= LSW1_FIRST_AREA || diner_now(area));
+}
 /* hook 0x0012d9d4 in 0x12d9c0(area), displaced `sw s7,0x88(sp) ; sw fp,0x8c(sp)`; s6 = area struct */
 static void area_start_body(u32 *regs)
 {
@@ -274,12 +288,6 @@ static void area_start_body(u32 *regs)
     if (!area) return;
     idx = *(volatile s32 *)(area + 0x11c);
     lvl = *(volatile s32 *)(area + 0x120);
-    /* Issue 6 quick fix (the owner 2026-12-07): LSW1's Diner floor is terrain surface 2, which LSW2 flags "shiny" (u16 flag
-     * bit 2 at +6 of its 8-byte entry in the surface table), so the engine drew a solid upside-down copy of every
-     * character over the opaque converted floor. Clear the bit while in the Diner, restore it for every other area
-     * (LSW2's own shiny floors keep their reflections). */
-    if (diner_now(area)) GAME_surface_tab[2 * 4 + 3] &= (u16)~2;
-    else GAME_surface_tab[2 * 4 + 3] |= 2;
     if (pend_valid) {                    /* first area after the Diner door: FR2's fr_exit() reset the modes */
         pend_valid = 0;
         GAME_freeplay = pend_freeplay; GAME_mode_b = pend_mode_b;
@@ -288,7 +296,6 @@ static void area_start_body(u32 *regs)
     if (bh_on()) { ctx_level = -1; return; }
     if (idx == AREA_DINER) { ctx_level = -1; from_diner = -1; last_c1 = last_c2 = -1; return; }
     row = row_of(lvl);
-    native_targets(lvl);
     if (row && (lvl >= LSW1_FIRST_LEVEL || lvl == from_diner)) ctx_level = lvl;
     else if (ctx_level >= 0 && (idx == AREA_KEEP1 || idx == AREA_KEEP2)) { /* keep */ }
     else { ctx_level = -1; from_diner = -1; }
@@ -297,7 +304,7 @@ void lsw1_area_start_hook(u32 *regs)
 {
     area_start_body(regs);
     lsw1_moves_side(ctx_level >= 0 || diner_now((u8 *)regs[R_S6]));
-    lsw1_obsfx_start((u8 *)regs[R_S6]);
+    lsw1_obsfx_start((u8 *)regs[R_S6]); lsw1_fx_start();
     lsw1_grid_area();                   /* the character grid shows the page of this game */
     lsw1_sm_labels(ctx_level >= 0);      /* text 55 / 56 = LSW1's hub strings inside an LSW1 level only */
 }
@@ -361,7 +368,6 @@ void lsw1_results_pre(u32 *regs)
     u8 *r;
     res_level = -1;
     if (bh_on() || !row || row->is_ending || !(r = rec_any(lvl))) return;
-    if (lvl < LSW1_FIRST_LEVEL && lvl != from_diner) return;   /* native 29-31 played from LSW2's own hub */
     res_level = lvl;
     res_story_was = r[1];
     res_pct = GAMEA2_save_pct; res_bricks = GAMEA2_save_bricks;
@@ -380,10 +386,6 @@ static void lsw1_results_post_body(u32 *regs)
     /* F1 (notes/F1.md). Results 0x1475cc only runs for a finished level, and it records the story (0x148208: res+0x94
      * free play == 0) with no other completion test, so the same run in free play (res+0x94 != 0) is "free play done". */
     if (lvl >= LSW1_FIRST_LEVEL && GAMEF1_results[0x94]) lsw1_level_set_fp_done(lvl);
-    /* F1: natives 29-31 (type 0x40) entered from the Diner: the stock True Jedi writer 0x148680..0x1486cc skips them
-     * (`andi 0x16` != 0x10), so LSW1's TJ (needed by all_tj() for the bonus) could never be earned. Record it the
-     * way 0x1486a4 does, rec+2+free play when res+0x95 (TJ reached); LSW2's % does not score TJ on 0x40 levels. */
-    if (lvl < LSW1_FIRST_LEVEL && GAMEF1_results[0x95]) r[2 + (GAMEF1_results[0x94] ? 1 : 0)] = 1;
     if (lsw1_bonus_level >= 0 && all_tj()) {                 /* LSW1 0x2628c8: SAVE+0x1b0 (bonus rec+0) = 1 */
         u8 *b = lsw1_level_rec(lsw1_bonus_level);
         if (b) b[0] = 1;
@@ -402,7 +404,7 @@ static void lsw1_results_post_body(u32 *regs)
     }
 }
 /* F1: the post-results work above, then one recompute so SAVE+0x3d0 = LSW2 + LSW1 points (lsw1_pct.c hook 0x110684).
- * Only for the runs handled here (LSW1 levels, natives from the Diner); LSW2 levels keep the stock increments. */
+ * Only for the runs handled here (LSW1 levels); LSW2 levels keep the stock increments. */
 void lsw1_results_post(u32 *regs)
 {
     int handled = res_level >= 0, lvl = res_level;
@@ -425,7 +427,7 @@ void lsw1_results_post(u32 *regs)
  * transitions work in one struct like vanilla's area -> Status ones.
  * Effect: every LSW1 area gets the whole scene heap (about 2 x 5.2 MB) instead of half of it, which also absorbs
  * this build's module growth (~146 KB less per half than vanilla); cost: no background streaming of the next
- * area (door transitions load in the fade, as in vanilla's flag-0x08 levels). Natives 29-31 and LSW2 levels
+ * area (door transitions load in the fade, as in vanilla's flag-0x08 levels). LSW2 levels
  * keep their own types. Set once at boot (lsw1_sd_init_pre, savedata init in the boot function) on the moved
  * level table, so the type byte in the generated table stays the manifest's (verify_tables.py).
  * LSW1_SINGLE_ARENA=0 turns it off. */

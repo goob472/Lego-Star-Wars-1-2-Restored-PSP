@@ -60,7 +60,9 @@ def convert(name):
     l, r = os.path.join(SRC, name + '_l.vag'), os.path.join(SRC, name + '_r.vag')
     if os.path.exists(out) and os.path.getmtime(out) > os.path.getmtime(l): return name, 'cached'
     wav = os.path.join(OUT, name + '.wav'); rawp = os.path.join(OUT, name + '.raw')
-    subprocess.run([FFMPEG, '-v', 'error', '-y', '-i', l, '-i', r, '-filter_complex',
+    if os.path.basename(FFMPEG).lower().startswith('vag2wav'):   # macOS Setup: our own decoder, same samples (tools/mac/check_vag2wav.py)
+        subprocess.run([FFMPEG, l, r, wav], check=True)
+    else: subprocess.run([FFMPEG, '-v', 'error', '-y', '-i', l, '-i', r, '-filter_complex',
                     '[0:a][1:a]join=inputs=2:channel_layout=stereo[a]', '-map', '[a]', '-ar', '44100',
                     '-c:a', 'pcm_s16le', wav], check=True)
     env = dict(os.environ, AT3P_FRAMESZ=str(FRAME))

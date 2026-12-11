@@ -8,3 +8,6 @@ wrap 0x00104930 l1v_grav_pre,-
 wrap 0x00050fdc l1v_atrac_pre,l1v_atrac_post
 # New stream started (sceAtracSetLoopNum right after SetData in __WaitResetStream; s0 = stream). 0x50e44 itself is bh_audiofix's.
 wrap 0x00050e70 -,l1v_atrac_set_post
+wrap 0x001d3338 -,l1v_heart_made           # 0x1d2b10: the piece of a dropped heart (v0); flies to the player in Podrace, Gunship, Dogfight = LSW1 0x2d1788
+wrap 0x001de334 l1v_blast_pre,-            # 0x1ddce0, a blast hits a character: jal 0x137694 = LSW1 0x23e888
+wrap 0x001d2a78 -,l1v_heart_chance          # 0x1d28f8, does a heart drop: the dice roll = LSW1 0x2d10d0

@@ -16,6 +16,7 @@
  * in story the first two ring points are Luminara and Shaak Ti) streamed in just outside the camera's side planes;
  * prisoners pinned to their pillars while Restrain<Name> == 1; free-play prisoners spawned on the visible pillar
  * part; column_01..04 stacked in order -> minikit 9. */
+#include "bh.h"
 #include "lsw1_area.h"
 #include "lsw1_hud.h"
 
@@ -38,6 +39,7 @@ void *memset(void *, int, unsigned);
 #define C_FLDD0(c)    (*(volatile u32 *)((u8 *)(c) + 0xdd0))   /* +0xf04 (+0xf00 bit 45 = 0x2000) */
 #define C_IGN_LO(c)   (*(volatile u32 *)((u8 *)(c) + 0xda0))   /* +0x638 u64 "do not target" char-slot mask */
 #define C_IGN_HI(c)   (*(volatile u32 *)((u8 *)(c) + 0xda4))
+u32 lsw1_jedi_look(void);                                      /* lsw1_look.c: parts and sabre colour */
 #define C_LOOK(c)     (*(volatile u32 *)((u8 *)(c) + 0xf08))   /* +0x103c generic-Jedi look bits */
 #define C_TYPE(c)     (*(volatile s16 *)((u8 *)(c) + 0xf22))   /* +0x1050 */
 
@@ -478,8 +480,8 @@ static __attribute__((noinline)) void jb_generic(void)
             L1_CHAR_LOCATOR(c) = g->loc;
             L1_CHAR_ONDEAD(c) = jb_on_dead;
             if ((u32)ty == t_jedi) {
-                if (g->look == 0) { g->look = C_LOOK(c); if (C_FLDD0(c) & 0x2000) g->flags |= 4; }
-                else { C_LOOK(c) = g->look; if (g->flags & 4) C_FLDD0(c) |= 0x2000; }
+                if (g->look == 0) g->look = lsw1_jedi_look();           /* 0x227288: kept as long as the point stays a Jedi */
+                C_LOOK(c) = g->look;
             }
         } else if (!(g->flags & 0x10)) {
             if (jb_offscreen(2.0f, C_POS(c)) && jb_offscreen(2.0f, L1_LOC_POS(g->loc))) {   /* cull */
@@ -643,5 +645,20 @@ void l1j_hud(u8 *area)
         l1_hud_icons(ids, done, 6);
     } else if (jb_phase == 7) {
         if (jb_jango) l1_hud_hearts(jb_jango);
+    }
+}
+
+/* CameraCut's "freeplay_not_party" (LSW1 0x2c5eb8; only this level's opening shot of Padme has it, LSW2 does not know it): in Free Play
+ * the prisoner, not the one in the party. wrap 0x1ced7c, after the search for tgt_character: v0 = character */
+extern u8 *volatile GAMEW_chars; extern volatile s32 GAMEW_nchars;
+void lsw1_cut_target(u32 *regs)
+{
+    u8 *c = (u8 *)regs[W_V0], *o; int i, k;
+    if (!c || !GAME_cur_area || *(volatile s32 *)(GAME_cur_area + 0x11c) != 262 || !GAME_freeplay) return;
+    for (i = 0; i < GAMEW_nchars; i++) {
+        o = GAMEW_chars + i * 0xf68;
+        if (!(*(volatile u32 *)(o + 0x20c) & 1) || *(volatile s16 *)(o + 0xf64) != *(volatile s16 *)(c + 0xf64)) continue;
+        for (k = 0; k < 8 && GAMEL1_players[k] != o; k++) ;
+        if (k == 8) { regs[W_V0] = (u32)o; return; }
     }
 }

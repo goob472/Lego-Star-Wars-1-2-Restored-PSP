@@ -24,6 +24,8 @@ import os, re, sys
 sys.path.insert(0, os.path.join(os.getcwd(), 'tools'))
 import install_lsw1_levels as I
 import forcefile, terfix
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'lsw1_levels', 'tools'))
+import ptlfile
 
 AREA_DIR = 'levels/episode_iv/ending/episode4ending_a'
 AREA = 'episode4ending_a'
@@ -49,6 +51,7 @@ def main():
     put('%s/%s.psc' % (AREA_DIR, AREA), open(psc, 'rb').read())
     ptl, _ = I.ptl_add_shared(open(src + '/map_e.ptl', 'rb').read(),
                               open(src + '/map_e.anm', 'rb').read() if os.path.exists(src + '/map_e.anm') else b'')
+    ptl, _ = ptlfile.add_engine(ptl, 'map_e', os.path.join('work', 'lsw1'))
     for ext in ('cns', 'for', 'par', 'ptl', 'rtl', 'ter', 'txt', 'anm'):
         f = '%s/map_e.%s' % (src, ext)
         if not os.path.exists(f): continue
