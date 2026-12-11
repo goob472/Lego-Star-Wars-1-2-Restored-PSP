@@ -14,7 +14,6 @@
 # --- older repo folder (LSW1-2-restored-psp is merged into this repository) ---
 /LSW1-2-restored-psp/build/
 /LSW1-2-restored-psp/dist/
-/tools/atracdenc_build/
 /lsw2-psp-restoration/
 
 # --- third-party tools and caches ---------------------------------------------------------------------
@@ -24,7 +23,7 @@
 /tools/zig-*/
 /tools/venv/
 /tools/armips/
-/tools/atracdenc_build/
+/tools/atracdenc_build/build/
 __pycache__/
 *.pyc
 /work/zigcache/
@@ -35,6 +34,7 @@ __pycache__/
 /work/psp_extract/
 /work/ps2_extract/
 /work/dump_ps2/
+/work/dump_lsw1/
 /work/dump_psp/
 /work/asm_ps2/
 /work/asm_psp/
@@ -49,14 +49,26 @@ __pycache__/
 /work/harness/states/
 /work/harness/save*/
 build/
+!/work/lsw1_levels/build/
+*.before1x
 /work/diner/walkway_vis/
 /work/diner/test/*/
+!/work/diner/test/route/
+/work/diner/test/route/*
+!/work/diner/test/route/*.py
 /work/hd_tex/build*/
 /work/hd_tex/src/
-/work/hd_tex/test/
+/work/hd_tex/test/*
+!/work/hd_tex/test/*.py
 /work/save100_dl/
 /work/lsw1_levels/build/*
 !/work/lsw1_levels/build/chars_lsw1.json
+# the tests (scripts and their emulator settings only: no pictures, saves, states or logs)
+!/work/lsw1_levels/build/test/
+/work/lsw1_levels/build/test/*
+!/work/lsw1_levels/build/test/*.py
+!/work/lsw1_levels/build/test/*.sh
+!/work/lsw1_levels/build/test/*.ini
 
 # --- binary game formats, media, logs --------------------------------------------------------------------
 *.dat
@@ -83,8 +95,11 @@ build/
 *.bak
 *.bak_*
 /work/fullbuild*/
+/work/final*/
+/work/release*/
 /dist/
 /build_setup/
+/tools/harness/_own_pids.txt
 
 # --- README pictures (cropped game image only) ---
 !/docs/screenshots/*.jpg
@@ -100,3 +115,6 @@ build/
 /work/lsw1_levels/pending/*/obj/
 *.o
 *.exe
+
+/work/handoff/
+/tools/venv-mac/
