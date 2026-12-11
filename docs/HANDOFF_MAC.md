@@ -221,7 +221,8 @@ errors for a wrong disc, resuming after an interruption, `--cli`, no game data i
 - **Not proven by a test**: the Gunship's hearts and blast rule, scraping out of sight, slippery ground, a real podrace drive.
 - **Small known deviations**: allied ship wobble, player bolt radius, the generic sabre colour, no rumble (the PSP has none).
 - **Scene detail (LOD)**: open decision, see STATUS.md.
-- **Mac Setup**: built and cross-checked from Windows only; must be built and compared on the Mac (section 5).
+- **Mac Setup**: built and cross-checked from Windows only; must be built and compared on the Mac (section 5). Once it passes,
+  the owner wants its zip added to the v0.3.0 pre-release on GitHub (Windows only so far), through the publishing rules in section 6.
 - **Fast test harness**: to build on the Mac (section 4).
 
 ## 8. First message for the new session
