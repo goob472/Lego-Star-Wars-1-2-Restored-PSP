@@ -87,7 +87,7 @@ def install_globals(put, put_file):
     """LSW1 global AI scripts and animated-texture scripts that LSW2-PSP does not ship (same formats: the files the
     two games share are byte-identical). LSW1 level .ai2/.scp files call NonJedi, Droid, GenericDefend,
     FreePlayDefend, DisguisedClone and CommanderPatrol, which LSW2 lacks; they are added to scripts\script.txt.
-    Shared names keep LSW2's version (its engine-side behaviour may differ)."""
+    Shared names keep LSW2's version; the three that differ are added under other names for the LSW1 areas."""
     CR, LF = chr(13), chr(10)
     have = {n.lower() for n in [l.split()[0] for l in open('work/lsw2psp_files.txt', encoding='latin-1') if l.strip()]}
     added = []
@@ -99,6 +99,10 @@ def install_globals(put, put_file):
     names2 = {l.strip().lower() for l in t2.replace(CR, '').split(LF) if l.strip()}
     t1 = open('work/lsw1/scripts/script.txt', 'rb').read().decode('latin-1').replace(CR, '').split(LF)
     extra = [l.strip() for l in t1 if l.strip() and l.strip().lower() not in names2]
+    # Attack and Storm differ (a commander's own fight in LSW1), Defend is another script; LSW2's disc still has LSW1's as
+    # old_defend.scp. LSW1 areas get these three through lsw1_obsfx.c lsw1_script_name.
+    for n in ('attack', 'storm'): put_file('scripts/l1%s.scp' % n, 'work/lsw1/scripts/%s.scp' % n)
+    extra += ['l1attack', 'l1storm', 'old_defend']
     put('scripts/script.txt', (t2.rstrip() + CR + LF + (CR + LF).join(extra) + CR + LF).encode('latin-1'))
     print('  globals: %d files (%s), script.txt +%s' % (len(added), ', '.join(sorted({a.split('/')[0] for a in added})), extra))
 

@@ -1114,6 +1114,7 @@ void l1v_move_post(u32 *regs)
         L1V_CF(c, 0xd08) = sf;
         l1v_mv[slot].catchup = mv_catchup(c, other, socks);
         mv_dogfight(c, slot, socks);
+        if (*(volatile u32 *)(c + 0x20c) & 0x80) GAMEL1V_sfx("Dog_JediStFighterEngLp", (float *)(c + 0x90));   /* 0x28b330: the engine, while alive */
         return;
     }
     /* gunships: the play type is P1's sock's (0x259248 -> veh+0x7e1); outside a sock: the level default (0) =

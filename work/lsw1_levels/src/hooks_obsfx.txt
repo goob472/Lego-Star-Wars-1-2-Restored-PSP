@@ -1,0 +1,4 @@
+# lsw1_obsfx.c: sound words of LSW1 obstacles, read at the first keyword test of the obstacle parser
+wrap 0x00189aec lsw1_obsfx_parse,-
+# LSW1's enemy scripts in LSW1 areas
+wrap 0x000c939c lsw1_script_name,-

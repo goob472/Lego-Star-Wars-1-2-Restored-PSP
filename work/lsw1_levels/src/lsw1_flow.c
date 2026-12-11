@@ -140,6 +140,8 @@ static s32 last_c1 = -1, last_c2 = -1;  /* characters of the last LSW1 play area
 /* lsw1_statusmenu.c */
 void lsw1_sm_results(int level);
 void lsw1_sm_labels(int on);
+void lsw1_moves_side(int lsw1);                 /* lsw1_moves.c: LSW1's or LSW2's movement values */
+void lsw1_obsfx_start(u8 *area); void lsw1_obsfx_frame(void);   /* lsw1_obsfx.c: sounds of doors and lifts */
 int  lsw1_flow_ctx(void) { return ctx_level; }
 /* "Continue Story" on the status screen goes straight to the next chapter: a native 29-31 reached that way is
  * still an LSW1 run (results, exit to the Diner), exactly as if its Diner door had been used. */
@@ -213,6 +215,17 @@ void lsw1_commit_hook(u32 *regs)
     }
 }
 
+/* Darth Maul, Count Dooku and Darth Vader (29-31) are in both games: LSW1's True Jedi targets (its level table, Story / Free Play)
+ * when entered from the Diner, LSW2's (10000 / 20000, what its parser leaves there) from the Cantina. */
+static void native_targets(int lvl)
+{
+    static const u16 lsw1_tj[3][2] = { { 25010, 42840 }, { 3000, 4500 }, { 14000, 18000 } };
+    int k;
+    if (lvl < 29 || lvl > 31) return;
+    for (k = 0; k < 2; k++)
+        *(volatile u32 *)(LSW1_LEVEL_REC(lvl) + 0x30 + 4 * k) = lvl == from_diner ? lsw1_tj[lvl - 29][k] : 10000u * (k + 1);
+}
+
 /* ---------------------------------------------------------------- automated hints */
 /* wrap 0x000f56e0: the per-frame call of LSW2's automated tutorial hints 0x1444e0 (texts 600-611: "Walk up to friendly
  * characters and press [TAG]...", Free Play R/L, Force...). LSW2 shows 602 whenever a taggable friendly character that
@@ -227,10 +240,12 @@ extern s16 *volatile GAME_hint_cur;           /* 0x0025c6fc active hint record (
 volatile s32 lsw1_autohint_off = 1;     /* 1 = fix active (default); tests write 0 through the debugger for an A/B */
 static volatile u8 *hint_rec;
 static u8 hint_saved;
+int lsw1_obsfx_area(u8 *area) { return ctx_level >= 0 || diner_now(area); }
 void lsw1_autohint_pre(u32 *regs)
 {
     u8 *area = GAME_cur_area, *rec;
     (void)regs; hint_rec = 0;
+    if (area && (ctx_level >= 0 || diner_now(area))) lsw1_obsfx_frame();
     if (!lsw1_autohint_off || !area || bh_on()) return;
     if (ctx_level < 0 && !diner_now(area)) return;
     rec = *(u8 *volatile *)(area + 0x130);
@@ -272,6 +287,7 @@ static void area_start_body(u32 *regs)
     if (bh_on()) { ctx_level = -1; return; }
     if (idx == AREA_DINER) { ctx_level = -1; from_diner = -1; last_c1 = last_c2 = -1; return; }
     row = row_of(lvl);
+    native_targets(lvl);
     if (row && (lvl >= LSW1_FIRST_LEVEL || lvl == from_diner)) ctx_level = lvl;
     else if (ctx_level >= 0 && (idx == AREA_KEEP1 || idx == AREA_KEEP2)) { /* keep */ }
     else { ctx_level = -1; from_diner = -1; }
@@ -279,6 +295,8 @@ static void area_start_body(u32 *regs)
 void lsw1_area_start_hook(u32 *regs)
 {
     area_start_body(regs);
+    lsw1_moves_side(ctx_level >= 0 || diner_now((u8 *)regs[R_S6]));
+    lsw1_obsfx_start((u8 *)regs[R_S6]);
     lsw1_sm_labels(ctx_level >= 0);      /* text 55 / 56 = LSW1's hub strings inside an LSW1 level only */
 }
 

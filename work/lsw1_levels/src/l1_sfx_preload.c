@@ -21,6 +21,8 @@ extern s32 GAMEP_sfx_id(const char *name);                       /* 0x9bf08 = LS
 extern void GAMEP_sfx_mark_list(s32 *ids, void (*fn)(s32));      /* 0x9c030 = LSW1 0x1db810: fn(id) + group members; -1 ends */
 extern void GAMEP_sfx_mark(s32 id);                              /* 0x9bd54 = LSW1 0x1db640: file bit in 0x329b40 */
 
+void lsw1_obsfx_want(u8 *area, void (*list)(s32 *, void (*)(s32)), void (*mark)(s32));   /* lsw1_obsfx.c: door and lift sounds */
+int lsw1_obsfx_area(u8 *area);                                   /* lsw1_flow.c: an LSW1 level or the Diner */
 volatile s32 l1sp_last_area = -1, l1sp_last_n = -1;              /* test aid: last LSW1 area handled, ids marked */
 
 void l1sp_preload_pre(u32 *regs)
@@ -29,6 +31,7 @@ void l1sp_preload_pre(u32 *regs)
     s32 ids[80], id, a; int i, n = 0;
     if (!area) return;
     a = *(volatile s32 *)(area + 0x11c);
+    if (a >= 197 || lsw1_obsfx_area(area)) lsw1_obsfx_want(area, GAMEP_sfx_mark_list, GAMEP_sfx_mark);
     if (a < l1sp_tab[0].area || a > l1sp_tab[L1SP_ROWS - 1].area) return;
     for (i = 0; i < L1SP_ROWS && n < 79; i++) {
         if (l1sp_tab[i].area != a) continue;

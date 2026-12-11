@@ -61,8 +61,8 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
 - [x] Same as LSW1: chapter and episode unlock order, story character unlocks, shop prices, bonus level rule
 
 ## Owner items
-- [ ] AUDIT_2026-12-10.md: missing LSW1 details (True Jedi targets, droid panels, Free Play partner, movement values, door sounds ...),
-      original bugs and cut content. Nothing of it is changed yet; the owner decides what is done.
+- [x] AUDIT_2026-12-10.md, "missing from LSW1" items 1.1 - 1.11: done on 2026-12-11, small rests listed in its section 0.
+- [ ] AUDIT_2026-12-10.md sections 2 and 3 (bugs of the original games, cut content): the owner decides what is done.
 - [ ] TODO (owner tests this): walk cantina -> walkway -> Mos Eisley -> Falcon door -> Diner. Not tested: whether the Diner's guests appear
       on that route. Mos Eisley and the Diner are one level, and the guests' models are only loaded with a level (lsw1_crowd_load).
 - [ ] Full playthrough; droid review; Falcon door zone (enlarged, unconfirmed); list of remaining blockers on the free-roam route
@@ -70,6 +70,15 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
       build/test/coop_unlock_test.py: only the host has Han + Greedo -> menu and mission 1 on both, same positions after play;
       only the guest has them -> no menu on either. Earlier sync timeouts = test writes on different frames.
 - Set aside by the owner: hang on the sweep's first try at area 197; gungan_a load hang; warp crash 0x8835d44 (never reproduced)
+
+## LSW1's details (2026-12-11)
+- src/lsw1_moves.c + tools/post_baseid.py: LSW1's movement values, the number a copy behaves as, Yoda's hover, gun sounds of the
+  gunship and the yellow starfighter; switched on only in LSW1's levels and the Diner (yoda_hover.py, items14.py)
+- src/lsw1_obsfx.c: sounds of doors, lifts and panels, lifts that wait for all players, LSW1's enemy scripts, STAP engines
+- lsw1_install.py: droid words, trigger chains, play_once, haze, .par debris; targets in the level table (targets_diner.py)
+- The game takes a character's values from chars/charstxt.fpk but its animation list from the separate .txt: both must be equal.
+  lsw1_chars_install.py writes both; merge_shared.py lets an entry replace LSW2's only when it just adds lines (Yoda)
+- A sample is silent unless the area asks for it while loading: names_loaded.py AREA:Name,Name checks it
 
 ## Test notes
 - Some game functions overwrite s0-s7 / f20+ (the PSP compiler allocates registers across calls): run tools/check_clobbers.py

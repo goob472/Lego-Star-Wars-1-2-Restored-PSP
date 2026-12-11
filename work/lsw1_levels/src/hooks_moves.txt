@@ -1,0 +1,12 @@
+# lsw1_moves.c: the number a character behaves as (+0xf64); tools/post_baseid.py retargets the tests
+hook 0x000fa824 lsw1_id_spawn       # sh s0,0xf22(s4) ; lw a0,-0x69a0(gp)
+hook 0x00100c50 lsw1_id_change      # sh s1,0xf22(s0) ; lw a0,-0x69a0(gp)
+hook 0x000f6e0c lsw1_id_none        # li a0,-1 ; sh a0,0xf22(a1)
+hook 0x000f6e34 lsw1_id_none        # li a0,-1 ; sh a0,0xf22(a1)
+# Yoda's hover
+wrap 0x00185d5c lsw1_yoda_start,lsw1_yoda_started
+wrap 0x00176670 lsw1_yoda_out,-
+wrap 0x00185db4 lsw1_yoda_height,-
+wrap 0x00185ef4 lsw1_yoda_jump,-
+wrap 0x00186534 lsw1_yoda_anim,-
+word 0x002331e0 lsw1_yoda_speed     # jump table 0x2331e0[0] = character 5

@@ -227,10 +227,18 @@ static NOINL int refill_due(void)
     W.timer = 0.0f; return 1;
 }
 /* every frame in the Diner: LSW1 0x24e468 */
+/* the waitress droid rolls (LSW1 0x291920): its sound while it moves; +0xbb0 -> movement record, +0x28 speed */
+extern void GAMEO_sfx_name(const char *name, float *pos);
+static NOINL void wa7_sound(u8 *c)
+{
+    u8 *mv = *(u8 *volatile *)(c + 0xbb0);
+    if (mv && (*(volatile s32 *)(mv + 0x28)) > 0) GAMEO_sfx_name("Dex_WaitBotMoveLp", (float *)(c + 0x90));
+}
 void lsw1_crowd_frame(void)
 {
     u8 *l; int id; u32 k;
     if (!W.on) return;
+    if (W.wa7) wa7_sound(W.wa7);
     if (W.cur == -1) room_change();
     if (W.cur == -1) return;
     if (refill_due() && (id = pick_guest()) >= 0) {

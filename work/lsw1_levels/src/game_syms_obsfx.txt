@@ -1,0 +1,6 @@
+# lsw1_obsfx.c
+GAMEO_sfx_id            0x0009bf08
+GAMEO_sfx_play          0x0009c96c
+GAMEO_sfx_loops         0x0009c9cc
+GAMEO_sfx_name          0x0009c9fc
+GAMEO_find              0x00005230

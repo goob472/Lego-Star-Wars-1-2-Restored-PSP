@@ -86,6 +86,52 @@ def main():
               'cannot load them): %s' % ', '.join(missing))
 
 
+# LSW1's hovering Yoda (src/lsw1_moves.c): LSW1 animation -> LSW2 action and the settings of LSW1's yoda.txt
+YODA_HOVER = [('hoverin', 'hoverup', 'no_headturn cycle=off blend_in=0'), ('hover', 'idle2', ''), ('hoverforward', 'fly', ''),
+              ('hoverout', 'hoverdown', 'no_headturn blend_in=0 cycle=off'), ('hoverland', 'land4', 'cycle=off'),
+              ('hoveruseforce', 'extra_idle', 'no_headturn')]
+
+
+def yoda_hover(reg, put, pairs, files_dir, D, idx, fpk):
+    """Both Yodas (LSW2's entry, which LSW1's Story levels use, and LSW1's own) get LSW1's hover animations. The skeleton is
+    the same in both games. LSW2 never plays these actions for Yoda."""
+    src = 'work/lsw1/chars/yoda/'; arc = 'chars/yoda/yoda.fpk'            # archive names use '/'
+    miss = [n for n, _, _ in YODA_HOVER if not os.path.exists(src + n + '.ani')]
+    if 'yoda' not in reg or arc not in idx or miss: raise SystemExit('yoda_hover: registry %s, archive %s, missing %s' % ('yoda' in reg, arc in idx, miss))
+    nl = chr(13) + chr(10)
+    txt = ''.join('anim_start="%s"' % n + nl + 'action="%s"' % a + nl + ''.join(w + nl for w in o.split()) + 'anim_end' + nl + nl
+                  for n, a, o in YODA_HOVER)
+    reg['yoda'] = dict(reg['yoda'], data=reg['yoda']['data'].rstrip() + (nl + nl + txt).encode('latin-1'))
+    old = fpk.read(D.raw(idx[arc])); folder = old['files'][0]['name'].split(BS)[1]
+    ent = [dict(name=f['name'], data=f['data']) for f in old['files']]
+    for n, _, _ in YODA_HOVER:
+        data = open(src + n + '.ani', 'rb').read()
+        ent.append(dict(name=BS.join(('chars', folder, n + '.an3')), data=data))
+        put('chars/yoda/' + n + '.an3', data); put('chars/yoda/' + n + '.bsa', open(src + n + '.bsa', 'rb').read())
+    ent.sort(key=lambda f: f['name'].upper(), reverse=True)
+    pack = fpk.write(ent, old['x'])
+    for name in ('yoda.fpk', 'l1yoda.fpk'):
+        p = os.path.join(files_dir, 'chars', 'yoda', name); os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, 'wb').write(pack); pairs['chars' + BS + 'yoda' + BS + name] = os.path.abspath(p)
+    print('  yoda hover: %d animations' % len(YODA_HOVER))
+
+
+# sounds LSW1's program plays for vehicles LSW2 has not got; LSW2 reads such sounds from the character's entry. Pods: hit 0x25bcc0,
+# destroyed 0x26d0e8 (both for the flag "pod"); guns: the red Episode III starfighter 0x283800. The yellow one
+# and the gunship are LSW2's own entries: lsw1_moves.c sets their sound in LSW1's levels. The green gunship has none (0x23cda0: only number 0x39)
+def vehicle_sounds(reg, lsw2):
+    n = 0
+    for f in reg.values():
+        if f['name'].lower() in lsw2 or b'sfx_' in f['data']: continue
+        words = {l.strip().lower() for l in f['data'].decode('latin-1').splitlines()}; name = f['name'].split(BS)[-1][:-4].lower()
+        add = []
+        if 'pod' in words: add = ['sfx_hurt="PodX_Collide"', 'sfx_die="PodX_Crash"']
+        elif name == 'republicgunship_green': add = ['sfx_die="GC_GunshipDeath"']
+        elif name == 'jedistarfighter_red_ep3': add = ['sfx_shoot="Dog_JediStFighterGun"']
+        if add: f['data'] = ('\r\n'.join(add) + '\r\n').encode('latin-1') + f['data']; n += 1
+    print('  vehicle sounds: %d characters' % n)
+
+
 def install_copies(copies, out, pairs):
     """E1: LSW1 models for the LSW1 copies (see the docstring). Writes <out>/files/chars/..., adds the archive
     pairs, and rewrites chars\\charstxt.fpk = install_lsw1_native's registry + the copies. Returns
@@ -166,6 +212,14 @@ def install_copies(copies, out, pairs):
         reg[out_name.lower()] = dict(name='chars' + BS + folder + BS + out_name + '.txt', data=tdata)
         creg[out_name.lower()] = [folder, out_name]
         done[out_name] = dict(template=tname, lsw1=gpath, bones=info.get('bones'), live=info.get('live'))
+    before = {k: f['data'] for k, f in reg.items()}
+    yoda_hover(reg, put, pairs, files_dir, D, idx, fpk)
+    vehicle_sounds(reg, {f['name'].lower() for f in fpk.read(open('work/lsw2psp/chars/charstxt.fpk', 'rb').read())['files']})
+    # the game takes the values from charstxt.fpk but reads the animation list from the .txt file itself: keep both equal
+    for k, f in reg.items():
+        if f['data'] == before.get(k): continue
+        arc = f['name'].lower(); p = os.path.join(files_dir, *arc.split(BS)); os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, 'wb').write(f['data']); pairs[arc] = os.path.abspath(p)
     regs = sorted(reg.values(), key=lambda f: f['name'].upper(), reverse=True)
     p = os.path.join(files_dir, 'chars', 'charstxt.fpk'); os.makedirs(os.path.dirname(p), exist_ok=True)
     open(p, 'wb').write(fpk.write([dict(name=f['name'], data=f['data']) for f in regs], reg_fpk['x']))

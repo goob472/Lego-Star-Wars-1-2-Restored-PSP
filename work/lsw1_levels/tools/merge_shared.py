@@ -7,22 +7,29 @@ BS = chr(92)
 
 def merge_fpk(base, extras):
     """chars\\charstxt.fpk: LSW2 registry + every entry of the extra registries (each is LSW2's + its own entries).
-    LSW2 entries always win (never replaced); a name added by two extras must carry the same data.
+    LSW2 entries always win (never replaced), except by the same entry with lines ADDED before or after it (Yoda's hover
+    animations). A name added by two extras must carry the same data, or the same plus added lines: the longer one wins.
     Returns (bytes, report string)."""
     import fpk
+    def extends(new, old): o = old.strip(); return new != old and len(new) > len(old) and (new.lstrip().startswith(o) or new.rstrip().endswith(o))
     b = fpk.read(open(base, 'rb').read())
     reg = {f['name'].split(BS)[-1][:-4].lower(): dict(name=f['name'], data=f['data']) for f in b['files']}
-    lsw2 = dict(reg); added = {}; conflicts = []
+    lsw2 = dict(reg); added = {}; conflicts = []; ext = set()
     for x in extras:
         for f in fpk.read(open(x, 'rb').read())['files']:
             k = f['name'].split(BS)[-1][:-4].lower(); e = dict(name=f['name'], data=f['data'])
+            if k in lsw2 and f['name'] == lsw2[k]['name'] and extends(f['data'], lsw2[k]['data']):
+                if k in added and added[k]['data'] != f['data']: raise SystemExit('charstxt: %s extended twice' % k)
+                added[k] = e; reg[k] = e; ext.add(k); continue
             if k in lsw2:
                 if lsw2[k]['data'] != f['data'] or lsw2[k]['name'] != f['name']: conflicts.append(k)
                 continue
-            if k in added and added[k]['data'] != f['data']: raise SystemExit('charstxt: %s differs between extras' % k)
+            if k in added and added[k]['data'] != f['data']:
+                if extends(added[k]['data'], f['data']): continue
+                if not extends(f['data'], added[k]['data']): raise SystemExit('charstxt: %s differs between extras' % k)
             added[k] = e; reg[k] = e
     regs = sorted(reg.values(), key=lambda f: f['name'].upper(), reverse=True)     # as install_lsw1_native
-    rep = '%d LSW2 + %d added%s' % (len(lsw2), len(added), (', kept LSW2 over %s' % sorted(set(conflicts))) if conflicts else '')
+    rep = '%d LSW2 (%s extended) + %d added%s' % (len(lsw2), sorted(ext), len(added) - len(ext), (', kept LSW2 over %s' % sorted(set(conflicts))) if conflicts else '')
     return fpk.write([dict(name=f['name'], data=f['data']) for f in regs], b['x']), rep
 
 

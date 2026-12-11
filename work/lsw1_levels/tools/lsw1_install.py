@@ -287,11 +287,14 @@ def main():
             if added: print('  %s.ptl: +LSW1 shared %s' % (an, b', '.join(added).decode()))
             gscp = os.path.join(sd, an + '.gsc')
             gsc = open(gscp, 'rb').read() if os.path.exists(gscp) else b''
-            for ext in ('anm', 'cns', 'for', 'ptl', 'rtl', 'ter', 'txt'):
+            for ext in ('anm', 'cns', 'for', 'par', 'ptl', 'rtl', 'ter', 'txt'):      # par: flying debris, every old version still loads (0xbf090)
                 f = os.path.join(sd, an + '.' + ext)
                 d = open(f, 'rb').read() if os.path.exists(f) else (b'' if ext == 'txt' and cuts else None)
                 if d is None: continue
                 if ext == 'ptl': d = ptl_aug
+                if ext == 'rtl':
+                    d2 = haze(d, rd('txt'))
+                    if d2 != d: print('  %s.rtl: +distance haze' % an); d = d2
                 if ext == 'cns': d, np = cnsfile.convert(d); report.setdefault('pickups', {})[a['name']] = np   # LSW2 ignores .cns other than v1
                 if ext == 'for': d, _ = forcefile.convert(d)       # LSW2 rejects .for newer than v6
                 if ext == 'anm':
@@ -311,6 +314,7 @@ def main():
                         if t1 != t0:
                             d = t1.encode('latin-1'); print('  %s.txt: door level="map" -> "%s"' % (an, sn))
                             report.setdefault('door_map_status', {})[a['name']] = sn
+                    d = obstacle_words(d.decode('latin-1')).encode('latin-1')
                     if gsc:
                         d2 = gen_disp.obstacle_fix(d.decode('latin-1'), gsc).encode('latin-1')
                         if d2 != d: print('  %s.txt: obstacle obj names repaired' % an); d = d2
@@ -337,7 +341,7 @@ def main():
                     b = os.path.basename(f).lower()
                     if b == an + '.ai2': b = rn + '.ai2'
                     d = open(f, 'rb').read()
-                    if b.endswith(('.scp', '.txt')): d = hrepl(fix(d))
+                    if b.endswith(('.scp', '.txt')): d = script_words(hrepl(fix(d)))
                     put('%s/ai/%s' % (rdir, b), d); have.add(b)
                 for f in sorted(glob.glob(p['chap'] + '/ai/*')):      # chapter-level scripts as fallback
                     b = os.path.basename(f).lower()
@@ -346,15 +350,15 @@ def main():
                         b = rn + '.ai2'
                     if b in have: continue
                     d = open(f, 'rb').read()
-                    if b.endswith(('.scp', '.txt')): d = hrepl(fix(d))
+                    if b.endswith(('.scp', '.txt')): d = script_words(hrepl(fix(d)))
                     put('%s/ai/%s' % (rdir, b), d)
             cai = os.path.join(p['chap'], 'ai', an + '.ai2')
             if os.path.exists(cai): put('%s/ai/%s.ai2' % (ldir, rn), open(cai, 'rb').read())
         # level root: chapter scripts, then the generated level txt (ONE LSW2 story level txt is the template)
         for f in sorted(glob.glob(p['chap'] + '/*.scp') + glob.glob(p['chap'] + '/script.txt')):
-            put('%s/%s' % (ldir, os.path.basename(f).lower()), hrepl(fix(open(f, 'rb').read())))
+            put('%s/%s' % (ldir, os.path.basename(f).lower()), script_words(hrepl(fix(open(f, 'rb').read()))))
         for f in sorted(glob.glob(p['chap'] + '/ai/*.scp') + glob.glob(p['chap'] + '/ai/script.txt')):
-            put('%s/ai/%s' % (ldir, os.path.basename(f).lower()), hrepl(fix(open(f, 'rb').read())))
+            put('%s/ai/%s' % (ldir, os.path.basename(f).lower()), script_words(hrepl(fix(open(f, 'rb').read()))))
         lt = arg(argv, '--level-template', LEVEL_TEMPLATE)
         lt = open(lt, 'rb').read().decode('latin-1') if os.path.exists(lt) else None
         if lt is None: warn('level template missing: level txt built without LSW2 base keys (PC has it)'); lt = 'characters_start\r\ncharacters_end\r\n'
@@ -484,6 +488,49 @@ def main():
              len([k for k in pairs if k in SHARED])))
 
 
+FOG_LEN = 0x4c                                       # a fog entry of a .rtl (32 of them)
+
+
+def haze(rtl, txt):
+    """LSW1 keeps an area's distance haze in the settings of its .txt (only with the word use_fog, 0x2aa6a0 / 0x224208); LSW2 keeps
+    it in the light file, as a fog entry with a place and a range (0xaba38). Same values, one entry for the whole area."""
+    s = re.sub(r'//[^\r\n]*', '', txt.decode('latin-1'))
+    at = {(3, 0x2c84): 0x2304, (4, 0x4f84): 0x4604, (5, 0x4f84): 0x4604}.get((rtl[0], len(rtl)))     # version 3: before the loader (0xa87e4) moves them
+    if at is None or not re.search(r'(?i)(?<!\w)use_fog(?!\w)', s): return rtl
+    v = [re.search(r'(?i)(?<!\w)fog%s=\s*(-?[\d.]+)' % k, s) for k in ('near', 'far', 'r', 'g', 'b', 'a')]
+    if not all(v): return rtl
+    near, far = float(v[0].group(1)), float(v[1].group(1)); col = [max(0, min(255, int(float(x.group(1))))) for x in v[2:]]
+    col[3] = min(col[3], 127)
+    if not col[3] or far <= near or any(struct.unpack_from('<I', rtl, at + i * FOG_LEN + 0x14)[0] for i in range(32)): return rtl
+    e = bytearray(FOG_LEN); struct.pack_into('<2f4B', e, 0, near, far, *col)
+    struct.pack_into('<I', e, 0x14, 1); struct.pack_into('<4f', e, 0x1c, 100000.0, 0.0, 0.0, 0.0)
+    return rtl[:at] + bytes(e) + rtl[at + FOG_LEN:]
+
+
+def obstacle_words(t):
+    """LSW1 obstacle words -> LSW2's, as TT did it in the levels both games have (maul_a / maul_d.txt).
+    lock=interface (LSW1 flag 0x10): an astromech's panel, with "protocol" (0x600) a protocol droid's (test 0x285b10). LSW2 lets
+    every droid in when neither astromech_droid nor protocol_droid is there (0x169dec).
+    anim_trigger -> trigger, stay_open -> play_once (TT, all cases). An obstacle without a type (platforms that drop when stood
+    on, LSW1 0x292e70) moves once; LSW2's default is open and close."""
+    def one(m):
+        b = m.group(0)
+        live = re.sub(r'//[^\r\n]*', '', b)
+        w = 'protocol_droid' if re.search(r'(?im)^\s*protocol\s*$', live) else 'astromech_droid'
+        b = re.sub(r'(?i)lock\s*=\s*interface', w, b)
+        b = re.sub(r'(?i),(\s*)anim_trigger', r',\1trigger', b)
+        b = re.sub(r'(?i)(?<![A-Za-z_])stay_open', 'play_once', b)
+        if not re.search(r'(?i)type=(door|gadget)', live) and 'play_' not in re.sub(r'//[^\r\n]*', '', b):
+            b = re.sub(r'(?i)obstacle_end$', lambda k: 'play_once\r\n' + k.group(0), b)
+        return b
+    return re.sub(r'(?is)obstacle_start.*?obstacle_end', one, t)
+
+
+def script_words(d):
+    """CycleCharacter: LSW1 really looks for the misspelt "Catagory=" (0x2c44d8), LSW2 for "Category" (0x1c2324)."""
+    return re.sub(rb'(?i)Catagory\s*=', b'Category=', d)
+
+
 def level_txt(lt, l, alist, I):
     """Level .txt: ONE LSW2 story-level txt as template; characters_start/streaming_start blocks regenerated from the
     manifest (names, not LSW1 table indices); music= LSW1's track when its .at3 exists. Copied from
@@ -516,6 +563,10 @@ def level_txt(lt, l, alist, I):
     if code in I.MUSIC and I.music_available(I.MUSIC[code]):
         m = 'music="%s"' % I.MUSIC[code]
         lt = re.sub(r'(?m)^music=.*$', m, lt) if re.search(r'(?m)^music=', lt) else m + CR + LF + lt
+    # True Jedi targets: LSW1's level table; the template's are its own level's. Episode endings have none (0 = no meter).
+    for key in ('story_coins', 'freeplay_coins'):
+        v = int(l.get(key) or 0); line = '%s=%d' % (key, v)
+        lt = re.sub(r'(?m)^%s=[^\r\n]*' % key, line, lt) if re.search(r'(?m)^%s=' % key, lt) else line + CR + LF + lt
     return lt
 
 
