@@ -22,7 +22,8 @@ ATRAC = os.path.join(PROJ, 'tools', 'atracdenc_build')
 
 def stage():
     shutil.rmtree(STAGE, ignore_errors=True)
-    code = os.path.join(STAGE, 'code'); ign = shutil.ignore_patterns('__pycache__', '*.pyc', '*.bak', '*.bak_*', 'build')
+    code = os.path.join(STAGE, 'code'); ign = shutil.ignore_patterns('__pycache__', '*.pyc', '*.bak', '*.bak_*', '*.old', '*.log', 'logs', 'build',
+                                                                      '*_test.py', 'run_*.sh', 'setlag.py')
     for rel in FB.CODE:
         s = os.path.join(PROJ, rel)
         if os.path.isdir(s): shutil.copytree(s, os.path.join(code, rel), ignore=ign)
@@ -41,7 +42,26 @@ def stage():
     shutil.copy2(os.path.join(ATRAC, 'build', 'atracdenc.exe'), b)
     shutil.copy2(os.path.join(ATRAC, 'LICENSE'), os.path.join(b, 'atracdenc-LICENSE.txt'))
     if os.path.isfile(os.path.join(ATRAC, 'README.md')): shutil.copy2(os.path.join(ATRAC, 'README.md'), os.path.join(b, 'atracdenc-README.md'))
+    check_clean(STAGE)
     return code, b
+
+
+GAME_EXT = ('.ter', '.psc', '.phg', '.gsc', '.ghg', '.vag', '.at3', '.pss', '.fpk', '.cut', '.ani', '.bsa', '.ai2', '.cns', '.scp', '.sfx',
+            '.par', '.ptl', '.rtl', '.dat', '.iso', '.elf', '.prx', '.bin')
+
+
+def check_clean(top):
+    """Stop before anything private or copyrighted gets into the package: game file types, unpacked game folders, logs, and the
+    builder's own name / e-mail / home folder in any file."""
+    git = lambda k: subprocess.run(['git', 'config', k], capture_output=True, text=True, cwd=PROJ).stdout.strip().lower()
+    home = os.path.expanduser('~').lower()
+    words = [w.encode() for w in (git('user.name'), git('user.email'), home, home.replace(chr(92), '/')) if len(w) > 3]; bad = []
+    for dp, dn, fn in os.walk(top):
+        for n in fn:
+            p = os.path.join(dp, n); d = open(p, 'rb').read().lower()
+            if n.lower().endswith(GAME_EXT + ('.log', '.old')) or (os.sep + 'levels' + os.sep + 'map' + os.sep) in p: bad.append('file type: ' + p)
+            bad += ['private text in ' + p for w in words if w in d]
+    if bad: raise SystemExit('package not clean:' + chr(10) + chr(10).join(sorted(set(bad))))
 
 
 def main():

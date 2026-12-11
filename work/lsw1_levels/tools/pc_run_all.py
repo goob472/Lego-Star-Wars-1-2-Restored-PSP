@@ -1,6 +1,6 @@
 r"""PC orchestrator for the LSW1-levels mod (Windows; run on the owner's PC, never launches PPSSPP).
 
-Run from the project root R (C:\Users\User\Documents\Mod Projects\Lego Star Wars II) with the PC's python:
+Run from the project root R with the PC's python:
 
     python work\lsw1_levels\tools\pc_run_all.py                 all steps
     python work\lsw1_levels\tools\pc_run_all.py --dry-run       print every command, run nothing, write nothing
