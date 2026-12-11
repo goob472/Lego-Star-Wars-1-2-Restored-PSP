@@ -83,12 +83,12 @@ void net_adhoc_poll(void)
     if (st == 2 && now - n3_since > NET_CONNECT_TIMEOUT_MS) {
         GAME_net_session[SESSION_RETRIES] = 5;          /* next pass of 0x207164 reports error 2 */
         GAME_adhoc_disconnect();                         /* state 4, lock released */
+        n3_since = 0;                                    /* first: 0x549e8 overwrites s0 / s1 (tools/check_clobbers.py) */
         if (GAME_adhoc_state == 2)                       /* sceNetAdhocctlDisconnect failed */
             GAME_adhoc_change_state(0);
-        n3_since = 0;
     } else if (st == 4 && now - n3_since > NET_DISCONNECT_TIMEOUT_MS) {
-        GAME_adhoc_change_state(0);                      /* give up waiting for the DISCONNECT event */
         n3_since = 0;
+        GAME_adhoc_change_state(0);                      /* give up waiting for the DISCONNECT event */
     }
 }
 

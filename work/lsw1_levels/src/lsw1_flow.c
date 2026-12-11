@@ -115,6 +115,16 @@ static int level_unlocked(int level)
     return 0;
 }
 
+/* for lsw1_diner_info.c */
+u8 *lsw1_rec_any(int level) { return rec_any(level); }
+int lsw1_rec_unlocked(int level) { return level_unlocked(level); }
+int lsw1_rec_tj(int level) { return tj_done(level); }
+int lsw1_rec_all_tj(void) { return all_tj(); }
+void lsw1_info_start(u8 *area);
+void lsw1_info_menu(int level);
+void lsw1_pages_pre(int level);
+void lsw1_pages_post(int level);
+
 /* ---------------------------------------------------------------- state */
 static s32 ctx_level = -1;        /* LSW1 level we are in (its areas, status, cutscenes) or -1          */
 static s32 from_diner = -1;       /* level entered from the Diner (lets native 29-31 count as LSW1)     */
@@ -269,28 +279,16 @@ void lsw1_area_start_hook(u32 *regs)
     lsw1_sm_labels(ctx_level >= 0);      /* text 55 / 56 = LSW1's hub strings inside an LSW1 level only */
 }
 
+int lsw1_diner_is_now(void) { return GAME_cur_area && diner_now(GAME_cur_area); }
+
 /* ---------------------------------------------------------------- F3 Diner set-up */
-static void diner_locks(u8 *area)
-{
-    int i;
-    for (i = 0; i < lsw1_doors_count; i++) {
-        const char *d = lsw1_doors[i].door;
-        u8 *obs;
-        if (!d) continue;
-        if (d[0] == 'd' && d[1] == 'o' && d[2] == 'o' && d[3] == 'r' && d[4] == '_' && d[5] == 't' && d[6] == 'o' && d[7] == '_')
-            d += 8;                                   /* obstacle "E1_01" of spline "door_to_E1_01" */
-        obs = GAMEA2_obstacle_find(area, d);
-        if (!obs) continue;
-        if (level_unlocked(lsw1_doors[i].level)) obs[0x8b] &= ~4; else obs[0x8b] |= 4;   /* +0x8b bit 2 = locked */
-    }
-}
 /* hook 0x0012dbe4, displaced `lw a0,0x120(s6) ; ori a1,zero,0x1c` (hub spawn test; every path of 0x12d9c0 passes) */
 void lsw1_diner_setup_hook(u32 *regs)
 {
     u8 *area = (u8 *)regs[R_S6];
     const lsw1_level_info *row;
     if (!diner_now(area)) return;
-    diner_locks(area);
+    lsw1_info_start(area);               /* locks and lights of the doors */
     row = row_of(ret_level);
     ret_level = -1;
     if (row && row->door) {
@@ -324,6 +322,7 @@ void lsw1_door_hook(u32 *regs)
     GAME_menu_push((*(volatile u8 *)(LSW1_LEVEL_REC(lvl) + 0x2e) & 4) ? 0x11 : 0x10, -1, -1);
     GAME_ui_leave();
     door_pending = lvl;
+    lsw1_info_menu(lvl);
 }
 
 /* ---------------------------------------------------------------- F5 results */
@@ -343,6 +342,7 @@ void lsw1_results_pre(u32 *regs)
     res_level = lvl;
     res_story_was = r[1];
     res_pct = GAMEA2_save_pct; res_bricks = GAMEA2_save_bricks;
+    lsw1_pages_pre(lvl);
 }
 static void lsw1_results_post_body(u32 *regs)
 {
@@ -384,7 +384,7 @@ void lsw1_results_post(u32 *regs)
 {
     int handled = res_level >= 0, lvl = res_level;
     lsw1_results_post_body(regs);
-    if (handled) { lsw1_pct_refresh(); lsw1_sm_results(lvl); }
+    if (handled) { lsw1_pct_refresh(); lsw1_pages_post(lvl); lsw1_sm_results(lvl); }
 }
 
 

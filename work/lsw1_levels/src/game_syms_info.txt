@@ -1,0 +1,18 @@
+# lsw1_diner_info.c. gp = 0x262868; the layout values are LSW1's 0x360f30..0x360f3c.
+GAMEI_kits        0x0014f7c0   # canister + "n/m": f12 x, f13 y, f14 alpha, a0 n, a1 m (LSW1 0x26b960)
+GAMEI_meter       0x0013f444   # Jedi meter: f12 x, f13 y, f14 scale, f15 1.0, a0 value, a1 full (LSW1 0x25f430)
+GAMEI_sprintf     0x0020cf60
+GAMEI_sin         0x0000e250   # float(int 16-bit angle)
+GAMEI_obs_close   0x001884ac   # void(name or 0, obstacle) play it shut (LSW1 0x293998)
+GAMEI_fade        0x0025cf80   # gp-0x58e8 -0.1 = no area fade running (LSW1 0x345d64)
+GAMEI_y1          0x0025c93c   # -0.595
+GAMEI_s1          0x0025c940   # 0.5
+GAMEI_y2          0x0025c944   # -0.745
+GAMEI_s2          0x0025c948   # 0.6
+GAMEI_brick_hint  0x0025c8ac
+GAMEI_hub_level   0x0025e0d0   # gp-0x4798 level of the open hub door / chapter menu
+GAMEI_menu_cursor 0x0025e1d4   # gp-0x4694 chapter menu: 0 story, 1 free play, 2 challenge
+GAMEI_menu_blink  0x0025de24   # gp-0x4a44 colour of the selected entry alternates
+GAMEI_menu_y      0x0025c8e4   # gp-0x5f84 0.125
+GAMEI_rgb_idle    0x0025ba33   # gp-0x6e35
+GAMEI_rgb_sel     0x0025ba3c   # gp-0x6e2c, the second colour 3 bytes on

@@ -48,8 +48,14 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
       Difference: LSW1 loads guests in the background, LSW2 PSP cannot; 12 to 15 random unlocked ones are loaded with the Diner.
 - [ ] Minikit models: parking lot display and the viewer at each chapter door (mini_*.gsc are on the LSW1 disc)
 - [ ] Superkit: the 17-piece model (mini_runner). Its rule (True Jedi in 17 chapters opens the bonus level) works.
-- [ ] Chapter door information: name, minikit count, superkit piece
-- [ ] "Episode II / III / IV unlocked" messages (texts 828 / 829 / 846)
+- [x] Doors (src/lsw1_diner_info.c, diner_info.py): locked episode and chapter doors stay shut with red lights, open ones are
+      green; episode title on an episode door; chapter name with "Chapter N" or the full Jedi meter and the minikit canister n/10.
+      Chapter menu = LSW1's two entries (Story / Replay Story, Free Play) with the same information; LSW2's "Challenge" and gold
+      brick are gone there. Tagged guest -> Free Play tested.
+- [x] Status screen pages of LSW1 (status_pages.py): "Episode II / III unlocked...", "Episode N complete...", "Episode IV
+      unlocked..." after the 17th True Jedi; LSW2's "Level complete / Free Play unlocked" and gold brick pages are left out
+- [ ] Minor: LSW2's two custom characters (Stranger 1 / 2) have an empty portrait in the Free Play list opened in the Diner;
+      compare with the list opened in the Cantina
 - [x] Same as LSW1: chapter and episode unlock order, story character unlocks, shop prices, bonus level rule
 
 ## Owner items
@@ -62,6 +68,8 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
 - Set aside by the owner: hang on the sweep's first try at area 197; gungan_a load hang; warp crash 0x8835d44 (never reproduced)
 
 ## Test notes
+- Some game functions overwrite s0-s7 / f20+ (the PSP compiler allocates registers across calls): run tools/check_clobbers.py
+  (asm_psp, game_syms_all.txt, real.elf) after adding calls; call the ones it lists through bh_call only.
 - Co-op: do not read memory during the story crawl. About 1 s of debugger halts = 64 unacknowledged messages = "connection lost".
   Keep teleported players together: the game drops out a player at the screen edge, and an open bounty menu then waits for them.
 - Tests: build/test (git-ignored). Window capture only (wincap.py). Dense polling slows the game: sample every 0.2 s or slower.

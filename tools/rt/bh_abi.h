@@ -6,6 +6,8 @@
  * o32 instead puts only the first two float args in $f12/$f14 and only if no int precedes them, and uses a 16 byte
  * home area.  LLVM has no EABI for MIPS (-mabi=eabi is rejected; n32/n64 are 64-bit ABIs and make things worse).
  * What is the SAME on both sides: callee-saved $s0-$s7,$fp,$gp,$sp,$f20-$f31(even); returns in $v0/$v1 and $f0.
+ *      EXCEPT for game functions whose callers are all known to the PSP compiler: some overwrite $s0-$s7 / $f20+ (list them
+ *      with tools/check_clobbers.py). Those go through bh_call(), which saves every register itself.
  *   => pure-integer calls with <= 4 int args need NO glue at all: declare `extern u32 game_fn(u32,u32,u32,u32);`
  *      and just call it; likewise C functions with <= 4 int args can be --jal/--replace/--word targets directly.
  *   => a single float RETURN value also works (`extern float game_fn(u32 a);`).
