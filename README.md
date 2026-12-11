@@ -163,7 +163,11 @@ Pull requests and issues are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Ha
 
 ## Status
 
-Work in progress: expect bugs. So far everything has been tested in PPSSPP with automated checks only: it has not
-been run on a real PSP, and nobody has played it through from start to finish. The current state and known limits
-are in [work/lsw1_levels/STATUS.md](work/lsw1_levels/STATUS.md). Open items are tracked in the notes of each folder. To build
+Work in progress: expect bugs. All planned features of the LSW1 port are built, but it is not finished and not
+fully faithful to the original yet. A code and data audit found open gaps, above all wrong True Jedi stud targets in
+the LSW1 chapters, plus droid panels that accept any droid and a Free Play partner that never changes character. The
+list is in [work/lsw1_levels/AUDIT_2026-12-10.md](work/lsw1_levels/AUDIT_2026-12-10.md). So far everything has been
+tested in PPSSPP with automated checks only: nobody has played it through from start to finish, and it has not been
+run on a real PSP. The current state and known limits are in [work/lsw1_levels/STATUS.md](work/lsw1_levels/STATUS.md).
+Open items are tracked in the notes of each folder. To build
 a test copy and help with testing, see [SETUP.md](SETUP.md).
