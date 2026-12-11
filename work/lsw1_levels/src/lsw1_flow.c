@@ -140,6 +140,7 @@ static s32 last_c1 = -1, last_c2 = -1;  /* characters of the last LSW1 play area
 /* lsw1_statusmenu.c */
 void lsw1_sm_results(int level);
 void lsw1_sm_labels(int on);
+void lsw1_grid_area(void);                     /* lsw1_grid2.c */
 void lsw1_moves_side(int lsw1);                 /* lsw1_moves.c: LSW1's or LSW2's movement values */
 void lsw1_obsfx_start(u8 *area); void lsw1_obsfx_frame(void);   /* lsw1_obsfx.c: sounds of doors and lifts */
 int  lsw1_flow_ctx(void) { return ctx_level; }
@@ -297,6 +298,7 @@ void lsw1_area_start_hook(u32 *regs)
     area_start_body(regs);
     lsw1_moves_side(ctx_level >= 0 || diner_now((u8 *)regs[R_S6]));
     lsw1_obsfx_start((u8 *)regs[R_S6]);
+    lsw1_grid_area();                   /* the character grid shows the page of this game */
     lsw1_sm_labels(ctx_level >= 0);      /* text 55 / 56 = LSW1's hub strings inside an LSW1 level only */
 }
 

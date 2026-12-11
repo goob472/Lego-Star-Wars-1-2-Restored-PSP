@@ -1,0 +1,11 @@
+# lsw1_grid2.c
+GAMEG_list            0x0024a48c   # {list, u8 columns, u8, u16 count, u16} character list
+GAMEG_state           0x0025d788   # s32 selection menu state
+GAMEG_level           0x0025d798   # s32 level the menu is for
+GAMEG_ids             0x003839f8   # s16[2]
+GAMEG_active          0x003839fc   # u8[2]
+GAMEG_cursor          0x002c0e48   # s32[2]
+GAMEG_confirm         0x002c0e50   # s32[2]
+GAMEG_pads            0x0036d080   # pad pointer of each player, stride 0x60
+GAMEG_list_of         0x00150958   # list record of a level
+GAMEG_button          0x000f41a8   # (token, out) button picture

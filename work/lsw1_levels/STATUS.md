@@ -80,6 +80,13 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
   lsw1_chars_install.py writes both; merge_shared.py lets an entry replace LSW2's only when it just adds lines (Yoda)
 - A sample is silent unless the area asks for it while loading: names_loaded.py AREA:Name,Name checks it
 
+## Character grid in two pages (2026-12-11, owner's request)
+- [x] src/lsw1_grid2.c: one page per game instead of one long list that ran off the screen (LSW2 116 entries in 6 rows, LSW1 56 in 3).
+      LSW1's page first in the Diner and LSW1's levels, LSW2's elsewhere; L / R turns the page, the game's name stands above the grid.
+      The cursor goes to the same character in the other game's version if it is unlocked, or back to where it was on that page.
+      Co-op: both see one page, either player turns it, a confirmed player keeps the choice. Vehicle and bounty lists unchanged.
+      Tests: grid_pages.py diner|cantina [cross], coop_grid.py (both PASS).
+
 ## Test notes
 - Some game functions overwrite s0-s7 / f20+ (the PSP compiler allocates registers across calls): run tools/check_clobbers.py
   (asm_psp, game_syms_all.txt, real.elf) after adding calls; call the ones it lists through bh_call only.

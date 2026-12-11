@@ -1,0 +1,4 @@
+# lsw1_grid2.c: the character selection grid in two pages, one per game
+wrap 0x0010e818 lsw1_grid_pre,lsw1_grid_post    # menu update: jal 0x1548d4
+wrap 0x0010e840 -,lsw1_grid_draw                 # menu drawing: jal 0x1553a0
+wrap 0x00155ed0 -,lsw1_grid_from                 # start of the game, the party leaves the grid: jal 0xff92c
