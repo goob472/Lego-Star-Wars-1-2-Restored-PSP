@@ -1,6 +1,7 @@
 r"""No ambient NPCs in the Cantina's bounty-hunter / boss-door room ("Jabba's room", hub Area 1).
 
     python hub_ambient.py BASE_PSPDAT OUT_DIR      -> OUT_DIR\files\levels\map\map\ai\{level1,party}.scp + OUT_DIR\pairs_hubai.txt
+    python hub_ambient.py BASE_PSPDAT OUT_DIR PAIRS.txt...   (the build's pair lists: where the Diner's own AI files come from)
 
 Owner request (2026-12-09): the random ambient NPCs walking through that room pushed the seated Han Solo and Greedo
 off their chairs. Data only, no code, nothing at run time:
@@ -159,7 +160,7 @@ def edit_fr_falcon_door(psc):
 
 
 def main():
-    if len(sys.argv) != 3: raise SystemExit(__doc__)
+    if len(sys.argv) < 3: raise SystemExit(__doc__)
     from ttdat import TTDat
     base, out = sys.argv[1], os.path.abspath(sys.argv[2])
     d = TTDat(base); pairs = []
@@ -173,13 +174,22 @@ def main():
         open(dst, 'wb').write(new.encode('latin-1'))
         pairs.append('%s=%s' % (name.replace('/', '\\'), dst))
         print('  %s: %d -> %d bytes' % (name, len(src), len(new)))
-    # Diner guests: the Cantina's hit / brawl states and its MapCombat script (#43)
+    # Diner guests: the Cantina's hit / brawl states and its MapCombat script (#43). The Diner's own party.scp and
+    # script.txt are the ones the build would install: from the last pair list that has them (the Diner's lists, then
+    # pairs_lsw1.txt; given after the base / out arguments), else from the base archive (--diner-archive: it holds them)
+    def diner_file(name):
+        key = name.replace('/', chr(92)).lower()
+        for lst in reversed(sys.argv[3:]):
+            for ln in open(lst, encoding='utf-8', errors='replace'):
+                k, eq, v = ln.strip().partition('=')
+                if eq and k.lower() == key: return open(v, 'rb').read()
+        return d.read(name)
     cant = d.read(PARTY).decode('latin-1'); dp = DINER_AI + 'party.scp'
-    for name, data in ((dp, edit_diner_party(d.read(dp).decode('latin-1'), cant).encode('latin-1')),
+    for name, data in ((dp, edit_diner_party(diner_file(dp).decode('latin-1'), cant).encode('latin-1')),
                        (DINER_AI + 'mapcombat.scp', d.read('levels/map/map/ai/mapcombat.scp'))):
         dst = os.path.join(out, 'files', *name.split('/')); os.makedirs(os.path.dirname(dst), exist_ok=True)
         open(dst, 'wb').write(data); pairs.append('%s=%s' % (name.replace('/', chr(92)), dst))
-    st = d.read(DINER_AI + 'script.txt').decode('latin-1')
+    st = diner_file(DINER_AI + 'script.txt').decode('latin-1')
     if not re.search(r'(?mi)^MapCombat\s*$', st): st = st.rstrip('\r\n') + '\r\nMapCombat\r\n'
     dst = os.path.join(out, 'files', *(DINER_AI + 'script.txt').split('/')); open(dst, 'wb').write(st.encode('latin-1'))
     pairs.append('%s=%s' % ((DINER_AI + 'script.txt').replace('/', chr(92)), dst)); print('  Diner: party.scp + %d Cantina brawl states, MapCombat' % len(BRAWL_STATES))

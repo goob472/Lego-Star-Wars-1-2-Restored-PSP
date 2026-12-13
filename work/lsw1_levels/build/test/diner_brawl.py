@@ -110,9 +110,15 @@ try:
     # under player 1's blow; "TakenHitFromPlayer": 0x137cb4 reached with the guest as the victim.
     hurt, react, broke, tries, on_p1, on_bot = [], [], [], [], 0, 0
     staff = []
-    order = g + [x for x in chars() if is_guest(x) and not jedi(x) and x not in g]
-    for c in order[:4]:
-        id_ = cid(c); hps = [hp(c)]; guests = {x for x in chars() if is_guest(x)}
+    done_ = set()
+    for k in range(4):                                # guests walk off: a fresh one from the room each time
+        pick = [x for x in g if x in chars() and cid(x) not in done_] + \
+               sorted((x for x in chars() if is_guest(x) and not jedi(x) and cid(x) not in done_), key=lambda x: -hp(x))
+        t0 = time.time()
+        while not pick and time.time() - t0 < 30:
+            f.wait_frames(60); pick = [x for x in chars() if is_guest(x) and not jedi(x) and cid(x) not in done_]
+        if not pick: break
+        c = pick[0]; id_ = cid(c); done_.add(id_); hps = [hp(c)]; guests = {x for x in chars() if is_guest(x)}
         for n in range(8):
             if cid(c) != id_ or c not in chars(): hps.append('left'); break
             last = hp(c); del REACT[:]; beside(c); at = blow(c); got = any(a == p1 and v == c for a, v in at)

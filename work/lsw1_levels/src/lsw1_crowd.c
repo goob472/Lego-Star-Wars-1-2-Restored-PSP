@@ -324,20 +324,21 @@ void lsw1_crowd_tag(u32 *regs) { if (W.on) regs[6] = (u32)&hub_area - 0x11c; }
  * slot the AI drives (the party member, e.g. player 2's bot): they keep the Diner's rules (owner, #43).
  * Sites: hook 0x1379ac (`lw a0,0xdcc(s0) ; lui a1,0x100`, t0 = area, read at 0x1379bc) and hook 0x137c60
  * (`sb t1,0x4c(sp) ; lw a0,0x11c(a0)`, a0 = area); s0 = the victim in both. */
-s32 lsw1_hit_area[0x1160 / 4];         /* stand-in area block for the damage function (below) */
-static int brawl_victim(u8 *v)
+static s32 hit_area[0x1160 / 4];       /* stand-in area block (words +0x11c, +0x120, +0x1158, +0x115c used) */
+static int brawl_victim(u8 *v, int any_player)
 {
     int i;
     if (!W.on || !v || CH_ID(v) == ID_DEXTER || CH_ID(v) == ID_WA7 || v == W.dexter || v == W.wa7) return 0;
-    for (i = 0; i < 8; i++) if (GAMEW_players[i] == v && !(CH_FLAGS(v) & 0x80)) return 0;   /* an AI-driven player slot */
+    for (i = 0; i < 8; i++) if (GAMEW_players[i] == v && (any_player || !(CH_FLAGS(v) & 0x80))) return 0;   /* AI-driven slot */
     return 1;
 }
 static u32 hit_area_for(u8 *area)
 {
-    lsw1_hit_area[0x11c / 4] = lsw1_hit_area[0x1158 / 4] = 0xb0;
-    lsw1_hit_area[0x120 / 4] = *(volatile s32 *)(area + 0x120); lsw1_hit_area[0x115c / 4] = *(volatile s32 *)(area + 0x115c);
-    return (u32)lsw1_hit_area;
+    hit_area[0x11c / 4] = hit_area[0x1158 / 4] = 0xb0;
+    hit_area[0x120 / 4] = *(volatile s32 *)(area + 0x120); hit_area[0x115c / 4] = *(volatile s32 *)(area + 0x115c);
+    return (u32)hit_area;
 }
 /* regs[]: register number (t0 = 8, a0 = 4, s0 = 16) */
-void lsw1_crowd_hit_sides(u32 *regs) { if (brawl_victim((u8 *)regs[16]) && regs[8]) regs[8] = hit_area_for((u8 *)regs[8]); }
-void lsw1_crowd_hit_react(u32 *regs) { if (brawl_victim((u8 *)regs[16]) && regs[4]) regs[4] = hit_area_for((u8 *)regs[4]); }
+void lsw1_crowd_hit_sides(u32 *regs) { if (brawl_victim((u8 *)regs[16], 0) && regs[8]) regs[8] = hit_area_for((u8 *)regs[8]); }
+/* no player is sent to the Cantina's TakenHitFromPlayer (a human player 2 hit by player 1 included) */
+void lsw1_crowd_hit_react(u32 *regs) { if (brawl_victim((u8 *)regs[16], 1) && regs[4]) regs[4] = hit_area_for((u8 *)regs[4]); }

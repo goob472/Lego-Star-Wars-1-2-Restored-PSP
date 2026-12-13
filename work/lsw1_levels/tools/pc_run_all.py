@@ -369,7 +369,8 @@ def step_addfiles(c):
     # hub scripts edited from the base archive: no ambient NPCs in the bounty-hunter / boss-door room (hub_ambient.py)
     hubai = os.path.join(BUILD, 'hubai'); pairs_hubai = os.path.join(hubai, 'pairs_hubai.txt')
     if not c.dry:
-        rc = c.run([sys.executable, os.path.join(L1, 'tools', 'hub_ambient.py'), c.base, hubai], timeout=300)
+        rc = c.run([sys.executable, os.path.join(L1, 'tools', 'hub_ambient.py'), c.base, hubai] +
+                   [P(x) for x in lists + [PAIRS_L1] if os.path.isfile(P(x))], timeout=300)   # Diner files as installed
         if rc: return rc
     order = lists + [ours_chars, PAIRS_L1, pairs_hubai]   # Diner lists first, our chars, pairs_lsw1.txt (patched Diner txt), hub scripts
     miss = [x for x in order if not os.path.isfile(P(x))]
