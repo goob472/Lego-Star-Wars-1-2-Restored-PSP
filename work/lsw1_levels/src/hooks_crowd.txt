@@ -1,1 +1,3 @@
 hook 0x001873b8 lsw1_crowd_tag           # tag button 0x1871dc: the Diner searches everybody, as the Cantina
+hook 0x001379ac lsw1_crowd_hit_sides      # damage 0x137694: `lw a0,0xdcc(s0) ; lui a1,0x100`; t0 = area (its +0x11c read at 0x1379bc): hub side rules in the Diner (#43)
+hook 0x00137c60 lsw1_crowd_hit_react      # damage 0x137694: `sb t1,0x4c(sp) ; lw a0,0x11c(a0)`: TakenHitFromPlayer in the Diner, as in the Cantina (#43)
