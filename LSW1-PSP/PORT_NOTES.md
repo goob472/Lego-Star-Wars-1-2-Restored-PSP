@@ -280,6 +280,10 @@ A source-available PS2→PSP static recompiler: R5900→C translator, EE kernel/
   shipped outside pspdat.dat as `audio\_cutscenes\<Track>.at3` (`build/lsw1levels/audio_files.txt`).
 - Level crawl (loading text): LSW2 level record word 6 high half = crawl text id (5 paragraphs); LSW1 level
   record +0x30 = its crawl id. `level_text()` copies LSW1 crawls into the slot ids (blank paragraphs as bare ids).
+  The level start 0x12e338 plays it only when (among other tests) the previous level 0x25debc is 28, the Cantina
+  hub (0x12e4c8). From a Diner door that is the Diner's own number (6), so `lsw1_crawl_test_hook` (lsw1_flow.c) has
+  that one read see 28 when the area left is the Diner and the level is an LSW1 chapter, and puts the real number
+  back before the crawl path's first call (0x12e860): the loader reads it too (#21, `check_crawl.py`).
 - New-game "story so far" movie (LSW2 prequel recap) disabled: BOOT 0xf5fdc `beq a0,a1` -> `b`.
 - Level type: LSW2 level word 11 high half (0x10 on foot, 0x11 vehicle, 0x31 flying, 0x18 chase). Set from the
   LSW1 level's flags (+0x30 high half, & 0x08, 0x02 -> 0x31); the plain vehicle bit is NOT used (Podrace crashed).
