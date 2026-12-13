@@ -705,6 +705,12 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
   are bound and kept too. Runtime model (BOOT 0x1a5400 group update, anim player 0x317f0): Force sets the anim
   instance's play bit (+0x50 |= 1) and speed +0x40 = +0x54 * weight (weight +0x1c ramps 0->1 at 5/s); current time
   +0x4c advances at 60 frames/s and the object completes when it reaches the anim length (float at anim +0).
+- **Eject: superseded (2026-12-13, issue #26).** The baked flight described next is off by default (`GEN_EJECT=1`
+  brings back the flight only: b5[1] no longer gets the blow-up flag, so such an object would fly but stay shown).
+  The record's direction is the stud direction: LSW2 static +44..+52 (AddForcePickups 0x1a16ec -> AddPickups
+  0x1d2b10 -> rand_vel 0x1110b8, speed +56, blow-up debris 0x1a3338), as LSW1's static +56..+64 is in LSW1's own
+  AddForcePickups (0x2b4060 -> 0x2cea50 -> rand_vel 0x23ecc0) and blow-up (0x2b151c). The Negotiations vents tilt
+  open, stay, and throw their studs that way. Old note:
 - **Eject (LSW1 .for b5[1], `alib.eject`, `gen_disp.eject_plan`):** LSW1 objects with this flag fly off along the
   record's direction (`vA`, v0xa+) at its speed (`vB`, v0xb+) when done - e.g. the Negotiations A vent panels
   pan20/pan21 (z +-0.9). LSW2 has no such behaviour

@@ -1442,14 +1442,18 @@ def obstacle_names(gsc_path):
 
 
 def eject_plan(gb, gsc_path):
-    """LSW1 Force objects that fly off when done (type 5 with the .for eject flag: e.g. the Negotiations A door
-    halves pan20/pan21) have no LSW2 equivalent; their ALIB anim gets the flight baked on (alib.eject).
+    """OFF unless GEN_EJECT=1 (#26). It read LSW1's .for b5[1] as 'flies off when done' and baked a flight onto the
+    anim (alib.eject): 21 Negotiations A wall vents (pan2..pan21, polySurface14150) flew out of sight. In
+    LSW1 they tilt open in place and spit their studs out along the record's direction, which forcefile now writes
+    to LSW2's stud direction; TT's conversions give b5[1] no flight either (Maul_A light_a1).
+    Was: LSW1 Force objects that fly off when done (type 5 with the .for eject flag) have no LSW2 equivalent; their
+    ALIB anim gets the flight baked on (alib.eject).
     Ejectors often share one anim (six Negotiations A panels use one swing) but fly different ways, so each gets
     its own copy appended to the ALIB table and its IABL record repointed.
     -> ({new anim index: block bytes}, {IABL record: new anim index})"""
     import forcefile, alib
     fp = os.path.splitext(gsc_path)[0] + '.for'
-    if not os.path.exists(fp) or os.environ.get('GEN_NO_EJECT') == '1': return {}, {}
+    if not os.path.exists(fp) or os.environ.get('GEN_EJECT') != '1': return {}, {}
     d = open(fp, 'rb').read()
     if len(d) < 8 or d[0] <= 6: return {}, {}
     ej = {e['name'].lower(): e for e in forcefile.read_lsw1(d) if e['eject'] and e['type'] == 5}

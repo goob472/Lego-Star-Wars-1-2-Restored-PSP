@@ -43,7 +43,7 @@ def read_lsw1(d):
         e['f3'] = (0.0, 0.4, 0.0); e['studs'] = 0; e['b11'] = 0
         e['eject'] = False; e['dir'] = (0.0, 1.0, 0.0); e['speed'] = 3.0; e['fd'] = 1.0; e['hit'] = (0, 0, 0, 0)
         if v >= 3:
-            b5 = [r.b() for _ in range(5)]; e['eject'] = bool(b5[1])   # b5[1]: flies off along dir when done
+            b5 = [r.b() for _ in range(5)]; e['eject'] = bool(b5[1])   # b5[1]: LSW1 static +20 bit 0x2, meaning unknown; not a flight or blow-up (#26)
             e['f3'] = (r.f(), r.f(), r.f()); e['studs'] = r.i(); r.b()
         if v >= 4: r.f()
         if v >= 5: e['hit'] = tuple(r.b() for _ in range(4))   # Force / melee / shot / thrown (static +52, 0x2b5df0)
@@ -106,8 +106,10 @@ def convert(d):
             bits[1] = 1 if h[1] else 0; bits[2] = 1 if h[2] else 0
             if not h[0] and e['type'] != 26: bits[0] = 0; bits[6] = 0
         # flag byte 15 -> static+0xc bit 0x8000: FinishForceObject calls BlowUpForceObject (hide, studs, and the
-        # area .txt blowup_start record if any). LSW1 ejectors are gone once done; smash pieces blow up.
-        if (mask == 0x0002 and e['eject']) or id(e) in smash: bits[15] = 1
+        # area .txt blowup_start record if any). Smash pieces blow up. LSW1's b5[1] (static +20 bit 0x2, read here
+        # as 'eject') is not a blow-up: build piles, lifts and lights carry it too, TT's conversions keep such
+        # records (Maul_A light_a1: no flag 15), and the Negotiations wall vents it marks tilt open and stay (#26).
+        if id(e) in smash: bits[15] = 1
         # flag byte 7 -> static+0xc bit 0x80, read only by AddForcePickups: set = random coin types
         # (GetRandomCoinType, many small studs, like the PS2), clear = greedy largest-first (fewest stud objects)
         bits[7] = 0
@@ -118,7 +120,16 @@ def convert(d):
         studs = max(0, min(e['studs'], 9990)) // 10 * 10
         out += e['name'][:19].ljust(20, b'\0')
         out += struct.pack('<ii2fiB', mask, group, c0, e['f3'][2], studs, 0) + bytes(bits)
-        out += struct.pack('<7fBfB', 3.0, 10.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0, 0.0, 1)
+        # the seven floats land at static +36, +40, +56, +44, +48, +52, +60 (loader BOOT 0x1ac77c-0x1ac7f0); +44..+52 is
+        # the direction AddForcePickups (0x1a16ec -> AddPickups 0x1d2b10 -> rand_vel 0x1110b8) throws the studs in, +56
+        # its speed (exactly 1.0 = the level's default, gp-18536), and the blow-up 0x1a3338 throws debris along +44 too.
+        # LSW1 does the same with its direction (v0xa+, static +56..+64): AddForcePickups 0x2b4060-0x2b40a0 / 0x2b1878
+        # -> AddPickups 0x2cea50 -> rand_vel 0x23ecc0, blow-up 0x2b1508-0x2b151c. LSW1's speed (+68 there) is a raw
+        # scale (mostly 100), so LSW2's default 1.0 stays; where LSW1's speed is 0 its direction did nothing (the studs
+        # just dropped), so (0, 1, 0) stays there (#26). TT's conversions mostly keep (0, 1, 0) or point near LSW1's.
+        dx, dy, dz = e['dir']; ln = (dx * dx + dy * dy + dz * dz) ** .5
+        dx, dy, dz = (dx / ln, dy / ln, dz / ln) if ln > 1e-6 and e['speed'] > 0.0 else (0.0, 1.0, 0.0)
+        out += struct.pack('<7fBfB', 3.0, 10.0, 1.0, dx, dy, dz, 0.0, 0, 0.0, 1)
     return bytes(out), len(recs)
 
 
