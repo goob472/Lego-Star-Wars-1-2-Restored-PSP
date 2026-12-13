@@ -471,11 +471,35 @@ def depth_layers(insts, parts, draws, mats):
     def xf(m, v):
         return (v[0] * m[0] + v[1] * m[4] + v[2] * m[8] + m[12], v[0] * m[1] + v[1] * m[5] + v[2] * m[9] + m[13],
                 v[0] * m[2] + v[1] * m[6] + v[2] * m[10] + m[14])
-    surf = {}; tarea = {}                       # (inst, part) -> [[normal, d, lo, hi, area]]; total area
+    def shown(m):
+        """An animated instance can rest collapsed: the droid panels' icons (Negotiations tc14_pic4, r2_pic1, their
+        tc14_static / r2_static screens) have a y scale of 1e-12 in INST and their door animation scales them to 1.
+        Collapsed, their faces have no area here, so the icon got no layer over the panel's black screen and lost to
+        it in the depth test whenever it showed (issue #24). Such an instance is tested in both poses (below): as it
+        rests (Factory_B's coloured columns rest as discs 3 mm over their plinths and keep that layer) and as it
+        shows, where a row under 1e-4 becomes the cross product of the other two, with their mean length and the
+        collapsed row's own sign (identity rotation -> row 1 = (0, 1, 0)). None when there is no such pose."""
+        rows = [m[0:3], m[4:7], m[8:11]]
+        ln = [math.sqrt(sum(x * x for x in r)) for r in rows]
+        bad = [i for i in range(3) if ln[i] < 1e-4]
+        if len(bad) != 1: return None
+        i = bad[0]; a, b = rows[(i + 1) % 3], rows[(i + 2) % 3]
+        c = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+        lc = math.sqrt(sum(x * x for x in c))
+        if lc < 1e-6: return None
+        sc = math.sqrt(ln[(i + 1) % 3] * ln[(i + 2) % 3]) / lc
+        if sum(rows[i][q] * c[q] for q in range(3)) < 0: sc = -sc      # a mirrored instance stays mirrored
+        m = list(m); m[4 * i:4 * i + 3] = [x * sc for x in c]
+        return m
+    surf = {}; tarea = {}                       # (inst, part[, 'shown']) -> [[normal, d, lo, hi, area]]; total area
+    poses = []                                  # the pairing below reads k[0] / k[1] only: one instance's two poses never pair
     for d in draws:
-        k = (d['inst'], d['part']); p = parts[d['part']]
+        m0 = insts[d['inst']]['m']; poses.append(((d['inst'], d['part']), m0))
+        m1 = shown(m0) if insts[d['inst']].get('anim') else None
+        if m1 is not None: poses.append(((d['inst'], d['part'], 'shown'), m1))
+    for k, m in poses:
+        p = parts[k[1]]
         if k in surf or p.get('sprite') or not p['strips']: continue
-        m = insts[d['inst']]['m']
         if floor_mirror(m): continue
         acc = {}
         for st in p['strips']:
@@ -1418,14 +1442,18 @@ def obstacle_names(gsc_path):
 
 
 def eject_plan(gb, gsc_path):
-    """LSW1 Force objects that fly off when done (type 5 with the .for eject flag: e.g. the Negotiations A door
-    halves pan20/pan21) have no LSW2 equivalent; their ALIB anim gets the flight baked on (alib.eject).
+    """OFF unless GEN_EJECT=1 (#26). It read LSW1's .for b5[1] as 'flies off when done' and baked a flight onto the
+    anim (alib.eject): 21 Negotiations A wall vents (pan2..pan21, polySurface14150) flew out of sight. In
+    LSW1 they tilt open in place and spit their studs out along the record's direction, which forcefile now writes
+    to LSW2's stud direction; TT's conversions give b5[1] no flight either (Maul_A light_a1).
+    Was: LSW1 Force objects that fly off when done (type 5 with the .for eject flag) have no LSW2 equivalent; their
+    ALIB anim gets the flight baked on (alib.eject).
     Ejectors often share one anim (six Negotiations A panels use one swing) but fly different ways, so each gets
     its own copy appended to the ALIB table and its IABL record repointed.
     -> ({new anim index: block bytes}, {IABL record: new anim index})"""
     import forcefile, alib
     fp = os.path.splitext(gsc_path)[0] + '.for'
-    if not os.path.exists(fp) or os.environ.get('GEN_NO_EJECT') == '1': return {}, {}
+    if not os.path.exists(fp) or os.environ.get('GEN_EJECT') != '1': return {}, {}
     d = open(fp, 'rb').read()
     if len(d) < 8 or d[0] <= 6: return {}, {}
     ej = {e['name'].lower(): e for e in forcefile.read_lsw1(d) if e['eject'] and e['type'] == 5}

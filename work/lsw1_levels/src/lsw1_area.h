@@ -47,7 +47,7 @@ extern u8 *volatile GAMEL1_players[2];                                       /* 
 #define L1_CHAR_PATH(c) (*(volatile s8 *)((u8 *)(c) + 0x641))
 #define L1_CHAR_PATHPOS(c) (*(volatile float *)((u8 *)(c) + 0x66c))
 extern void GAMEL1_reveal(s32 group);                                        /* 0x118368 */
-extern volatile u8 GAMEL1_revealed[128];                                      /* 0x12d578 */
+extern volatile u8 GAMEL1_revealed[128];                                      /* 0x387df0 (.bss) */
 extern u8 *GAMEL1_special_obj(u8 *scene, u32 *handle, const char *name, u32 one); /* 0x15808 */
 extern u8 *GAMEL1_special_anim(u32 *handle);                                  /* 0x167d0 */
 /* reveal a minikit group once all objects of a set are finished (LSW1 pattern: FUN_002d1400 after the set) */

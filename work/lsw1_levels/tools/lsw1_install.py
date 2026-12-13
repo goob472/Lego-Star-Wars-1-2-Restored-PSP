@@ -198,6 +198,16 @@ def main():
         if st.startswith('error'): raise SystemExit('mini_runner psc: ' + st)
         put('chars/minikits/mini_runner/mini_runner.psc', open(vpsc, 'rb').read())
         print('chars/minikits/mini_runner: LSW1 superkit (%s)' % st)
+        # LSW1's vehicle character scenes (whole bodies: the MTT's hull ...): src/lsw1_charscn.c loads them where LSW1's
+        # area flags ask for them (issue #30, tools/mk_charscn.py). royalnaboostarship keeps TT's own .psc from the LSW2
+        # archive; no area loads republicgunship.
+        for cn in ('mtt', 'att', 'gunganbongo'):
+            cg = lsw1_src('chars/%s/%s.gsc' % (cn, cn))
+            if not os.path.exists(cg): raise SystemExit('no %s: LSW1 extract incomplete' % cg)
+            cpsc, st = I.gen_psc((cg, out + '/psc/char_%s.psc' % cn))
+            if st.startswith('error'): raise SystemExit('%s psc: %s' % (cn, st))
+            put('chars/%s/%s.psc' % (cn, cn), open(cpsc, 'rb').read())
+            print('chars/%s/%s.psc: LSW1 vehicle scene (%s)' % (cn, cn, st))
         # LSW1's six ship HUD icons (pods, starfighters, gunships) as icon scenes the engine loads per character
         import mk_ship_icons as SI
         for nm, data in SI.build(open(os.path.join('work/lsw2psp', SI.TEMPLATE), 'rb').read(), open(vt, 'rb').read()).items():
@@ -567,10 +577,26 @@ def obstacle_words(t):
     return re.sub(r'(?is)obstacle_start.*?obstacle_end', one, t)
 
 
+def lsw1_idle_time(m):
+    """An Idle line with more words than its time: a trailing // comment (Negotiations_A doorattack.scp: Idle "1.5"
+    //Wait for the Intruder Alert to sound). Both games read the comment words as arguments. LSW1's Idle (0x203f20)
+    evaluates argv[0] for every plain argument (0x204104: lw s2, 0(s5)), so the time stays "1.5"; the PSP's (0xcdea8)
+    evaluates each argument in turn, so the last word wins: "sound" reads 0, and 0 idles for good (#22: the hallway
+    droids stayed in Base and never attacked). The line keeps only its first word, as LSW1 reads it (a first word
+    of 0 becomes 0.01 s, as LSW1 turns a time of 0 with no mintime / maxtime, 0x204244)."""
+    words = re.findall(rb'"([^"]*)"|(\S+)', m.group(2))
+    words = [q if q or not u else u for q, u in words]
+    if len(words) < 2 or any(re.search(rb'(?i)mintime|maxtime', w) for w in words): return m.group(0)
+    w = words[0]
+    if re.fullmatch(rb'[-+]?0*\.?0*', w) and w.strip(b'+-.'): w = b'0.01'
+    return m.group(1) + b'Idle "%s"' % w
+
+
 def script_words(d):
     """CycleCharacter: LSW1 really looks for the misspelt "Catagory=" (0x2c44d8), LSW2 for "Category" (0x1c2324).
     LSW1's condition IAm (0x2c6c50 / 0x2c6c80) is not registered on the PSP: the port adds it as L1IAm (lsw1_cmds2.c)
-    and LSW1's scripts use that name, so LSW2's own scripts keep the PSP's behaviour."""
+    and LSW1's scripts use that name, so LSW2's own scripts keep the PSP's behaviour. Idle lines: lsw1_idle_time."""
+    d = re.sub(rb'(?im)^([ \t]*)Idle\b([^\r\n]*//[^\r\n]*)', lsw1_idle_time, d)
     d = re.sub(rb'(?i)\bCatagory\s*=', b'Category=', d)
     d = re.sub(rb'(?<![A-Za-z0-9_])StuckTime(?![A-Za-z0-9_])', b'L1StuckTime', d)    # not registered on the PSP (lsw1_cmds2.c)
     return re.sub(rb'(?i)\bIAm(?=\s*")', b'L1IAm', d)

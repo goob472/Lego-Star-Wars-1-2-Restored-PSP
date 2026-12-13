@@ -63,6 +63,8 @@ wrap 0x000f56e0 lsw1_autohint_pre,lsw1_autohint_post   # per-frame jal 0x1444e0 
 wrap 0x0012ff88 lsw1_surfaces_area,-      # area start 0x12f958, near its end: LSW1's ground table in LSW1's areas and the Diner, LSW2's elsewhere
 wrap 0x000f53d8 lsw1_realnum_pre,lsw1_realnum_post   # door detection 0x1a0860: the Diner's own level number (the rest of the frame: the hub's, lsw1_flow.c)
 wrap 0x0013b648 lsw1_realnum_pre,lsw1_realnum_post   # door triggers 0x12debc (-> 0x125d3c) in the character update: the Diner's own number (stud pickups stay on the hub's)
+hook 0x0012e4c8 lsw1_crawl_test_hook        # level start 0x12e338, crawl test `lw a0,-0x49ac(gp) ; ori a1,zero,0x1c`: leaving the Diner for an LSW1 chapter reads 28, the hub (#21)
+wrap 0x0012e860 lsw1_crawl_path_pre,-       # crawl path 0x12e798, first call jal 0x214f0: the real previous level again (the loader reads it)
 wrap 0x001d4838 lsw1_scenelights_pre,-   # scene light set 0x1d47a8 -> 0x1d4670: LSW1 areas take their flagged lights, ranges ignored, at half (lsw1_flow.c)
 wrap 0x00014228 lsw1_scenesnap_pre,lsw1_scenesnap_post   # scene draw 0x140c0 snapshots the global light set into *(DISP+0x80) (0x36224): keep a copy (lsw1_flow.c)
 wrap 0x00015078 lsw1_static_lights_pre,-   # static lists 0x14b58 -> 0x367d4(ctx, global set): LSW1 areas take the scene snapshot instead (lsw1_flow.c)

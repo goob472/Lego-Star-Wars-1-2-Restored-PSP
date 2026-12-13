@@ -365,7 +365,11 @@ static float fbc_kept, fbc_prev; static u8 *fbc_cut, *fbc_stop; static s32 fbc_s
 #define CUTI_FLAGS(i)  (*(volatile u32 *)((i) + 0x88))         /* LSW1 +0x84 */
 #define CUTI_TIME(i)   (*(volatile float *)((i) + 0x90))       /* LSW1 +0x8c (PSP 0x4551c / 0x49070) */
 #define CUTI_SPEED(i)  (*(volatile float *)((i) + 0x98))       /* LSW1 +0x94 */
-void l1p_level_reset(void) { l1p_fb_conveyor = 0; fbc_kept = 0.0f; }   /* LSW1 0x2504d8: 0x54a6e4 = 0 */
+static u8 *bs_area;
+void l1p_level_reset(void)            /* LSW1 0x2504d8: 0x54a6e4 = 0; also rebinds the blow-up steps below */
+{
+    l1p_fb_conveyor = 0; fbc_kept = 0.0f; bs_area = 0;
+}
 static void fbc_start(u8 *area)
 {
     u8 *i;
@@ -612,6 +616,78 @@ int l1p_gizmo_type(u8 *g)      /* LSW1 gizmo +0x22 (0x29c978): 1 door, 2 gadget,
         if (!*a && !*b) return t->type;
     }
     return 0;
+}
+/* Chain steps whose only Force objects are type 25 / 26 with a blowup record (gen_blowsteps.py; Gungan_A's MTT:
+ * mtt_engine_3d after the three engine Forces, then the wreck's mtt_exp_4a / 11a and mtt_exp_9a). LSW1's obstacle
+ * update plays a step once all of its objects are done (0x294ffc counts records with +0x20 & 0x101 and plays the
+ * obstacle, 0x2948b0 at 0x2951a0, when the count is the whole list, 0x295188). Type 26 is blown up by the Force chooser
+ * without the button (0x27e6b0, the test skipped at 0x27f2cc; 0x27f6ac -> 0x27f880); type 25 by hits (0x2b5df0 from a
+ * shot 0x23bf00 or a melee hit 0x27c8d0, -> 0x2b5438 -> 0x2b1050). The PSP blows both up the same way (record
+ * +0x20 |= 0x101), but its step state is derived from the step's animated objects only (0x1e8b84), so a step with none
+ * stays at state 0 and nothing played it: Gungan_A's chain stopped at mtt_engine_3d, with no MTT explosion, no wreck,
+ * and the nav links to it shut (#33).
+ * When its chain reaches such a step (phase area +0x1d0 + chain == step, as ObstacleChainPhase 0x1b5e2c reads it; the
+ * step start 0x187d64 has reset its records) and all of the step's records are used (L1_SPECIAL_DONE), the step is
+ * played (0x188408). One with animated objects then runs and ends as any played step; one still at state 0 after
+ * BS_WAIT frames gets the request a finished Force object gives its obstacle (+0x70 |= 0x4000, PSP 0x1eb1a8 / 0x1a5cd8),
+ * which the chain update 0x18ddd0 takes (0x18dea8) to move the chain on. A record that is not found never counts as
+ * done (the step stays as before). Gizmos and records are bound once per area (area, id, gizmo list and the gizmo and record
+ * counts; l1_bind in lsw1_cmds.c keys the same way), and l1p_level_reset clears the binding on every area start. */
+#define BS_MAXROWS 256                 /* gen_blowsteps.py checks the table fits */
+#define BS_MAXREC  1024
+#define BS_WAIT    4                   /* frames after the play for an animated step to leave state 0 (the
+                                          * chain update derives it every frame; LSW1 moves on at once) */
+#define BS_DONE    255
+static u8 *bs_gz; static s32 bs_id = -1, bs_ngz, bs_nrec;
+volatile u32 l1p_bs_plays;           /* steps played by this code (test hook: check_mtt.py) */
+static u8 *bs_g[BS_MAXROWS], bs_st[BS_MAXROWS];      /* per row: step gizmo; 0 idle, 1..BS_WAIT frames since play, BS_DONE */
+static u16 bs_r0[BS_MAXROWS], bs_nr[BS_MAXROWS];     /* per row: its records in bs_rec */
+static u8 *bs_rec[BS_MAXREC];                         /* 0 = not found: the row never plays */
+static void bs_bind(u8 *a, s32 id)
+{
+    u8 *volatile *gl = *(u8 *volatile *volatile *)(a + 0x250); s32 n = *(volatile s32 *)(a + 0x1cc); int i, k, nr = 0;
+    for (i = 0; i < l1p_nblowsteps && i < BS_MAXROWS; i++) {
+        const l1p_blowstep *b = &l1p_blowsteps[i]; const char *o;
+        bs_g[i] = 0; bs_st[i] = 0; bs_r0[i] = nr; bs_nr[i] = 0;
+        if (b->area != id) continue;
+        for (k = 0; gl && k < n; k++) {
+            u8 *g = gl[k];
+            if (g && *(volatile s8 *)(g + 0x88) == (s8)b->chain && *(volatile s8 *)(g + 0x89) == (s8)b->step) { bs_g[i] = g; break; }
+        }
+        for (o = b->objs; o && *o && nr < BS_MAXREC; nr++, bs_nr[i]++) {
+            bs_rec[nr] = GAMEL1_special_find(a, o, 0);
+            while (*o) o++;
+            o++;
+        }
+    }
+}
+static int bs_used(int i)                             /* 1 once all of the row's records are used */
+{
+    int k;
+    if (!bs_nr[i]) return 0;
+    for (k = 0; k < bs_nr[i]; k++) if (!L1_SPECIAL_DONE(bs_rec[bs_r0[i] + k])) return 0;   /* (0 = not found: not done) */
+    return 1;
+}
+void l1p_blowsteps_frame(void)
+{
+    u8 *a = GAME_cur_area, *gz, *g; s32 id, ngz, nrec; int i;
+    if (!a) return;
+    id = *(volatile s32 *)(a + 0x11c); gz = *(u8 *volatile *)(a + 0x250);
+    ngz = *(volatile s32 *)(a + 0x1cc); nrec = *(volatile s32 *)(a + 0x7fc);
+    if (!gz || nrec <= 0) return;                                             /* gizmos / records not loaded yet */
+    if (a != bs_area || id != bs_id || gz != bs_gz || ngz != bs_ngz || nrec != bs_nrec) {
+        bs_area = a; bs_id = id; bs_gz = gz; bs_ngz = ngz; bs_nrec = nrec; bs_bind(a, id);
+    }
+    for (i = 0; i < l1p_nblowsteps && i < BS_MAXROWS; i++) {
+        const l1p_blowstep *b = &l1p_blowsteps[i];
+        if (!(g = bs_g[i])) continue;
+        if (*(volatile u8 *)(a + 0x1d0 + b->chain) != b->step) { bs_st[i] = 0; continue; }
+        if (bs_st[i] == BS_DONE) continue;
+        if (bs_st[i] == 0) {                                                   /* waiting for its objects */
+            if (G_STATE(g) == 0 && bs_used(i)) { GAMEL1_obstacle_play(0, g, 1, 0); bs_st[i] = 1; l1p_bs_plays++; }
+        } else if (G_STATE(g) != 0) bs_st[i] = BS_DONE;                        /* animated: the engine ends it */
+        else if (++bs_st[i] > BS_WAIT) { *(volatile u32 *)(g + 0x70) |= 0x4000; bs_st[i] = BS_DONE; }
+    }
 }
 void l1p_complete_gizmo(u8 *g, u8 *chr)
 {

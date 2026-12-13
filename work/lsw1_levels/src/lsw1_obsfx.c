@@ -45,6 +45,60 @@ static int small_pad(const char *text)
     p += 6; if (*p == '0') p++;
     return p[0] == '.' && (p[1] < '2' || (p[1] == '2' && p[2] < '5'));
 }
+/* reset_anims gadgets with triggers (#23: Negotiations' timed levers). LSW1 0x294ffc plays such a gadget once when every
+ * trigger is done and latches it (+35); it rewinds it (reset_anims, +24 bit 0x10000 -> anim time 1.0) only once every
+ * trigger has come back, so a lever's light stays lit and its sound plays once for as long as the lever's timer runs. The
+ * PSP's reset_anims (+0x70 bit 0x10) instead resets a gadget as soon as it comes to rest (0x18b5fc: +0x70 & 0x11 == 0x10
+ * and state 2 -> 0x187e10), and a trigger still done plays it again (0x18c5dc): the light anims restarted and SwLever
+ * played every half second until the timer ended. Here the bit is off while any trigger is still done and back on once
+ * they all are back, which rewinds the gadget then. Without the bit, the rest delay +0x54 (0 here, from +0x58) does
+ * nothing at 0x18c630 (it closes only on a delay running out). */
+#define RS_MAX 48
+#define RS_TRIG 3
+extern u8 *GAMEL1_special_find(u8 *area, const char *name, u32 zero);     /* 0x1a2704: named Force record */
+static struct { u8 *obs, *rec[RS_TRIG]; char name[RS_TRIG][24]; u8 n, live; } rs[RS_MAX]; static int rs_n;
+static void rs_parse(const char *t, u8 *obs)
+{
+    const char *p = t, *q; int i, k, n = 0; char nm[RS_TRIG][24];
+    if (!GAMEO_find(t, "reset_anims") || !GAMEO_find(t, "type=gadget")) return;
+    while (n < RS_TRIG && (p = GAMEO_find(p, "obj=\"")) != 0) {         /* obj="name",trigger (also in Negotiations' triggeobj=) */
+        p += 5;
+        for (k = 0; k < 23 && p[k] && p[k] != '"'; k++) nm[n][k] = p[k];
+        nm[n][k] = 0; q = p + k;
+        if (*q != '"') break;
+        for (q++; *q == ' ' || *q == '\t'; q++) ;
+        if (*q == ',' && low(q[1]) == 't' && low(q[2]) == 'r' && low(q[3]) == 'i' && low(q[4]) == 'g') n++;
+        p = q;
+    }
+    if (!n) return;
+    for (i = 0; i < rs_n && rs[i].obs != obs; i++) ;
+    if (i == rs_n) { if (rs_n == RS_MAX) return; rs_n++; }
+    rs[i].obs = obs; rs[i].n = (u8)n; rs[i].live = 0;
+    for (k = 0; k < n; k++) { char *d = rs[i].name[k]; for (p = nm[k]; (*d = *p) != 0; p++, d++) ; rs[i].rec[k] = 0; }
+}
+static void rs_start(u8 *area, u8 **list, int cnt)
+{
+    int i, k, n = 0;
+    for (i = 0; i < rs_n; i++) {
+        for (k = 0; k < cnt && list[k] != rs[i].obs; k++) ;
+        if (k == cnt) continue;
+        if (n != i) rs[n] = rs[i];
+        for (k = 0; k < rs[n].n; k++) rs[n].rec[k] = GAMEL1_special_find(area, rs[n].name[k], 0);
+        rs[n].live = 1; n++;
+    }
+    rs_n = n;
+}
+static void rs_frame(void)
+{
+    int i, k, held; u8 *obs;
+    for (i = 0; i < rs_n; i++) {
+        if (!rs[i].live) continue;
+        obs = rs[i].obs; held = 0;
+        for (k = 0; k < rs[i].n; k++) if (rs[i].rec[k] && (*(volatile u16 *)(rs[i].rec[k] + 0x20) & 0x101)) held = 1;
+        if (held) *(volatile u32 *)(obs + 0x70) &= ~0x10u;           /* the PSP's reset_anims: not while a trigger is done */
+        else *(volatile u32 *)(obs + 0x70) |= 0x10u;
+    }
+}
 /* wrap 0x00189aec in LSW2's obstacle parser: s5 = text of this obstacle (ends at obstacle_end), s7 = the obstacle */
 void lsw1_obsfx_parse(u32 *regs)
 {
@@ -64,6 +118,7 @@ void lsw1_obsfx_parse(u32 *regs)
     /* all_players (the Kamino lifts; LSW1 0x800000): only players count, and the lift waits for every one of them */
     e->all = GAMEO_find(t, "all_players") != 0;
     if (e->all) *(volatile u32 *)(obs + 0x70) |= 0x40;                     /* players_only */
+    rs_parse(t, obs);
 }
 static __attribute__((noinline)) float apart(const float *a, const float *b)
 {
@@ -80,6 +135,7 @@ void lsw1_obsfx_start(u8 *area)
         if (k < cnt) { if (n != i) tab[n] = tab[i]; tab[n].live = 1; n++; }
     }
     ntab = n; fresh = 1;
+    rs_start(area, list, cnt);
     for (i = 0; i < n; i++) {
         u8 *line = *(u8 *volatile *)(tab[i].obs + 0x34); const float *at; float best = 0.04f, d;
         if (!tab[i].door || !(*(volatile u32 *)(tab[i].obs + 0x70) & 0xc) || !line) continue;
@@ -322,6 +378,7 @@ void lsw1_obsfx_frame(void)
     doorcol_frame();
 #endif
     if (GAMEA2_cur_area_id >= 205 && GAMEA2_cur_area_id <= 208) stap_engines();
+    rs_frame();
     for (e = tab, i = 0; i < ntab; i++, e++) {
         if (e->live && e->word) words(e);
         if (!e->live || !(group = *(u8 *volatile *)(e->obs + 0x20))) continue;

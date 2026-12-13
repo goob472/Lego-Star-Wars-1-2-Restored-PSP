@@ -6,6 +6,7 @@ GAMEA2_sd_param        0x002a2780   # SceUtilitySavedataParam (+0x74 dataBuf*, +
 GAMEA2_sd_state        0x0025d350   # gp-0x5518 savedata state, 0xf = idle (0x4dde0/0x4de2c accept a request only then)
 GAMEA2_cur_area_id     0x0025c41c   # gp-0x644c current area index
 GAMEA2_cur_level       0x0025c444   # gp-0x6424 current level index
+GAMEA2_prev_area_id    0x0025c424   # gp-0x6444 area left at the last commit (0xf6b24 copies the current area)
 GAMEA2_hub_pick        0x0025e0d4   # gp-0x4794 area picked by the hub door menu (0x126044)
 GAMEA2_hub_f1          0x0025e0d8   # gp-0x4790 f32 cleared by the hub door (0x126048)
 GAMEA2_hub_f2          0x0025e0dc   # gp-0x478c f32 (0x12604c)
