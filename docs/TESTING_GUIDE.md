@@ -179,6 +179,26 @@ Record what you saw as you go (section 5). One problem per issue.
 - **Never include personal information.** That means names, e-mail addresses, account names and local folder paths,
   including in file names.
 
+### Frame rate and memory
+
+The game has no FPS display of its own, as in LSW1. To report a slowdown with numbers:
+
+- **In PPSSPP:** turn on PPSSPP's own FPS counter in its graphics settings. On a fast computer it shows what the
+  emulator achieves, not what a PSP would: say so in the report.
+- **On a real PSP** (custom firmware): use an in-game HUD plugin. Install it under `seplugins` for the GAME
+  environment, as its page describes. These are third-party plugins: get them from their own pages.
+  - [missyhud.prx](https://github.com/pebeto/missyhud.prx) shows FPS (counted from the game's buffer flips), CPU use,
+    CPU and bus clocks, RAM and battery. It supports ARK and older CFW, PSP-1000 to Go. Hold L + R + Start for one
+    second to switch it on or off.
+  - [Framerater](https://www.komstation.com/downloads/framerater-psp-hud-plugin/) shows FPS, frame time with a graph,
+    CPU, RAM and clocks. Use the NOTE button to switch it on or off.
+- **What to report:** the PSP model and firmware, the plugin and its version, the place, and the lowest FPS you saw
+  there. Also say whether the CPU clock was 333 MHz or overclocked. Turn the plugin off before you judge a crash or a
+  graphics problem. A plugin uses memory and time of its own, so check whether the problem also happens without it.
+- **The RAM figure:** these plugins show the PSP's free system memory. The game reserves its memory when it starts,
+  so that figure hardly moves and does not show how full a level is. A level that runs out of memory shows as missing
+  models, a crash or a freeze: report that instead.
+
 ### Labels
 
 - **bug:** something is wrong.
