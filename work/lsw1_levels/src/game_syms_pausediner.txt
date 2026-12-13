@@ -4,3 +4,4 @@ GAMEPD_pause_select  0x0010cc44   # (menu): acts on the chosen entry (menu+0x34)
 GAMEPD_menu_add      0x000c2e24   # (menu, text, alpha): add/draw one entry, menu+0x90 = running index
 GAMEPD_unpause       0x000f49ac   # (1): what "Resume" calls
 GAMEPD_menu_alpha    0x0025b9d4   # gp-0x6e94 s32: menu alpha passed to every entry
+GAMEPD_area_left     0x0025c424   # gp-0x6444 s32: the area being left, read by the loading loop 0x12e338 (0x12e4e4) (#42)
