@@ -468,7 +468,12 @@ volatile s32 lsw1_scene_lit = 1;
  * camera - while only the specials (0x13124) got the scene set, from the snapshot the scene draw takes of the global
  * (0x140c0: jal 0x36224 at 0x14228 copies it into *(DISP + 0x80)). So in LSW1's areas the static lists take a copy of
  * that snapshot (the same lights the specials and LSW1 use). Its cached GE light list (+0x34, built in the frame's
- * display-list memory by 0x36380) is cleared on every use, so it can never point into an older frame. */
+ * display-list memory by 0x36380) is cleared on every use, so it can never point into an older frame.
+ * The primitive begin 0x40828 (its two jal 0x367d4 at 0x4092c / 0x40964 pass the live global set, s2 = 0x81598) is
+ * the same case (#20 / #29): its caller 0x26cc0 draws the Diner doors' engine-lit sign faces (material 0.655 / 0.655
+ * / 0.627, layered 16 depth steps over the prelit plates), and a GE frame dump from the booth showed every one of its
+ * calls with the RGB default - lavender, pink or green as the camera turned, the plates and arch bands hidden under
+ * them. lsw1_object_lights_pre (below) applies this pre there. */
 static u8 scene_state[0x1a0] __attribute__((aligned(16)));
 /* Only the LIGHTS come from the snapshot (ambient +0x38, directions +0x44 / +0x50 / +0x5c, colours +0x68 / +0x74 / +0x80,
  * +0x8c): the rest of the state (fade alpha +0xec / id +0x1e set by 0x15f40 for 0x2f824's faded draws, fog +0x2c / +0x2e
@@ -517,6 +522,10 @@ void lsw1_static_lights_pre(u32 *regs)
     *(u32 *)(scene_state + 0x164) = 0; *(u32 *)(scene_state + 0x17c) = 0;
     regs[W_A1] = (u32)scene_state;
 }
+/* #20 / #29: the primitive begin 0x40828's two light calls (0x4092c / 0x40964), the same rule as the static lists.
+ * lsw1_object_lit = 0 turns only this off (scene_lights.py FIX=0). */
+volatile s32 lsw1_object_lit = 1;
+void lsw1_object_lights_pre(u32 *regs) { if (lsw1_object_lit) lsw1_static_lights_pre(regs); }
 void lsw1_scenelights_pre(u32 *regs)
 {
     u8 *area = GAME_cur_area, *set = (u8 *)regs[W_A0], *rtl, *r;

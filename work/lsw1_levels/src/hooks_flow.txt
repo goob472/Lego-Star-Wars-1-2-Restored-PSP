@@ -73,3 +73,5 @@ hook 0x0012e508 lsw1_pd_load_join          # level start, `sll a1,a0,0x7 ; sll a
 wrap 0x001d4838 lsw1_scenelights_pre,-   # scene light set 0x1d47a8 -> 0x1d4670: LSW1 areas take their flagged lights, ranges ignored, at half (lsw1_flow.c)
 wrap 0x00014228 lsw1_scenesnap_pre,lsw1_scenesnap_post   # scene draw 0x140c0 snapshots the global light set into *(DISP+0x80) (0x36224): keep a copy (lsw1_flow.c)
 wrap 0x00015078 lsw1_static_lights_pre,-   # static lists 0x14b58 -> 0x367d4(ctx, global set): LSW1 areas take the scene snapshot instead (lsw1_flow.c)
+wrap 0x0004092c lsw1_object_lights_pre,-   # primitive begin 0x40828 -> 0x367d4(ctx, global set), first branch: the same (#20, lsw1_flow.c)
+wrap 0x00040964 lsw1_object_lights_pre,-   # primitive begin 0x40828, second branch: its 0x26cc0 caller drew the Diner door signs' lit faces with the HUD's RGB set (#20 / #29)

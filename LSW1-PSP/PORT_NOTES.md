@@ -822,3 +822,20 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
   phase 3 obstacle would also have removed their collision until phase 3.
 - Debug helpers (session scratch, not in the repo): hide/show a live special by clearing/setting +0xb8 bit 1 via the
   PPSSPP websocket `memory.write`; specials are 0xd0 bytes apart, base = blow-up sub instance - 0xd0 * SPEC index.
+
+## Scenery lit with the HUD's light set (issues #20, #29; 2026-12-13)
+
+- **Seen:** the Diner's door signs turned lavender (also pink or green) and lost their number plates and the grey arch
+  band, depending on where the camera was; Negotiations C's hangar boxes and gate the same (#29).
+- **Cause (GE frame dump, `gpu.record.dump`):** the signs' top layer is an engine-lit part (material 0.655 / 0.655 /
+  0.627, drawn 16 depth steps over the prelit plate). It was drawn through the primitive begin 0x40828 (from 0x26cc0),
+  whose two `jal 0x367d4` (0x4092c, 0x40964) pass the live global light set (0x81598). In LSW1's areas that set holds
+  the HUD icons' default: ambient 0x7f7f7f and three lights 0x7f7fff / 0x7fff7f / 0xff7f7f. The world matrix holds the
+  camera, so those lights turn with it: each face took the colour of the light it faced. The fix of 2854b8e (static
+  lists at 0x15078) did not cover this path.
+- **Fix:** `wrap 0x4092c / 0x40964 lsw1_object_lights_pre` (lsw1_flow.c): the same rule as the static lists (LSW1
+  areas, only while the set is the engine default, the scene snapshot's copy instead). `lsw1_object_lit = 0` turns it
+  off. 0x40828 is shared: the 2D HUD / menu quad helpers (0x2853c, 0x287e0) go through it too, harmlessly (through
+  mode: the GE ignores lighting). The HUD's lit icons use 0x3e604, not wrapped: the portrait is unchanged.
+- **Test:** `scene_lights.py` (frame dumps in the Diner and Negotiations C: no lit draw with the default set; FIX=0:
+  2177 / 1226 / 38 / 18 lit 3D draws with the default set). `ge_dump.py` reads the dumps.
