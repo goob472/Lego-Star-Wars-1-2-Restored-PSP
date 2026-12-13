@@ -376,7 +376,7 @@ Vehicle agent:
 **J7. Minikit 9.**
 - Read column_01's def `*(obj+0x40)`: +4 is one of 0x10..0x200 and the s16 at +10 = idx.
 - Read the stack record `*(A+0x804) + idx*0x14`.
-- Force-complete the columns in order. `*(0x12d578+9)` becomes 1 exactly when the +8/+0xa0 chain equals 04,03,02,01.
+- Force-complete the columns in order. `*(0x387df0+9)` (GAMEL1_revealed[9]) becomes 1 exactly when the +8/+0xa0 chain equals 04,03,02,01.
 
 **J8. HUD.**
 - No visual check. While `jb_state` == 1, put a breakpoint/counter on 0x13fd9c: it is called once per frame with n = 7

@@ -15,7 +15,8 @@ GAMEL1_obstacle_play   0x00188408   # (0, gizmo, 1, 0): play an obstacle (script
 GAMEL1_obstacle_done   0x00188118   # (gizmo): obstacle finished (script ObstacleFinished 0x1b5dcc)
 GAMEL1_players         0x002498dc   # player char slots [0], [1] (LSW1 0x35f4d0/d4)
 GAMEL1_reveal          0x00118368   # (group): minikit / pickup group appears (sets GAMEL1_revealed[group], calls 0x1d2770 "MK-Appear") [TT 0x121d24]
-GAMEL1_revealed        0x0012d578   # u8[128]: group already revealed (TT guards with it, 0x121d2c)
+GAMEL1_revealed        0x00387df0   # u8[128]: group already revealed (TT guards with it, 0x121d2c); the lui/addiu at 0x11837c read
+#   0x12d578, but their relocation is against segment 1 (va 0x25a878): 0x25a878 + 0x12d578 (0x12d578 itself is code)
 GAMEL1_special_obj     0x00015808   # (scene = area+0x144, u32 handle[3], "name", 1): find scene special object [TT]
 GAMEL1_special_anim    0x000167d0   # (handle): its anim state (+0x50 & 1 playing, +0x4c time) (= LSW1 0x1153b8) [TT Maul_A]
 GAMEL1_spawn_ai_fn     0x001b45e8   # (type,pos*,yaw,script,locinfo,group,snap,spline,[sp0 ofs*,sp4 param,sp8 slot]) -> char; = LSW1 0x2bce18; CreateCreatures 0x1cc8b0 @0x1cd808 (11 args: bh_call)
