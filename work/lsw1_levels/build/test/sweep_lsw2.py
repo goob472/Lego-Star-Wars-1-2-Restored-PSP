@@ -11,7 +11,16 @@ want = {}
 SKIP = {int(x) for x in sys.argv[2:]}
 jobs = [(i, 'lsw2_%d' % i) for i in range(1, 182) if i not in SKIP and not (i == 59 or i == 60)]
 f = None
-def ok_all(r): return r.get('loaded') and not r.get('bad') and r.get('fps', 0) > 50 and r.get('pool', 1) > 0
+
+def ok_all(r):
+    ok = r.get('loaded') and not r.get('bad') and r.get('pool', 1) > 0
+    ok = ok and not r.get('exc') and 'fps' in r and (r['fps'] is None or r['fps'] > 50)   # None: not measurable here
+    return ok
+
+def fps_check():
+    n0 = U(0x25b104); t = time.time(); time.sleep(2)
+    if not time.bound() and (getattr(f, 'fast_on', False) or (lt.fast.MAC and not os.environ.get('PPSSPP_WINDOW'))): return None
+    return round((U(0x25b104) - n0) / max(0.001, time.time() - t))
 for aid, name in jobs:
     if str(aid) in done: continue
     r = dict(name=name, want=want.get(name.lower(), 0))
@@ -32,7 +41,10 @@ for aid, name in jobs:
             if m and not (base <= m < cur and (U(m + 0x10) & 3) == 1): bad += 1
         a = U(lt.CUR_AREA); n = sum(struct.unpack('<10i', f.read(a + 0x1100, 40))); r.update(models=hi - lo, bad=bad, pool=end - cur, pick=n, off=U(a + 0x10cc), mem=U(a + 0x108) - U(a + 0x104))
         mask = f.read(0x2c12bc, 0x76); h = struct.unpack('<930h', f.read(U(0x25d3a4), 1860)); on = [i for i in range(930) if mask[i >> 3] >> (i & 7) & 1]
-        r.update(sfx=len(on), miss=sum(1 for i in on if h[i] == -1)); n0 = U(0x25b104); t = time.time(); time.sleep(2); r['fps'] = round((U(0x25b104) - n0) / (time.time() - t)); r['now'] = lt.area(f)
+        r.update(sfx=len(on), miss=sum(1 for i in on if h[i] == -1)); r['fps'] = fps_check(); r['now'] = lt.area(f)
     except Exception as e: r['exc'] = (type(e).__name__ + ' ' + str(e))[:120]; f = None; __import__('killmine').killmine()
     done[str(aid)] = r; json.dump(done, open(OUT, 'w')); print('[%s]' % time.strftime('%H:%M:%S'), aid, 'ok ' if ok_all(r) else 'CHECK', r, flush=True)
-print('DONE', len(done), 'to check', [(k, v['name']) for k, v in done.items() if not ok_all(v)], flush=True); __import__('killmine').killmine()
+bad = [(k, v['name']) for k, v in done.items() if not ok_all(v)]
+print('SUMMARY', ' '.join(('%s:%s' % (v['name'], 'PASS' if ok_all(v) else 'CHECK')) for k, v in sorted(done.items(), key=lambda x: int(x[0]))), flush=True)
+print('RESULT', 'PASS' if not bad else ('FAIL ' + str(bad)), flush=True)
+print('DONE', len(done), 'to check', bad, flush=True); __import__('killmine').killmine()
