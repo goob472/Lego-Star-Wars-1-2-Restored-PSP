@@ -1,3 +1,5 @@
 # Pause-menu entry "Dexter's Diner" (lsw1_pausediner.c), directly above the stock last entry.
 wrap 0x0010cf74 lsw1_pd_build_pre,-   # pause build 0x10ce10: the last `jal 0xc2e24` (stock last entry); a0 = menu
 word 0x0024a6ec lsw1_pd_select        # menu table record 4 select pointer, was 0x0010cc44
+hook 0x0012e4c8 lsw1_pd_load_hub     # loading loop 0x12e338: `lw a0,-0x49ac(gp) ; li a1,0x1c` (the hub left: loading screen + title theme), not into the Diner (#42)
+hook 0x0012e508 lsw1_pd_load_join    # loading loop: `sll a1,a0,0x7 ; sll a0,a0,0x4` where the tests join: the level left put back (#42)

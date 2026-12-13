@@ -67,3 +67,25 @@ void lsw1_pd_select(u8 *menu)
     }
     GAMEPD_pause_select(menu);
 }
+
+/* Issue #42: the hub -> Diner load. LSW2's loading loop 0x12e338 shows its loading screen, with the title theme
+ * ("titles", 0x12e900 when nothing streams), on every load that leaves the hub level 0x1c (`lw a0,-0x49ac(gp) ;
+ * li a1,0x1c ; beql a0,a1,0x12e798` at 0x12e4c8, the level being left). So the pause entry's load into the Diner
+ * showed that screen (the overlay) and started the theme, cut a moment later by the Diner's own music. LSW1's loop
+ * (0x251668) never shows it on the way into its hub, the Diner (level 0x15 excluded there); loads into the Diner
+ * from LSW1's levels already skip it here. For a load into the Diner the level being left reads as "not the hub"
+ * for that one test (hook 0x12e4c8), and is put back where the tests join (hook 0x12e508: every way on from 0x12e4c8
+ * but the one the hub test itself takes, which the Diner load no longer takes; the next level read is at 0x12e55c). */
+extern volatile s32 GAME_next_level;                                   /* 0x25c420 next area id */
+extern volatile s32 GAMEP_prev_level;                                  /* 0x25debc gp-0x49ac the level being left */
+static s32 pd_hid;
+void lsw1_pd_load_hub(u32 *regs)
+{
+    (void)regs;
+    if (GAME_next_level == AREA_DINER && GAMEP_prev_level == LEVEL_HUB && !bh_on()) { GAMEP_prev_level = -2; pd_hid = 1; }
+}
+void lsw1_pd_load_join(u32 *regs)
+{
+    (void)regs;
+    if (pd_hid) { GAMEP_prev_level = LEVEL_HUB; pd_hid = 0; }
+}
