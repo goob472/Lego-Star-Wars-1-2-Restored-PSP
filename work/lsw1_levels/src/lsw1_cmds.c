@@ -9,6 +9,7 @@
 #include "lsw1_hud.h"
 #include "lsw1_cmds2.h"
 #include "lsw1_setpiece.h"
+#include "lsw1_puzzles.h"
 
 extern u8 *volatile GAMEL1_pchar[2];
 extern void GAMEL1_gizmo_lock(const char *name, u8 *g);
@@ -300,6 +301,7 @@ void l1cmd_frame(void)
     l1_hint_tick();
     if (l1_test_kill) { u8 *c = (u8 *)l1_test_kill; l1_test_kill = 0; GAMEL1_char_kill(c, 2); }
     dt_frame(dt);
+    l1p_blowsteps_frame();   /* chain steps of blown-up type 25/26 objects (lsw1_puzzles.c) */
     l1cmd2_frame();     /* ForceFreeze hold/release (lsw1_cmds2.c) */
 }
 
