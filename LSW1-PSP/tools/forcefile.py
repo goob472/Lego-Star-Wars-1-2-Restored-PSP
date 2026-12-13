@@ -41,12 +41,12 @@ def read_lsw1(d):
         e['type'] = r.i(); e['group'] = r.i()
         e['c'] = (r.f(), r.f()) if v >= 2 else (0.0, 0.0)
         e['f3'] = (0.0, 0.4, 0.0); e['studs'] = 0; e['b11'] = 0
-        e['eject'] = False; e['dir'] = (0.0, 1.0, 0.0); e['speed'] = 3.0; e['fd'] = 1.0
+        e['eject'] = False; e['dir'] = (0.0, 1.0, 0.0); e['speed'] = 3.0; e['fd'] = 1.0; e['hit'] = (0, 0, 0, 0)
         if v >= 3:
             b5 = [r.b() for _ in range(5)]; e['eject'] = bool(b5[1])   # b5[1]: flies off along dir when done
             e['f3'] = (r.f(), r.f(), r.f()); e['studs'] = r.i(); r.b()
         if v >= 4: r.f()
-        if v >= 5: [r.b() for _ in range(4)]
+        if v >= 5: e['hit'] = tuple(r.b() for _ in range(4))   # Force / melee / shot / thrown (static +52, 0x2b5df0)
         if v >= 6: r.b()
         if v >= 7: r.b(); r.b()
         if v >= 0xe: r.b()
@@ -95,6 +95,16 @@ def convert(d):
         mask, tpl = TYPES[e['type']]
         bits = bytearray(16); bits[:len(tpl)] = bytes(tpl)
         if mask == 0x0002: bits[12] = 1 if e['b11'] else 0
+        # what may finish it: LSW1's byte per kind (Force, melee hit, shot) is the static +52 bit that 0x2b5df0 (hits:
+        # shot 0x23bf00, melee 0x27c8d0) tests; TT's conversions of the LSW1 levels LSW2 ships mostly copy them to flag
+        # bytes 0-2 (Dooku_C blaster targets 0,0,1: shot only, Force byte 6 clear). Records naming no hit kind keep the
+        # template (TT keeps all-zero build piles Force-able; Retake_F's Force-only type-25 chairs stay hittable rather
+        # than inert). Type 26 stays Force-able: LSW1's Force chooser takes it whatever the bytes say (0x27e6b0).
+        # #40: Escape from Naboo's exit-gate target and the other shot-only targets of Rescue_A/B/C and Gungan_A.
+        h = e['hit']
+        if h[1] or h[2]:
+            bits[1] = 1 if h[1] else 0; bits[2] = 1 if h[2] else 0
+            if not h[0] and e['type'] != 26: bits[0] = 0; bits[6] = 0
         # flag byte 15 -> static+0xc bit 0x8000: FinishForceObject calls BlowUpForceObject (hide, studs, and the
         # area .txt blowup_start record if any). LSW1 ejectors are gone once done; smash pieces blow up.
         if (mask == 0x0002 and e['eject']) or id(e) in smash: bits[15] = 1
