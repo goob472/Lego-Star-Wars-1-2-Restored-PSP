@@ -43,6 +43,42 @@ def edit_party(t):
     return t
 
 
+DINER_AI = 'levels/episode_iv/ending/episode4ending_a/ai/'
+# Issue #43 (owner): the Diner's guests behave as the Cantina's patrons when hit: destroyable, they fight back and the
+# characters around them join the brawl. The engine side is lsw1_crowd.c (the hub's hit rules in the Diner); the script
+# side is the Cantina's own states, copied here from LSW2's map\ai\party.scp of the base archive (no game data in this
+# repository) into the Diner's party.scp, with the Cantina's walk state NonPartyStart read as the Diner's NormalUpdate.
+# The party member (player 2's bot) runs the same script: EnterBrawl sends it back to PartyUpdate first, so a brawl
+# never takes it in (owner, #43). Dexter and WA-7 have scripts of their own without these states.
+BRAWL_STATES = ('TakenHitFromPlayer', 'EnterBrawl', 'GeneralEnterBrawl', 'NeutralEnterBrawl', 'Brawl', 'FightBack', 'Restart')
+
+
+def state_block(t, name):
+    m = re.search(r'(?m)^state %s\s*\{' % re.escape(name), t)
+    if not m: raise SystemExit('hub_ambient: Cantina party.scp: state %s not found' % name)
+    i = m.end(); depth = 1
+    while depth:
+        if i >= len(t): raise SystemExit('hub_ambient: Cantina party.scp: state %s not closed' % name)
+        depth += {'{': 1, '}': -1}.get(t[i], 0); i += 1
+    return t[m.start():i]
+
+
+def edit_diner_party(diner, cantina):
+    nl = '\r\n' if '\r\n' in diner else '\n'
+    cantina = cantina.replace('\r\n', '\n')
+    for n in BRAWL_STATES:
+        if re.search(r'(?m)^state %s\s*\{' % n, diner): raise SystemExit('hub_ambient: Diner party.scp already has state %s' % n)
+    for n in ('NormalUpdate', 'PartyUpdate', 'Kill'):
+        if not re.search(r'(?m)^state %s\s*\{' % n, diner): raise SystemExit('hub_ambient: Diner party.scp has no state %s' % n)
+    add = []
+    for n in BRAWL_STATES:
+        b = re.sub(r'(?<![A-Za-z0-9_])NonPartyStart(?![A-Za-z0-9_])', 'NormalUpdate', state_block(cantina, n))
+        if n == 'EnterBrawl':
+            b = sub1(b, r'(Conditions\s*\{[^\n]*\n)', lambda m: m.group(1) + '\t\tif IAmAPartyCharacter == 1 goto PartyUpdate\n', 'EnterBrawl party guard')
+        add.append(b.replace('\n', nl))
+    return diner.rstrip() + nl + nl + '//// Cantina brawl (LSW2 map\\ai\\party.scp, issue #43)' + nl + (nl + nl).join(add) + nl
+
+
 AI2 = 'levels/map/map/ai/map.ai2'
 # Jabba's script (jabba.scp) walks him from JabbaSpawn to the locators Jabba_1 then Jabba_2, which lie on the two chairs
 # the seated Han Solo / Greedo use (chairs (24.649, -20.601) and (24.760, -20.991)): he stood on them and shoved both
@@ -137,6 +173,16 @@ def main():
         open(dst, 'wb').write(new.encode('latin-1'))
         pairs.append('%s=%s' % (name.replace('/', '\\'), dst))
         print('  %s: %d -> %d bytes' % (name, len(src), len(new)))
+    # Diner guests: the Cantina's hit / brawl states and its MapCombat script (#43)
+    cant = d.read(PARTY).decode('latin-1'); dp = DINER_AI + 'party.scp'
+    for name, data in ((dp, edit_diner_party(d.read(dp).decode('latin-1'), cant).encode('latin-1')),
+                       (DINER_AI + 'mapcombat.scp', d.read('levels/map/map/ai/mapcombat.scp'))):
+        dst = os.path.join(out, 'files', *name.split('/')); os.makedirs(os.path.dirname(dst), exist_ok=True)
+        open(dst, 'wb').write(data); pairs.append('%s=%s' % (name.replace('/', chr(92)), dst))
+    st = d.read(DINER_AI + 'script.txt').decode('latin-1')
+    if not re.search(r'(?mi)^MapCombat\s*$', st): st = st.rstrip('\r\n') + '\r\nMapCombat\r\n'
+    dst = os.path.join(out, 'files', *(DINER_AI + 'script.txt').split('/')); open(dst, 'wb').write(st.encode('latin-1'))
+    pairs.append('%s=%s' % ((DINER_AI + 'script.txt').replace('/', chr(92)), dst)); print('  Diner: party.scp + %d Cantina brawl states, MapCombat' % len(BRAWL_STATES))
     src = d.read(AI2); new = edit_ai2(src)
     dst = os.path.join(out, 'files', *AI2.split('/')); open(dst, 'wb').write(new)
     pairs.append('%s=%s' % (AI2.replace('/', chr(92)), dst)); print('  %s: Jabba (spawn + two spots) moved to the right side behind Greedo' % AI2)

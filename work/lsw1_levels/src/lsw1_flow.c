@@ -275,9 +275,10 @@ void lsw1_realnum_post(u32 *regs)
 int lsw1_obsfx_area(u8 *area) { return ctx_level >= 0 || diner_now(area); }
 /* Tests only: a test writes a character pointer here and the next frame gives it one real hit through the engine's damage
  * call (0x137694 (0, chr, 1, 0), the call LSW1's hazards make), so an ending that needs a defeat (Vader_C's duel) is
- * reached the way a player reaches it. Zero (the default) does nothing. */
+ * reached the way a player reaches it. Zero (the default) does nothing. lsw1_test_hit_kind is the call's hit kind (0, the
+ * default, lets the engine take the attacker's own; a player's sword swing is 0x4c, 0x138850), read once. */
 extern s32 GAMEL1V_damage(u8 *attacker, u8 *victim, s32 amount, u32 flags);
-volatile u32 lsw1_test_hit, lsw1_test_hit_by;          /* victim, attacker (0 = a hazard) */
+volatile u32 lsw1_test_hit, lsw1_test_hit_by, lsw1_test_hit_kind;   /* victim, attacker (0 = a hazard), hit kind */
 extern u8 *volatile GAMEL1_players[2];                  /* 0x2498dc (lsw1_area.h) */
 extern u8 *volatile GAMEL1S_chars; extern volatile s32 GAMEL1S_nchars;   /* 0x25c558 / 0x25de9c (game_syms_setpiece.txt) */
 /* Tests only: one collision ray per frame through the engine's ray test 0x65714 (= LSW1 0x19ce50, the one LSW1's
@@ -310,7 +311,7 @@ void lsw1_autohint_pre(u32 *regs)
         u8 *arr = GAMEL1S_chars; s32 n = GAMEL1S_nchars;
         int in_arr = arr && n > 0 && c >= arr && c < arr + n * 0xf68 && (u32)(c - arr) % 0xf68 == 0;
         if (area && GAME_next_level == -1 && (c == GAMEL1_players[0] || c == GAMEL1_players[1] || in_arr) &&
-            (!by || by == GAMEL1_players[0] || by == GAMEL1_players[1])) GAMEL1V_damage(by, c, 1, 0);
+            (!by || by == GAMEL1_players[0] || by == GAMEL1_players[1])) GAMEL1V_damage(by, c, 1, lsw1_test_hit_kind & 0xff);
     }
     if (lsw1_test_ray_req == 1 && area) test_ray();
     if (area && (ctx_level >= 0 || diner_now(area))) { lsw1_obsfx_frame(); lsw1_fx_frame(); lsw1_vent_frame(); }

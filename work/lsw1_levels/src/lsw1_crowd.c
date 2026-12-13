@@ -308,3 +308,36 @@ int l1a2_call_dexter_c(u8 *cr, char **argv, int argc, int first, u8 *inst)      
  * through their scripts' "no tag" bit (char +0xdcc & 0x200000). */
 static const s32 hub_area = 0xb0;
 void lsw1_crowd_tag(u32 *regs) { if (W.on) regs[6] = (u32)&hub_area - 0x11c; }
+
+/* ------------------------------------------------------------------------------------------------ hits (issue #43) */
+/* The damage function 0x137694 has two rules of LSW2's hub (area 0xb0, the Cantina) only:
+ *   - the side rules that cancel a hit between friendly characters (0x1379bc..: hit kinds 2 / 4 / 8 against non-players
+ *     or the victim's +0x208 bits) are skipped, so the Cantina's patrons take damage and can be destroyed;
+ *   - a hit from a player sends the victim's script to its state "TakenHitFromPlayer" (0x137c64), the Cantina's fight
+ *     back and brawl (LSW2 map\ai\party.scp; the Diner's guests get those states at build time, hub_ambient.py).
+ * The Diner (area 59) got neither: its guests took no damage and never reacted. For a hit in the Diner the function
+ * reads the area number 0xb0 at both places, as the tag hook above does: a stand-in area block whose area number is 0xb0
+ * and whose level number (read from the same register at 0x137a08..) is the real one. post_areaid.py makes 0x1379bc read
+ * the record's "behaves as" copy +0x1158 (lsw1_areaid.c) instead of +0x11c, so the block has both (+0x115c with +0x120).
+ * The rule that cancelled a player's sword swing (kind 0x4c) is kind 4 against a spawned character (+0x208 0x400): the
+ * Diner's guests are spawned (0x1b45e8), as the Cantina's are by its CreateCreatures. Not for Dexter, WA-7 or a player
+ * slot the AI drives (the party member, e.g. player 2's bot): they keep the Diner's rules (owner, #43).
+ * Sites: hook 0x1379ac (`lw a0,0xdcc(s0) ; lui a1,0x100`, t0 = area, read at 0x1379bc) and hook 0x137c60
+ * (`sb t1,0x4c(sp) ; lw a0,0x11c(a0)`, a0 = area); s0 = the victim in both. */
+s32 lsw1_hit_area[0x1160 / 4];         /* stand-in area block for the damage function (below) */
+static int brawl_victim(u8 *v)
+{
+    int i;
+    if (!W.on || !v || CH_ID(v) == ID_DEXTER || CH_ID(v) == ID_WA7 || v == W.dexter || v == W.wa7) return 0;
+    for (i = 0; i < 8; i++) if (GAMEW_players[i] == v && !(CH_FLAGS(v) & 0x80)) return 0;   /* an AI-driven player slot */
+    return 1;
+}
+static u32 hit_area_for(u8 *area)
+{
+    lsw1_hit_area[0x11c / 4] = lsw1_hit_area[0x1158 / 4] = 0xb0;
+    lsw1_hit_area[0x120 / 4] = *(volatile s32 *)(area + 0x120); lsw1_hit_area[0x115c / 4] = *(volatile s32 *)(area + 0x115c);
+    return (u32)lsw1_hit_area;
+}
+/* regs[]: register number (t0 = 8, a0 = 4, s0 = 16) */
+void lsw1_crowd_hit_sides(u32 *regs) { if (brawl_victim((u8 *)regs[16]) && regs[8]) regs[8] = hit_area_for((u8 *)regs[8]); }
+void lsw1_crowd_hit_react(u32 *regs) { if (brawl_victim((u8 *)regs[16]) && regs[4]) regs[4] = hit_area_for((u8 *)regs[4]); }
