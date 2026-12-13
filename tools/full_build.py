@@ -26,6 +26,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -86,6 +87,12 @@ def _unpack_part(job):
         with open(p, 'wb') as f: f.write(d.read(nm))
     d.f.close()
     return len(names)
+
+
+def rm_readonly(func, path, exc):
+    """shutil.rmtree onerror: clear the read-only flag (disc files keep it when copied on Windows) and retry."""
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
 
 
 def sha256(path):
@@ -415,7 +422,7 @@ class Build:
         out = os.path.abspath(self.a.out); psp = self.discs['lsw2_psp']
         if os.path.exists(out):
             if not os.path.isfile(os.path.join(out, '.lsw_full_build')): raise BuildError('%s exists and is not ours' % out)
-            shutil.rmtree(out)
+            shutil.rmtree(out, onerror=rm_readonly)   # files copied from the disc keep its read-only flag on Windows
         skip = {'psp_game/sysdir/eboot.bin', 'psp_game/sysdir/boot.bin', 'psp_game/param.sfo', 'psp_game/usrdir/pspdat.dat'}
         def ign(d, names):
             rd = os.path.relpath(d, psp).replace(os.sep, '/').lower()
