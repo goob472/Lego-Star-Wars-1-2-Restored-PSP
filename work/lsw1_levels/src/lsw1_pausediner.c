@@ -67,30 +67,3 @@ void lsw1_pd_select(u8 *menu)
     }
     GAMEPD_pause_select(menu);
 }
-
-/* Issue #42: the hub -> Diner load. LSW2's loading loop 0x12e338 shows its loading screen, with the title theme
- * ("titles", the jal at 0x12e8f8 when nothing streams), on every load that leaves the hub level 0x1c (`lw a0,-0x49ac(gp) ;
- * li a1,0x1c ; beql a0,a1,0x12e798` at 0x12e4c8, the level being left). So the pause entry's load into the Diner
- * showed that screen (the overlay) and started the theme, cut a moment later by the Diner's own music. LSW1's loop
- * (0x251668) never shows it on the way into its hub, the Diner (level 0x15 excluded there); loads into the Diner
- * from LSW1's levels already skip it here. For a load into the Diner the level being left reads as "not the hub"
- * for that one test (hook 0x12e4c8), and is put back where the tests join (hook 0x12e508; the next level read is at
- * 0x12e55c). The only other ways on from 0x12e4c8 skip 0x12e508: the hub test itself (no longer taken) and, with
- * 0x25c060 set, the area left (0x25c424) being 0xc2 / 0xc4: then nothing is hidden. A value left over is put back. */
-extern volatile s32 GAME_next_level;                                   /* 0x25c420 next area id */
-extern volatile s32 GAMEP_prev_level;                                  /* 0x25debc gp-0x49ac the level being left */
-extern volatile s32 GAME_hub_busy_a;                                   /* 0x25c060 gp-0x6808, tested at 0x12e4d8 */
-extern volatile s32 GAMEPD_area_left;                                  /* 0x25c424 gp-0x6444, the area left */
-static s32 pd_hid;
-void lsw1_pd_load_hub(u32 *regs)
-{
-    (void)regs;
-    if (pd_hid) { GAMEP_prev_level = LEVEL_HUB; pd_hid = 0; }
-    if (GAME_hub_busy_a && (GAMEPD_area_left == 0xc2 || GAMEPD_area_left == 0xc4)) return;   /* that way skips the put-back */
-    if (GAME_next_level == AREA_DINER && GAMEP_prev_level == LEVEL_HUB && !bh_on()) { GAMEP_prev_level = -2; pd_hid = 1; }
-}
-void lsw1_pd_load_join(u32 *regs)
-{
-    (void)regs;
-    if (pd_hid) { GAMEP_prev_level = LEVEL_HUB; pd_hid = 0; }
-}

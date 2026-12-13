@@ -284,19 +284,42 @@ int lsw1_obsfx_area(u8 *area) { return ctx_level >= 0 || diner_now(area); }
 extern volatile s32 GAMEP_prev_level;          /* 0x0025debc gp-0x49ac previous level (game_syms_pod.txt)       */
 extern volatile s32 GAMEA2_prev_area_id;       /* 0x0025c424 gp-0x6444 area left at the last commit (0xf6b24)   */
 volatile s32 lsw1_crawl_hub = 1;
-static s32 crawl_prev = -2;                    /* the real previous level while the test reads 28; -2 = none    */
+/* #42 The hub -> Diner load (the Diner pause entry, lsw1_pausediner.c). The same test shows LSW2's loading screen, with
+ * the title theme (the jal at 0x12e8f8 when nothing streams), on every load that leaves the hub level 28; LSW1's loop
+ * (0x251668) never shows it on the way into its hub, the Diner. For a load into the Diner from the hub this read sees
+ * -2 ("not the hub"): the test falls through to 0x12e4d8 and on to 0x12e508, where the tests join, and the value is put
+ * back there (hook 0x12e508; the next read of 0x25debc is at 0x12e55c). The one way from 0x12e4d8 that skips 0x12e508
+ * (0x25c060 set and the area left 0xc2 / 0xc4: to the crawl path) is left alone. #21 needs a previous level other
+ * than 28 and #42 needs 28, so one load is never both; either value is put back at whichever of 0x12e508 / 0x12e860
+ * comes first, and a value left over from a pass that reached neither is put back at the next test. */
+extern volatile s32 GAME_hub_busy_a;           /* 0x0025c060 gp-0x6808, tested at 0x12e4d8 (game_syms_all.txt)  */
+static s32 crawl_prev = -2;                    /* the real previous level while the test reads 28 / -2; -2 = none */
+static void crawl_restore(void) { if (crawl_prev != -2) { GAMEP_prev_level = crawl_prev; crawl_prev = -2; } }
 void lsw1_crawl_test_hook(u32 *regs)           /* hook 0x0012e4c8, displaced `lw a0,-0x49ac(gp) ; ori a1,zero,0x1c` */
 {
     const lsw1_level_info *row = row_of(GAMEA2_cur_level);
     (void)regs;
-    if (!lsw1_crawl_hub || GAMEA2_prev_area_id != AREA_DINER || bh_on()) return;   /* fr_on() is already off: fr_exit */
-    if (!row || row->is_ending || GAMEA2_cur_level == LEVEL_HUB || GAMEP_prev_level == LEVEL_HUB) return;
-    crawl_prev = GAMEP_prev_level; GAMEP_prev_level = LEVEL_HUB;     /* -> beql to the crawl path 0x12e798 */
+    crawl_restore();
+    if (bh_on()) return;
+    if (lsw1_crawl_hub && GAMEA2_prev_area_id == AREA_DINER && row && !row->is_ending &&   /* fr_on() is already off: fr_exit */
+        GAMEA2_cur_level != LEVEL_HUB && GAMEP_prev_level != LEVEL_HUB) {
+        crawl_prev = GAMEP_prev_level; GAMEP_prev_level = LEVEL_HUB;     /* #21 -> beql to the crawl path 0x12e798 */
+        return;
+    }
+    if (GAME_next_level == AREA_DINER && GAMEP_prev_level == LEVEL_HUB &&
+        !(GAME_hub_busy_a && (GAMEA2_prev_area_id == 0xc2 || GAMEA2_prev_area_id == 0xc4))) {
+        crawl_prev = GAMEP_prev_level; GAMEP_prev_level = -2;            /* #42 -> on to 0x12e508 */
+    }
 }
 void lsw1_crawl_path_pre(u32 *regs)            /* wrap 0x0012e860 (crawl path: jal 0x214f0) */
 {
     (void)regs;
-    if (crawl_prev != -2) { GAMEP_prev_level = crawl_prev; crawl_prev = -2; }
+    crawl_restore();
+}
+void lsw1_pd_load_join(u32 *regs)              /* hook 0x0012e508, displaced `sll a1,a0,0x7 ; sll a0,a0,0x4` */
+{
+    (void)regs;
+    crawl_restore();
 }
 /* Tests only: a test writes a character pointer here and the next frame gives it one real hit through the engine's damage
  * call (0x137694 (0, chr, 1, 0), the call LSW1's hazards make), so an ending that needs a defeat (Vader_C's duel) is

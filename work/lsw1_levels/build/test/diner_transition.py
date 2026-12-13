@@ -1,5 +1,6 @@
 """Issue #42: the pause entry's load from the Cantina (hub level 0x1c) into the Diner shows no loading screen and starts
-no title theme, as LSW1 never does on the way into its hub (lsw1_pausediner.c, hooks 0x12e4c8 / 0x12e508).
+no title theme, as LSW1 never does on the way into its hub (lsw1_flow.c, hooks 0x12e4c8 / 0x12e508, shared with
+#21's crawl test).
 
 Logged with breakpoints during the load: the loading loop 0x12e338 taking its loading-screen way (0x12e798) or the
 plain one (0x12e5f4), the level being left there (0x25debc, put back to 0x1c), and every music start (0x9dc5c, track
