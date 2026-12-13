@@ -284,6 +284,15 @@ A source-available PS2→PSP static recompiler: R5900→C translator, EE kernel/
   hub (0x12e4c8). From a Diner door that is the Diner's own number (6), so `lsw1_crawl_test_hook` (lsw1_flow.c) has
   that one read see 28 when the area left is the Diner and the level is an LSW1 chapter, and puts the real number
   back before the crawl path's first call (0x12e860): the loader reads it too (#21, `check_crawl.py`).
+- Vehicle character scenes (#30): LSW1 draws some vehicles (MTT, ATT, Gungan bongo, Royal Naboo starship) with
+  their character scene `chars\X\X.gsc` (the hull; the .ghg holds only the moving parts). Its area set-up 0x252450
+  loads one when the area record's flag word (word 1) has 0x80 mtt / 0x100 att / 0x400 republicgunship / 0x800
+  gunganbongo / 0x2000 royalnaboostarship (16 areas, none with 0x400), and the character draw passes it on (0x231ae0:
+  type -> slot -> 0x114d48). LSW2 has the same pair for three vehicles only: 0xff2c0 loads `chars\X\X.psc` into area
+  +0x170/+0x180/+0x190 (types 0x21 / 6 / 0xc1) and 0xfd9d4 draws them. `lsw1_install.py` converts the three LSW1
+  scenes (Royal Naboo uses TT's .psc); `tools/mk_charscn.py` writes the per-area mask `src/l1charscn_mask.h` from the
+  ELF; `lsw1_charscn.c` loads those scenes into free slots with 0xff240 (hook 0x12f3d8; through bh_call: it does not
+  save s0-s3) and, at 0xfd9d4, passes such a vehicle on as the LSW2 type of its slot (`check_charscn.py`).
 - New-game "story so far" movie (LSW2 prequel recap) disabled: BOOT 0xf5fdc `beq a0,a1` -> `b`.
 - Level type: LSW2 level word 11 high half (0x10 on foot, 0x11 vehicle, 0x31 flying, 0x18 chase). Set from the
   LSW1 level's flags (+0x30 high half, & 0x08, 0x02 -> 0x31); the plain vehicle bit is NOT used (Podrace crashed).

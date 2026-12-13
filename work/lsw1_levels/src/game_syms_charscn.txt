@@ -1,0 +1,3 @@
+# lsw1_charscn.c (issue #30)
+GAMECS_load            0x000ff240   # (type, slot, area+0x104, *(area+0x108)): load chars\<name>\<name>.psc into slot[0], register its special as <name> (0x15808); 0xff2c0 calls it for types 0x21 / 6 / 0xc1
+GAMECS_global_handle   0x002498fc   # 3 x 16 bytes: global vehicle scene handles 0xfd9d4 prefers when +0 != 0 (0x21 / 6 / 0xc1); 0x12f374.. skip the area load then

@@ -198,6 +198,16 @@ def main():
         if st.startswith('error'): raise SystemExit('mini_runner psc: ' + st)
         put('chars/minikits/mini_runner/mini_runner.psc', open(vpsc, 'rb').read())
         print('chars/minikits/mini_runner: LSW1 superkit (%s)' % st)
+        # LSW1's vehicle character scenes (whole bodies: the MTT's hull ...): src/lsw1_charscn.c loads them where LSW1's
+        # area flags ask for them (issue #30, tools/mk_charscn.py). royalnaboostarship keeps TT's own .psc from the LSW2
+        # archive; no area loads republicgunship.
+        for cn in ('mtt', 'att', 'gunganbongo'):
+            cg = lsw1_src('chars/%s/%s.gsc' % (cn, cn))
+            if not os.path.exists(cg): raise SystemExit('no %s: LSW1 extract incomplete' % cg)
+            cpsc, st = I.gen_psc((cg, out + '/psc/char_%s.psc' % cn))
+            if st.startswith('error'): raise SystemExit('%s psc: %s' % (cn, st))
+            put('chars/%s/%s.psc' % (cn, cn), open(cpsc, 'rb').read())
+            print('chars/%s/%s.psc: LSW1 vehicle scene (%s)' % (cn, cn, st))
         # LSW1's six ship HUD icons (pods, starfighters, gunships) as icon scenes the engine loads per character
         import mk_ship_icons as SI
         for nm, data in SI.build(open(os.path.join('work/lsw2psp', SI.TEMPLATE), 'rb').read(), open(vt, 'rb').read()).items():

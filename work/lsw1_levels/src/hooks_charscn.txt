@@ -1,0 +1,3 @@
+# lsw1_charscn.c (issue #30): LSW1 vehicle character scenes
+hook 0x0012f3d8 lsw1_charscn_hook   # area set-up, after the Falcon / Slave I / shuttle scene loads (0x12f384..0x12f3c4) and the abort test; displaced lw a0,300(s1) ; lw a0,4(a0); no branch targets 0x12f3d8 / 0x12f3dc (0x12f360 is bh_src's flow_cutscene_gate wrap)
+hook 0x000fd9d4 lsw1_charscn_draw_hook   # vehicle scene draw (area, type, matrix, matrix2) = LSW1 0x231ae0: an LSW1 vehicle loaded into slot k -> the LSW2 type of slot k; displaced addiu sp,-32 ; or t0,a2 (function entry, only jal callers)
