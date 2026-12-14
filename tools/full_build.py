@@ -411,7 +411,7 @@ class Build:
         if cur not in (stock, lsw1): raise BuildError('hd: pool word is 0x%x, neither stock nor the LSW1 port\'s' % cur)
         ratio = float(open(os.path.join(self.work, 'hd', 'pool_ratio.txt')).read().strip())
         struct.pack_into('<I', d, off, (cur + int(stock * (ratio - 1.0)) + 15) & ~15)   # the HD characters' growth on top
-        for old, new in ((b'STARWARS\x00', b'STARWHD0\x00'), (b'STARWDL2\x00', b'STARHDL2\x00')):
+        for old, new in ((b'STARWARS\x00', b'STARWHD0\x00'), (b'STARWNT0\x00', b'STARHNT0\x00')):   # stock name, net_delay.c's template
             if d.count(old) != 1: raise BuildError('hd: lobby string %r found %d times' % (old, d.count(old)))
             i = d.index(old); d[i:i + len(new)] = new
         return bytes(d)

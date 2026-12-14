@@ -2,17 +2,18 @@ r"""patch_lobby.py - HD build only: give the HD build its own co-op lobbies (the
 console never joins a game with a normal-build console (their crowd memory differs, which would desync co-op).
 
 Data-only change to a copy of the final EBOOT:
-  "STARWARS" (stock ad-hoc group, used with Co-op Input Delay Off)      -> "STARWHD0"
-  "STARWDL2" (net_delay.c template, digit replaced by 2/3/4 at runtime)  -> "STARHDL2"
-So HD lobbies are STARWHD0 / STARHDL2 / STARHDL3 / STARHDL4, none equal to a normal-build lobby, and the Input
-Delay setting still separates players inside the HD build. Each string must occur exactly once or nothing is
+  "STARWARS" (stock ad-hoc group name, unused since the co-op input stream)  -> "STARWHD0"
+  "STARWNT0" (net_delay.c template, last letter 0/2/3/4/A set at runtime by the Co-op Input Delay setting)
+                                                                             -> "STARHNT0"
+So HD lobbies are STARHNT0 / 2 / 3 / 4 / A, none equal to a normal-build lobby, and the Input Delay setting still
+separates players inside the HD build. Each string must occur exactly once or nothing is
 written.
 
   python patch_lobby.py EBOOT_IN EBOOT_OUT
 """
 import sys
 
-SWAPS = [(b'STARWARS\x00', b'STARWHD0\x00'), (b'STARWDL2\x00', b'STARHDL2\x00')]
+SWAPS = [(b'STARWARS\x00', b'STARWHD0\x00'), (b'STARWNT0\x00', b'STARHNT0\x00')]
 
 
 def main():

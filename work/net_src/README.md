@@ -107,3 +107,46 @@ are not capped (a long transfer is legitimately many round trips); they still en
 - Test tools kept: build_variant.sh (LAGSIM=1 -> latency simulator, never ship), setlag.py, coop_full_test.py,
   crowd_sync_test.py, opt_test.py, run_*.sh; old logs in logs\. build_merged_test.sh / build_lagsim.sh removed
   (superseded); temporary work\inject\out_* variant folders removed (rebuildable).
+
+## Co-op input stream and Auto input delay (2026-12-14, LSW1 build only)
+Built by `work/lsw1_levels/build_lsw1.sh` (`-DNET_STREAM`); `work/bh_src/build_bh.sh` keeps the old behaviour.
+
+**Input stream** (`net_stream.c`, `hooks_stream.txt`, `game_syms_stream.txt`, `net_stream.py`):
+- The frame packet (0xd8 bytes from 0x2077e4) no longer goes through the network manager's reliable channel.
+  `net_stream.py` turns the manager send at 0x207914 into a nop.
+- Each frame, `net_delay_tx` sends it in our own datagram on the same PDP socket and peer address (0x3acbb0).
+  Every datagram repeats all frames the peer has not confirmed yet (oldest first, up to 0x100 bytes), each one as
+  the bytes that changed since the previous frame. A lost datagram is covered by the next one, one frame later;
+  the 100 ms resend no longer stalls lockstep. Typical datagram: 50-190 bytes.
+- `wrap 0xeee08` (the manager's PdpRecv in 0xeec2c) takes our datagrams out (magic "LSN1") and hands the frames in
+  order to `net_delay_push_remote`. Everything else reaches the manager unchanged; its own keepalive pings keep
+  the peer timeout working.
+- While the game waits for the other console, `net_sleep_watch` repeats the latest datagram every 15 ms, so two
+  consoles waiting on each other's lost datagram cannot deadlock.
+- Frame numbers restart at each "RESET Network" (level load, between the two barriers). Datagrams carry the
+  sender's reset count; after a reset only a newer count is taken, so packets still in flight from before it are
+  never used. Everything is cleared while ad hoc is not connected.
+- Both consoles still consume the same packets on the same frames: what the game simulates is unchanged.
+
+**Auto input delay** (option value 4; `net_delay.c`):
+- Starts at 3 frames. Each console counts, per 60 frames, the frames whose remote packet was not there yet
+  (stalls) and the fewest packets queued ahead (depth); the client sends its numbers in every datagram.
+- The host decides for both:
+  - one frame more when BOTH consoles stalled at least twice in a second (one console alone stalling is only
+    lockstep pacing: the console ahead waits for the other);
+  - one frame less after 5 s in which one console never stalled and the two depths add up to 4 or more;
+  - a step up soon after a step down doubles the time needed for the next step down. Range 1-7 frames.
+- The decision travels in a meta byte of one of the host's frame packets. Both consoles consume that packet on the
+  same frame and apply the change from the next frame, to both players' packets: +1 plays the previous packets once
+  more, -1 drops one packet of each player. Both consoles keep consuming identical packets.
+
+**Option and lobbies:** "Co-op Input Delay" cycles Off, 2, 3, 4 frames, Auto (option byte 0x36e88d: 0, 1-3, 4).
+The ad-hoc groups are STARWNT0 / STARWNT2 / STARWNT3 / STARWNT4 / STARWNTA. The LSW1 hook (lsw1_coop.c) makes
+them L1ARWNTn; the HD build's patch_lobby.py turns the template into STARHNT0, so its groups end as L1ARHNTn. Builds before the input stream (other group
+names) never meet these.
+
+**Tests:**
+- `net_stream_test.py SYMS OPT LABEL`: two clients, connect, drop in, both players walk for 20 s per network
+  profile. Reports frames per second, the counters, and whether both consoles agree on both characters' positions.
+  Needs the test-only lag simulator build: `NET_LAGSIM=1 LSW1_OUT=work/inject/out_lsw1_lag sh work/lsw1_levels/build_lsw1.sh`.
+- `opt_auto_test.py`: the Options menu item cycles through all five values and Accept stores Auto.

@@ -23,6 +23,7 @@ done < "$1"; }
 addhooks $SRC/hooks_all.txt
 addhooks work/net_src/hooks_net.txt
 addhooks work/net_src/hooks_delay.txt
+addhooks work/net_src/hooks_stream.txt   # co-op input stream (net_stream.c)
 addhooks $FR/hooks_fr.txt
 case "$BH_EXTRA_CFLAGS" in
   *BH_DEBUG*) addhooks $SRC/hooks_debug.txt;;
@@ -31,24 +32,31 @@ esac
 for f in $L1/src/hooks_*.txt; do [ -f "$f" ] && addhooks "$f"; done
 OUT=${LSW1_OUT:-work/inject/out_lsw1}
 mkdir -p $OUT/gen
-cat $SRC/game_syms_all.txt $FR/game_syms_fr.txt > $OUT/game_syms_all.txt
+cat $SRC/game_syms_all.txt $FR/game_syms_fr.txt work/net_src/game_syms_stream.txt > $OUT/game_syms_all.txt
 for f in $L1/src/game_syms_*.txt; do [ -f "$f" ] && cat "$f" >> $OUT/game_syms_all.txt; done
 if [ -f $L1/src/syms_drop.txt ]; then
   grep -v -E "^($(grep -v '^#' $L1/src/syms_drop.txt | awk 'NF{print $1}' | paste -sd'|' -))[[:space:]]" $OUT/game_syms_all.txt > $OUT/game_syms_lsw1.txt
 else cp $OUT/game_syms_all.txt $OUT/game_syms_lsw1.txt; fi
 for g in $L1/tools/gen_*.py; do [ -f "$g" ] && python $g work/inject/in/BOOT.BIN $OUT; done
+# NET_LAGSIM=1: TEST-ONLY network delay/loss simulator (work/net_src/net_lagsim.c); never in a release
+LAGSRC=""; LAGCF=""
+if [ -n "$NET_LAGSIM" ]; then
+  echo "GAME_sceNetAdhocPdpSend  0x00218488" >> $OUT/game_syms_lsw1.txt
+  LAGSRC="--src work/net_src/net_lagsim.c"; LAGCF=" -DNET_LAGSIM"; ARGS="$ARGS --wrap 0x00055658=lagsim_send_pre,-"
+fi
 MOVES=""
 for f in $L1/src/moves_*.txt; do [ -f "$f" ] && for m in $(grep -v '^#' "$f" | awk 'NF{print $1}'); do MOVES="$MOVES --move $m"; done; done
 CSRC=""
 for c in $L1/src/*.c $L1/src/*.S $OUT/gen/*.c; do [ -f "$c" ] && CSRC="$CSRC --src $c"; done
-python tools/inject.py --in work/inject/in/BOOT.BIN \
+BH_EXTRA_CFLAGS="$BH_EXTRA_CFLAGS -DNET_STREAM$LAGCF" python tools/inject.py --in work/inject/in/BOOT.BIN \
   --src $SRC/bh_core.c --src $SRC/bh_coexist.c --src $SRC/bh_flow.c --src $SRC/bh_winlose.c \
-  --src $SRC/bh_gates.c --src $SRC/bh_hud.c --src $SRC/bh_chars.c --src $SRC/bh_menu.c --src $SRC/bh_sitters.c --src $SRC/bh_crowd.c --src $SRC/bh_power.c --src $SRC/bh_power_stubs.S --src $SRC/bh_audiofix.c --src $SRC/bh_skipintro.c --src work/net_src/net_fix.c --src work/net_src/net_delay.c \
+  --src $SRC/bh_gates.c --src $SRC/bh_hud.c --src $SRC/bh_chars.c --src $SRC/bh_menu.c --src $SRC/bh_sitters.c --src $SRC/bh_crowd.c --src $SRC/bh_power.c --src $SRC/bh_power_stubs.S --src $SRC/bh_audiofix.c --src $SRC/bh_skipintro.c --src work/net_src/net_fix.c --src work/net_src/net_delay.c --src work/net_src/net_stream.c $LAGSRC \
   --src $FR/fr_mode.c $CSRC \
   -I $SRC -I $FR -I $L1/src -I $OUT/gen --syms $OUT/game_syms_lsw1.txt $ARGS $MOVES --out $OUT
 python tools/apply_msfix.py $OUT/BOOT.BIN $OUT/EBOOT.BIN
 python tools/apply_power.py $OUT/BOOT.BIN $OUT/EBOOT.BIN
 python work/net_src/net_patch.py $OUT/BOOT.BIN $OUT/EBOOT.BIN
 python work/net_src/net_delay.py $OUT/BOOT.BIN $OUT/EBOOT.BIN
+python work/net_src/net_stream.py $OUT/BOOT.BIN $OUT/EBOOT.BIN
 for p in $L1/tools/post_*.py; do [ -f "$p" ] && python $p $OUT/BOOT.BIN $OUT/EBOOT.BIN; done
 echo "LSW1 build OK -> $OUT/EBOOT.BIN"

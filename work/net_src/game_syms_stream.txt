@@ -1,0 +1,3 @@
+# game_syms_stream.txt - game symbols used by net_stream.c (input stream, build_lsw1.sh only)
+GAME_net_pdp_recv        0x00055570   # PdpRecv wrapper (sock, buf, len, mac* out, port* out in t0): length, 0x80000001 = nothing
+GAME_net_peer_addr       0x003acbb0   # the co-op peer's address: MAC (6 bytes), port u16 at +6 (0x2077e4 sends the frame packet here)

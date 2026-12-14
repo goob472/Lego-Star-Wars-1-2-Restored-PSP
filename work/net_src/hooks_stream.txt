@@ -1,0 +1,2 @@
+# hooks_stream.txt - co-op input stream (net_stream.c, -DNET_STREAM; build_lsw1.sh only). Needs net_stream.py as well.
+wrap  0x000eee08 net_recv_pre,-              # manager receive loop 0xeec2c: jal 0x55570 PdpRecv -> our datagrams are taken out first

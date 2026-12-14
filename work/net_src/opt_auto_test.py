@@ -1,0 +1,30 @@
+"""opt_auto_test.py: the title Options menu's "Co-op Input Delay" item cycles Off, 2, 3, 4 frames, Auto and back to Off
+(input-stream builds), and Accept stores the choice.  One client, freshly launched (coop.py launch with COOP_PLAYERS=1).
+Pass/fail from the option bytes (edit copy 0x36ef51 per press, live byte 0x36e88d after Accept)."""
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools', 'harness'))
+from fast import Fast
+f = Fast.attach(45001)
+for _ in range(30):
+    f.wait_frames(60)
+    if f.menu_depth() > 0: break
+f.wait_frames(60)
+f.press("cross", 6); f.wait_frames(90)       # title -> Load dialog
+f.press("circle", 6); f.wait_frames(240)     # -> New Game / Load Game / Options / Trailers (cursor on Load Game)
+f.press("down", 6); f.wait_frames(45); f.press("cross", 6); f.wait_frames(90)    # Options (a quicker press is missed)
+f.shot(os.path.join(os.environ.get("SHOTS", "."), "opt_menu.png"), method="window", width=640) if os.environ.get("SHOTS") else None
+start = f.read(0x36ef51, 1)[0]
+f.press("down", 6); f.wait_frames(45)        # our item
+seen = []
+for _ in range(5):
+    f.press("cross", 6); f.wait_frames(45); seen.append(f.read(0x36ef51, 1)[0])
+want = [(start + k) % 5 for k in range(1, 6)]
+print("edit copy after each press:", seen, "expected", want, flush=True)
+# leave it on Auto: one more cycle to 4, then Accept
+for _ in range(5):
+    if f.read(0x36ef51, 1)[0] == 4: break
+    f.press("cross", 6); f.wait_frames(45)
+f.press("down", 6); f.wait_frames(45); f.press("cross", 6); f.wait_frames(60)    # Accept
+live = f.read(0x36e88d, 1)[0]
+print("live byte after Accept:", live, flush=True)
+print("RESULT", "PASS" if seen == want and live == 4 else "FAIL", flush=True)
