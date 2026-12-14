@@ -84,11 +84,21 @@ def smash_groups(recs):
     return out
 
 
+def mixed_parts(recs):
+    """Build-pile parts (type 8) with no LSW1 hit kind in a group where some part is Force-able (Force or thrown)
+    -> {id(record)}: LSW1 leaves them out of the Force choice and the glow's centre (#28)."""
+    g = {}
+    for e in recs:
+        if e['type'] == 8: g.setdefault(e['group'], []).append(e)
+    return {id(e) for es in g.values() if any(x['hit'][0] or x['hit'][3] for x in es) for e in es if not any(e['hit'])}
+
+
 def convert(d):
     """LSW1 .for bytes -> LSW2 v6 bytes. Files already at version <= 6 are returned unchanged."""
     if len(d) < 8 or struct.unpack_from('<I', d, 0)[0] <= 6: return d, 0
     allr = read_lsw1(d)
     smash = {id(e) for m, es in smash_groups(allr).values() for e in [m] + es}
+    mixed = mixed_parts(allr)
     recs = [e for e in allr if e['type'] in TYPES]
     out = bytearray(struct.pack('<2I', 6, len(recs)))
     for e in recs:
@@ -105,6 +115,14 @@ def convert(d):
         if h[1] or h[2]:
             bits[1] = 1 if h[1] else 0; bits[2] = 1 if h[2] else 0
             if not h[0] and e['type'] != 26: bits[0] = 0; bits[6] = 0
+        # #28: a build-group part LSW1 marks with no hit kind while other parts of its group are Force-able (hidden
+        # terrain cubes, collision pieces, some loose bricks) is not a Force part in LSW1: its chooser (0x27f41c)
+        # skips it and its Force glow (0x282f54) leaves it out of the group's centre. LSW2's group centre 0x168c04
+        # counts every part with flag bit 0x1 or 0x8, so with the template's bit the glow sat between the pile and
+        # those parts (Negotiations C: up to 1.2 off the hangar gates). Byte 0 clear, following LSW1: TT's own
+        # conversions did so only for Maul_A's bridge_d1/d3 and truck_bod and kept the bit on such parts elsewhere
+        # (Maul_B/E, Vader_A/B). The group still builds from its other parts.
+        if id(e) in mixed: bits[0] = 0
         # flag byte 15 -> static+0xc bit 0x8000: FinishForceObject calls BlowUpForceObject (hide, studs, and the
         # area .txt blowup_start record if any). Smash pieces blow up. LSW1's b5[1] (static +20 bit 0x2, read here
         # as 'eject') is not a blow-up: build piles, lifts and lights carry it too, TT's conversions keep such

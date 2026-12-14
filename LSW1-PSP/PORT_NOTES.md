@@ -839,3 +839,39 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
   mode: the GE ignores lighting). The HUD's lit icons use 0x3e604, not wrapped: the portrait is unchanged.
 - **Test:** `scene_lights.py` (frame dumps in the Diner and Negotiations C: no lit draw with the default set; FIX=0:
   2177 / 1226 / 38 / 18 lit 3D draws with the default set). `ge_dump.py` reads the dumps.
+
+## Force glow beside build groups (issue #28; 2026-12-14)
+
+- **Seen:** the blue Force glow of a build group sat off the group: on the floor beside Negotiations C's hangar gates,
+  under its glass pile, and it moved the wrong way while the pieces built.
+- **Cause (code):** the glow (GAMEQ_force_glow 0x169180) goes to the centre 0x168c04 returns. For a group whose parts
+  carry flag 0x200 that is the middle of the box around the parts' bounding spheres (radius x 0.75), counting every part
+  with flag bit 0x1 or 0x8 (0x168e00). LSW1 (0x282f54) counts only the parts its data makes Force-able (static +0x34 & 9)
+  and leaves out the rest: hidden terrain cubes (`ter_cube*`, `pCube23x`, `terr_cube*` about 2-4 below the gates and
+  piles), collision pieces and some loose bricks. The converter gave those parts the build-pile template's byte 0 (bit
+  0x1), so LSW2 counted them and the glow was pulled towards them.
+- **Fix:** `forcefile.mixed_parts`: in a build group where some part is Force-able in LSW1 (Force or thrown), a part
+  with no LSW1 hit kind gets flag byte 0 clear. This follows LSW1, not most of TT's conversions: of the 34 such parts in
+  the LSW1 levels TT shipped converted, TT cleared byte 0 only on Maul_A's `bridge_d1/d3` and `truck_bod` and kept it
+  on the other 31 (Maul_B `shad_*`, Maul_E `pot_shot1_*`, Vader_A `handle_b*`, Vader_B `bit_*`). LSW1's Force chooser
+  (0x27f41c) skips those parts too, so targeting is LSW1's as well. Bit 0x1 is read in several places, all meaning
+  "a Force target" (among them 0x168e00, the chooser 0x1718d0 / 0x171f98, 0x1a505c, 0x1a7b10, 0x1a8d8c, 0x1a9080);
+  0x1a8d8c marks the group Force-able if any part is; the builds below show the groups still build from their
+  other parts. Groups whose
+  parts all lack a hit kind keep the template, as before. Not modelled: LSW1's second exclusion, `static+0x14 &
+  0x200` (set by a text keyword at 0x2a1b08), and thrown-only groups (Jedi_B g5, Retake_B g0) still get the
+  template's byte 0, as before this change.
+- **Where:** 110 groups in 36 LSW1 files (35 areas and the Diner's `map_e` g4, which the test does not load). The
+  glow was more than 0.3 off the group's centre in 34 groups, the worst Temple_B (3.3), Factory_B (1.9), Gungan_B
+  (1.7), Retake_E (1.3) and the Negotiations C gates (1.2). In 51 groups one part is left that the Force can target
+  (LSW1's own target set). Checked with the Force: Retake_B's `form_a` bridge builds (13 of 13, Forced from beside
+  `form_a1`) and Negotiations_A's first door (the smash group whose master `form` lost the bit) breaks (56 of 56), as
+  before; by Kashyyyk_C's X-wing P1 targets `x_wing_force`, as before (the scripted Force hold does not finish
+  that build with or without the change); by Bonus_A's `tank_h1` P1 targets `tank_h1` from the side facing it,
+  where the old flags gave
+  `tank_c1`, a part LSW1 never targets.
+- **Test:** `force_glow.py` (lane fglow) loads every such area, applies 0x168c04's group rule to the flags the game
+  loaded and checks that each group counts exactly LSW1's parts (a part with no special fails; a group with nothing to
+  place is allowed only in Kamino C, which empties its Force list after loading). `FIX=0` puts bit 0x1 back in memory:
+  all 104 groups it checks fail (PASS: 108 of 108, the 4 Kamino C skips included). Cruiser A (270) is skipped:
+  it crashes on a direct load with or without this change (#54).
