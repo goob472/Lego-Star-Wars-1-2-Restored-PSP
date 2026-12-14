@@ -1,4 +1,4 @@
-r"""patch_lobby.py - HD build only: give the HD build its own co-op lobbies (the owner's choice, 2026-12-07), so an HD
+r"""patch_lobby.py - HD build only: give the HD build its own co-op lobbies, so an HD
 console never joins a game with a normal-build console (their crowd memory differs, which would desync co-op).
 
 Data-only change to a copy of the final EBOOT:
