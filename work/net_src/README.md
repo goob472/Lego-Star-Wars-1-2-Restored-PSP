@@ -100,10 +100,66 @@ are not capped (a long transfer is legitimately many round trips); they still en
   ~6300 frames, 0.5% loss 19-31 -> 12-17. Crowd co-op publish delay raised to 300 frames (removed ~1.3 s spikes).
 - Release EBOOT sha256 8ed68e001791475230820d8c5e4f80c36ac34b147d0f9699152ada6e684f2d7c.
 
-## Final state (2026-12-07, the owner tested and approved)
+## Final state (2026-12-07, play-tested and approved)
 - Everything is in the main build (`sh work/bh_src/build_bh.sh`): net_fix.c, net_delay.c, net_smooth.c + hooks_net/
   hooks_delay/hooks_smooth + net_patch.py + net_delay.py. Package EBOOT sha256
   8ed68e001791475230820d8c5e4f80c36ac34b147d0f9699152ada6e684f2d7c (rebuild reproduces it).
 - Test tools kept: build_variant.sh (LAGSIM=1 -> latency simulator, never ship), setlag.py, coop_full_test.py,
   crowd_sync_test.py, opt_test.py, run_*.sh; old logs in logs\. build_merged_test.sh / build_lagsim.sh removed
   (superseded); temporary work\inject\out_* variant folders removed (rebuildable).
+
+## Co-op input stream and Auto input delay (2026-12-14, LSW1 build only)
+Built by `work/lsw1_levels/build_lsw1.sh` (`-DNET_STREAM`); `work/bh_src/build_bh.sh` keeps the old behaviour.
+
+**Input stream** (`net_stream.c`, `hooks_stream.txt`, `game_syms_stream.txt`, `net_stream.py`):
+- The frame packet (0xd8 bytes from 0x2077e4) no longer goes through the network manager's reliable channel.
+  `net_stream.py` turns the manager send at 0x207914 into a nop.
+- Each frame, `net_delay_tx` sends it in our own datagram on the same PDP socket and peer address (0x3acbb0).
+  Every datagram repeats all frames the peer has not confirmed yet (oldest first, up to 0x100 bytes), each one as
+  the bytes that changed since the previous frame. A lost datagram is covered by the next one, one frame later;
+  the 100 ms resend no longer stalls lockstep. Typical datagram: 50-190 bytes.
+- `wrap 0xeee08` (the manager's PdpRecv in 0xeec2c) takes our datagrams out (magic "LSN2") and hands the frames in
+  order to `net_delay_push_remote`. Everything else reaches the manager unchanged; its own keepalive pings keep
+  the peer timeout working.
+- While the game waits for the other console, `net_sleep_watch` repeats the latest datagram every 15 ms, so two
+  consoles waiting on each other's lost datagram cannot deadlock.
+- Frame numbers restart at each "RESET Network" (level load, between the two barriers). Datagrams carry the
+  sender's reset count; after a reset only a newer count is taken, so packets still in flight from before it are
+  never used. Everything is cleared while ad hoc is not connected.
+- Both consoles still consume the same packets on the same frames: what the game simulates is unchanged.
+
+**Auto input delay** (`net_delay.c`):
+- Starts at 3 frames. Each console counts, per half second (30 frames, or 500 ms when the frame rate is down), the
+  frames whose remote packet was not there yet (stalls), how long they waited on average (each wait counted up to
+  100 ms), and the fewest packets queued ahead (depth). The client sends its numbers in every datagram.
+- The host decides for both:
+  - more delay when BOTH consoles stalled at least twice in the window (one console alone stalling is lockstep
+    pacing, or the other console pausing once): at once by the shortfall of the console that waited less, its
+    average wait in 60 Hz frames rounded up (at least one frame);
+  - less delay after 5 s in which one console never stalled and the two depths add up to 4 or more: by the
+    surplus over one spare packet each, (depth sum - 2) / 2 frames at once;
+  - a step up within 10 s of a step down doubles the time needed for the next step down (up to 20 s; back to 5 s
+    30 s after the last step down). Range 1-12 frames (12 frames = 200 ms, for links up to about 150 ms one way).
+- The decision travels in a meta byte of one of the host's frame packets (k = k frames more, 0x80 | k = k fewer).
+  Both consoles consume that packet on the same frame and apply the change from the next frame on, to both players'
+  packets: +k plays the previous packets k more times, -k drops one extra packet of each player on each of the next
+  k frames. Both consoles keep consuming identical packets.
+
+**Option and lobbies:** "Co-op Input Delay" is Off or Auto (no fixed delays any more). Option byte
+0x36e88d: 0 Off, the menu stores 1 for Auto, and any other value reads as Auto, so a save that held a fixed delay
+(1-3) plays with Auto. The ad-hoc groups are STARWNT0 (Off) and STARWNTA (Auto). The LSW1 hook (lsw1_coop.c) makes
+them L1ARWNTn; the HD build's patch_lobby.py turns the template into STARHNT0, so its groups end as L1ARHNTn. Builds before the input stream (other group
+names) never meet these.
+
+**Tests:**
+- `net_stream_test.py SYMS OPT LABEL`: two clients, connect, drop in, both players walk for 20 s per network
+  profile. Reports frames per second, the counters, and whether both consoles agree on both characters' positions.
+  Needs the test-only lag simulator build: `NET_LAGSIM=1 LSW1_OUT=work/inject/out_lsw1_lag sh work/lsw1_levels/build_lsw1.sh`.
+- The game counts its own frame pacing for the test (`ns_stat` in net_stream.c): gaps over 25 / 50 ms between co-op
+  frames, the longest gap, and the lowest frame rate over any second. `net_stream_test.py` reports them for the first
+  6 s after each link change (Auto adapting) and for the 14 s after (steady play).
+- Measured on PPSSPP 1.20.4 (two emulators on one PC): single player has no gap over 18 ms in 60 s. In co-op both
+  emulators' ad hoc delivery pauses about 190 ms one or two times per 15 s (sometimes about 1 s), in both
+  directions at once (no datagram arrives although both consoles resend every 15 ms); the build before the input
+  stream shows the same pauses. No input delay a player would accept hides those.
+- `opt_auto_test.py`: the Options menu item toggles Off, Auto, Off, Auto and Accept stores Auto.

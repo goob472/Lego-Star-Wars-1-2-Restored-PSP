@@ -47,12 +47,13 @@ The wide pictures show both consoles of one co-op session, player 1 on the left 
 <tr><td><img src="docs/screenshots/coop_lobby.jpg" width="420" alt="Wireless Lobby on two consoles"></td><td>Hosting and joining through the Wireless Lobby. Joining no longer times out on slow links, and a failed connection now ends with a message instead of a hang.</td></tr>
 <tr><td><img src="docs/screenshots/coop_cantina.jpg" width="420" alt="Two players in the Cantina"></td><td>Both players in the Cantina, in step on both consoles.</td></tr>
 <tr><td><img src="docs/screenshots/coop_bh_menu.jpg" width="420" alt="Bounty Hunter menu in co-op"></td><td>The Bounty Hunter menu in co-op, open on both consoles. Both players confirm the mission.</td></tr>
-<tr><td><img src="docs/screenshots/coop_input_delay.jpg" width="420" alt="Co-op input delay option"></td><td>New option: Co-op Input Delay, for smoother play over slower connections.</td></tr>
+<tr><td><img src="docs/screenshots/coop_input_delay.jpg" width="420" alt="Co-op input delay option"></td><td>New option: Co-op Input Delay (Off or Auto, which follows the connection), for smoother play over slower connections.</td></tr>
 </table>
 
 The network fixes are listed in [work/net_src/README.md](work/net_src/README.md): longer join timeouts, a slower
 resend interval, a larger receive queue, watchdogs for stuck connects and stalled frame sync, and guards against
-two crashes when the message pool or the reorder buffer is full.
+two crashes when the message pool or the reorder buffer is full. Each frame's input now travels in small datagrams that
+also repeat every input the other console has not confirmed yet, so a lost packet costs one frame instead of a resend.
 
 ### LEGO Star Wars 1 levels in the LSW2 engine
 

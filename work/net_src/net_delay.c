@@ -41,7 +41,11 @@ void *memcpy(void *, const void *, unsigned int);
 #define NET_INPUT_DELAY 2
 #endif
 #define PKT 0xd8
+#ifdef NET_STREAM
+#define QN 32                                    /* > 2*DMAX+1 (remote queue peak, plus a change in progress) */
+#else
 #define QN 16                                    /* >= 2*D+2 */
+#endif
 
 extern u32  GAME_net_session[];                  /* 0x003acdf8: +0x4c ring pending count */
 extern unsigned char GAME_net_ring[];            /* 0x002c9d20: 3 x 0xd8 remote frame packets */
@@ -70,10 +74,23 @@ static u32 opt_value(void)
     return GAME_opt_coop_delay;
 }
 static int D = -1;                               /* latched delay for the current session, -1 = not yet */
-/* option byte: 0 Off, 1 = 2 frames, 2 = 3 frames, 3 = 4 frames */
+/* option byte: 0 Off, 1 = 2 frames, 2 = 3 frames, 3 = 4 frames.  With NET_STREAM only Off and Auto: 0 Off, any other
+ * value Auto (the menu stores 1; a save from a build with fixed delays reads as Auto).  Auto starts at AUTO_START
+ * frames, then follows the measured link (auto_decide). */
+#ifdef NET_STREAM
+#define AUTO_START 3
+static int delay_of(u32 v) { return v == 0 ? 0 : AUTO_START; }
+#else
 static int delay_of(u32 v) { return v == 0 ? 0 : (v > 3 ? 4 : (int)v + 1); }
+#endif
+#ifdef NET_STREAM
+static int auto_on;                              /* Auto latched with D */
+static int cur_delay(void) { if (D < 0) { u32 v = opt_value(); D = delay_of(v); auto_on = v != 0; } return D; }
+#else
 static int cur_delay(void) { if (D < 0) D = delay_of(opt_value()); return D; }
+#endif
 
+#ifndef NET_STREAM
 static unsigned char rq[QN][PKT]; static u32 rq_head, rq_n, rq_started;   /* remote packets not yet in the ring */
 static unsigned char lq[QN][PKT]; static u32 lq_head, lq_n, lq_started;   /* own packets, delayed */
 u32 net_delay_overflow;                /* (read by the test harness) */
@@ -130,6 +147,225 @@ void net_delay_reset(void *session)
     D = -1;                                      /* re-latch the option for the next session */
 }
 
+#else
+/* ---- NET_STREAM: the packets arrive from net_stream.c, each with a meta byte, and the delay can change ----------
+ * Auto: the host (only) puts a change in the meta byte of one of its own packets (1..DMAX = that many frames more,
+ * META_DOWN | k = k frames less).  That packet is consumed on the same frame N on both consoles, and both apply the change
+ * from frame N+1 on, to both players' packets: +k plays the previous frame's packets k more times (frames N+1..N+k),
+ * -k drops one extra packet of each player on each of frames N+1..N+k.
+ * Both consoles therefore keep consuming identical packets on identical frames. */
+static unsigned char rq[QN][PKT], rq_meta[QN]; static u32 rq_head, rq_n, rq_started;   /* remote, not yet in the ring */
+static unsigned char lq[QN][PKT], lq_meta[QN]; static u32 lq_head, lq_n, lq_started;   /* own, delayed */
+static unsigned char last_out[PKT], last_fed[PKT];
+static u32 tx_n, fd_n;                           /* frames of this session: own packets put out / remote packets fed */
+static int chg, chg_delta; static u32 chg_at; static int chg_tx, chg_fd;   /* a change in progress */
+static int rep_tx, rep_fd;                       /* repeats of a +k change done so far on each stream */
+#define DMAX 12                                  /* 200 ms of input delay; QN = 32 holds 2*DMAX+4 */
+#define META_DOWN 0x80                           /* | k: k frames less */
+/* Auto measures, on each console, whether the other console's packet was already there when a frame needed it:
+ * per WIN frames (half a second, or WIN_MS when the frame rate is down) the frames that had to wait (stalls), how long they waited on average, and the
+ * fewest packets queued ahead (depth).  The client sends its last window in every datagram (net_stream.c); the
+ * host decides for both.  In lockstep one console runs a little ahead and paces itself by waiting for the other:
+ * its stalls alone say nothing about the link.  The link is too slow for the delay when BOTH consoles wait: then
+ * the console that waited less shows the shortfall, and the delay grows at once by that many frames (rounded up,
+ * at least one), so a worse link costs about half a second instead of a frame per second.  Less delay after
+ * DOWN_WINDOWS windows (5 s) in which at least one console never waited and the two consoles' depths add up to 4 or
+ * more: by the surplus over one spare packet each, (depth sum - 2) / 2 frames at once.  A step back up soon after a step down
+ * doubles the time needed for the next step down (no see-saw). */
+#define WIN 30                                   /* frames, or WIN_MS, whichever comes first */
+#define WIN_MS 500
+#define WAIT_CAP 100
+#define DOWN_WINDOWS 10
+extern u32 GAME_net_time_ms(void);               /* 0x000f25d0 */
+static u32 want_meta, fd_checked = 0xffffffffu, win_n, win_stalls, win_min, win_wait, stall_t0, win_t0;
+static int stall_open;
+static u32 down_streak, down_need = DOWN_WINDOWS, hold_windows, since_down = 1000;
+u32 net_delay_overflow, net_delay_now, net_delay_changes, net_delay_win[3];   /* (read by the test harness) */
+static int win_valid;
+
+void net_stream_send_frame(const unsigned char *pkt, u32 meta);   /* net_stream.c */
+void net_stream_reset(void);
+int  net_stream_peer_window(u32 *stalls, u32 *depth, u32 *wait);  /* the other console's last window, 0 = none yet */
+
+static int is_host(void)                         /* as 0x207cd8 picks player 0 = this console */
+{
+    u32 st = GAME_net_session[0x20 / 4];
+    return st == 1 || st == 3 || (st == 0 && GAME_net_session[0x24 / 4] == 3);
+}
+
+static void schedule(u32 meta, u32 at)           /* a consumed packet carried a change: from frame `at` on */
+{
+    if (!meta || chg) return;
+    chg = 1; chg_delta = meta & META_DOWN ? -(int)(meta & 0x7f) : (int)meta; chg_at = at; chg_tx = chg_fd = 0; rep_tx = rep_fd = 0;
+}
+
+static int decided;
+static void change_done(void)
+{
+    if (!chg || !chg_tx || !chg_fd) return;
+    D += chg_delta; net_delay_now = (u32)D; net_delay_changes++;
+    chg = 0; decided = 0; hold_windows = 2;      /* the next window still sees the change itself, and the other
+                                                    console's report of it arrives a window later */
+}
+
+/* host, Auto, at the end of each of its windows */
+static void auto_decide(u32 stalls, u32 depth, u32 wait)
+{
+    u32 ps, pd, pw, k;
+    if (!auto_on || !is_host() || decided || chg) return;
+    if (hold_windows) { hold_windows--; return; }
+    if (!net_stream_peer_window(&ps, &pd, &pw)) return;
+    if (ps < stalls) { stalls = ps; wait = pw; }  /* the console that waited less shows the shortfall */
+    depth += pd;
+    since_down++;
+    if (stalls >= 2 && D < DMAX) {
+        k = (wait * 3 + 49) / 50;                 /* ms -> 60 Hz frames, rounded up */
+        if (k < 1) k = 1;
+        if ((u32)D + k > DMAX) k = DMAX - (u32)D;
+        if (since_down <= 20 && down_need < 4 * DOWN_WINDOWS) down_need *= 2;
+        want_meta = k; decided = 1; down_streak = 0;
+    } else if (stalls == 0 && depth >= 4 && D > 1) {
+        if (++down_streak >= down_need) {        /* the surplus over one spare packet each, at once */
+            k = (depth - 2) / 2;
+            if (k > (u32)D - 1) k = (u32)D - 1;
+            want_meta = META_DOWN | k; decided = 1; down_streak = 0; since_down = 0;
+        }
+    } else down_streak = 0;
+    if (since_down > 60 && down_need > DOWN_WINDOWS) down_need = DOWN_WINDOWS;   /* 30 s steady: forget the see-saw */
+}
+
+static u32 auto_meta(void) { u32 m = want_meta; want_meta = 0; return m; }   /* goes into this frame's packet */
+
+int net_delay_window(u32 *stalls, u32 *depth, u32 *wait)   /* this console's last window, for the datagrams */
+{
+    *stalls = net_delay_win[0]; *depth = net_delay_win[1]; *wait = net_delay_win[2]; return win_valid;
+}
+
+/* first look at frame fd_n's remote packet: count it into the window */
+static void window_count(void)
+{
+    u32 depth = rq_n;
+    if (fd_checked == fd_n) return;
+    fd_checked = fd_n;
+    if (chg && !chg_fd && fd_n >= chg_at && chg_delta > 0) depth++;   /* a repeat needs no packet */
+    if (!win_n || depth < win_min) win_min = depth;
+    if (!win_n) win_t0 = GAME_net_time_ms();
+    if (!depth) { stall_t0 = GAME_net_time_ms(); stall_open = 1; }   /* counted when its packet arrives */
+    if (++win_n < WIN && GAME_net_time_ms() - win_t0 < WIN_MS) return;
+    net_delay_win[0] = win_stalls; net_delay_win[1] = win_min;
+    net_delay_win[2] = win_stalls ? win_wait / win_stalls : 0; win_valid = 1;
+    win_n = win_stalls = win_wait = 0;
+    auto_decide(net_delay_win[0], net_delay_win[1], net_delay_win[2]);
+}
+
+static void rq_push(const void *p, u32 meta)
+{
+    u32 t;
+    if (rq_n == QN) { net_delay_overflow++; rq_head = (rq_head + 1) % QN; rq_n--; }
+    t = (rq_head + rq_n) % QN; memcpy(rq[t], p, PKT); rq_meta[t] = (unsigned char)meta; rq_n++;
+}
+
+void net_delay_push_remote(const unsigned char *p, u32 meta)   /* from net_stream.c, in frame order */
+{
+    u32 i;
+    if (!rq_started) { rq_started = 1; for (i = 0; i < (u32)cur_delay(); i++) rq_push(p, 0); }
+    rq_push(p, meta);
+}
+
+void net_delay_rx(void *dst, const void *src, u32 n)           /* stock channel: unused here (no frame packets) */
+{
+    (void)dst; (void)n; net_delay_push_remote(src, 0);
+}
+
+static void ring_put(const unsigned char *p)
+{
+    u32 w = GAME_net_ring_w;
+    memcpy(GAME_net_ring + w * PKT, p, PKT);
+    GAME_net_ring_w = (w + 1 < 3) ? w + 1 : 0;
+    GAME_net_session[0x4c / 4] += 1;
+}
+
+static void feed(void)
+{
+    u32 m;
+    if ((int)GAME_net_session[0x4c / 4] > 0) return;
+    window_count();
+    if (chg && !chg_fd && fd_n >= chg_at) {
+        if (chg_delta > 0) {                     /* once more, k times */
+            ring_put(last_fed); fd_n++;
+            if (++rep_fd >= chg_delta) chg_fd = 1;
+            change_done(); return;
+        }
+        if (rq_n < 2) return;                    /* drop one: wait until the next one is here too */
+        rq_head = (rq_head + 1) % QN; rq_n--;
+        if (++rep_fd >= -chg_delta) chg_fd = 1;
+    }
+    if (rq_n == 0) return;
+    if (stall_open) {                            /* one console pausing (a load, the emulator) makes only the other
+                                                    one wait, once: the both-waited rule ignores it, and one long
+                                                    wait adds at most WAIT_CAP ms to the average */
+        u32 w = GAME_net_time_ms() - stall_t0;
+        win_stalls++; win_wait += w < WAIT_CAP ? w : WAIT_CAP;
+        stall_open = 0;
+    }
+    memcpy(last_fed, rq[rq_head], PKT); m = rq_meta[rq_head];
+    rq_head = (rq_head + 1) % QN; rq_n--;
+    ring_put(last_fed);
+    fd_n++;
+    schedule(m, fd_n);
+    change_done();
+}
+
+u32 net_delay_pending(void *session) { feed(); return GAME_net_pending(session); }
+
+void net_delay_consume(void *session, void *dst, u32 which) { feed(); GAME_net_consume(session, dst, which); }
+
+static void lq_push(const void *p, u32 meta)
+{
+    u32 t = (lq_head + lq_n) % QN;
+    memcpy(lq[t], p, PKT); lq_meta[t] = (unsigned char)meta; lq_n++;
+}
+
+void net_delay_tx(void *session, void *pad)
+{
+    u32 i, meta, m;
+    GAME_net_send_frame(session, pad);           /* builds 0x2c9c48 (its own network send is a nop, net_stream.py) */
+    meta = auto_meta();
+    net_stream_send_frame(GAME_net_local_pkt, meta);
+    if (!lq_started) { lq_started = 1; for (i = 0; i < (u32)cur_delay(); i++) lq_push(GAME_net_local_pkt, 0); }
+    if (lq_n == QN) { net_delay_overflow++; lq_head = (lq_head + 1) % QN; lq_n--; }
+    lq_push(GAME_net_local_pkt, meta);
+    if (chg && !chg_tx && tx_n >= chg_at) {
+        if (chg_delta > 0) {                     /* once more, k times: the previous frame's own packet */
+            memcpy(GAME_net_local_pkt, last_out, PKT);
+            if (++rep_tx >= chg_delta) chg_tx = 1;
+            tx_n++; change_done(); return;
+        }
+        lq_head = (lq_head + 1) % QN; lq_n--;    /* drop one (k frames in a row) */
+        if (++rep_tx >= -chg_delta) chg_tx = 1;
+    }
+    memcpy(GAME_net_local_pkt, lq[lq_head], PKT); m = lq_meta[lq_head];
+    lq_head = (lq_head + 1) % QN; lq_n--;
+    memcpy(last_out, GAME_net_local_pkt, PKT);
+    tx_n++;
+    schedule(m, tx_n);
+    change_done();
+}
+
+void net_delay_reset(void *session)
+{
+    GAME_net_reset(session);
+    rq_head = rq_n = rq_started = 0;
+    lq_head = lq_n = lq_started = 0;
+    tx_n = fd_n = 0; chg = decided = 0; want_meta = 0; fd_checked = 0xffffffffu; rep_tx = rep_fd = 0;
+    win_wait = 0; stall_open = 0;
+    win_n = win_stalls = 0; win_valid = 0; down_streak = 0; down_need = DOWN_WINDOWS; hold_windows = 0; since_down = 1000;
+    D = -1;                                      /* re-latch the option for the next session */
+    net_delay_now = (u32)cur_delay();
+    net_stream_reset();
+}
+#endif
+
 /* ---- Options menu item ------------------------------------------------------------------------------- */
 static char opt_label[48];
 
@@ -143,6 +379,11 @@ void net_opt_draw_pre(u32 *regs)                 /* regs = the game's call c2e24
         if (v == 0) {
             const unsigned char *t = GAME_txt_off;
             while (*t && n < sizeof opt_label - 1) opt_label[n++] = (char)*t++;
+#ifdef NET_STREAM
+        } else if (v) {
+            const char *t = "Auto";
+            while (*t && n < sizeof opt_label - 1) opt_label[n++] = *t++;
+#endif
         } else {
             const char *t = " frames";
             opt_label[n++] = (char)('0' + delay_of(v));
@@ -160,7 +401,11 @@ void net_opt_update(void *menu)
     if (*idx == 1 && !back) {                    /* our item: the original must not see index 1 (= Accept) */
         *idx = 7; GAME_opt_update(menu); *idx = 1;   /* run its per-frame work with an index it ignores */
         if (sel) {
+#ifdef NET_STREAM
+            GAME_opt_coop_delay_edit = (unsigned char)(GAME_opt_coop_delay_edit ? 0 : 1);   /* Off, Auto */
+#else
             GAME_opt_coop_delay_edit = (unsigned char)((GAME_opt_coop_delay_edit + 1) & 3);   /* Off, 2, 3, 4 frames */
+#endif
             opt_toggled = 1;
             *(volatile u32 *)((char *)menu + 0x50) = GAME_menu_sfx("MenuSelect");
         }
@@ -179,11 +424,18 @@ void net_opt_update(void *menu)
 
 void net_lobby_name(char *dst, const char *src)  /* replaces strcpy(session+0x6c, "STARWARS") */
 {
+#ifdef NET_STREAM
+    static char name[9] = "STARWNT0";              /* input stream builds: one group per setting, 0 Off, A Auto */
+    (void)src;
+    name[7] = opt_value() ? 'A' : '0';
+    GAME_strcpy(dst, name);
+#else
     static char name[9] = "STARWDL2";              /* one ad-hoc group per delay setting: 2, 3, 4 */
     int d = delay_of(opt_value());
     if (d == 0) { GAME_strcpy(dst, src); return; }
     name[7] = (char)('0' + d);
     GAME_strcpy(dst, name);
+#endif
 }
 
 /* NOTES

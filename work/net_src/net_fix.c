@@ -105,6 +105,9 @@ void net_advert_clamp_pre(u32 *regs)
  * These sleeps only run while the game is idle, waiting for the other console.  Per sleep the check is a few
  * loads and compares; the clock is read on every 16th sleep of one wait only.  A wait has ended when the
  * main-loop frame counter or the local barrier counter has moved. */
+#ifdef NET_STREAM
+void net_stream_idle(void);                       /* net_stream.c */
+#endif
 static u32 n6_start, n6_calls, n6_progress;
 u32 net_sync_max_ms;                             /* longest single wait seen (diagnostics for the test harness) */
 
@@ -127,6 +130,9 @@ int net_sleep_watch(u32 usec)
         }
     }
     LAGSIM_FLUSH();
+#ifdef NET_STREAM
+    net_stream_idle();                                   /* repeat our latest input datagram while waiting */
+#endif
     return GAME_sceKernelDelayThread(usec);
 }
 

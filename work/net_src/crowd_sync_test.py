@@ -21,7 +21,7 @@ for f in ps:
         f.press("cross", 6); f.wait_frames(60)
 time.sleep(5)
 OPT = [a for a in sys.argv if a.startswith("opt=")]
-if OPT:   # option byte: 1 = 2 frames, 2 = 3 frames, 3 = 4 frames
+if OPT:   # option byte: 1 = 2 frames, 2 = 3 frames, 3 = 4 frames (BH build); LSW1 build: any nonzero = Auto
     for f in ps: f.write(0x36e88d, bytes([int(OPT[0][4:])]))
 def lobby(f):
     f.press("start", 6); f.wait_frames(30)

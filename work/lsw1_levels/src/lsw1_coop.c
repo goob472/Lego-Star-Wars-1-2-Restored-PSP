@@ -19,8 +19,8 @@
  *    the client plays on the host's progress). An image that fails the check (session error mid-transfer) is not
  *    applied. Plain jal shim (no register-file trampoline): integer arguments only, no FPU use.
  * E2 hook 0x00206ac0 (session set-up 0x2069b8, right after strcpy(session+0x6c, "STARWARS") at 0x206ab8, which
- *    net_delay.c's net_lobby_name turns into "STARWDLn" with the input-delay option; displaced
- *    `sb zero,0x74(s0) ; or a0,s0,zero`): the ad-hoc group name gets "L1" for "ST" ("L1ARWARS", "L1ARWDLn"), so
+ *    net_delay.c's net_lobby_name turns into "STARWNTn" (n = 0 Off or A Auto, the input-delay setting); displaced
+ *    `sb zero,0x74(s0) ; or a0,s0,zero`): the ad-hoc group name gets "L1" for "ST" ("L1ARWNTn"), so
  *    this build only meets this build. A build without the second transfer (vanilla, BH/Diner release) would stop
  *    at the extra barrier pair (both sides hit the N6 20 s "connection lost"), or with a later barrier receive
  *    chunks into its stale bulk buffer; separate lobbies avoid both. The delay setting still separates lobbies.
