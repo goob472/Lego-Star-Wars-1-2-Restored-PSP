@@ -382,6 +382,16 @@ void lsw1_obsfx_frame(void)
     for (e = tab, i = 0; i < ntab; i++, e++) {
         if (e->live && e->word) words(e);
         if (!e->live || !(group = *(u8 *volatile *)(e->obs + 0x20))) continue;
+        /* #59: a hidden obstacle makes no sound. LSW1 starts an auto_start gadget only when its chain step comes up
+         * (0x291ff4); the PSP shows one step of a chain (0x188c9c: 0x187948 sets +0x8b bit 0 on the others) but keeps
+         * running a hidden step's auto_start animation (0x18c158), silently in LSW2. Negotiations_A's hanging lifts
+         * (chain 3 / 4 step 2, sfx_animating NegC_HangPlat, a loop) sounded from area start before being built.
+         * A finished chain step is hidden in the frame its animation stops (0x18ddd0 -> 0x187948 at 0x18e278, before this
+         * runs): its close sound still plays then, as below. */
+        if (*(volatile u8 *)(e->obs + 0x8b) & 1) {
+            if (e->state == 1 && !e->door) play(e->close, e->obs);
+            e->state = 0; e->going = 0; continue;
+        }
         n = group[0xf]; o = *(u8 *volatile *)(group + 0x14); now = 0;
         for (k = 0; k < n; k++, o += 0x1c) {
             inst = *(u8 *volatile *)(o + 0xc);

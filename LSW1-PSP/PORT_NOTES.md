@@ -894,3 +894,16 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
     `GunA_TreeFall`, the port's `ga_fall`. The bit test at 0x2421d0 looks like a closed-origin mask but shifts a
     constant 0 (the load at 0x2421ac is the delay slot of the branch to 0x2422cc, and 0x2421c8 clears v0), so LSW1
     never skips an origin, and the port does not either.
+
+## Hidden obstacles make no sound (issue #59; 2026-12-14)
+
+- Negotiations_A's hanging lifts (`lift_01` / `lift_02`: `type=gadget`, `chain=3,2` / `4,2`, `auto_start`,
+  `sfx_animating="NegC_HangPlat"`, a `loop` sample) played their motor loop, over and over, from area start.
+- LSW1 starts an `auto_start` gadget only when its chain step comes up (0x291ff4). The PSP shows one step per chain
+  (0x188c9c: 0x187948 sets +0x8b bit 0 on the other steps) but runs every `auto_start` gadget whenever it is idle
+  (+0x77 = 1, 0x18c158 -> 0x188408), hidden steps too. In LSW2 that is silent, since its obstacles have no sounds; the
+  port's obstacle sounds (`lsw1_obsfx.c`) refreshed the hidden lifts' loop every frame.
+- `lsw1_obsfx_frame` now skips an obstacle with +0x8b bit 0 set. A chain step that finishes is hidden in the same
+  frame (0x18ddd0 -> 0x187948 at 0x18e278, before the hook), so its close sound is played on that frame, as before.
+- `obs_hidden.py` (lane obshid): no hidden obstacle sounds for 10 s after Negotiations_A starts (without the fix, the
+  two lifts do).
