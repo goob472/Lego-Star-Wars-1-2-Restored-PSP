@@ -100,7 +100,7 @@ are not capped (a long transfer is legitimately many round trips); they still en
   ~6300 frames, 0.5% loss 19-31 -> 12-17. Crowd co-op publish delay raised to 300 frames (removed ~1.3 s spikes).
 - Release EBOOT sha256 8ed68e001791475230820d8c5e4f80c36ac34b147d0f9699152ada6e684f2d7c.
 
-## Final state (2026-12-07, the owner tested and approved)
+## Final state (2026-12-07, play-tested and approved)
 - Everything is in the main build (`sh work/bh_src/build_bh.sh`): net_fix.c, net_delay.c, net_smooth.c + hooks_net/
   hooks_delay/hooks_smooth + net_patch.py + net_delay.py. Package EBOOT sha256
   8ed68e001791475230820d8c5e4f80c36ac34b147d0f9699152ada6e684f2d7c (rebuild reproduces it).
@@ -118,7 +118,7 @@ Built by `work/lsw1_levels/build_lsw1.sh` (`-DNET_STREAM`); `work/bh_src/build_b
   Every datagram repeats all frames the peer has not confirmed yet (oldest first, up to 0x100 bytes), each one as
   the bytes that changed since the previous frame. A lost datagram is covered by the next one, one frame later;
   the 100 ms resend no longer stalls lockstep. Typical datagram: 50-190 bytes.
-- `wrap 0xeee08` (the manager's PdpRecv in 0xeec2c) takes our datagrams out (magic "LSN1") and hands the frames in
+- `wrap 0xeee08` (the manager's PdpRecv in 0xeec2c) takes our datagrams out (magic "LSN2") and hands the frames in
   order to `net_delay_push_remote`. Everything else reaches the manager unchanged; its own keepalive pings keep
   the peer timeout working.
 - While the game waits for the other console, `net_sleep_watch` repeats the latest datagram every 15 ms, so two
@@ -145,7 +145,7 @@ Built by `work/lsw1_levels/build_lsw1.sh` (`-DNET_STREAM`); `work/bh_src/build_b
   packets: +k plays the previous packets k more times, -k drops one extra packet of each player on each of the next
   k frames. Both consoles keep consuming identical packets.
 
-**Option and lobbies:** "Co-op Input Delay" is Off or Auto (the owner's choice: no fixed delays any more). Option byte
+**Option and lobbies:** "Co-op Input Delay" is Off or Auto (no fixed delays any more). Option byte
 0x36e88d: 0 Off, the menu stores 1 for Auto, and any other value reads as Auto, so a save that held a fixed delay
 (1-3) plays with Auto. The ad-hoc groups are STARWNT0 (Off) and STARWNTA (Auto). The LSW1 hook (lsw1_coop.c) makes
 them L1ARWNTn; the HD build's patch_lobby.py turns the template into STARHNT0, so its groups end as L1ARHNTn. Builds before the input stream (other group
