@@ -969,5 +969,26 @@ camera was.
   signs that no part behind the number is biased more than it, and that the guard ties or inverts no layer pair the
   conversion without it keeps apart (1654 such pairs with and without it, the same ones). PASS; GEN_GUARD_GAP=0: 9 of
   the 17 signs fail (face biased 3 over a number at 0; the other 8 numbers are ranked by their own neighbours).
-- Not the cause of #56 (the episode doors' U shape): in every door object the U (material 18) is biased at least as
-  much as the opening behind it (material 16), with or without the guard.
+
+## Episode doors without their light U (issue #56; 2026-12-14)
+
+From some camera positions the Diner's episode doors lost the light upside-down U in their middle and showed only the
+dark opening and a thin outline.
+- **Door (LSW1 map_e, objs 359, 29, 23, 487):** frame (material 15), dark opening (material 16, 3 mm in front of the
+  frame), blue-grey arch (material 18, 1.5 cm in front of the opening) and the light U (material 20, texture 7): a
+  solid block through the arch whose face is 1.3 cm in front of it.
+- **Cause (converter):** `order_decals` pairs layers of one object up to DECAL_GAP (3 cm) apart and draws the front
+  ones DECAL_ZBIAS (16) depth steps nearer, the whole part. The opening and the arch are such fronts; the U is not (it
+  pierces the arch, so it is no decal of it) and had no bias. From a few metres 1.3 cm is fewer than 16 steps, so the
+  arch hid the U's face there. Same mechanism as #57, inside one object.
+- **Fix:** the #57 front guard also pairs parts of the same instance (in the same pose: an animated instance's rest
+  and shown poses never pair), and the parts raised with a guarded part include the same-object decals lying on it
+  (order_decals pairs, split ones too; they are drawn after it, so the same bias is enough for them) and the MATFIX
+  overlay copies of it and of those decals. The U now gets the arch's bias on all four door objects.
+- **Reach:** over the 138 LSW1 scenes the guard raises 2311 parts (1770 with cross-instance pairs only); in the Diner
+  188. No layer pair is tied or inverted in any scene, and 10 that were (same-object decals biased below their base)
+  no longer are.
+- **Tests:** `sign_layers.py` (lane slayer) also checks the four episode doors (every U part biased at least as much as
+  every arch part) and same-object decal pairs in its tie check; GEN_GUARD_GAP=0 fails on every door.
+  `layer_ties_all.py` (lane tieall, about 3 minutes, no emulator) converts every LSW1 scene with and without the guard
+  and fails if the guard ties or inverts any layer pair.

@@ -1,4 +1,4 @@
-"""Issue #57: the Diner's chapter-door signs show their numbers. No emulator: the converter's own layer ranking.
+"""Issues #57 / #56: the Diner's chapter-door signs show their numbers, the episode doors their light U. No emulator: the converter's own layer ranking.
 
 Each chapter door's sign (LSW1 map_e) is a face (obj 205-like, material 27: back plate, raised panel), a status light
 (lock_E_C_on / _off specials, materials 94 / 95) and the chapter number (its own static, material 93, texture 53),
@@ -11,8 +11,11 @@ PASS: every material-93 number part on a lock sign is biased at least as much as
 sign (checked from the scene's own triangles: overlap in the sign's plane, behind = farther along its facing), and the
 guard ties or inverts no layer pair of depth_layers (front part not biased above its back part) that the conversion
 without it keeps apart (compared with a run of this script with GEN_GUARD_GAP=0 in a subprocess).
+#56: each episode door (objs 359, 29, 23, 487: dark opening material 16, arch material 18 a decal over it, the light U
+material 20, a solid whose face is 1.3 cm in front of the arch) must bias the U at least as much as the arch; and no
+same-object decal (order_decals pair) may end up biased below the part it lies on.
 GEN_GUARD_GAP=0 (the conversion without the guard): fails on 9 of the 17 chapter signs (the other 8 numbers are ranked
-by their own neighbours).
+by their own neighbours) and on every episode door.
 usage: python sign_layers.py   (about a minute: the Diner scene is converted in memory, nothing is written)"""
 import os, sys, struct, math
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,11 +36,11 @@ for i in range(struct.unpack_from('<I', gb, sp + 8)[0]):
     tail = struct.unpack_from('<4I', gb, sp + 16 + i * 80 + 64)
     SPEC[tail[0]] = gb[np_ + 0xc + tail[1]:gb.index(b'\0', np_ + 0xc + tail[1])].decode().lower()
 
-got = {}; PARTS = []
+got = {}; PARTS = []; MATS = []
 orig = gen_disp.depth_layers
 def capture(insts, parts, draws, mats):
     r = orig(insts, parts, draws, mats)
-    PARTS.append(parts)
+    PARTS.append(parts); MATS.append(mats)
     for d in draws:
         p = parts[d['part']]
         bias = max(1 if p.get('decal_front') else 0, p.get('xrank', 0))
@@ -105,10 +108,25 @@ for li in locks:
     res.append(ok)
     print('  %-14s number inst %d bias %d  %s' % (SPEC[li], n, nb, 'ok' if ok else 'WRONG: biased more, behind it: %s' % worst), flush=True)
 def ties():
-    """(front, back) part pairs of depth_layers whose front is not biased above its back"""
+    """(front, back) part pairs of depth_layers whose front is not biased above its back, and same-object decal pairs
+    (order_decals, drawn in order) whose front is biased less than its back"""
     P = PARTS[0]
     eff = lambda pi: max(1 if P[pi].get('decal_front') else 0, P[pi].get('xrank', 0))
-    return sorted([fr, b] for fr, bs in gen_disp.depth_layers.pairs.items() for b in bs if eff(b) >= eff(fr))
+    return sorted([[fr, b] for fr, bs in gen_disp.depth_layers.pairs.items() for b in bs if eff(b) >= eff(fr)] +
+                  [[fr, b, 'd'] for b, p in enumerate(P) for fr in p.get('dfronts', ()) if eff(b) > eff(fr)])
+
+
+P0 = PARTS[0]; mats0 = MATS[0]
+eff0 = lambda pi: max(1 if P0[pi].get('decal_front') else 0, P0[pi].get('xrank', 0))
+for ob in (359, 29, 23, 487):
+    b = {}                                       # every part of the door, by its PS2 material (copies included)
+    for pi, p in enumerate(P0):
+        if p.get('obj') == ob and p.get('strips'):
+            m = mats0[p['mat']].get('src', p['mat']); b.setdefault(m, []).append(eff0(pi))
+    ok = 18 in b and 20 in b and min(b[20]) >= max(b[18])
+    b = {m: (min(v) if m == 20 else max(v)) for m, v in b.items()}
+    res.append(ok)
+    print('  episode door obj %-4d U (20) bias %s, arch (18) bias %s  %s' % (ob, b.get(20), b.get(18), 'ok' if ok else 'WRONG'), flush=True)
 
 
 import json, subprocess

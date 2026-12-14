@@ -522,7 +522,7 @@ def depth_layers(insts, parts, draws, mats):
         m = list(m); m[4 * i:4 * i + 3] = [x * sc for x in c]
         return m
     surf = {}; tarea = {}                       # (inst, part[, 'shown']) -> [[normal, d, lo, hi, area]]; total area
-    poses = []                                  # the pairing below reads k[0] / k[1] only: one instance's two poses never pair
+    poses = []                                  # one instance's two poses never pair (k[0] / k[1]; the guard: len(k))
     for d in draws:
         m0 = insts[d['inst']]['m']; poses.append(((d['inst'], d['part']), m0))
         m1 = shown(m0) if insts[d['inst']].get('anim') else None
@@ -612,13 +612,25 @@ def depth_layers(insts, parts, draws, mats):
     # XDECAL_GAP and at most GUARD_GAP apart) gets at least that rank: the same bias, so their real gap decides again.
     # The parts ranked as lying on a raised part are raised with it, each one rank above what it lies on, so no existing
     # layer order ties (ranks are per part, shared by all its instances); a raise that would need more than rank 4 is
-    # not made.
+    # not made. Decals of the same object lying on a raised part (order_decals: drawn after it) get at least its rank.
+    # Parts of the same instance count too (#56): the episode doors' light U (material 20, a solid block whose face is
+    # 1.3 cm in front of the arch) had no bias while the arch (material 18, a decal over the dark opening) had 16 steps,
+    # so from a few metres the arch hid the U.
     def eff(pi):                                # the rank emission biases a part by (decal_front alone = 1)
         return max(1 if parts[pi].get('decal_front') else 0, rank.get(pi, 1) if pi in on else 0)
     raised = set()
     fronts_of = {}                              # part -> the parts ranked as lying on it (they must stay above it)
     for fr, backs in on.items():
         for b in backs: fronts_of.setdefault(b, set()).add(fr)
+    # decals of the same object lying on a part (order_decals): drawn after it, so the same bias is enough for them
+    dfronts_of = {pi: set(p['dfronts']) for pi, p in enumerate(parts) if p.get('dfronts')}   # overlay copies: their base's
+    ovc = {}                                    # MATFIX overlay copies (matfix_overlay_copies) of each part
+    for pi, p in enumerate(parts):
+        if 'ovbase' in p: ovc.setdefault(p['ovbase'], []).append(pi)
+    for b in list(dfronts_of):                  # a decal's overlay copies follow its back as the decal does
+        dfronts_of[b] |= {c for fr in dfronts_of[b] for c in ovc.get(fr, ())}
+    for b, cs in ovc.items():                   # ... and a raised part's overlay copies follow it
+        for c in cs: dfronts_of.setdefault(b, set()).add(c)
     if GUARD_GAP > XDECAL_GAP:
         for _ in range(4):
             ch = False
@@ -627,7 +639,8 @@ def depth_layers(insts, parts, draws, mats):
                 for k, e in lst:
                     if tarea[k] > XDECAL_AREA or not e[5]: continue
                     for k2, e2 in cand:
-                        if k2[0] == k[0] or k2[1] == k[1]: continue
+                        # other parts of the same instance too (#56: the episode doors), in the same pose only
+                        if k2[1] == k[1] or (k2[0] == k[0] and len(k2) != len(k)): continue
                         r2 = eff(k2[1])
                         if r2 <= eff(k[1]): continue                                   # k must be the less biased one
                         # the parts lying on k (and on those, ...) move up with it, each one rank above what it lies on;
@@ -635,8 +648,8 @@ def depth_layers(insts, parts, draws, mats):
                         need = {k[1]: r2}; todo = [k[1]]; ok = True
                         while todo and ok:
                             b = todo.pop()
-                            for fr in fronts_of.get(b, ()):
-                                r = need[b] + 1
+                            for fr, up in [(q, 1) for q in fronts_of.get(b, ())] + [(q, 0) for q in dfronts_of.get(b, ())]:
+                                r = need[b] + up
                                 if max(need.get(fr, 0), eff(fr)) >= r: continue
                                 if r > 4: ok = False; break
                                 need[fr] = r; todo.append(fr)
@@ -917,6 +930,12 @@ def order_decals(parts, obj_parts, mats, osc=None):
         k = (P['orig'], P['mat'], P.get('drank', 0))
         if k in merged: parts[merged[k]]['strips'] = parts[merged[k]]['strips'] + P['strips']; P['strips'] = []
         else: merged[k] = pi
+    def rep_(pi):                               # the part a merged-away part's triangles went to
+        P = parts[pi]
+        return merged.get((P['orig'], P['mat'], P.get('drank', 0)), pi) if 'orig' in P else pi
+    for (fr, bk) in pairs:                      # for depth_layers' front guard: the decals lying on each part (split
+        # pairs too: they keep equal bias, the depth buffer decides as on PS2)
+        if rep_(fr) != rep_(bk): parts[rep_(bk)].setdefault('dfronts', set()).add(rep_(fr))
     if os.environ.get('GEN_DECAL_DEBUG'):
         for (fr, bk) in sorted(split):
             print('    split: front part %d (obj %d mat %d grp %d) back part %d (mat %d grp %d) gap %.1f mm' % (

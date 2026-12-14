@@ -63,12 +63,12 @@ ends_lane() { pt=$(port $1)
     clean $pt
   done; }
 # the rest: NAME GFX script args, longest first (the lanes take the next one that is free); printed in this file's old order
-REST="kits:$G_KITS:kits_diner.py slights:$G_REST:scene_lights.py fglow:$G_REST:force_glow.py targets:$G_REST:targets_diner.py crowd:$G_REST:crowd.py tilt:$G_REST:stick_tilt.py obshid:$G_REST:obs_hidden.py crawl:$G_REST:check_crawl.py,door crawlp:$G_REST:check_crawl.py,pause slayer:$G_REST:sign_layers.py dtrans:$G_REST:diner_transition.py brawl:$G_REST:diner_brawl.py pages:$G_REST:shop_pages.py pdc:$G_REST:pd_cantina.py pad:$G_REST:shop_pad.py status:$G_REST:status_pages.py
+REST="kits:$G_KITS:kits_diner.py slights:$G_REST:scene_lights.py fglow:$G_REST:force_glow.py targets:$G_REST:targets_diner.py crowd:$G_REST:crowd.py tilt:$G_REST:stick_tilt.py obshid:$G_REST:obs_hidden.py crawl:$G_REST:check_crawl.py,door crawlp:$G_REST:check_crawl.py,pause slayer:$G_REST:sign_layers.py tieall:$G_REST:layer_ties_all.py dtrans:$G_REST:diner_transition.py brawl:$G_REST:diner_brawl.py pages:$G_REST:shop_pages.py pdc:$G_REST:pd_cantina.py pad:$G_REST:shop_pad.py status:$G_REST:status_pages.py
  icons:$G_REST:ship_icons.py hover:$G_REST:yoda_hover.py,282 grid:$G_REST:grid_pages.py,diner gridc:$G_REST:grid_pages.py,cantina shop:$G_REST:shop_save.py
  info:$G_REST:diner_info.py skits:$G_REST:status_kits.py slsw2:$G_REST:status_lsw2.py story_1:$G_REST:story_only.py,door_to_E1_04,1,start pctr:$G_REST:pause_counters.py dret:$G_REST:diner_return_party.py
  bonus60:$G_REST:realwarp.py,60,-1,1 bonus62:$G_REST:realwarp.py,62,-1,1 bonus119:$G_REST:realwarp.py,119,-1,1 bonus121:$G_REST:realwarp.py,121,-1,1
  bonus170:$G_REST:realwarp.py,170,-1,1 bonus172:$G_REST:realwarp.py,172,-1,1 bonus174:$G_REST:realwarp.py,174,-1,1"
-ORDER="bonus60 bonus62 bonus119 bonus121 bonus170 bonus172 bonus174 shop pages pdc pad targets hover status kits skits slsw2 info pctr dret story_1 icons grid gridc crowd dtrans brawl slights fglow tilt obshid crawl crawlp slayer"
+ORDER="bonus60 bonus62 bonus119 bonus121 bonus170 bonus172 bonus174 shop pages pdc pad targets hover status kits skits slsw2 info pctr dret story_1 icons grid gridc crowd dtrans brawl slights fglow tilt obshid crawl crawlp slayer tieall"
 lane() {   # lane N: takes the next free job of the rest part until none is left
   pt=$(port $((3 + $1)))
   for job in $REST; do
