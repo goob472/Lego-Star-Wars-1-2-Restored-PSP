@@ -41,7 +41,7 @@ try:
     cases = [('full right', 1, 0, 'run'), ('full up', 0, 1, 'run'), ('full diagonal up-right', D, D, 'run'),
              ('full diagonal down-left', -D, -D, 'run'), ('full diagonal up-left', -D, D, 'run'),
              ('about half right (0.6)', 0.6, 0, 'walk'), ('half diagonal (0.45, 0.45)', 0.45, 0.45, 'walk'),
-             ('low right (0.35)', 0.35, 0, 'tiptoe')]
+             ('low right (0.4)', 0.4, 0, 'tiptoe')]
     dist = {}
     for label, x, y, want in cases:
         asked, d = hold(p, home, x, y); dist[label] = d
