@@ -23,6 +23,7 @@ extern volatile s32 GAME_next_level;         /* 0x0025c420 next area to load (-1
 extern volatile s32 GAME_freeplay;           /* 0x0025c330 free play flag                   */
 extern u8 *volatile GAME_cur_area;           /* 0x0025c4a0 current area struct              */
 extern volatile float GAME_si_crawl_len;     /* 0x0025c484 level-load crawl length (45.0)   */
+extern volatile s32 GAMEFR_cur_level;        /* 0x0025c444 level being loaded / played      */
 extern volatile u32 GAME_players[8];          /* 0x002498dc player slot pointers (+0xf22 s16 char id) */
 extern void GAME_party_setup(s32 c1, s32 c2, s32 level, s32 m1, s32 one);   /* 0x00117b20 */
 extern volatile s16 GAME_slot_char[2];        /* 0x003839f8 per-player char ids (Free Play menu choice) */
@@ -289,11 +290,14 @@ void fr_spawn_gate(u32 *regs)
 }
 
 /* FR4 (release builds only; the debug build's SI6 hook owns this address and already zeroes it):
- * hook 0x0012e338, entry of the level-load crawl loop. Skip the story crawl in FR. */
+ * hook 0x0012e338, entry of the level-load crawl loop. Skip the story crawl in FR. Only for FR's own level
+ * (Mos Eisley, which the Diner joins in FR): this runs before the area start that ends FR (0xf6024 before
+ * 0xf60c4 -> 0x12d9c0), so a chapter started from a Diner door after the pause menu's Diner entry still saw FR on
+ * and got a crawl of length 0, gone as soon as the level had loaded (#58). */
 void fr_crawl_hook(u32 *regs)
 {
     (void)regs;
-    if (fr_active) { GAME_si_crawl_len = 0.0f; fr_crawl_cut = 1; }
+    if (fr_active && GAMEFR_cur_level == LVL_MOSEISLEY) { GAME_si_crawl_len = 0.0f; fr_crawl_cut = 1; }
     else if (fr_crawl_cut) { GAME_si_crawl_len = CRAWL_DEFAULT; fr_crawl_cut = 0; }
 }
 

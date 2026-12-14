@@ -3,6 +3,7 @@ GAME_level_table  0x002523dc   # level records, 28 x 0x70 (+0 u16 area list*, +4
 GAME_seg0 0x00000000
 GAME_seg1 0x0025a878
 GAME_party_setup  0x00117b20   # party setup (char1, char2, level idx, -1, 1); the Free Play menu start 001542d8 calls it
+GAMEFR_cur_level  0x0025c444   # gp-0x6424 level index (the level start 0x12e338 reads it)
 GAME_fp_mode      0x0025c114   # = 2 on a Free Play start (001542d8); 0 after the level (000fa314)
 GAME_res_count    0x0025e04c   # gp-0x481c level residents list A count (0019d1f8)
 GAME_res2_count   0x0025e050   # gp-0x4818 list B count

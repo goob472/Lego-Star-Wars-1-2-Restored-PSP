@@ -907,3 +907,17 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
   frame (0x18ddd0 -> 0x187948 at 0x18e278, before the hook), so its close sound is played on that frame, as before.
 - `obs_hidden.py` (lane obshid): no hidden obstacle sounds for 10 s after Negotiations_A starts (without the fix, the
   two lifts do).
+
+## Chapter crawl after the pause menu's Diner entry (issue #58; 2026-12-14)
+
+Starting a chapter from a Diner door showed no crawl and no crawl music when the Diner had been entered through the
+pause menu (free roam, `lsw1_pausediner.c` -> `fr_diner_enter`); the screen went black and the level loaded.
+- Free roam cuts the crawl for its own loads (`fr_crawl_hook`, hook at the level start 0x12e338: crawl length
+  0x25c484 := 0). Free roam ends at the area start 0x12d9c0 (`fr_area_hook`), which the area change reaches after the
+  level start (0xf6024, then 0xf60c4 -> 0x12f958 -> 0x12fb40). So the chapter's level start still saw free roam on, and
+  its crawl was 0 s long: the fade began as soon as the level had loaded (about 2 s).
+- The cut now applies only to free roam's own level (Mos Eisley, level 2; the Diner joins it in free roam). Any other
+  level gets the 45 s crawl back (the existing restore branch).
+- `check_crawl.py` (lanes crawl and crawlp): the crawl must run at least 40 s with no button pressed; case `pause`
+  enters the Diner from the pause menu after loading a 100% save. Before the fix the pause case's crawl ended at
+  about 3 s.

@@ -296,8 +296,9 @@ int lsw1_obsfx_area(u8 *area) { return ctx_level >= 0 || diner_now(area); }
  * 0xf6b44/0xf6b58 copies the current level), so a chapter entered from a Diner door went straight in. When the area
  * left is the Diner and the level started is an LSW1 chapter, that one read sees 28; the real number is back before
  * the crawl path's first call (0x12e860), as the loader reads 0x25debc itself (same level = data kept). The engine's
- * own tests before it (level record +0x2e & 2: no crawl; endings) still decide. No fr_on() test: the FR route is left
- * (fr_exit) when the chapter's first area starts, before this test. lsw1_crawl_hub = 0 turns it off (A/B). */
+ * own tests before it (level record +0x2e & 2: no crawl; endings) still decide. No fr_on() test: FR (the pause menu's
+ * Diner entry) is still on here, as its end (fr_exit, area start 0x12d9c0) comes after the level start, but the crawl
+ * is FR's to cut only for its own level (fr_crawl_hook, #58). lsw1_crawl_hub = 0 turns it off (A/B). */
 extern volatile s32 GAMEP_prev_level;          /* 0x0025debc gp-0x49ac previous level (game_syms_pod.txt)       */
 extern volatile s32 GAMEA2_prev_area_id;       /* 0x0025c424 gp-0x6444 area left at the last commit (0xf6b24)   */
 volatile s32 lsw1_crawl_hub = 1;
@@ -318,7 +319,7 @@ void lsw1_crawl_test_hook(u32 *regs)           /* hook 0x0012e4c8, displaced `lw
     (void)regs;
     crawl_restore();
     if (bh_on()) return;
-    if (lsw1_crawl_hub && GAMEA2_prev_area_id == AREA_DINER && row && !row->is_ending &&   /* fr_on() is already off: fr_exit */
+    if (lsw1_crawl_hub && GAMEA2_prev_area_id == AREA_DINER && row && !row->is_ending &&   /* no fr_on() test (see above) */
         GAMEA2_cur_level != LEVEL_HUB && GAMEP_prev_level != LEVEL_HUB) {
         crawl_prev = GAMEP_prev_level; GAMEP_prev_level = LEVEL_HUB;     /* #21 -> beql to the crawl path 0x12e798 */
         return;
