@@ -13,3 +13,5 @@ word 0x002331e0 lsw1_yoda_speed     # jump table 0x2331e0[0] = character 5
 # two animations of different encodings blended (Yoda: LSW1 hover + LSW2 idle) -> the first for both
 wrap 0x000e6d50 lsw1_anim_mix,-
 wrap 0x0001dd3c lsw1_anim_mix,-
+# stick tilt (#25): the distance from the centre, as the PS2 pad reaches on a diagonal
+wrap 0x00102d98 lsw1_stick_tilt_pre,-     # 0x102650: jal 0xacc4 rotating (0, 0, max|axis|) onto the stick

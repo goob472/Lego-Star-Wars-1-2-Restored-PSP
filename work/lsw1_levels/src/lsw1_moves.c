@@ -176,3 +176,22 @@ void lsw1_yoda_start(u32 *regs) { u8 *c = (u8 *)regs[W_A0]; kept_c = c; kept = y
 void lsw1_yoda_started(u32 *regs) { (void)regs; if (kept) C8(kept_c, 0xd69) = kept; }
 /* wrap 0x176670 (jal 0x16457c, the end of a hover): LSW1 plays Yoda's own sound */
 void lsw1_yoda_out(u32 *regs) { u8 *c = (u8 *)regs[W_A0]; if (yoda(c) && !regs[W_A1]) GAMEM_sfx("Yoda_OutHover", c + 0x90); }
+
+/* ------------------------------------------------------------------------------------------------ stick tilt (issue #25) */
+/* How far a player tilts the stick decides tiptoe / walk / run (0x102650: < 0.2 still, < 0.5 tiptoe, < 0.8 walk, else run)
+ * and, for characters of type flag 0x20, the speed itself. The engine takes the tilt as the larger axis, max(|x|, |z|),
+ * as LSW1 does (0x22b868), and rotates (0, 0, tilt) onto the stick's direction (jal 0xacc4 at 0x102d98). That was made for
+ * the PS2 pad, whose square gate reaches (1, 1) on a diagonal: a full diagonal runs. The PSP stick's gate is round, so a
+ * full diagonal is about (0.71, 0.71), read as 0.71: walk, for every character (#25, worst for the slow walkers such as
+ * TC-14 at 0.5). Here the tilt is the stick's distance from the centre, at most 1: the same as LSW1 on the PS2 at full
+ * tilt in every direction, the same as before along an axis and for the D-pad (its diagonal is (1, 1)). Only the human
+ * player path reaches this call (the AI's speed is set before it).
+ * wrap 0x102d98 (pre): a0 = sp+0x10, the stick (x at +0, z at +8); a1 = sp+0x1c, the vector (0, 0, tilt) to rotate. */
+void lsw1_stick_tilt_pre(u32 *regs)
+{
+    volatile float *st = (volatile float *)regs[W_A0], *v = (volatile float *)regs[W_A1];
+    float x = st[0], z = st[2], t = x * x + z * z;
+    if (t >= 1.0f) t = 1.0f;
+    else __asm__("sqrt.s %0, %1" : "=f"(t) : "f"(t));    /* the FPU's own square root (no libm here) */
+    if (t > v[2]) v[2] = t;
+}
