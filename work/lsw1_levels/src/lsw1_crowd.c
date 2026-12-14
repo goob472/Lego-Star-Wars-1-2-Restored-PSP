@@ -234,10 +234,33 @@ static NOINL void wa7_sound(u8 *c)
     u8 *mv = *(u8 *volatile *)(c + 0xbb0);
     if (mv && (*(volatile s32 *)(mv + 0x28)) > 0) GAMEO_sfx_name("Dex_WaitBotMoveLp", (float *)(c + 0x90));
 }
+/* Issue #43 (reopened): player 2's bot stays out of the guests' fights. A character's opponent is +0x378 (+0x368 next to
+ * it; SetOpponent 0x1f4954 writes +0x378, SetSide 0x1cb9e8 and the engine's resets 0x1b234c / 0x1b24a0 clear both). The
+ * bot, an AI-driven player slot (+0x20c & 0x80 clear), took brawling guests as opponents and kept swinging at them after
+ * the brawl, and each blow sent the guest to TakenHitFromPlayer, a new brawl around it; the guests took it as theirs
+ * (FightBack: SetOpponent "last_attacker", MapCombat). In the Diner neither side keeps the other as an opponent. */
+static int is_guest(u8 *c) { return c && CH_PLAYER(c) == -1 && CH_GROUP(c) == -1 && c != W.dexter && c != W.wa7; }
+#define CH_OPP(c, o)  (*(u8 *volatile *)((c) + (o)))
+static void bot_peace(void)
+{
+    u8 *b, *c; int i, k, o;
+    for (k = 0; k < 8; k++) {
+        if ((b = GAMEW_players[k]) == 0 || !(CH_FLAGS(b) & 1) || (CH_FLAGS(b) & 0x80)) continue;   /* AI-driven slots only */
+        for (o = 0x368; o <= 0x378; o += 0x10) {
+            c = CH_OPP(b, o);
+            if (c >= GAMEW_chars && c < GAMEW_chars + GAMEW_nchars * CHAR_SIZE && is_guest(c)) CH_OPP(b, o) = 0;
+        }
+        for (i = 0; i < GAMEW_nchars; i++)
+            if ((c = chr(i)) != 0 && is_guest(c))
+                for (o = 0x368; o <= 0x378; o += 0x10) if (CH_OPP(c, o) == b) CH_OPP(c, o) = 0;
+    }
+}
+
 void lsw1_crowd_frame(void)
 {
     u8 *l; int id; u32 k;
     if (!W.on) return;
+    bot_peace();
     if (W.wa7) wa7_sound(W.wa7);
     if (W.cur == -1) room_change();
     if (W.cur == -1) return;

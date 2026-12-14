@@ -51,6 +51,11 @@ DINER_AI = 'levels/episode_iv/ending/episode4ending_a/ai/'
 # repository) into the Diner's party.scp, with the Cantina's walk state NonPartyStart read as the Diner's NormalUpdate.
 # The party member (player 2's bot) runs the same script: EnterBrawl sends it back to PartyUpdate first, so a brawl
 # never takes it in (owner, #43). Dexter and WA-7 have scripts of their own without these states.
+# The end of a brawl (#43, reopened): NeutralEnterBrawl puts a neutral guest on side "goodiebaddie" (SetSide 0x1cb428:
+# char +0x208 bit 0x10000, hostile to the players' side), and only Restart puts its own side back (SetSide "default").
+# The Cantina's Brawl returns to its walk state, so a guest stayed hostile after its brawl timer ran out: player 2's
+# bot (an AI-driven player) went on attacking those guests, and each of its blows (TakenHitFromPlayer) started the
+# brawl again around them. In the Diner, Brawl ends in Restart (opponent reset, own side back), then NormalUpdate.
 BRAWL_STATES = ('TakenHitFromPlayer', 'EnterBrawl', 'GeneralEnterBrawl', 'NeutralEnterBrawl', 'Brawl', 'FightBack', 'Restart')
 
 
@@ -73,7 +78,10 @@ def edit_diner_party(diner, cantina):
         if not re.search(r'(?m)^state %s\s*\{' % n, diner): raise SystemExit('hub_ambient: Diner party.scp has no state %s' % n)
     add = []
     for n in BRAWL_STATES:
-        b = re.sub(r'(?<![A-Za-z0-9_])NonPartyStart(?![A-Za-z0-9_])', 'NormalUpdate', state_block(cantina, n))
+        b = re.sub(r'(?<![A-Za-z0-9_])NonPartyStart(?![A-Za-z0-9_])', 'Restart' if n == 'Brawl' else 'NormalUpdate',
+                   state_block(cantina, n))
+        if n == 'Brawl' and not (re.search(r'ReturnState=Restart\b', b) and re.search(r'(?m)^\s*if Timer > 0 goto Restart\b', b)):
+            raise SystemExit('hub_ambient: Cantina party.scp: Brawl does not return to NonPartyStart')
         if n == 'EnterBrawl':
             b = sub1(b, r'(Conditions\s*\{[^\n]*\n)', lambda m: m.group(1) + '\t\tif IAmAPartyCharacter == 1 goto PartyUpdate\n', 'EnterBrawl party guard')
         add.append(b.replace('\n', nl))

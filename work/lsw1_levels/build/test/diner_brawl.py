@@ -7,7 +7,9 @@ from the character's AI block (the pointer to the current state's name); calls a
   guests    : (not Jedi: Jedi block the hit, type flag 8, as in the Cantina) lose health from swings, react as in the
               Cantina (0x137cb4 reached: the script's "TakenHitFromPlayer"), and one is destroyed;
   Dexter    : no damage;   WA-7: no damage;   player 2's bot (AI-driven player slot): never in a brawl state (its
-              damage rules are the Diner's own, unchanged).
+              damage rules are the Diner's own, unchanged);
+  after     : 25 s after the blows no character is still on side "goodiebaddie" (+0x208 0x10000) and the bot deals no
+              blow for 8 s (reopened #43: it kept attacking guests left hostile).
 Before the fix: guests' health never moves and nobody reacts.
 usage: python diner_brawl.py"""
 import os, sys, json
@@ -143,6 +145,16 @@ try:
         bs = []
         for _ in range(10): f.wait_frames(15); bs.append(state(bot))
         check('bot never in a brawl state', not any(x in BRAWL for x in bs), states=sorted(set(map(str, bs))))
+    # After the brawl (#43, reopened): a brawl lasts 10-15 s (GeneralEnterBrawl / NeutralEnterBrawl timer), then Brawl ends
+    # in Restart, which puts the guest's own side back (SetSide "default"; 0x1cb428). Before, a neutral guest stayed on
+    # side "goodiebaddie" (+0x208 bit 0x10000, hostile to the players), and player 2's bot went on attacking it.
+    f.teleport(*home, hold=0.3); f.wait_frames(60 * 25)
+    hostile = [(cid(c), state(c)) for c in chars() if f.read_u32(c + 0x208) & 0x10000]
+    check('after the brawl: nobody left hostile', not hostile, guests=hostile)
+    if bot:
+        at = attacks(8)
+        check("after the brawl: player 2's bot attacks nobody", not any(a == bot for a, v in at),
+              victims=sorted({cid(v) for a, v in at if a == bot}))
     # Entering another room of the Diner (a blow beside a guest there) clears the room's characters, Dexter and WA-7
     # included, and only the main room has them (lsw1_crowd.c room_change, as LSW1): back to it, then find them again.
     f.teleport(*home, hold=0.3)
@@ -154,8 +166,9 @@ try:
         if not lst: check('%s present' % name, False); continue
         c = lst[0]; i0 = cid(c); h0 = hp(c); s0 = state(c); hit(c, 3)
         if cid(c) != i0: check('%s stays in its slot' % name, False, id=(i0, cid(c))); continue
-        if c == bot:      # the Diner's own rules for the party member (unchanged by #43): only its script is checked here
-            check("player 2's bot: no brawl state", state(c) not in BRAWL and not dead(c), hp=(h0, hp(c)), state=(s0, state(c)))
+        if c == bot:      # the Diner's own rules for the party member (unchanged by #43): only its script is checked here (a
+                          # brawl's blows may have knocked it out: the guests' blows can still land on it while they fight)
+            check("player 2's bot: no brawl state", state(c) not in BRAWL, hp=(h0, hp(c)), state=(s0, state(c)))
         else:
             check('%s takes no damage' % name, hp(c) == h0 and not dead(c), hp=(h0, hp(c)), state=(s0, state(c)))
 except Exception as e:

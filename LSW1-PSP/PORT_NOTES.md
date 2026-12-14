@@ -921,3 +921,21 @@ pause menu (free roam, `lsw1_pausediner.c` -> `fr_diner_enter`); the screen went
 - `check_crawl.py` (lanes crawl and crawlp): the crawl must run at least 40 s with no button pressed; case `pause`
   enters the Diner from the pause menu after loading a 100% save. Before the fix the pause case's crawl ended at
   about 3 s.
+
+## Player 2's bot after a Diner brawl (issue #43, reopened; 2026-12-14)
+
+After a brawl with the Diner's guests, player 2's bot (the AI-driven player slot) kept attacking at random.
+- A neutral guest joins a brawl through NeutralEnterBrawl, which puts it on side "goodiebaddie" (SetSide 0x1cb428:
+  char +0x208 bit 0x10000, hostile to the players' side). Only Restart puts its own side back (SetSide "default"), and
+  the Cantina's Brawl returns straight to its walk state, so the guest stayed hostile. In the Diner's copy of the
+  states (`hub_ambient.py`) Brawl now ends in Restart, then NormalUpdate.
+- The bot also took guests as its opponent (+0x378, with +0x368; written by SetOpponent 0x1f4954, cleared by SetSide
+  and the engine's resets) and kept swinging at them; its blows (contact damage 0x1d9adc -> 0x137694) sent the guest
+  to TakenHitFromPlayer, a new brawl around it. `lsw1_crowd.c` (bot_peace, Diner only, every frame): an AI-driven
+  player slot never keeps a guest as its opponent, and no guest keeps that bot as its opponent.
+- During a brawl the guests' blows can still land on the bot (Diner damage rules, as before).
+- `diner_brawl.py`: 25 s after the blows no character is still "goodiebaddie" and the bot deals no blow for 8 s; the
+  bot's last check is its script state only. Its older checks "guests lose health" / "a guest is destroyed" fail on
+  the build before this change too: the brawl's own blows destroy guests within the window of player 1's blow (health
+  seen 4 -> 3 -> 2, then gone) and the crowd refills the slot at once, so the test loses track of the guest. Not changed
+  here.
