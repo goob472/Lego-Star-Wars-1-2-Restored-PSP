@@ -176,10 +176,21 @@ def install_sfx(put, put_file):
     print('  sfx: %d LSW1 samples (%d KB)' % (len(new), size // 1024))
 
 
+def disc_spelling(name):
+    """How music.txt and the levels must spell a track: as its file is named on the disc. LSW2 ships some LSW1 tracks
+    without listing them in its music.txt (ep1_1_*, credits2m), and spells those files in lower case
+    (audio/_music/ep1_1_quiet.at3); the player opens audio/_music/<name as listed>.at3, and PPSSPP finds ISO files
+    case-sensitively, so a listed "Ep1_1_Quiet" left Negotiations without music. Other names are unchanged."""
+    k = name.lower()
+    txt = open('work/lsw2psp/audio/music.txt', 'rb').read().decode('latin-1')
+    listed = {m.lower() for m in re.findall(r'(?im)^\s*music\s+"([^"]+)"', txt)}
+    return k if k in lsw2_disc_audio()['_music'] and k not in listed else name
+
+
 def install_music(put, audio, cut_tracks=()):
     """Add LSW1's tracks to LSW2's music.txt (music, quiet/action pairs with LSW1's switch points, quiet/ambience pairs)
     and list their .at3 for the disc tree."""
-    names = music_names()
+    names = {k: disc_spelling(v) for k, v in music_names().items()}
     CR, LF = chr(13), chr(10)
     txt = open('work/lsw2psp/audio/music.txt', 'rb').read().decode('latin-1')
     have = {m.lower() for m in re.findall(r'(?im)^\s*music\s+"([^"]+)"', txt)}
@@ -202,7 +213,7 @@ def install_music(put, audio, cut_tracks=()):
             add.append('quiambpair "DexOutside" "DexOutside_Ambience"')
     for q, x, pts in music_pairs():
         if q.lower() not in have and q.lower() in names and x.lower() in names:
-            add.append('quiactpair "%s" "%s"  %s' % (q, x, ' '.join(pts)))
+            add.append('quiactpair "%s" "%s"  %s' % (names[q.lower()], names[x.lower()], ' '.join(pts)))
     # cutscene streams are looked up in the same list: a cut's sfx="X" plays only if music.txt has cutscene "X"
     listed = {m.lower() for m in re.findall(r'(?im)^\s*cutscene\s+"([^"]+)"', txt)}
     add += ['cutscene "%s"' % t for t in sorted(cut_tracks, key=str.lower) if t.lower() not in listed]
@@ -808,7 +819,7 @@ def level_txt(lt, l1, areas, A2, chartab):
     lt = re.sub(r'streaming_start.*?streaming_end', lambda m: '\r\n'.join(st), lt, flags=re.S)
     if 'streaming_start' not in lt: lt += '\r\n' + '\r\n'.join(st) + '\r\n'
     if l1['code'] in MUSIC and os.path.exists('%s/%s.at3' % (MUSIC_DIR, MUSIC[l1['code']].lower())):
-        m = 'music="%s"' % MUSIC[l1['code']]
+        m = 'music="%s"' % disc_spelling(MUSIC[l1['code']])
         lt = re.sub(r'(?m)^music=.*$', m, lt) if re.search(r'(?m)^music=', lt) else m + chr(13) + chr(10) + lt
     return lt
 

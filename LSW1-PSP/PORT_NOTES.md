@@ -992,3 +992,34 @@ dark opening and a thin outline.
   every arch part) and same-object decal pairs in its tie check; GEN_GUARD_GAP=0 fails on every door.
   `layer_ties_all.py` (lane tieall, about 3 minutes, no emulator) converts every LSW1 scene with and without the guard
   and fails if the guard ties or inverts any layer pair.
+
+## Negotiations without music (issue #61; 2026-12-14)
+
+Negotiations (area 199) played no music; sound effects were fine.
+- **Found in the running game:** the music manager (0x242d00) played the right track (Ep1_1_Quiet, state 4, master
+  volume 0.6), but the stream player's channel (base *(0x25d3d4), 0x28154 per channel) had file handle 0x80010002
+  (file not found) at +0x28110 for `disc0:/PSP_GAME/USRDIR/audio/_music/Ep1_1_Quiet.at3`, so nothing was decoded.
+- **Cause:** LSW2's disc ships some LSW1 tracks without listing them in its music.txt (ep1_1_quiet / action /
+  ambience, credits2m) and spells those files in lower case. `install_music` registered them under LSW1's spelling
+  (`Ep1_1_Quiet`); the player opens `audio/_music/<name as listed>.at3`, and PPSSPP finds ISO files case-sensitively.
+  A game folder on a case-insensitive disk hides it. All other registered tracks and all 116 cutscene streams match
+  their files exactly.
+- **Fix:** `disc_spelling` (install_lsw1_levels.py): such disc tracks are listed and paired in music.txt, and set as a
+  level's `music=` (lsw1_install.py), in the disc's spelling (lower case). Name lookups go through GAMEPM_find
+  (0x15a52c), whose substring compare 0x5230 folds both characters through 0x5004, so they ignore case (lsw1_credits.c
+  still finds "Credits2m"). Five other unlisted disc tracks are mixed case on the disc (Act_DS2B_G, Qui_Sarlacc_A, ...),
+  but no LSW1 track uses them; check_music.py would catch a mismatch.
+- **Tests:** `check_music.py` now also requires every track music.txt lists to be a file of exactly that name (case
+  included); it failed on the four tracks before the fix. `music_open.py` (lane musopen; runs on the ISO next to the
+  test game folder) loads Negotiations_A and checks that the area was reached and every stream channel in use has an
+  ep1_1_ file open: ep1_1_quiet and ep1_1_action open (handles 5 and 6).
+- **Sweep of every other name opened from the disc** (only audio/_music, audio/_cutscenes and movies/ntsc are loose
+  files; the rest is in pspdat.dat, whose lookup ignores case: LSW2's own mixed-case references load):
+  - music.txt `quiactpair`/`quiambpair` partners: exact in _music after the fix. `cutscene` registrations: all 116
+    exact in _cutscenes. check_music.py now checks all of these, each in its own folder.
+  - Cut `sfx="X"`: found among the `cutscene` registrations ignoring case and opened by the registered name (LSW2's
+    own sarlaccpit_intro.txt says `sfx="sarlaccpit_intro"` for `cutscene "SarlaccPit_Intro"`). All 96 LSW1 cuts'
+    tracks are registered; check_music.py checks it. LSW2's episode6ending names "Episdoe6Ending", which LSW2 never
+    shipped (unchanged).
+  - Movies: the ELF names them in lower case (bionicle, demointro, starwars, thrillville, storysofar<n>_english),
+    as the files are; the set of files is LSW2's own. credits2m.at3 is named in lower case in the ELF too.

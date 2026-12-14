@@ -638,7 +638,7 @@ def level_txt(lt, l, alist, I):
     if 'characters_start' not in lt: lt += CR + LF + (CR + LF).join(lines) + CR + LF
     code = l['code']
     if code in I.MUSIC and I.music_available(I.MUSIC[code]):
-        m = 'music="%s"' % I.MUSIC[code]
+        m = 'music="%s"' % I.disc_spelling(I.MUSIC[code])     # as music.txt lists it (#61)
         lt = re.sub(r'(?m)^music=.*$', m, lt) if re.search(r'(?m)^music=', lt) else m + CR + LF + lt
     else: lt = re.sub(r'(?m)^music=[^\r\n]*[\r\n]*', '', lt)      # episode endings: none, the cutscenes bring their own
     # True Jedi targets: LSW1's level table; the template's are its own level's. Episode endings have none (0 = no meter).
