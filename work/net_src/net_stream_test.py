@@ -10,7 +10,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 from fast import Fast
 syms = {l.split()[1]: int(l.split()[0], 16) for l in open(sys.argv[1]) if len(l.split()) == 2}
 OPT = int(sys.argv[2]); LABEL = sys.argv[3]
-PROFILES = [(0, 0, 0), (35, 10, 0), (35, 10, 10), (75, 15, 20)]   # one-way ms, +- jitter ms, loss per 1000 (each console)
+PROFILES = [(0, 0, 0), (35, 10, 0), (35, 10, 10), (75, 15, 20), (120, 20, 20), (35, 10, 50), (20, 5, 100), (0, 0, 0)]   # one-way ms, +- jitter ms, loss per 1000 (each console)
+IDLE = os.environ.get('NET_IDLE')   # no stick changes during a profile: shows whether the harness's own calls cause gaps
 if os.environ.get('NET_PROFILES'):                 # e.g. NET_PROFILES="35,10,50 20,5,100"
     PROFILES = [tuple(int(x) for x in p.split(',')) for p in os.environ['NET_PROFILES'].split()]
 ps = [Fast.attach(45001), Fast.attach(45002)]; p1, p2 = ps; T0 = time.time()
@@ -30,8 +31,9 @@ def until(pred, secs, what):
 def stats(f):
     s = dict(sync_max_ms=f.read_u32(syms['net_sync_max_ms']))
     if 'ns_stat' in syms:
-        v = [f.read_u32(syms['ns_stat'] + 4 * i) for i in range(9)]
+        v = [f.read_u32(syms['ns_stat'] + 4 * i) for i in range(14)]
         s.update(sent=v[0], recv=v[1], frames_in=v[2], old_epoch=v[3], bad=v[4], resent=v[5], max_bytes=v[6], rtt=v[7], rttvar=v[8],
+                 gaps25=v[10], gaps50=v[11], gap_max_ms=v[12], worst_second_fps=v[13] if v[13] != 0xffffffff else None,
                  delay=f.read_u32(syms['net_delay_now']), changes=f.read_u32(syms['net_delay_changes']))
     return s
 
@@ -58,11 +60,27 @@ WALK = [((1, 0), (0, 1)), ((0, 1), (-1, 0)), ((-1, 0), (0, -1)), ((0, -1), (1, 0
 for d, j, l in PROFILES:
     for f in ps:
         f.write_u32(syms['lagsim_delay_ms'], d); f.write_u32(syms['lagsim_jitter_ms'], j); f.write_u32(syms['lagsim_loss_permille'], l)
-    time.sleep(3)
-    for f in ps: f.write_u32(syms['net_sync_max_ms'], 0)
+    for f in ps:                                         # measured from the moment the link changes (Auto adapting included)
+        f.write_u32(syms['net_sync_max_ms'], 0)
+        if 'ns_stat' in syms:
+            for i in (10, 11, 12): f.write_u32(syms['ns_stat'] + 4 * i, 0)
+            f.write_u32(syms['ns_stat'] + 4 * 13, 0xffffffff)
     fr0, t0 = p1.read_u32(FRAME_CTR), time.time()
-    for k in range(10):                                  # 20 s: both players walk, a new direction every 2 s
-        a, b = WALK[k % 4]; p1.stick(*a); p2.stick(*b); time.sleep(2)
+    def pacing(f):                                       # the game's own frame pacing counters (input-stream builds)
+        v = [f.read_u32(syms['ns_stat'] + 4 * i) for i in (11, 12, 13)]
+        return dict(gaps50=v[0], gap_max_ms=v[1], worst_second_fps=v[2] if v[2] != 0xffffffff else None)
+    def pacing_reset():
+        for f in ps:
+            for i in (10, 11, 12): f.write_u32(syms['ns_stat'] + 4 * i, 0)
+            f.write_u32(syms['ns_stat'] + 4 * 13, 0xffffffff)
+    adapt = None
+    if IDLE:
+        p1.stick(1, 0); p2.stick(0, 1); time.sleep(20)
+    else:
+        for k in range(10):                              # 20 s: both players walk, a new direction every 2 s
+            if k == 3 and 'ns_stat' in syms:             # the first 6 s: Auto adapting to the new link; then steady play
+                adapt = [pacing(f) for f in ps]; pacing_reset()
+            a, b = WALK[k % 4]; p1.stick(*a); p2.stick(*b); time.sleep(2)
     fps = (p1.read_u32(FRAME_CTR) - fr0) / (time.time() - t0)
     p1.stick(0, 0); p2.stick(0, 0)
     for f in ps:
@@ -70,6 +88,8 @@ for d, j, l in PROFILES:
     time.sleep(3)
     a, b = poss(p1), poss(p2); same = a == b; h = healthy()
     log("PROFILE %s oneway=%d jitter=%d loss=%d/1000: fps %.1f same_positions %s healthy %s" % (LABEL, d, j, l, fps, same, h))
+    if adapt: log("   first 6 s (adapting):", adapt)
+    if 'ns_stat' in syms: log("   last 14 s (steady):", [pacing(f) for f in ps])
     log("   stats P1", stats(p1)); log("   stats P2", stats(p2))
     if not same: log("   positions", a, b)
     verdict.append(same and h)

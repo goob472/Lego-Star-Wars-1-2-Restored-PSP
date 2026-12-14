@@ -33,8 +33,8 @@ void *memcpy(void *, const void *, unsigned int);
 #define PKT    0xd8
 #define HIST   64                       /* frames kept on each side (power of two) */
 #define MAXDG  0x100                    /* datagram size cap (the game's own are <= 0xff) */
-#define HDR    24
-#define MAGIC  0x314e534cu              /* "LSN1" */
+#define HDR    28
+#define MAGIC  0x324e534cu              /* "LSN2" (28-byte header) */
 #define RESEND_MS 15
 
 extern u32  GAME_net_time_ms(void);                 /* 0x000f25d0 */
@@ -43,7 +43,7 @@ extern void GAME_net_pdp_recv(void);                /* 0x00055570 (sock, buf, le
 extern u8   GAME_net_peer_addr[];                   /* 0x003acbb0: the peer's MAC (6) and port (u16 at +6) */
 extern volatile u32 GAME_adhoc_state;               /* 0x0025b1a0: 3 = connected */
 void net_delay_push_remote(const u8 *pkt, u32 meta);  /* net_delay.c */
-int  net_delay_window(u32 *stalls, u32 *depth);         /* net_delay.c: this console's last 60-frame window */
+int  net_delay_window(u32 *stalls, u32 *depth, u32 *wait);   /* net_delay.c: this console's last window */
 
 /* all state in one structure (one base address: the blob relocator wants few distinct lui/lo groups) */
 static struct ns {
@@ -52,14 +52,35 @@ static struct ns {
     u32 echo_at, last_send;
     int peer_epoch_set, min_set, seen_any, sock, live, have_echo;
     int srtt8, rttvar4, rtt_n;                   /* round trip (ms x 8, deviation ms x 4), as TCP does (diagnostics) */
-    int peer_win; u8 peer_stalls, peer_depth;    /* the other console's last window (Auto input delay) */
+    int peer_win; u8 peer_stalls, peer_depth, peer_wait;   /* the other console's last window (Auto input delay) */
     u16 my_epoch, peer_epoch, min_epoch, seen_max, echo_t;
 } S = { .sock = -1 };
 
 /* diagnostics (read by the test harness): sent, received, frames in, old epoch, bad, resent, largest datagram,
- * round trip ms, deviation ms */
-enum { NS_SENT, NS_RECV, NS_FRAMES_IN, NS_OLD_EPOCH, NS_BAD, NS_RESENT, NS_BYTES_MAX, NS_RTT, NS_RTTVAR, NS_N };
-u32 ns_stat[NS_N];
+ * round trip ms, deviation ms; frame pacing, counted per co-op frame here: frames, gaps over 25 ms (a missed 60 Hz
+ * frame), over 50 ms, the longest gap, the lowest frame rate over any second (0xffffffff = none yet; the harness
+ * resets these by writing 0 / 0xffffffff) */
+enum { NS_SENT, NS_RECV, NS_FRAMES_IN, NS_OLD_EPOCH, NS_BAD, NS_RESENT, NS_BYTES_MAX, NS_RTT, NS_RTTVAR,
+       NS_FRAMES, NS_GAP25, NS_GAP50, NS_GAP_MAX, NS_MIN_SEC, NS_N };
+u32 ns_stat[NS_N] = { [NS_MIN_SEC] = 0xffffffffu };
+static u32 pace_last, pace_sec_start, pace_sec_n;
+static void pace(u32 now)                           /* once per co-op frame */
+{
+    u32 gap = now - pace_last;
+    if (pace_last && gap < 5000) {
+        ns_stat[NS_FRAMES]++;
+        if (gap > 25) ns_stat[NS_GAP25]++;
+        if (gap > 50) ns_stat[NS_GAP50]++;
+        if (gap > ns_stat[NS_GAP_MAX]) ns_stat[NS_GAP_MAX] = gap;
+        pace_sec_n++;
+        if (now - pace_sec_start >= 1000) {
+            u32 fps = pace_sec_n * 1000 / (now - pace_sec_start);   /* a window stretched by a long gap counts as slow */
+            if (fps < ns_stat[NS_MIN_SEC]) ns_stat[NS_MIN_SEC] = fps;
+            pace_sec_start = now; pace_sec_n = 0;
+        }
+    } else { pace_sec_start = now; pace_sec_n = 0; }
+    pace_last = now;
+}
 
 static u32 rd32(const u8 *p) { return p[0] | p[1] << 8 | p[2] << 16 | (u32)p[3] << 24; }
 static u16 rd16(const u8 *p) { return (u16)(p[0] | p[1] << 8); }
@@ -135,9 +156,11 @@ __attribute__((noinline)) static void send_dg(void)
     wr32(S.dg, MAGIC); wr16(S.dg + 4, S.my_epoch); S.dg[6] = (u8)cnt; S.dg[7] = (u8)S.have_echo;
     wr32(S.dg + 8, first); wr32(S.dg + 12, S.rx_next);
     wr16(S.dg + 16, now); wr16(S.dg + 18, S.echo_t); wr16(S.dg + 20, now - S.echo_at);
-    {   u32 st, dp;                                     /* this console's last window: stalls, depth (0xff = none yet) */
-        if (net_delay_window(&st, &dp)) { S.dg[22] = (u8)(st > 254 ? 254 : st); S.dg[23] = (u8)(dp > 254 ? 254 : dp); }
-        else S.dg[22] = S.dg[23] = 0xff; }
+    {   u32 st, dp, wt;                                 /* this console's last window: stalls, depth, average wait ms */
+        if (net_delay_window(&st, &dp, &wt)) {          /* (0xff = none yet) */
+            S.dg[22] = (u8)(st > 254 ? 254 : st); S.dg[23] = (u8)(dp > 254 ? 254 : dp); S.dg[24] = (u8)(wt > 255 ? 255 : wt);
+        } else S.dg[22] = S.dg[23] = S.dg[24] = 0xff;
+        S.dg[25] = S.dg[26] = S.dg[27] = 0; }
     if ((u32)pos > ns_stat[NS_BYTES_MAX]) ns_stat[NS_BYTES_MAX] = pos;
     a.i[0] = (u32)S.sock; a.i[1] = (u32)S.dg; a.i[2] = (u32)pos; a.i[3] = (u32)GAME_net_peer_addr; a.i[4] = rd16(GAME_net_peer_addr + 6);
     bh_call((void *)GAME_net_pdp_send, &a, &r);
@@ -148,6 +171,7 @@ __attribute__((noinline)) static void send_dg(void)
 void net_stream_send_frame(const u8 *pkt, u32 meta)
 {
     check_live();
+    pace(GAME_net_time_ms());
     memcpy(S.txh[S.tx_next & (HIST - 1)], pkt, PKT); S.txm[S.tx_next & (HIST - 1)] = (u8)meta; S.tx_next++;
     send_dg();
 }
@@ -170,10 +194,10 @@ __attribute__((noinline)) static void rtt_sample(int m)
     S.rtt_n++; ns_stat[NS_RTT] = S.srtt8 >> 3; ns_stat[NS_RTTVAR] = S.rttvar4 >> 2;
 }
 
-int net_stream_peer_window(u32 *stalls, u32 *depth)
+int net_stream_peer_window(u32 *stalls, u32 *depth, u32 *wait)
 {
     if (!S.peer_win) return 0;
-    *stalls = S.peer_stalls; *depth = S.peer_depth; return 1;
+    *stalls = S.peer_stalls; *depth = S.peer_depth; *wait = S.peer_wait; return 1;
 }
 
 __attribute__((noinline)) static void process(const u8 *d, int len)
@@ -196,7 +220,7 @@ __attribute__((noinline)) static void process(const u8 *d, int len)
     if (a > S.peer_ack && a <= S.tx_next) S.peer_ack = a;
     if (d[7]) rtt_sample((u16)((u16)now - rd16(d + 18)) - rd16(d + 20));
     S.echo_t = rd16(d + 16); S.echo_at = now; S.have_echo = 1;
-    if (d[22] != 0xff) { S.peer_stalls = d[22]; S.peer_depth = d[23]; S.peer_win = 1; }
+    if (d[22] != 0xff) { S.peer_stalls = d[22]; S.peer_depth = d[23]; S.peer_wait = d[24]; S.peer_win = 1; }
     first = rd32(d + 8);
     if (first > S.rx_next || S.rx_next - first > HIST - 1) { ns_stat[NS_BAD]++; return; }   /* no base to decode against */
     for (i = 0, k = first; i < cnt; i++, k++) {
@@ -226,7 +250,9 @@ void net_recv_pre(u32 *regs)
         a.i[0] = regs[4]; a.i[1] = (u32)S.rb; a.i[2] = sizeof S.rb; a.i[3] = regs[7]; a.i[4] = regs[8];
         bh_call((void *)GAME_net_pdp_recv, &a, &r);
         n = (int)r.v0;
-        if (n >= HDR && rd32(S.rb) == MAGIC) {            /* ours: never reaches the manager */
+        if (n >= 24 && (rd32(S.rb) & 0x00ffffffu) == (MAGIC & 0x00ffffffu)) {   /* ours ("LSN" + version): never
+                                                    reaches the manager; another version's is dropped */
+            if (rd32(S.rb) != MAGIC || n < HDR) continue;
             if (S.live && same_mac((const u8 *)regs[7])) process(S.rb, n);
             continue;
         }

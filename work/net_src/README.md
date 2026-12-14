@@ -129,16 +129,21 @@ Built by `work/lsw1_levels/build_lsw1.sh` (`-DNET_STREAM`); `work/bh_src/build_b
 - Both consoles still consume the same packets on the same frames: what the game simulates is unchanged.
 
 **Auto input delay** (`net_delay.c`):
-- Starts at 3 frames. Each console counts, per 60 frames, the frames whose remote packet was not there yet
-  (stalls) and the fewest packets queued ahead (depth); the client sends its numbers in every datagram.
+- Starts at 3 frames. Each console counts, per half second (30 frames, or 500 ms when the frame rate is down), the
+  frames whose remote packet was not there yet (stalls), how long they waited on average (each wait counted up to
+  100 ms), and the fewest packets queued ahead (depth). The client sends its numbers in every datagram.
 - The host decides for both:
-  - one frame more when BOTH consoles stalled at least twice in a second (one console alone stalling is only
-    lockstep pacing: the console ahead waits for the other);
-  - one frame less after 5 s in which one console never stalled and the two depths add up to 4 or more;
-  - a step up soon after a step down doubles the time needed for the next step down. Range 1-7 frames.
-- The decision travels in a meta byte of one of the host's frame packets. Both consoles consume that packet on the
-  same frame and apply the change from the next frame, to both players' packets: +1 plays the previous packets once
-  more, -1 drops one packet of each player. Both consoles keep consuming identical packets.
+  - more delay when BOTH consoles stalled at least twice in the window (one console alone stalling is lockstep
+    pacing, or the other console pausing once): at once by the shortfall of the console that waited less, its
+    average wait in 60 Hz frames rounded up (at least one frame);
+  - less delay after 5 s in which one console never stalled and the two depths add up to 4 or more: by the
+    surplus over one spare packet each, (depth sum - 2) / 2 frames at once;
+  - a step up within 10 s of a step down doubles the time needed for the next step down (up to 20 s; back to 5 s
+    30 s after the last step down). Range 1-12 frames (12 frames = 200 ms, for links up to about 150 ms one way).
+- The decision travels in a meta byte of one of the host's frame packets (k = k frames more, 0x80 | k = k fewer).
+  Both consoles consume that packet on the same frame and apply the change from the next frame on, to both players'
+  packets: +k plays the previous packets k more times, -k drops one extra packet of each player on each of the next
+  k frames. Both consoles keep consuming identical packets.
 
 **Option and lobbies:** "Co-op Input Delay" is Off or Auto (the owner's choice: no fixed delays any more). Option byte
 0x36e88d: 0 Off, the menu stores 1 for Auto, and any other value reads as Auto, so a save that held a fixed delay
@@ -150,4 +155,11 @@ names) never meet these.
 - `net_stream_test.py SYMS OPT LABEL`: two clients, connect, drop in, both players walk for 20 s per network
   profile. Reports frames per second, the counters, and whether both consoles agree on both characters' positions.
   Needs the test-only lag simulator build: `NET_LAGSIM=1 LSW1_OUT=work/inject/out_lsw1_lag sh work/lsw1_levels/build_lsw1.sh`.
+- The game counts its own frame pacing for the test (`ns_stat` in net_stream.c): gaps over 25 / 50 ms between co-op
+  frames, the longest gap, and the lowest frame rate over any second. `net_stream_test.py` reports them for the first
+  6 s after each link change (Auto adapting) and for the 14 s after (steady play).
+- Measured on PPSSPP 1.20.4 (two emulators on one PC): single player has no gap over 18 ms in 60 s. In co-op both
+  emulators' ad hoc delivery pauses about 190 ms one or two times per 15 s (sometimes about 1 s), in both
+  directions at once (no datagram arrives although both consoles resend every 15 ms); the build before the input
+  stream shows the same pauses. No input delay a player would accept hides those.
 - `opt_auto_test.py`: the Options menu item toggles Off, Auto, Off, Auto and Accept stores Auto.
