@@ -55,6 +55,8 @@ LANGS = ['english', 'french', 'german', 'italian', 'spanish', 'danish', 'dutch',
 # archive files this tool may write although LSW2 has them (shared, merged supersets of LSW2's file)
 SHARED = {'audio/audio.cfg', 'audio/music.txt', 'scripts/script.txt', 'chars/charstxt.fpk'} | \
          {'stuff/text/%s.txt' % l for l in LANGS}
+# LSW2 files this tool replaces on purpose with a changed copy of LSW2's own file: TC-14 without its chrome pass (#62)
+REPLACED = {'chars/protocoldroids/tc14.phg'}
 
 
 def arg(argv, name, default=None, multi=False):
@@ -208,6 +210,16 @@ def main():
             if st.startswith('error'): raise SystemExit('%s psc: %s' % (cn, st))
             put('chars/%s/%s.psc' % (cn, cn), open(cpsc, 'rb').read())
             print('chars/%s/%s.psc: LSW1 vehicle scene (%s)' % (cn, cn, st))
+        # TC-14 (LSW2's own model, which the LSW1 levels use) without its chrome pass: it flickered on PPSSPP (issue #62,
+        # ghg2phg.drop_second_pass). The converted LSW1 copy (l1tc14) gets the same in lsw1_chars_install.py.
+        import ghg2phg
+        for cn in sorted(ghg2phg.NO_SECOND_PASS):
+            src = 'work/lsw2psp/chars/protocoldroids/%s.phg' % cn
+            if not os.path.exists(src): continue                  # l1tc14: not an LSW2 file
+            assert 'chars/protocoldroids/%s.phg' % cn in REPLACED
+            data, k = ghg2phg.drop_second_pass(open(src, 'rb').read())
+            put('chars/protocoldroids/%s.phg' % cn, data)
+            print('chars/protocoldroids/%s.phg: second (chrome) pass off on %d materials' % (cn, k))
         # LSW1's six ship HUD icons (pods, starfighters, gunships) as icon scenes the engine loads per character
         import mk_ship_icons as SI
         for nm, data in SI.build(open(os.path.join('work/lsw2psp', SI.TEMPLATE), 'rb').read(), open(vt, 'rb').read()).items():
@@ -510,7 +522,7 @@ def main():
     if keep_lsw2:
         report['sfx_kept_lsw2'] = keep_lsw2
         print('sfx: %d LSW1 samples share a path with LSW2 samples: LSW2 kept' % len(keep_lsw2))
-    clash = sorted(k for k in pairs if k in lsw2_files and k not in SHARED and k not in diner_pairs)
+    clash = sorted(k for k in pairs if k in lsw2_files and k not in SHARED | REPLACED and k not in diner_pairs)
     if clash: raise SystemExit('REFUSING: would overwrite LSW2 files: %s' % clash[:10])
     os.makedirs(build, exist_ok=True)
     with open(os.path.join(build, 'pairs_lsw1.txt'), 'w') as f:
