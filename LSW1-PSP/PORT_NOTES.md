@@ -875,3 +875,22 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
   place is allowed only in Kamino C, which empties its Force list after loading). `FIX=0` puts bit 0x1 back in memory:
   all 104 groups it checks fail (PASS: 108 of 108, the 4 Kamino C skips included). Cruiser A (270) is skipped:
   it crashes on a direct load with or without this change (#54).
+
+## Invasion of Naboo crossings (issue #32; 2026-12-14)
+- Seen: in Gungan_A an orange saddled creature with no rider crosses the path among the STAPs; "some vehicles without
+  their rider droid".
+- Checked against LSW1's code; the port already does the same, so nothing changed:
+  - The creature is LSW1's own Kaadu. The area's spawner (SLUS 0x2420c8; the port's `l1s_205_frame`) sends, every
+    0.5 s from a random origin_N, the next of Kaadu, gungan, Falumpaset, gungan (0x3607d0: 46, 11, 52, 11, 255) with
+    the script "Wildlife" while fewer than 4 neutral AI characters live (0x36b944), else a STAP (type 31, "STAP") or a
+    battledroid (2, "Battledroid") at random. Nothing rides the Kaadu (`kaadu.ghg` holds only the Kaadu).
+  - The STAP's droid (body, arms, legs and the skinned head) is in layer 0 of `stap.ghg` with the vehicle (layers 1
+    and 2 are lower-detail copies of the droid, 3 is empty, 4 the thrusters, which no mask draws). Every mask of
+    `stap.txt` (high 5, medium 9, low 9, dead 3) includes layer 0, so no STAP loses its droid at any distance. Both
+    engines read `layers_*` as a list of layers and pick high / medium / low from the camera distance (LSW1 0x25d064
+    -> 0x25b748, PSP 0x135730 -> 0x13594c) at 2.75 / 5.5 (every entry of LSW1's table 0x35c2e8; the PSP's default
+    type 0x2452f8), with no keyword to change them.
+  - LSW1's 0x3607cc (cleared at 0x242090, set at 0x24230c when `branch1` reaches frame 241) is only the once-flag of
+    `GunA_TreeFall`, the port's `ga_fall`. The bit test at 0x2421d0 looks like a closed-origin mask but shifts a
+    constant 0 (the load at 0x2421ac is the delay slot of the branch to 0x2422cc, and 0x2421c8 clears v0), so LSW1
+    never skips an origin, and the port does not either.
