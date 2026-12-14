@@ -128,7 +128,7 @@ Built by `work/lsw1_levels/build_lsw1.sh` (`-DNET_STREAM`); `work/bh_src/build_b
   never used. Everything is cleared while ad hoc is not connected.
 - Both consoles still consume the same packets on the same frames: what the game simulates is unchanged.
 
-**Auto input delay** (option value 4; `net_delay.c`):
+**Auto input delay** (`net_delay.c`):
 - Starts at 3 frames. Each console counts, per 60 frames, the frames whose remote packet was not there yet
   (stalls) and the fewest packets queued ahead (depth); the client sends its numbers in every datagram.
 - The host decides for both:
@@ -140,8 +140,9 @@ Built by `work/lsw1_levels/build_lsw1.sh` (`-DNET_STREAM`); `work/bh_src/build_b
   same frame and apply the change from the next frame, to both players' packets: +1 plays the previous packets once
   more, -1 drops one packet of each player. Both consoles keep consuming identical packets.
 
-**Option and lobbies:** "Co-op Input Delay" cycles Off, 2, 3, 4 frames, Auto (option byte 0x36e88d: 0, 1-3, 4).
-The ad-hoc groups are STARWNT0 / STARWNT2 / STARWNT3 / STARWNT4 / STARWNTA. The LSW1 hook (lsw1_coop.c) makes
+**Option and lobbies:** "Co-op Input Delay" is Off or Auto (the owner's choice: no fixed delays any more). Option byte
+0x36e88d: 0 Off, the menu stores 1 for Auto, and any other value reads as Auto, so a save that held a fixed delay
+(1-3) plays with Auto. The ad-hoc groups are STARWNT0 (Off) and STARWNTA (Auto). The LSW1 hook (lsw1_coop.c) makes
 them L1ARWNTn; the HD build's patch_lobby.py turns the template into STARHNT0, so its groups end as L1ARHNTn. Builds before the input stream (other group
 names) never meet these.
 
@@ -149,4 +150,4 @@ names) never meet these.
 - `net_stream_test.py SYMS OPT LABEL`: two clients, connect, drop in, both players walk for 20 s per network
   profile. Reports frames per second, the counters, and whether both consoles agree on both characters' positions.
   Needs the test-only lag simulator build: `NET_LAGSIM=1 LSW1_OUT=work/inject/out_lsw1_lag sh work/lsw1_levels/build_lsw1.sh`.
-- `opt_auto_test.py`: the Options menu item cycles through all five values and Accept stores Auto.
+- `opt_auto_test.py`: the Options menu item toggles Off, Auto, Off, Auto and Accept stores Auto.

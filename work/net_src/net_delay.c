@@ -74,19 +74,18 @@ static u32 opt_value(void)
     return GAME_opt_coop_delay;
 }
 static int D = -1;                               /* latched delay for the current session, -1 = not yet */
-/* option byte: 0 Off, 1 = 2 frames, 2 = 3 frames, 3 = 4 frames; with NET_STREAM also 4 = Auto (starts at
- * AUTO_START frames, then follows the measured link, see auto_meta) */
+/* option byte: 0 Off, 1 = 2 frames, 2 = 3 frames, 3 = 4 frames.  With NET_STREAM only Off and Auto: 0 Off, any other
+ * value Auto (the menu stores 1; a save from a build with fixed delays reads as Auto).  Auto starts at AUTO_START
+ * frames, then follows the measured link (auto_decide). */
 #ifdef NET_STREAM
-#define OPT_N 5
 #define AUTO_START 3
-static int delay_of(u32 v) { return v == 0 ? 0 : (v >= 4 ? AUTO_START : (int)v + 1); }
+static int delay_of(u32 v) { return v == 0 ? 0 : AUTO_START; }
 #else
-#define OPT_N 4
 static int delay_of(u32 v) { return v == 0 ? 0 : (v > 3 ? 4 : (int)v + 1); }
 #endif
 #ifdef NET_STREAM
 static int auto_on;                              /* Auto latched with D */
-static int cur_delay(void) { if (D < 0) { u32 v = opt_value(); D = delay_of(v); auto_on = v >= 4; } return D; }
+static int cur_delay(void) { if (D < 0) { u32 v = opt_value(); D = delay_of(v); auto_on = v != 0; } return D; }
 #else
 static int cur_delay(void) { if (D < 0) D = delay_of(opt_value()); return D; }
 #endif
@@ -345,9 +344,11 @@ void net_opt_draw_pre(u32 *regs)                 /* regs = the game's call c2e24
         if (v == 0) {
             const unsigned char *t = GAME_txt_off;
             while (*t && n < sizeof opt_label - 1) opt_label[n++] = (char)*t++;
-        } else if (v >= 4 && OPT_N > 4) {
+#ifdef NET_STREAM
+        } else if (v) {
             const char *t = "Auto";
             while (*t && n < sizeof opt_label - 1) opt_label[n++] = *t++;
+#endif
         } else {
             const char *t = " frames";
             opt_label[n++] = (char)('0' + delay_of(v));
@@ -365,7 +366,11 @@ void net_opt_update(void *menu)
     if (*idx == 1 && !back) {                    /* our item: the original must not see index 1 (= Accept) */
         *idx = 7; GAME_opt_update(menu); *idx = 1;   /* run its per-frame work with an index it ignores */
         if (sel) {
-            GAME_opt_coop_delay_edit = (unsigned char)((GAME_opt_coop_delay_edit + 1) % OPT_N);   /* Off, 2, 3, 4 frames(, Auto) */
+#ifdef NET_STREAM
+            GAME_opt_coop_delay_edit = (unsigned char)(GAME_opt_coop_delay_edit ? 0 : 1);   /* Off, Auto */
+#else
+            GAME_opt_coop_delay_edit = (unsigned char)((GAME_opt_coop_delay_edit + 1) & 3);   /* Off, 2, 3, 4 frames */
+#endif
             opt_toggled = 1;
             *(volatile u32 *)((char *)menu + 0x50) = GAME_menu_sfx("MenuSelect");
         }
@@ -385,10 +390,9 @@ void net_opt_update(void *menu)
 void net_lobby_name(char *dst, const char *src)  /* replaces strcpy(session+0x6c, "STARWARS") */
 {
 #ifdef NET_STREAM
-    static char name[9] = "STARWNT0";              /* input stream builds: one group per setting, 0 2 3 4 A */
-    u32 v = opt_value();
+    static char name[9] = "STARWNT0";              /* input stream builds: one group per setting, 0 Off, A Auto */
     (void)src;
-    name[7] = v >= 4 ? 'A' : (char)('0' + delay_of(v));
+    name[7] = opt_value() ? 'A' : '0';
     GAME_strcpy(dst, name);
 #else
     static char name[9] = "STARWDL2";              /* one ad-hoc group per delay setting: 2, 3, 4 */

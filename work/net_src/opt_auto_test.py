@@ -1,5 +1,5 @@
-"""opt_auto_test.py: the title Options menu's "Co-op Input Delay" item cycles Off, 2, 3, 4 frames, Auto and back to Off
-(input-stream builds), and Accept stores the choice.  One client, freshly launched (coop.py launch with COOP_PLAYERS=1).
+"""opt_auto_test.py: the title Options menu's "Co-op Input Delay" item toggles Off / Auto (input-stream builds: no fixed
+delays), and Accept stores the choice.  One client, freshly launched (coop.py launch with COOP_PLAYERS=1).
 Pass/fail from the option bytes (edit copy 0x36ef51 per press, live byte 0x36e88d after Accept)."""
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools', 'harness'))
@@ -18,13 +18,13 @@ f.press("down", 6); f.wait_frames(45)        # our item
 seen = []
 for _ in range(5):
     f.press("cross", 6); f.wait_frames(45); seen.append(f.read(0x36ef51, 1)[0])
-want = [(start + k) % 5 for k in range(1, 6)]
+want = [1, 0, 1, 0, 1] if start == 0 else [0, 1, 0, 1, 0]
 print("edit copy after each press:", seen, "expected", want, flush=True)
-# leave it on Auto: one more cycle to 4, then Accept
-for _ in range(5):
-    if f.read(0x36ef51, 1)[0] == 4: break
+# leave it on Auto (1), then Accept
+for _ in range(2):
+    if f.read(0x36ef51, 1)[0] == 1: break
     f.press("cross", 6); f.wait_frames(45)
 f.press("down", 6); f.wait_frames(45); f.press("cross", 6); f.wait_frames(60)    # Accept
 live = f.read(0x36e88d, 1)[0]
 print("live byte after Accept:", live, flush=True)
-print("RESULT", "PASS" if seen == want and live == 4 else "FAIL", flush=True)
+print("RESULT", "PASS" if seen == want and live == 1 else "FAIL", flush=True)

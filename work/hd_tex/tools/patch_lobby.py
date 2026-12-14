@@ -3,9 +3,9 @@ console never joins a game with a normal-build console (their crowd memory diffe
 
 Data-only change to a copy of the final EBOOT:
   "STARWARS" (stock ad-hoc group name, unused since the co-op input stream)  -> "STARWHD0"
-  "STARWNT0" (net_delay.c template, last letter 0/2/3/4/A set at runtime by the Co-op Input Delay setting)
+  "STARWNT0" (net_delay.c template, last letter 0 (Off) or A (Auto) set at runtime by the Co-op Input Delay setting)
                                                                              -> "STARHNT0"
-So HD lobbies are STARHNT0 / 2 / 3 / 4 / A, none equal to a normal-build lobby, and the Input Delay setting still
+So HD lobbies are STARHNT0 / STARHNTA, none equal to a normal-build lobby, and the Input Delay setting still
 separates players inside the HD build. Each string must occur exactly once or nothing is
 written.
 
