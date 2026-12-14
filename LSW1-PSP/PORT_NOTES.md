@@ -939,3 +939,35 @@ After a brawl with the Diner's guests, player 2's bot (the AI-driven player slot
   the build before this change too: the brawl's own blows destroy guests within the window of player 1's blow (health
   seen 4 -> 3 -> 2, then gone) and the crowd refills the slot at once, so the test loses track of the guest. Not changed
   here.
+
+## Chapter-door signs without their number (issue #57; 2026-12-14)
+
+The signs over the Diner's chapter doors showed their status light but not the chapter number, depending on where the
+camera was.
+- **Sign (LSW1 map_e):** a face (obj 205, material 27: back plate at the wall, a raised panel 1.5 cm in front of it),
+  the status light (lock_E_C_on / _off specials, materials 94 / 95, 288-triangle shapes around the middle) and the
+  chapter number, a static of its own per door (objs 219-225, 257-261, 290-295; material 93, texture 53), 1.5 cm in
+  front of the panel. The light does not overlap the number; only the face lies behind it.
+- **Cause (converter):** `depth_layers` ranks parts lying on other instances' surfaces, and emission draws a ranked
+  part DECAL_ZBIAS + 4 per rank above 1 depth steps nearer, the whole part. The face is ranked 3 (its back plate is
+  coplanar with the light's back), so its raised panel was drawn 24 steps nearer, while the number (15 mm in front,
+  beyond XDECAL_GAP) had no rank. On the 16-bit depth buffer 1.5 cm is fewer than 24 steps from a few metres, so the
+  face hid the number there and showed it up close.
+- **Fix, part 1 (real overlap):** `depth_layers` paired coplanar faces of two instances when their bounding boxes
+  overlapped. The number and the status light lie in one plane and their boxes overlap, but the light is a ring around
+  the number and never touches it; the pair ranked the number under the light. Faces are now paired only when their
+  triangles overlap in the plane (`shapes_overlap`, 2-D separating axes, 1 mm margin). This drops only pairs that cannot
+  z-fight: in the Diner 817 -> 682 parts ranked, and no layer pair kept is tied or inverted that was not before.
+- **Fix, part 2 (front guard):** a part with a face in front of a more biased part (parallel faces showing the same
+  side, by the strip winding; overlapping as above; more than XDECAL_GAP and at most GEN_GUARD_GAP = 3 cm apart; parts
+  up to XDECAL_AREA) gets that part's rank, so both get the same bias and their real gap decides. The parts ranked as
+  lying on it are raised with it, each one rank above what it lies on; a raise that would need more than rank 4 is
+  not made. Ranks are per part (all instances of a shared part move together), and a first version that raised parts
+  alone tied 865 existing layer pairs in the Diner. In the Diner 117 parts are raised, the 17 chapter numbers among
+  them; `GEN_GUARD_GAP=0` turns the guard off.
+- **Test:** `sign_layers.py` (lane slayer, no emulator): converts map_e in memory and checks on each of the 17 chapter
+  signs that no part behind the number is biased more than it, and that the guard ties or inverts no layer pair the
+  conversion without it keeps apart (1654 such pairs with and without it, the same ones). PASS; GEN_GUARD_GAP=0: 9 of
+  the 17 signs fail (face biased 3 over a number at 0; the other 8 numbers are ranked by their own neighbours).
+- Not the cause of #56 (the episode doors' U shape): in every door object the U (material 18) is biased at least as
+  much as the opening behind it (material 16), with or without the guard.

@@ -446,6 +446,7 @@ OVERBRIGHT = os.environ.get('GEN_OVERBRIGHT', '1') != '0'   # textured prelit co
 REFL_ZBIAS = float(os.environ.get('GEN_REFL_ZBIAS', '16'))        # depth steps a floor reflection is drawn farther; 0 = off
 XDECAL_GAP = float(os.environ.get('GEN_XDECAL_GAP', '0.004'))     # cross-instance layers: planes this close (world units)
 XDECAL_AREA = float(os.environ.get('GEN_XDECAL_AREA', '0.5'))     # ... and only parts up to this area (square units)
+GUARD_GAP = float(os.environ.get('GEN_GUARD_GAP', '0.03'))        # front guard reach (world units); 0 = off (#57)
 
 
 def floor_mirror(m):
@@ -453,6 +454,35 @@ def floor_mirror(m):
     mirrored in height: row 1 of the matrix points down, rows 0 and 2 stay level."""
     det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8])
     return det < 0 and m[5] < 0 and abs(m[4]) < 1e-3 and abs(m[6]) < 1e-3 and abs(m[1]) < 1e-3 and abs(m[9]) < 1e-3
+
+
+def _tri2_overlap(t, u, eps=0.001):
+    """2-D triangles (3 points each) overlap by more than eps (separating axes: every edge normal of both)"""
+    for P in (t, u):
+        for i in range(3):
+            a, b = P[i], P[(i + 1) % 3]
+            nx, ny = b[1] - a[1], a[0] - b[0]
+            l = math.hypot(nx, ny)
+            if l < 1e-12: continue
+            nx /= l; ny /= l
+            pt = [q[0] * nx + q[1] * ny for q in t]; pu = [q[0] * nx + q[1] * ny for q in u]
+            if min(pt) > max(pu) - eps or min(pu) > max(pt) - eps: return False
+    return True
+
+
+def shapes_overlap(e, e2, ax):
+    """two plane groups of depth_layers (e[6]: their world triangles) cover a common area in the plane (projected along
+    the normal's main axis ax). Only such faces can z-fight; bounding boxes alone also paired a sign's number with the
+    status light ring around it (#57)."""
+    o = [a for a in range(3) if a != ax]
+    T = [tuple((v[o[0]], v[o[1]]) for v in t) for t in e[6]]; U = [tuple((v[o[0]], v[o[1]]) for v in t) for t in e2[6]]
+    bu = [(min(q[0] for q in u), max(q[0] for q in u), min(q[1] for q in u), max(q[1] for q in u)) for u in U]
+    for t in T:
+        x0, x1 = min(q[0] for q in t), max(q[0] for q in t); y0, y1 = min(q[1] for q in t), max(q[1] for q in t)
+        for u, (a0, a1, b0, b1) in zip(U, bu):
+            if a0 >= x1 or x0 >= a1 or b0 >= y1 or y0 >= b1: continue
+            if _tri2_overlap(t, u): return True
+    return False
 
 
 def depth_layers(insts, parts, draws, mats):
@@ -502,6 +532,7 @@ def depth_layers(insts, parts, draws, mats):
         if k in surf or p.get('sprite') or not p['strips']: continue
         if floor_mirror(m): continue
         acc = {}
+        det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8])
         for st in p['strips']:
             W = [xf(m, v) for v in st]
             for i in range(len(W) - 2):
@@ -511,11 +542,15 @@ def depth_layers(insts, parts, draws, mats):
                 l2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2]
                 if l2 < 1e-14: continue
                 l = math.sqrt(l2); n = (n[0] / l, n[1] / l, n[2] / l)
-                if n[max(range(3), key=lambda a: abs(n[a]))] < 0: n = (-n[0], -n[1], -n[2])
+                # facing: the side the triangle's winding shows (strip parity, a mirrored instance reverses it), +1 = along
+                # the stored normal n (below), -1 = against it; summed per plane for the front guard
+                fs = (1 if i % 2 == 0 else -1) * (1 if det >= 0 else -1)
+                if n[max(range(3), key=lambda a: abs(n[a]))] < 0: n = (-n[0], -n[1], -n[2]); fs = -fs
                 dd = n[0] * A[0] + n[1] * A[1] + n[2] * A[2]
                 key = (round(n[0], 2), round(n[1], 2), round(n[2], 2), round(dd / XDECAL_GAP))
                 e = acc.get(key)
-                if e is None: e = acc[key] = [n, dd, list(A), list(A), 0.0]
+                if e is None: e = acc[key] = [n, dd, list(A), list(A), 0.0, 0, []]
+                e[5] += fs; e[6].append((A, B_, C))
                 for P in (A, B_, C):
                     for a in range(3):
                         if P[a] < e[2][a]: e[2][a] = P[a]
@@ -544,6 +579,7 @@ def depth_layers(insts, parts, draws, mats):
                 if abs(n2[0] * c[0] + n2[1] * c[1] + n2[2] * c[2] - e2[1]) > XDECAL_GAP: continue
                 ax = max(range(3), key=lambda a: abs(n[a]))
                 if not all(min(e[3][a], e2[3][a]) - max(e[2][a], e2[2][a]) > 0.005 for a in range(3) if a != ax): continue
+                if not shapes_overlap(e, e2, ax): continue
                 ins, ins2 = insts[k[0]], insts[k2[0]]
                 if ins['obj'] == ins2['obj'] and ins['m'] == ins2['m']: continue
                 # which one PS2 shows. Exactly coplanar (<= 0.5 mm): its deep depth buffer ties, and the later draw
@@ -568,7 +604,60 @@ def depth_layers(insts, parts, draws, mats):
             r = min(4, max(rank.get(b, 0) for b in backs) + 1)
             if rank.get(fr, 0) < r and fr not in backs: rank[fr] = r; ch = True
         if not ch: break
+    # Front guard (issue #57). A rank biases the WHOLE part, every plane of it, not only the face that lies on the other
+    # instance: the Diner's chapter-door sign face (obj 205, material 27) is ranked 3 for its back plate, coplanar with
+    # the lock light's back, and its raised panel 1.5 cm behind the chapter number (obj 219..225, material 93, no rank)
+    # then drew 24 steps nearer; from a few metres 1.5 cm is fewer steps than that on the 16-bit buffer, so the face hid
+    # the number. A part lying in front of a ranked part (parallel faces facing the same way, overlapping, more than
+    # XDECAL_GAP and at most GUARD_GAP apart) gets at least that rank: the same bias, so their real gap decides again.
+    # The parts ranked as lying on a raised part are raised with it, each one rank above what it lies on, so no existing
+    # layer order ties (ranks are per part, shared by all its instances); a raise that would need more than rank 4 is
+    # not made.
+    def eff(pi):                                # the rank emission biases a part by (decal_front alone = 1)
+        return max(1 if parts[pi].get('decal_front') else 0, rank.get(pi, 1) if pi in on else 0)
+    raised = set()
+    fronts_of = {}                              # part -> the parts ranked as lying on it (they must stay above it)
+    for fr, backs in on.items():
+        for b in backs: fronts_of.setdefault(b, set()).add(fr)
+    if GUARD_GAP > XDECAL_GAP:
+        for _ in range(4):
+            ch = False
+            for bk, lst in buckets.items():
+                cand = lst + [x for dk in (-1, 1) for x in buckets.get(bk[:3] + (bk[3] + dk,), ())]
+                for k, e in lst:
+                    if tarea[k] > XDECAL_AREA or not e[5]: continue
+                    for k2, e2 in cand:
+                        if k2[0] == k[0] or k2[1] == k[1]: continue
+                        r2 = eff(k2[1])
+                        if r2 <= eff(k[1]): continue                                   # k must be the less biased one
+                        # the parts lying on k (and on those, ...) move up with it, each one rank above what it lies on;
+                        # not done when that would pass rank 4 (their order would tie and z-fight again)
+                        need = {k[1]: r2}; todo = [k[1]]; ok = True
+                        while todo and ok:
+                            b = todo.pop()
+                            for fr in fronts_of.get(b, ()):
+                                r = need[b] + 1
+                                if max(need.get(fr, 0), eff(fr)) >= r: continue
+                                if r > 4: ok = False; break
+                                need[fr] = r; todo.append(fr)
+                        if not ok: continue
+                        n, n2 = e[0], e2[0]
+                        if n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2] < 0.995: continue
+                        if not e2[5] or (e[5] > 0) != (e2[5] > 0): continue             # both facing the same side
+                        f = 1 if e[5] > 0 else -1
+                        c = [(e[2][a] + e[3][a]) / 2 for a in range(3)]
+                        ahead = f * (n2[0] * c[0] + n2[1] * c[1] + n2[2] * c[2] - e2[1])    # k's face in front of k2's plane
+                        if not XDECAL_GAP < ahead <= GUARD_GAP: continue
+                        ax = max(range(3), key=lambda a: abs(n[a]))
+                        if not all(min(e[3][a], e2[3][a]) - max(e[2][a], e2[2][a]) > 0.005 for a in range(3) if a != ax): continue
+                        if not shapes_overlap(e, e2, ax): continue
+                        for q, r in need.items():
+                            on.setdefault(q, set()); rank[q] = max(r, eff(q)); raised.add(q)
+                        ch = True
+            if not ch: break
     for pi in on: parts[pi]['xrank'] = rank.get(pi, 1)
+    depth_layers.pairs = {fr: set(b) for fr, b in on.items()}      # for tests (sign_layers.py): front part -> back parts
+    if raised: print('  depth layers: %d parts raised to the rank of a ranked part behind them (front guard)' % len(raised))
     copies = {}
     if REFL_ZBIAS:
         for d in draws:
