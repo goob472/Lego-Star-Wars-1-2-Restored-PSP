@@ -1352,6 +1352,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         s = [h * 32768.0 / NORM for h in half]
         if FLOATPOS: s, cen = [1.0, 1.0, 1.0], [0.0, 0.0, 0.0]
         m = ins['m']
+        if FLOATPOS and ins.get('mlist'): m = ins['mlist']    # a model's own draw matrix (ghg2phg: a rigid piece's box)
         # world = S(scale) * T(cen) * INST  (row-vector convention, PS2/PSP both row-major 4x3)
         R = [[m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]]; t = [m[12], m[13], m[14]]
         W = [[R[r][k] * s[r] for k in range(3)] for r in range(3)]

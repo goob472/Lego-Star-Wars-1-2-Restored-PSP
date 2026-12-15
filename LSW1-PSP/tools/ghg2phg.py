@@ -87,21 +87,34 @@ def encode_rigid(batches):
 def f24v(x): return struct.unpack('<f', struct.pack('<I', f24(x) << 8))[0]
 
 
-def encode_rigid_bone(strips_all, S, bone):
+def rigid_points(strips_all, S, bone):
+    """bind-space vertex dicts -> (position, normal, uv) in the bone's own space"""
+    R, t = bind_matrix(S, bone)                      # p_bind = p_local . R + t (row vectors), R orthonormal
+    loc = lambda p: [sum((p[k] - t[k]) * R[c][k] for k in range(3)) for c in range(3)]
+    rot = lambda n: [sum(n[k] * R[c][k] for k in range(3)) for c in range(3)]
+    return [[(loc([c / 2048.0 for c in v['pos']]), rot(v['n']), v['uv']) for v in s] for s in strips_all]
+
+
+def rigid_box(pts):
+    """(centre, half) of bone-space points, as the f24 values the GE gets"""
+    mn = [min(p[i] for p in pts) for i in range(3)]; mx = [max(p[i] for p in pts) for i in range(3)]
+    return [f24v((mn[i] + mx[i]) / 2) for i in range(3)], [f24v(max((mx[i] - mn[i]) / 2, 1e-5)) for i in range(3)]
+
+
+def encode_rigid_bone(strips_all, S, bone, box=None):
     """Bind-space strips bound to one bone (oriented, decals lifted: the vertex dicts of rigid_to_skinned) -> TT's
     per-bone character mesh: VTYPE 0x122 (s16 uv, s8 normal, s16 pos) in the bone's own space, positions normalized to
     the mesh box by +-32442, header +4 -> {half xyz, centre xyz} (16-aligned at +0x30), +0xc radius. That is the layout
     of TT's rigid pieces (LSW2 PSP battledroid / hansolo / gonkdroid: max |s16| 32442-32443, box 16-aligned).
+    The GE gets the box from the draw's matrix, not from the header: TT's matrix list before each rigid piece is
+    diag(half) with the centre as translation (LSW2 PSP c3po / hansolo / gonkdroid: exactly the header's values), so
+    the caller gives the piece's instance that matrix (insts 'mlist'); box = the piece's shared (centre, half).
     Returns ((block, origin), points in bone space x2048 for the instance bounds)."""
-    R, t = bind_matrix(S, bone)                      # p_bind = p_local . R + t (row vectors), R orthonormal
-    loc = lambda p: [sum((p[k] - t[k]) * R[c][k] for k in range(3)) for c in range(3)]
-    rot = lambda n: [sum(n[k] * R[c][k] for k in range(3)) for c in range(3)]
     vt = 0x122
     vsz, F = disp.vlayout(vt)
-    L_ = [[(loc([c / 2048.0 for c in v['pos']]), rot(v['n']), v['uv']) for v in s] for s in strips_all]
+    L_ = rigid_points(strips_all, S, bone)
     pts = [p for s in L_ for p, _, _ in s]
-    mn = [min(p[i] for p in pts) for i in range(3)]; mx = [max(p[i] for p in pts) for i in range(3)]
-    cen = [f24v((mn[i] + mx[i]) / 2) for i in range(3)]; half = [f24v(max((mx[i] - mn[i]) / 2, 1e-5)) for i in range(3)]
+    cen, half = box or rigid_box(pts)
     us = [uv[0] for s in L_ for _, _, uv in s]; vs_ = [uv[1] for s in L_ for _, _, uv in s]
     u0, u1, v0, v1 = min(us), max(us), min(vs_), max(vs_); su = (u1 - u0) or 1.0; sv = (v1 - v0) or 1.0
     hdr = bytearray(0x50)
@@ -421,13 +434,16 @@ def convert(g, name='char', target=None, keep=None):
     live = [gx for gx in geoms if gx['meshes']]
     # scene inputs for the DISP generator: object k = geometry k, instance k = object k (dynamic), special k -> inst k
     objs = []; parts = []; obj_parts = []; norm = []
+    rbox = {}                                        # rigid piece k -> (centre, half): one box for all its meshes (one matrix)
     for k, gx in enumerate(live):
         lst = []
         pts = []
+        if gx['tbone'] is not None:
+            rbox[k] = rigid_box([p for me in gx['meshes'] for s in rigid_points(me[1], S, gx['tbone']) for p, _, _ in s])
         for me in gx['meshes']:
             if gx['tbone'] is not None:              # per-bone rigid geometry: TT's VTYPE 0x122 in the bone's space
                 mat, strips, pal = me
-                blk, bp = encode_rigid_bone(strips, S, gx['tbone'])
+                blk, bp = encode_rigid_bone(strips, S, gx['tbone'], rbox[k])
                 lst.append(len(parts)); parts.append(dict(obj=k, mat=mat, strips=[[0]], block=blk))
                 pts += bp
             else:
@@ -439,6 +455,8 @@ def convert(g, name='char', target=None, keep=None):
         norm.append(([(mn[i] + mx[i]) / 2 for i in range(3)], [max((mx[i] - mn[i]) / 2, 1e-4) for i in range(3)]))
     ident = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
     insts = [dict(m=ident, obj=k, flags=0x25) for k in range(len(live))]
+    for k, (c, h) in rbox.items():                   # the GE matrix of a rigid piece: diag(half), translation = centre (TT)
+        insts[k]['mlist'] = (h[0], 0, 0, 0, 0, h[1], 0, 0, 0, 0, h[2], 0, c[0], c[1], c[2], 1)
     specs = [dict(m=ident, tail=(k, None, 0, 0)) for k in range(len(live))]
     old_float = gen_disp.FLOATPOS; gen_disp.FLOATPOS = True
     try:

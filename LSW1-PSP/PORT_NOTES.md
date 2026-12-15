@@ -1204,3 +1204,22 @@ Negotiations (area 199) played no music; sound effects were fine.
   draws 8 300 -> 2 800 (spawn) and 21 500 -> 6 900 (counter), vertices 169 000 -> 55 000.
 - **Test:** `diner_drawcost.py` (lane dcost): at the spawn under 5 000 draws; facing the counter under 12 000 draws and
   at most 120 visible entries. The build before the fix fails all three.
+
+## Converted characters' rigid pieces drawn at the wrong size (issue #72; 2026-12-15)
+- **Report:** after #70, C-3PO, the waitress droid and other Diner guests show glitched models.
+- **Cause:** #70 made LSW1's rigid parts TT-style per-bone VTYPE 0x122 meshes, whose s16 positions are normalized to
+  the mesh box (header +4 -> half xyz, centre xyz). The GE gets that box only from the matrix drawn with the mesh: in
+  TT's characters the matrix list (0x83 record) in front of every rigid draw is diag(half) with the centre as its
+  translation, exactly the header's values (every rigid draw of TT's own characters in the archive). ghg2phg builds
+  its DISP with `gen_disp.FLOATPOS`, which writes the instance matrix (identity) there, so every converted rigid piece
+  was drawn ~15x too large and off-centre: 3 710 draws in all converted LSW1 models (the Diner guests and the LSW1
+  levels' characters and vehicles). #70's checks decoded the pieces with the header box and counted the spawned
+  break-apart pieces, so they did not see it.
+- **Fix:** ghg2phg gives each rigid piece one box for all its meshes (`rigid_box` over the piece's bone-space points)
+  and its instance an `mlist` = diag(half) + centre; gen_disp writes `mlist` into the matrix list when present
+  (FLOATPOS only; scenes never set it). The instance matrix itself stays identity (decal and bounds passes).
+- **Test:** `char_rigid_box.py` (lane rbox, static, no emulator): every 0x122 draw of every chars/*.phg in pspdat.dat
+  has the matrix of its header box. Before: 3 710 of 8 305 draws wrong (all 1 493 of the l1* guests); after: none.
+  Round trip of all 144 converted models unchanged (4 623 meshes within 0.22 PSP units).
+- `shop_pad.py` (lane pad) fails now and then at the off spot (-8.6, 0.6) (the shop opens next to the strip); the
+  build before this change fails it the same way (3 of 4 runs), so it is not caused by this change.
