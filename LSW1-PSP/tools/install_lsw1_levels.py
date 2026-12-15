@@ -140,12 +140,28 @@ def install_sfx(put, put_file):
     so those sounds were silent. Their PS2 VAGs are the same ADPCM the PSP plays (header sample rate differs only),
     shipped unchanged at their fname path. They are added WITHOUT the GLOBAL flag: LSW2 trimmed its resident set
     for memory (LSW1's 54 global extras are variants LSW2 dropped on purpose), non-global ones load per level.
-    LSW1 Group lines are added when the group's leader is a new sample."""
+    LSW1 Group lines are added when the group's leader is a new sample.
+    A new sample that is another recording of a sound LSW2 has (an LSW1 Group whose leader LSW2 lists, e.g. FS_JWalkS2 of
+    FS_JWalkS) plays with LSW2's settings for that sound: its own fname and pitch, the rest (volume, volume_rnd, pitch_rnd,
+    near, far, PRI) from LSW2's line. src/lsw1_variants.c picks among all recordings in LSW1's areas, so with LSW1's
+    settings every other footstep played at full volume and carried further than LSW2's (volume 5000-6000, Near 1 Far 5-6):
+    footsteps too loud in the Diner and LSW1's levels (issue #64)."""
     BS = chr(92); CR, LF = chr(13), chr(10)
     rx = re.compile(r'\s*Sample\s+name\s+"([^"]+)"\s+fname\s+"([^"]+)"(.*)', re.I)
     t2 = open('work/lsw2psp/audio/audio.cfg', 'rb').read().decode('latin-1')
-    have = {m.group(1).lower() for l in t2.replace(CR, '').split(LF) for m in [rx.match(l)] if m}
+    l2 = {m.group(1).lower(): m.group(3) for l in t2.replace(CR, '').split(LF) for m in [rx.match(l)] if m}
+    have = set(l2)
     t1 = open('work/lsw1/audio/audio.cfg', 'rb').read().decode('latin-1').replace(CR, '').split(LF)
+    lead = {}                       # another recording of a sound LSW2 lists -> LSW2's sample name
+    for l in t1:
+        q = re.findall(r'"([^"]+)"', l.split(';')[0]) if re.match(r'\s*Group\b', l, re.I) else []
+        if q and q[0].lower() in have:
+            for v in q[1:]: lead.setdefault(v.lower(), q[0].lower())
+    def as_lsw2(l, name):
+        """the sample line with LSW2's settings of its sound (lead[name]); its own name, fname and pitch kept"""
+        m = rx.match(l); own = re.search(r'(?i)(?<![\w.])pitch\s+(-?[\d.]+)', m.group(3))
+        rest = re.sub(r'(?i)(?<![\w.])pitch\s+-?[\d.]+|(?<![\w.])(GLOBAL|group)(?![\w.])', '', l2[lead[name]].split(';')[0])
+        return 'Sample name "%s" fname "%s"%s %s' % (m.group(1), m.group(2), ' pitch ' + own.group(1) if own else '', ' '.join(rest.split()))
     add = ['', '; ---- LSW1 (LEGO Star Wars: The Video Game) samples, added by install_lsw1_levels.py']
     # The sample table is a fixed .bss array (0x40-byte slots, BOOT 0x9e0ec parser, no bounds check): slot ~934
     # runs into the next table and boot crashes in the parser (0x9e46c). LSW1's GLOBAL extras are mostly variants
@@ -164,7 +180,8 @@ def install_sfx(put, put_file):
         src = 'work/lsw1/' + m.group(2).replace(BS, '/').lower() + '.vag'
         if not os.path.exists(src): continue
         put_file(m.group(2).replace(BS, '/').lower() + '.vag', src); size += os.path.getsize(src)
-        add.append(re.sub(r'\s+GLOBAL\b', '', l.rstrip(), flags=re.I)); new.add(m.group(1).lower())
+        n = m.group(1).lower()
+        add.append(as_lsw2(l, n) if n in lead else re.sub(r'\s+GLOBAL\b', '', l.rstrip(), flags=re.I)); new.add(n)
     # Group lines: only where the leader is a new sample. The leaders both games have keep LSW2's group (or none) in LSW2's
     # levels; src/lsw1_variants.c picks among all of LSW1's variants in LSW1's.
     for l in t1:

@@ -1073,3 +1073,15 @@ Negotiations (area 199) played no music; sound effects were fine.
     Before the fix, player 1's blows on patrons dealt 0.
   - `diner_brawl.py` checks that guests take damage and one is broken, that nobody takes TakenHitFromPlayer or a brawl state,
     that Dexter and WA-7 take no damage, and that nobody is on the brawl side.
+
+## Footsteps too loud in the Diner and LSW1's levels (issue #64; 2026-12-15)
+- **Cause:** in LSW1's areas `lsw1_variants.c` picks each footstep among all of LSW1's recordings: FS_JWalkS or
+  FS_JWalkS2, FS_DWalkM or FS_DWalkM2, and so on. The first is LSW2's own entry. LSW2, on both PS2 and PSP, plays its walk steps at
+  volume 5000-6000 with Near 1 Far 5-6. The second was installed with LSW1's line, which has no volume (full) and either no
+  near/far or near 2 far 4 (FS_PWalkM2 at 8000). So every other step was much louder and carried further.
+- **Fix:** `install_lsw1_levels.install_sfx` gives every new sample that is another recording of a sound LSW2 lists (an
+  LSW1 Group whose leader LSW2 has) LSW2's settings for that sound. Its own fname and pitch are kept; volume, volume_rnd,
+  pitch_rnd, near, far and PRI come from LSW2's line. This covers 51 recordings, mostly footsteps. The others differed only
+  slightly: PRI, near/far of hurt sounds, pitch_rnd of the saber swings and the training droid, BlastHit6 9000 vs 8000.
+- **Check:** `work/lsw1_levels/tools/check_sfx.py GAME_FOLDER` (no emulator) compares the built audio.cfg with LSW2's. FAIL before the fix
+  (FS_JWalkS2 had no volume against 5000, and so on), PASS after.
