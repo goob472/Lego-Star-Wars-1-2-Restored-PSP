@@ -1060,8 +1060,8 @@ Negotiations (area 199) played no music; sound effects were fine.
   three are removed (`hub_ambient.py`, `lsw1_crowd.c`, `hooks_crowd.txt`). A hit on a guest still reads the hub's side rules
   (stand-in area block with 0xb0), because LSW2's side rules would cancel it and LSW1 has none.
 - **Partner:** LSW1's party.scp leaves each guest on its own side (`;SetSide "goodie"` is commented out), and its party
-  member defends against threats (GenericDefend). So, as in LSW1, player 2's bot fights the villains among the guests, and
-  those hits count.
+  member defends against threats (GenericDefend). *Corrected by issue #69 below:* in LSW1's Diner nobody becomes hostile to
+  a player, so the partner is never threatened and leaves the villains among the guests alone.
 - **Hits after a guest breaks:** in both hubs a guest is gone from its slot right after any landed blow, whatever its health
   byte reads (LSW2's own Cantina does the same). The test hook in `lsw1_flow.c` now gives a blow only to a character still
   in use with its type record: a test could aim at a guest freed a frame before, and the damage call then read address 0x20.
@@ -1135,3 +1135,24 @@ Negotiations (area 199) played no music; sound effects were fine.
 - **Test:** `anim_native.py` (lane animnat): every pack passes the checksum, the Kaadu's and the Falumpaset's `.txt`
   have an action per animation, and in Gungan_A the character sampler gets the Kaadu's (28 bones) and the Falumpaset's
   (24 bones) own animations. Before the fix it got only ANI4 animations (players, gungans, battle droids).
+
+## Player 2's bot fires at the Diner's guests (issue #69; 2026-12-15)
+- **Report:** in the Diner, player 2's bot opened fire as soon as it arrived (seen coming from the Cantina).
+- **Cause:** "baddie" guests (Battle Droids: side word 0x443) keep their own side, as in LSW1. Every frame the engine's
+  opponent scan (BOOT 0x1af598..0x1b00c8) gives each character its best hostile candidate (AI +0xc8). At 0x1b03d4 that
+  candidate becomes the opponent (AI +0xc0, char +0x378), and the "it targets me" bit becomes the threat bit 0x800. So the
+  bot took a Battle Droid, the droid took the bot or player 1, and the Diner party script's GenericDefend (`GotOpponent ==
+  1 and OpponentIsAThreat == 1`) fired. Seen in a running game: player 1, the bot and the guests all had Battle Droid 331
+  as their opponent.
+- **LSW1:** its scan (SLUS 0x2b88b8) has a rule for its hub: in area 123 nobody becomes hostile to a player (+0x27c != -1;
+  0x2b8a40 for one side of the pair, 0x2b8ce4 for the other). A player (or the partner) may still take a guest as its
+  opponent, but no guest ever targets it back, so the partner's threat bit is never set and GenericDefend never starts.
+  Guests still fight each other (the Outside states). #63 had read only the scripts and wrongly said the partner fights
+  the villains there.
+- **PSP:** the same rule is in LSW2's hostility test 0x1ac9c4 (called from the scan at 0x1af728 / 0x1af9d8), for its own
+  hub: in area 0xb0 (area +0x11c, read at 0x1aca68) a target with +0x290 != -1 is never hostile (0x1aca8c).
+- **Fix:** `lsw1_crowd.c` (hook 0x1aca64, the Diner only): that read sees 0xb0. t0 points at a stand-in area block with
+  +0x11c = 0xb0 and the real area's +0x264 (the side table, the only other read of t0, 0x1aca9c), as the tag search does.
+- **Test:** `diner_opponents.py` (lane dopp): every character unlocked, the Diner, a few guests made "baddies"; for 12 s
+  no guest has a player as its opponent, no player has the threat bit, and the bot fires no bolt (0x1db210). Without a
+  fix the bot fired 5 bolts, and players and guests took each other as opponents.

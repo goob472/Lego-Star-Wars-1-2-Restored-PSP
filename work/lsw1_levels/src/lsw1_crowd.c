@@ -344,3 +344,23 @@ void lsw1_crowd_hit_sides(u32 *regs)
     hit_area[0x120 / 4] = *(volatile s32 *)(area + 0x120); hit_area[A_LEVEL / 4] = *(volatile s32 *)(area + A_LEVEL);
     regs[8] = (u32)hit_area;
 }
+
+/* ------------------------------------------------------------------------------------------------ opponents (issue #69) */
+/* LSW1's opponent scan (0x2b88b8) has a rule for its hub: in the Diner (area 123) a character never becomes hostile to a
+ * player (+0x27c != -1; 0x2b8a40 on one side of the pair, 0x2b8ce4 on the other). So no guest targets a player, and a
+ * player slot the AI drives (the party member, e.g. player 2's bot) is never threatened: the party script's GenericDefend
+ * (`GotOpponent == 1 and OpponentIsAThreat == 1`) never starts, and the bot never fires at the Battle Droids and other
+ * "baddie" guests. LSW2's hostility test (0x1ac9c4, from the scan at 0x1af728 / 0x1af9d8) has the same rule for its own
+ * hub: it reads the area's +0x11c (0x1aca68) and in area 0xb0 a target with +0x290 != -1 is never hostile (0x1aca8c).
+ * In the Diner that read now sees 0xb0: t0 is a stand-in area block with +0x11c = 0xb0 and the real area's +0x264
+ * (the side table, the only other read of t0: 0x1aca9c), as the tag search does (lsw1_crowd_tag).
+ * Site: hook 0x1aca64 (`ori t1,zero,0xb0 ; lw t2,0x11c(t0)`; t0 = the area, loaded at 0x1aca60). */
+static u32 opp_area[0x264 / 4 + 1];
+void lsw1_crowd_opponent(u32 *regs)
+{
+    u8 *area = (u8 *)regs[8];
+    if (!W.on || !area) return;
+    opp_area[0x11c / 4] = 0xb0;
+    opp_area[0x264 / 4] = *(volatile u32 *)(area + 0x264);
+    regs[8] = (u32)opp_area;
+}
