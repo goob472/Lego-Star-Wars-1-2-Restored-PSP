@@ -1184,3 +1184,23 @@ Negotiations (area 199) played no music; sound effects were fine.
   (lsw1_test_hit) until the break-apart runs for them (0x136834, a0 = guest); at least 3 destroyed, each spawning
   pieces (0x137120, s2 = guest). Guests can also leave without dying: a room change
   (`room_change`, LSW1 0x24e820) removes and refills them all, so a vanished guest only counts with the break-apart.
+
+## Diner slowdown facing Dexter's counter (issue #71; 2026-12-15)
+- **Report:** near the spawn, the game slows down when the camera turns right, towards Dexter's counter.
+- **Measured** (debugger GE stats; visible-entry bitfield of the visibility pass BOOT 0x13bc8, scene +0x30/+0x34, 2 bits
+  per entry, read after it at 0x14280): at the spawn 8 300 GE draws / 73 000 vertices a frame, 162 visible entries; at
+  (-8.35, 0.8) facing the counter 21 500 draws / 169 000 vertices, 373 entries, up to 25-29 ms frames. CPU work (logic
+  ~3.4 ms, draw submission ~6 ms) hardly changes: the GE load does.
+- **Cause:** LSW1's Diner scene (map_e, 1502 instances) holds all its rooms far apart (map_e.ai2 boxes, the rooms of
+  `room_change`): MAINROOM at the origin, EPISODE_1 (59.6, 52.2), EPISODE_2 (-41.0, 83.8), EPISODE_3 (-94.7, 24.9) and
+  OUTSIDE (196.9, 2.1), entered through the doors. Nothing lies 20-80 units from the main room. With LSW1's farclip of
+  218 every other room in front of the camera passes the visibility test and is drawn behind the walls: facing +x
+  (towards OUTSIDE), 10 600 of the 12 300 visible strips were other rooms, at the spawn 3 200 of 4 500. LSW1 uses the
+  same farclip (and fog 5-30); its PS2 draws them too.
+- **Fix:** `diner_install.diner_farclip`: the Diner's gameplay farclip is 60 (cut_scene_only blocks untouched), as
+  `psp_nearclip` adapts the near clip. It drops the other rooms and keeps the one the camera is in: no room's geometry
+  reaches farther than 18.3 units from its box (OUTSIDE: 47.6, so a camera up to ~12 units outside that box loses
+  nothing). Same place, same view: the room's visible entries are identical (40 at the spawn, 53 facing the counter);
+  draws 8 300 -> 2 800 (spawn) and 21 500 -> 6 900 (counter), vertices 169 000 -> 55 000.
+- **Test:** `diner_drawcost.py` (lane dcost): at the spawn under 5 000 draws; facing the counter under 12 000 draws and
+  at most 120 visible entries. The build before the fix fails all three.
