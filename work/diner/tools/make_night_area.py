@@ -12,6 +12,13 @@ What changes (the real Mos Eisley level is untouched: fr_mode.c points the area 
     are multiplied by LIGHT_TINT (ambient and directional lights become a dim blue moonlight).
   * <name>.txt settings block: background gradient (backr/g/b_top, _bottom, _x) set to a night sky, and the
     commented-out fog lines replaced by a dark blue distance fog.
+Per-area dressing (DRESS, area A so far; areas are done one at a time):
+  * lamps: warm light baked into the night colours of the world geometry (meshes wider than 3 units, which are in
+    world space; small instanced props are left alone) around each (x, y, z, radius): lit doorways and plazas.
+  * crowd: ai/level.scp spawns more citizen groups at the start (citizens, cantina aliens, jawas over the area's
+    TALK locators) and keeps up to `crowd` of them alive, now and then an alien instead of a citizen.
+  * creatures: extra .ai2 creature records (parked vehicles, droids) copied from a template record of the area,
+    with a new name, position, yaw and the nav node of the nearest locator.
 """
 import os, re, shutil, struct, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'LSW1-PSP', 'tools'))
@@ -23,12 +30,29 @@ LIGHT_TINT = (0.38, 0.45, 0.70)          # engine lights
 SKY = dict(backr_top=6, backg_top=10, backb_top=34, backr_bottom=0, backg_bottom=0, backb_bottom=4,
            backr_x=2, backg_x=6, backb_x=22)
 FOG = dict(fognear=10, fogfar=48, fogr=8, fogg=12, fogb=30, foga=255)
+WARM = (1.0, 0.70, 0.36)                 # lamp light colour (x the day colour)
+LAMP_GAIN = 0.95
+
+DRESS = {
+    'moseisley_a': dict(
+        lamps=[(-6.14, 0.0, -0.89, 2.4), (-3.96, 0.0, -3.71, 2.2), (5.19, 0.0, -12.93, 2.4), (3.6, 0.0, -15.3, 2.6),
+               (3.0, 0.0, -11.1, 2.2), (-2.9, 0.0, -0.4, 2.2), (0.4, 0.0, -8.2, 2.6), (-0.4, 0.0, -12.2, 2.2),
+               (6.9, 0.0, -15.9, 2.4)],
+        # measured at 60 fps (night_shot.py): 10 kept alive and the 3 creatures below. 16 alive, or 11 with 5 more
+        # creatures, or 12 with 4, drop the area to 30 fps; so does one dewback.
+        crowd=10,
+        start=[('MosEisleyCitizen', 4), ('cantinaaliens', 2), ('jawa', 1)],
+        # name, template record, character, x, z, yaw (u16 angle)
+        creatures=[('FR_Speeder_2', 'Speeder_La_1', 'Speeder_Land', -1.12, -9.06, 0x2000),
+                   ('FR_Speeder_3', 'Speeder_La_1', 'Speeder_Land', 2.49, -16.25, 0xa000),
+                   ('FR_Gonk_4', 'GonkDroid_1', 'GonkDroid', 1.57, -4.0, 0x0000)]),
+}
 
 
-def night_psc(b):
+def night_psc(b, lamps=()):
     c, _ = chunks(b); cm = {t: (p, s) for t, p, s in c}
     dp, ds = cm['DISP']; d = bytearray(b[dp:dp + ds])
-    done = set(); nv = 0
+    done = set(); nv = 0; nl = 0; mesh_world = {}
     for m in disp.mesh_origins(bytes(d)):
         j = m + 4; vt = None; va = None
         while True:
@@ -40,6 +64,14 @@ def night_psc(b):
                 if vt is None or va is None: raise SystemExit('PRIM before VTYPE/VADDR in mesh %#x' % m)
                 if vt >> 11 & 3: raise SystemExit('indexed draw in mesh %#x (not handled)' % m)
                 size, F = disp.vlayout(vt)
+                world = mesh_world.get(m)
+                if world is None:
+                    try:
+                        pts = [v[:3] for _, vs in disp.decode_mesh(bytes(d), m)['strips'] for v in vs]
+                        world = bool(pts) and max(max(q[0] for q in pts) - min(q[0] for q in pts),
+                                                  max(q[2] for q in pts) - min(q[2] for q in pts)) > 3
+                    except Exception: world = False
+                    mesh_world[m] = world
                 if 'c' in F:
                     off, fmt, _ = F['c']
                     if fmt != 'I': raise SystemExit('vertex colour format %#x in mesh %#x (only 8888 handled)' % (vt, m))
@@ -47,12 +79,20 @@ def night_psc(b):
                         p = va + k * size + off
                         if p in done: continue
                         done.add(p); col = struct.unpack_from('<I', d, p)[0]
-                        r = int((col & 0xff) * NIGHT_TINT[0]); g = int((col >> 8 & 0xff) * NIGHT_TINT[1])
-                        bl = int((col >> 16 & 0xff) * NIGHT_TINT[2])
+                        day = (col & 0xff, col >> 8 & 0xff, col >> 16 & 0xff)
+                        lit = 0.0
+                        if world and lamps and 'p' in F and F['p'][1] == 'f':
+                            x, y, z = struct.unpack_from('<3f', d, va + k * size + F['p'][0])
+                            for lx, ly, lz, lr in lamps:
+                                q = ((x - lx) ** 2 + ((y - ly) * 0.6) ** 2 + (z - lz) ** 2) ** 0.5
+                                if q < lr: lit = max(lit, (1 - q / lr) ** 2)
+                            nl += lit > 0
+                        r, g, bl = (min(255, int(c * t + c * w * LAMP_GAIN * lit))
+                                    for c, t, w in zip(day, NIGHT_TINT, WARM))
                         struct.pack_into('<I', d, p, (col & 0xff000000) | bl << 16 | g << 8 | r); nv += 1
                 va += n * size
             elif cmd == 0x0b: break
-    print('  psc: %d vertex colours tinted' % nv)
+    print('  psc: %d vertex colours tinted, %d lit by %d lamps' % (nv, nl, len(lamps)))
     return b[:dp] + bytes(d) + b[dp + ds:]
 
 
@@ -80,6 +120,63 @@ def night_txt(t):
     return t[:a] + s + t[e:]
 
 
+def night_level_scp(t, dress):
+    nl = '\r\n' if '\r\n' in t else '\n'
+    line = ('\t\tCreateCreatures "mingroupsize=1" "maxgroupsize=2" "locator_group=Talk" "type=%s" "script=citizen"'
+            ' "addtoset=2"' + nl)
+    a = t.index('state Start'); e = t.index('SetState "Update"', a)
+    body = t[a:e]
+    k0 = len(re.findall(r'type=MosEisleyCitizen', body))
+    body = re.sub(r'[ \t]*CreateCreatures "mingroupsize=1"[^\n]*type=MosEisleyCitizen[^\n]*\n', '', body)
+    i = body.index('CreateCreatures "locator=Storm_Patrol_0"'); i = body.rindex(nl, 0, i) + len(nl)
+    body = body[:i] + ''.join(line % ty for ty, n in dress['start'] for _ in range(n)) + nl + body[i:]
+    t = t[:a] + body + t[e:]
+    old = 'if NumInSetAlive "2" < 8 goto ReinforceCitizen'
+    if t.count(old) != 1: raise SystemExit('level.scp: citizen reinforce line not found')
+    t = t.replace(old, 'if Random < 0.35 and%s\t\tif NumInSetAlive "2" < %d goto ReinforceCitizenAlien%s'
+                  '\t\tif NumInSetAlive "2" < %d goto ReinforceCitizen' % (nl, dress['crowd'], nl, dress['crowd']))
+    print('  level.scp: start %d -> %d citizen groups %s, keep %d alive'
+          % (k0, sum(n for _, n in dress['start']), dress['start'], dress['crowd']))
+    return t
+
+
+AI2_CREATURE = 0xa5
+
+
+def ai2_locators(d):
+    """name -> (x, y, z, nav node): LSW2 locator records {name[16], pos[3], yaw u16, u16, node u16, ..} of 0x2e."""
+    out = {}
+    for m in re.finditer(rb'(?:TALK|SPAWN|WOMPRAT|STORM_\w+|PARK_LOC|EXIT_BASE)[_0-9A-Z]*\x00', d):
+        i = m.start()
+        out[d[i:i + 16].split(b'\0')[0].decode()] = struct.unpack_from('<3f', d, i + 16) + (struct.unpack_from('<H', d, i + 32)[0],)
+    return out
+
+
+def night_ai2(d, dress):
+    if not dress['creatures']: return d
+    locs = ai2_locators(d)
+    for name in set(c[1] for c in dress['creatures']):
+        i = d.find(name.encode() + b'\0')
+        if i < 0 or d.find(name.encode() + b'\0', i + 1) >= 0: raise SystemExit('ai2: template %s not found once' % name)
+    def is_rec(j):
+        nm = d[j:j + 16].split(b'\0')[0]
+        return j >= 4 and len(nm) > 1 and all(32 < c < 127 for c in nm)
+    i = d.find(dress['creatures'][0][1].encode() + b'\0')
+    while is_rec(i - AI2_CREATURE): i -= AI2_CREATURE
+    start = i; n = struct.unpack_from('<I', d, start - 4)[0]; end = start + n * AI2_CREATURE
+    if not all(is_rec(start + k * AI2_CREATURE) for k in range(n)) or is_rec(end): raise SystemExit('ai2: creature list not found')
+    recs = b''
+    for name, tpl, char, x, z, yaw in dress['creatures']:
+        t = d.find(tpl.encode() + b'\0'); r = bytearray(d[t:t + AI2_CREATURE])
+        best = min(locs.items(), key=lambda kv: (kv[1][0] - x) ** 2 + (kv[1][2] - z) ** 2)
+        r[0:16] = name.encode().ljust(16, b'\0'); r[32:48] = char.encode().ljust(16, b'\0')
+        struct.pack_into('<3f', r, 0x40, x, best[1][1], z)
+        struct.pack_into('<H', r, 0x4c, yaw); struct.pack_into('<H', r, 0x4c + 0x17, best[1][3])
+        recs += bytes(r)
+    print('  ai2: %d creatures + %s' % (n, ', '.join(c[0] for c in dress['creatures'])))
+    return d[:start - 4] + struct.pack('<I', n + len(dress['creatures'])) + d[start:end] + recs + d[end:]
+
+
 def main():
     a = sys.argv[1:]
     level_dir = 'episode_iv/moseisley_fr'
@@ -93,7 +190,10 @@ def main():
             rel = os.path.relpath(os.path.join(root, f), src).replace('\\', '/').lower()
             dst = os.path.join(out, arch, rel); os.makedirs(os.path.dirname(dst), exist_ok=True)
             b = open(os.path.join(root, f), 'rb').read()
-            if rel == name + '.psc': b = night_psc(b)
+            dress = DRESS.get(name)
+            if rel == name + '.psc': b = night_psc(b, dress['lamps'] if dress else ())
+            elif dress and rel == 'ai/level.scp': b = night_level_scp(b.decode('latin-1'), dress).encode('latin-1')
+            elif dress and rel == 'ai/%s.ai2' % name: b = night_ai2(b, dress)
             elif rel == name + '.rtl': b = night_rtl(b)
             elif rel == name + '.txt': b = night_txt(b.decode('latin-1')).encode('latin-1')
             open(dst, 'wb').write(b)

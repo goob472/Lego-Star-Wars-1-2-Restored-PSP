@@ -388,3 +388,15 @@ void fr_studinit_post(u32 *regs)
     fr_first_area = 0;
     fr_take_cantina_studs();
 }
+
+/* FR9 (owner 2026-12-15): the tip "Walk up to friendly characters and press [TAG] to take control of them." (text 602)
+ * does not show in the free-roam spaceport (areas A-E): the citizens there are not party members. The engine's own
+ * tag-tip check (0x145f80..0x1460e8) shows it with hint_set 0x140bac(602, 0); while FR is on in Mos Eisley that one
+ * call is skipped. The Diner and every other place are unchanged. */
+void fr_taghint_pre(u32 *regs)
+{
+    s32 idx;
+    if (!fr_active || !GAME_cur_area || (s32)regs[W_A0] != 602) return;
+    idx = *(volatile s32 *)(GAME_cur_area + 0x11c);
+    if (idx >= AREA_MOS_A && idx <= AREA_MOS_E) regs[67] = 1;      /* skip the call */
+}

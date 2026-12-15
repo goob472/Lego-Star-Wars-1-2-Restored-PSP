@@ -73,10 +73,32 @@ try:
     note('level pool', True, free_kb=(pool[1] - pool[0]) // 1024, size_kb=pool[2] // 1024)
     f.wait_frames(120)
     dts = []; t0 = time.time()                         # the game's own frame time (float dt 0x25de28), sampled 10 s
-    while time.time() - t0 < 10: dts.append(f.read_f32(0x25de28)); time.sleep(0.05)
-    note('frame time (10 s, standing)', True, avg_fps=round(len(dts) / sum(dts), 1), worst_fps=round(1 / max(dts), 1))
+    hints = set()                                      # tips shown meanwhile (active hint record 0x25c6fc, +0 s16 text id)
+    while time.time() - t0 < 20:
+        dts.append(f.read_f32(0x25de28)); h = f.read_u32(0x25c6fc)
+        if 0x08800000 <= h < 0x0a000000: hints.add(int.from_bytes(f.read(h, 2), "little"))
+        time.sleep(0.05)
+    note('no tag tip (602) in the FR spaceport', 602 not in hints, tips_seen=sorted(hints))
+    note('frame time (20 s, standing)', True, avg_fps=round(len(dts) / sum(dts), 1), worst_fps=round(1 / max(dts), 1))
     capture(f.pid, os.path.join(out, 'night_a_1_arrival.png'))
-    p = pos(f)
+    # walk around; meanwhile count the engine's tag-tip calls that fr_taghint_pre sees (breakpoint at its entry)
+    bp = syms['fr_taghint_pre'] + 0x08804000; seen = []
+    f.pausing = True; f.call('cpu.breakpoint.add', address=bp, enabled=True); f.ws.settimeout(0.2)
+    def pump(sec):
+        t = time.time()
+        while time.time() - t < sec:
+            try: m = json.loads(f.ws.recv())
+            except Exception: continue
+            if m.get('event') != 'cpu.stepping': continue
+            r = f.call('cpu.getAllRegs'); g = dict(zip(r['categories'][0]['registerNames'], r['categories'][0]['uintValues']))
+            seen.append(f.read_u32(g['a0'] + 4 * 4)); f._send('cpu.resume', {})    # regs[4] = a0 of the wrapped call
+    shots = []
+    for k, (sx, sy) in enumerate(((0, 1), (1, 0), (0, -1))):
+        f.stick(sx, sy); pump(2.5); f.stick(0, 0); pump(0.7); shots.append(k)
+    f.call('cpu.breakpoint.remove', address=bp); f.ws.settimeout(10); f._send('cpu.resume', {}); f.pausing = False
+    h = f.read_u32(0x25c6fc)
+    note('tag tip asked for and skipped', True, calls_602=seen.count(602), other=sorted(set(seen) - {602}),
+         tip_now=int.from_bytes(f.read(h, 2), "little") if 0x08800000 <= h < 0x0a000000 else None)
     for k, (sx, sy) in enumerate(((0, 1), (1, 0), (0, -1))):
         f.stick(sx, sy); time.sleep(2.5); f.stick(0, 0); f.wait_frames(40)
         capture(f.pid, os.path.join(out, 'night_a_%d.png' % (k + 2)))
