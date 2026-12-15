@@ -13,8 +13,8 @@ What changes (the real Mos Eisley level is untouched: fr_mode.c points the area 
   * <name>.txt settings block: background gradient (backr/g/b_top, _bottom, _x) set to a night sky, and the
     commented-out fog lines replaced by a dark blue distance fog.
 Per-area dressing (DRESS, area A so far; areas are done one at a time):
-  * lamps: warm light baked into the night colours of the world geometry (meshes wider than 3 units, which are in
-    world space; small instanced props are left alone) around each (x, y, z, radius): lit doorways and plazas.
+  * lamps: warm light baked into the night colours of the world geometry (meshes wider than 3 units, or small ones
+    lying away from the origin; instanced props, stored around the origin, are left alone) around each (x, y, z, radius): lit doorways and plazas.
   * crowd: ai/level.scp spawns more citizen groups at the start (citizens, cantina aliens, jawas over the area's
     TALK locators) and keeps up to `crowd` of them alive, now and then an alien instead of a citizen.
   * the creatures' models must be residents of the level while FR is on: fr_mode.c FR7 adds them (the FR level
@@ -72,8 +72,12 @@ def night_psc(b, lamps=()):
                 if world is None:
                     try:
                         pts = [v[:3] for _, vs in disp.decode_mesh(bytes(d), m)['strips'] for v in vs]
-                        world = bool(pts) and max(max(q[0] for q in pts) - min(q[0] for q in pts),
-                                                  max(q[2] for q in pts) - min(q[2] for q in pts)) > 3
+                        # world space: wide (> 3 units), or small but lying away from the origin (ground tiles,
+                        # decals); instanced props are stored around the origin (a tile left unlit showed as a
+                        # dark square inside a lamp's pool)
+                        ext = max(max(q[0] for q in pts) - min(q[0] for q in pts), max(q[2] for q in pts) - min(q[2] for q in pts))
+                        cx = (max(q[0] for q in pts) + min(q[0] for q in pts)) / 2; cz = (max(q[2] for q in pts) + min(q[2] for q in pts)) / 2
+                        world = bool(pts) and (ext > 3 or (cx * cx + cz * cz) ** 0.5 > 2 * ext + 1)
                     except Exception: world = False
                     mesh_world[m] = world
                 if 'c' in F:
