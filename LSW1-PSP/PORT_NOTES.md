@@ -1105,3 +1105,33 @@ Negotiations (area 199) played no music; sound effects were fine.
   LSW2's levels are untouched.
 - **Test:** `crawl_titles.py` (lane ctitle) reads the four strings the drawer has (0x159048) for Secret Plans, Negotiations,
   Darth Maul (e1_06, folder chapter_07), Jedi Battle, Darth Vader and the bonus level. Before the fix, LSW1's chapters had none.
+
+## LSW1 characters' own animations (issue #68; 2026-12-15)
+- **Report:** in Invasion of Naboo (Gungan_A) the saddled creature crossing the path (LSW1's Kaadu) slid along without
+  animating. Every LSW1-only character installed natively (LSW1's own skeleton and `.ani` files; 57 packs: the Kaadu,
+  the Falumpaset, the pods, starfighters, AAT, MTT, Boss Nass, ...) was in the same state. Three faults stacked up.
+- **1. Pack checksum.** Word +0xc of a `.fpk` is a checksum: 0x12345678 plus the sum of every byte of the file with
+  that word as 0. The loader (BOOT 0x80d8; 0x82b4 for magic 0x1234567a, sum 0x805c) refuses a pack whose checksum is
+  wrong. `fpk.write()` stored 0, or the old file's value after a rebuild. It now always computes the checksum; all 179
+  of TT's packs rebuild byte for byte, and all 291 packs of the built game pass.
+- **2. `action=` lines.** LSW1 loads every animation its class table names (SLUS 0x1fde40), so LSW1's `.txt` files
+  only have `anim_start` blocks for animations with extra settings, and no `action=`. LSW2's engine loads only the
+  animations a `.txt` declares: the parser (0x1958ac) gives a block the slot of its `action="..."` (one of the 142
+  names at 0x253f34) and drops a block without one (0x195b7c, 0x195c48). TT met this when it ported 74 LSW1
+  characters: each animation got a block with its file name and an LSW2 action, sometimes renamed (rungunout -> run2,
+  gunout -> weaponout, zipup -> up, ...). `tools/anim_actions.py` reads those pairs from TT's own files at build time
+  and gives each natively installed character the same blocks (an action line added to LSW1's block, or a new block).
+  Names TT never mapped keep their own name when it is an engine action; the rest (pods' moveforward / turnleft /
+  turnright, anticipatejump, dance) are listed in `build/lsw1native/no_action.json` and stay unloaded.
+- **3. Version-2 files in a character pack.** The engine still plays LSW1's `.ani` format: 0x1a118 relocates a
+  version-2 file (0x1a148 -> 0x19f98, header at file+0xc) and the legacy sampler plays its header (0x1cb38 ->
+  0x1cbb0). But the character loader (0xe4b48) relocates only when the file's byte +0x12 is 0 (the ANI4 "relocated"
+  flag, set to 1 at 0xe4e68), which in a version-2 file is the channel count. It also registers the file, where the
+  engine's own version-2 callers (0x1a2cc, 0x1a3a0) register the header that 0x1a118 returns. `src/lsw1_anim.c`
+  (hook 0xe4e04) relocates a version-2 file with the engine's own 0x1a118 and hands the loader the header. If the
+  header's byte +0x12 (part of a relocated pointer) happens to be 0, the wraps at 0xe4e5c and 0xe4e74 skip the second
+  relocation and put the byte back. LSW1's curves play unchanged through the engine's own sampler; TT only shipped
+  ANI4 files, so this path never came up for it.
+- **Test:** `anim_native.py` (lane animnat): every pack passes the checksum, the Kaadu's and the Falumpaset's `.txt`
+  have an action per animation, and in Gungan_A the character sampler gets the Kaadu's (28 bones) and the Falumpaset's
+  (24 bones) own animations. Before the fix it got only ANI4 animations (players, gungans, battle droids).
