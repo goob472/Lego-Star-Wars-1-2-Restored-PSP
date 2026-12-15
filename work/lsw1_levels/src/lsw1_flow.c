@@ -329,6 +329,25 @@ void lsw1_crawl_test_hook(u32 *regs)           /* hook 0x0012e4c8, displaced `lw
         crawl_prev = GAMEP_prev_level; GAMEP_prev_level = -2;            /* #42 -> on to 0x12e508 */
     }
 }
+/* #66 The load into the Diner from an LSW1 level's end-of-level menu (its hub option, lsw1_commit_hook ->
+ * fr_diner_enter()). When the area left is a status area (area record +4 & 0x40) and the level started is not the
+ * hub level 28, the level start takes its loading-screen way 0x12e798 (0x12e5b4..0x12e5ec: LSW2's status screen ->
+ * the next chapter, with its crawl), which starts the title theme when nothing streams (0x12e8f8). Under FR the Diner
+ * is level 2 (fr_mode.c), so that test sent the Diner load there: the title theme over the black screen, then the
+ * Diner's own music. LSW1 never shows it on the way into its hub: the load now takes the plain way, without the
+ * loading screen, as the #42 hub -> Diner load does. For a load into the Diner that one read of the
+ * current level (0x12e5e4) sees 28, so the test falls through to the plain way 0x12e5f4, and the real level is put
+ * back at once there (lsw1_end_load_pre, before the loader 0x127ae8 reads it). 0x12e5e4 is reached only through
+ * 0x12e5e0 (nothing branches to 0x12e5e4 / 0x12e5e8) and always goes on to 0x12e5f4. */
+static s32 sd_level = -1;                      /* the real current level while the test reads 28; -1 = none */
+void lsw1_status_diner_restore(void) { if (sd_level != -1) { GAMEA2_cur_level = sd_level; sd_level = -1; } }
+void lsw1_status_diner_test(u32 *regs)         /* hook 0x0012e5e4, displaced `lw a0,-0x6424(gp) ; ori a1,zero,0x1c` */
+{
+    (void)regs;
+    lsw1_status_diner_restore();
+    if (bh_on() || GAME_next_level != AREA_DINER || GAMEA2_cur_level == LEVEL_HUB) return;
+    sd_level = GAMEA2_cur_level; GAMEA2_cur_level = LEVEL_HUB;
+}
 void lsw1_crawl_path_pre(u32 *regs)            /* wrap 0x0012e860 (crawl path: jal 0x214f0) */
 {
     (void)regs;
