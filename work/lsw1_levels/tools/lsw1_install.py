@@ -247,12 +247,15 @@ def main():
         for k, v in json.load(open(f)).items(): extra_add[int(k)] = v
     used_new |= set(extra_add)
     hint_map = {}
+    # LSW1's episode names / titles drawn atop a chapter's crawl (src/lsw1_flow.c, #65; 571/572: the bonus level's).
+    # They take ids after every hint, so the hints keep their ids. They share the map (l1_hint_text) only.
+    title_ids = [500, 501, 530, 531, 560, 561, 571, 572]
     if hint_remap and hint_ids:
         taken = lsw2_ids['english'] | used_new
         # free ids inside LSW2's 600-699 hint block first, then any free id below 1550: the text loader 0x15873c only
         # loads ids 1..1549 (lsw1_manifest.TEXT_MAX), so ids from 1550 up never had a text (and never showed)
         nxt = iter([i for i in range(600, 700) if i not in taken] + [i for i in range(1000, 1550) if i not in taken])
-        for h in sorted(hint_ids):
+        for h in sorted(hint_ids) + [t for t in title_ids if t not in hint_ids]:
             try: hint_map[h] = next(nxt)
             except StopIteration: raise SystemExit('no free text id below 1550 left for LSW1 hint %d' % h)
     os.makedirs(out, exist_ok=True)

@@ -1085,3 +1085,23 @@ Negotiations (area 199) played no music; sound effects were fine.
   slightly: PRI, near/far of hurt sounds, pitch_rnd of the saber swings and the training droid, BlastHit6 9000 vs 8000.
 - **Check:** `work/lsw1_levels/tools/check_sfx.py GAME_FOLDER` (no emulator) compares the built audio.cfg with LSW2's. FAIL before the fix
   (FS_JWalkS2 had no volume against 5000, and so on), PASS after.
+
+## The chapter crawl's title lines (issue #65; 2026-12-15)
+- **Report:** an LSW1 chapter's crawl had no large chapter title and subtitle at its top.
+- **What draws them:** LSW2's crawl drawer 0x158e10 draws four lines above the scrolling text:
+  - the episode's name and title, from the episode record's +0 / +2 text ids;
+  - "Chapter N", from the level record's chapter +0x3d plus 1, formatted "%s %i" with text 60;
+  - the level's name (+0x18).
+  LSW1's drawer (0x26c4e8) draws the same lines from its own records (+0x3b episode, +0x3c chapter; episode table
+  0x367148, "Chapter" text 300). Both games fill episode and chapter at boot from their episode lists.
+- **Cause:** LSW1's levels are in no LSW2 episode list. Their +0x3c / +0x3d stay -1 on purpose, because the progress
+  code reads them too, so the drawer skipped all four lines.
+- **Fix:** for an LSW1 chapter, the drawer alone gets LSW1's episode and chapter (`lsw1_levels[]`: ep 1-3, chapter = its
+  place in LSW1's list) and a record of LSW1's episode texts. This is done by `lsw1_crawl_title_ep` (hook 0x158ee4) and
+  `lsw1_crawl_title_rec` (hook 0x158f94) in `lsw1_flow.c`. The texts 500/501, 530/531 and 560/561 are moved to free ids
+  in every language through the hint map (`lsw1_install.py`, `l1_hint_text`); they take ids after every hint, so the
+  hints keep their ids. LSW1's bonus level draws LSW1's 571/572 ("Episode IV", "A NEW HOPE") and no chapter or name
+  line (LSW1 0x26c508..0x26c530); the port gives it the episode lines with chapter -1, which skips the other two (0x158fd8).
+  LSW2's levels are untouched.
+- **Test:** `crawl_titles.py` (lane ctitle) reads the four strings the drawer has (0x159048) for Secret Plans, Negotiations,
+  Darth Maul (e1_06, folder chapter_07), Jedi Battle, Darth Vader and the bonus level. Before the fix, LSW1's chapters had none.
