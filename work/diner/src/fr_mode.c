@@ -262,6 +262,7 @@ void fr_obstacle_tick(u32 *regs)
     fr_doors_area = 0;
 }
 
+extern volatile u32 GAMEFR_hint_cur;          /* FR9, below */
 /* FR2: hook 0x0012d9c4, entry of the area-start function 0x0012d9c0(area); a0 = area struct
  * (+0x11c area index). Leaving the FR set of areas (Mos Eisley A..E, Diner) ends FR mode. */
 void fr_area_hook(u32 *regs)
@@ -271,7 +272,7 @@ void fr_area_hook(u32 *regs)
     if (!fr_active || !area) return;
     idx = *(volatile s32 *)(area + 0x11c);
     if ((idx >= AREA_MOS_A && idx <= AREA_MOS_E) || idx == AREA_DINER) {
-        if (idx != AREA_DINER) { fr_doors_area = area; fr_doors_wait = FR_DOORS_ARMED; }   /* opened once the area's own start-up is over */
+        if (idx != AREA_DINER) { fr_doors_area = area; fr_doors_wait = FR_DOORS_ARMED; GAMEFR_hint_cur = 0; }   /* doors: opened once the area's own start-up is over; FR9: no tip left over */
         return;
     }
     fr_exit();
@@ -389,14 +390,20 @@ void fr_studinit_post(u32 *regs)
     fr_take_cantina_studs();
 }
 
-/* FR9 (owner 2026-12-15): the tip "Walk up to friendly characters and press [TAG] to take control of them." (text 602)
- * does not show in the free-roam spaceport (areas A-E): the citizens there are not party members. The engine's own
- * tag-tip check (0x145f80..0x1460e8) shows it with hint_set 0x140bac(602, 0); while FR is on in Mos Eisley that one
- * call is skipped. The Diner and every other place are unchanged. */
-void fr_taghint_pre(u32 *regs)
+/* FR9 (owner 2026-12-15): no tips in the free-roam spaceport (areas A-E), e.g. "Walk up to friendly characters and
+ * press [TAG] ..." (text 602) or "Approach piles of LEGO and hold [SPECIAL] to build" (604). Every tip goes through
+ * hint_set 0x140bac(text id, force) (34 callers: the engine's own checks and the scripts' SetHint); for a negative id
+ * it returns at once through 0x140d10, which also clears the tip on screen (gp-0x616c = 0). So while FR is on in Mos
+ * Eisley the id reads -1. fr_area_hook clears a tip still up from the area before. The Diner and every other place
+ * are unchanged. */
+static int fr_in_spaceport(u8 *area)
 {
     s32 idx;
-    if (!fr_active || !GAME_cur_area || (s32)regs[W_A0] != 602) return;
-    idx = *(volatile s32 *)(GAME_cur_area + 0x11c);
-    if (idx >= AREA_MOS_A && idx <= AREA_MOS_E) regs[67] = 1;      /* skip the call */
+    if (!fr_active || !area) return 0;
+    idx = *(volatile s32 *)(area + 0x11c);
+    return idx >= AREA_MOS_A && idx <= AREA_MOS_E;
+}
+void fr_hint_hook(u32 *regs)                 /* hook 0x00140bac */
+{
+    if (fr_in_spaceport(GAME_cur_area)) regs[W_A0] = 0xffffffffu;
 }

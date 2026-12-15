@@ -17,6 +17,8 @@ Per-area dressing (DRESS, area A so far; areas are done one at a time):
     world space; small instanced props are left alone) around each (x, y, z, radius): lit doorways and plazas.
   * crowd: ai/level.scp spawns more citizen groups at the start (citizens, cantina aliens, jawas over the area's
     TALK locators) and keeps up to `crowd` of them alive, now and then an alien instead of a citizen.
+  * the creatures' models must be residents of the level while FR is on: fr_mode.c FR7 adds them (the FR level
+    .txt in the archive is never read: FR keeps Mos Eisley's own level file).
   * creatures: extra .ai2 creature records (parked vehicles, droids) copied from a template record of the area,
     with a new name, position, yaw and the nav node of the nearest locator.
 """
@@ -38,13 +40,15 @@ DRESS = {
         lamps=[(-6.14, 0.0, -0.89, 2.4), (-3.96, 0.0, -3.71, 2.2), (5.19, 0.0, -12.93, 2.4), (3.6, 0.0, -15.3, 2.6),
                (3.0, 0.0, -11.1, 2.2), (-2.9, 0.0, -0.4, 2.2), (0.4, 0.0, -8.2, 2.6), (-0.4, 0.0, -12.2, 2.2),
                (6.9, 0.0, -15.9, 2.4)],
-        # measured at 60 fps (night_shot.py): 10 kept alive and the 3 creatures below. 16 alive, or 11 with 5 more
+        # measured at 60 fps (night_shot.py): 10 kept alive and the creatures below. 16 alive, or 11 with 5 more
         # creatures, or 12 with 4, drop the area to 30 fps; so does one dewback.
         crowd=10,
         start=[('MosEisleyCitizen', 4), ('cantinaaliens', 2), ('jawa', 1)],
         # name, template record, character, x, z, yaw (u16 angle)
-        creatures=[('FR_Speeder_2', 'Speeder_La_1', 'Speeder_Land', -1.12, -9.06, 0x2000),
-                   ('FR_Speeder_3', 'Speeder_La_1', 'Speeder_Land', 2.49, -16.25, 0xa000),
+        # vehicles cost more per frame than people: with 10 alive, the original landspeeder and ONE more vehicle
+        # (a podracer, Sebulba's pod or the flash speeder: each measured alone) hold 60 fps, two more drop to 30
+        # (49 fps even with 6 alive). Model: lsw1_d3.c d3_night_vehicles (id 250).
+        creatures=[('FR_Pod_1', 'Speeder_La_1', 'AnakinsPod', -1.12, -9.06, 0x2000),
                    ('FR_Gonk_4', 'GonkDroid_1', 'GonkDroid', 1.57, -4.0, 0x0000)]),
 }
 
@@ -179,6 +183,7 @@ def night_ai2(d, dress):
 
 def main():
     a = sys.argv[1:]
+
     level_dir = 'episode_iv/moseisley_fr'
     if '--level-dir' in a: i = a.index('--level-dir'); level_dir = a[i + 1]; del a[i:i + 2]
     src, out = a

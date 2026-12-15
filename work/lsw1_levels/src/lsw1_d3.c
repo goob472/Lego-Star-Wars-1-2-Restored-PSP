@@ -28,6 +28,13 @@ extern u8 *volatile GAME_cur_area;                /* 0x0025c4a0 current area str
 #define D3_FP_MAX   48          /* 0x117a80: `slti count,48` */
 #define D3_DEXTER   240
 #define D3_WA7      241
+/* Night spaceport (work/diner/tools/make_night_area.py): vehicle models for the vehicles parked in the free-roam
+ * Mos Eisley areas (area A: Anakin's podracer, 250). Loaded with the level only when the load goes into Mos Eisley
+ * (areas 20-24), not into the Diner. Sebulba's pod (303) and the flash speeder (245) also work there; each vehicle
+ * costs more per frame than a citizen, so an area holds 60 fps with one of them besides its own landspeeder. */
+static const s16 d3_night_vehicles[] = { 250 };
+#define AREA_MOS_A 20
+#define AREA_MOS_E 24
 #define AREA_CANTINA 0xb0
 
 static volatile s16 *d3_list;   /* list we extended during the current load call, or 0 */
@@ -54,6 +61,10 @@ void lsw1_models_pre(u32 *regs)
     if (l[n0 * 2] != -1) return;                /* not terminated where expected: leave it alone */
     n = d3_add(l, n0, D3_DEXTER);
     n = d3_add(l, n, D3_WA7);
+    if (GAME_next_level_d3 >= AREA_MOS_A && GAME_next_level_d3 <= AREA_MOS_E) {
+        unsigned i;
+        for (i = 0; i < sizeof d3_night_vehicles / sizeof d3_night_vehicles[0]; i++) n = d3_add(l, n, d3_night_vehicles[i]);
+    }
     if (n != n0) { d3_list = l; d3_end = n0; }
 }
 /* M1 POST: restore the free-play list (models stay loaded). */
