@@ -370,7 +370,7 @@ def step_addfiles(c):
     hubai = os.path.join(BUILD, 'hubai'); pairs_hubai = os.path.join(hubai, 'pairs_hubai.txt')
     if not c.dry:
         rc = c.run([sys.executable, os.path.join(L1, 'tools', 'hub_ambient.py'), c.base, hubai] +
-                   [P(x) for x in lists + [PAIRS_L1] if os.path.isfile(P(x))], timeout=300)   # Diner files as installed
+                   [P(x) for x in lists + [PAIRS_L1] if os.path.isfile(P(x))], timeout=300)   # pair lists: accepted, no longer used (#63)
         if rc: return rc
     order = lists + [ours_chars, PAIRS_L1, pairs_hubai]   # Diner lists first, our chars, pairs_lsw1.txt (patched Diner txt), hub scripts
     miss = [x for x in order if not os.path.isfile(P(x))]

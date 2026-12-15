@@ -1,16 +1,18 @@
-"""Issue #43: the Diner's guests behave as the Cantina's patrons when hit (lsw1_crowd.c hit hooks + the Cantina's states
-in the Diner's party.scp, hub_ambient.py); Dexter, WA-7 and player 2's bot are left out.
+"""Issues #43, #63: the Diner's guests behave as in LSW1 (its damage function 0x25bcc0 and the Diner's own scripts): blows
+hurt and break them, and they do nothing back (no fight back, no brawl: LSW1 has no such states there). lsw1_crowd.c gives a
+hit on a guest LSW2's hub side rules (none of LSW1's are in its way); Dexter, WA-7 and player 2's bot are left out.
 
 Hits are real: the port's test hook (lsw1_test_hit / _by / _kind, lsw1_flow.c) calls the damage function 0x137694 with
 player 1 as the attacker and the hit kind of player 1's sword swing (0x4c), as a swing does. Script states are read
 from the character's AI block (the pointer to the current state's name); calls are logged with breakpoints.
-  guests    : (not Jedi: Jedi block the hit, type flag 8, as in the Cantina) lose health from swings, react as in the
-              Cantina (0x137cb4 reached: the script's "TakenHitFromPlayer"), and one is destroyed;
-  Dexter    : no damage;   WA-7: no damage;   player 2's bot (AI-driven player slot): never in a brawl state (its
-              damage rules are the Diner's own, unchanged);
-  after     : 25 s after the blows no character is still on side "goodiebaddie" (+0x208 0x10000) and the bot deals no
-              blow for 8 s (reopened #43: it kept attacking guests left hostile).
-Before the fix: guests' health never moves and nobody reacts.
+  guests    : (not Jedi: Jedi block the hit, type flag 8) take damage from swings and one is broken by them (gone from its
+              slot right after the blow, as the Cantina's patrons go); none takes the Cantina's "TakenHitFromPlayer"
+              (0x137cb4 never reached) and none is ever in a brawl state;
+  Dexter    : no damage;   WA-7: no damage;   player 2's bot: never in a brawl state;
+  after     : no character on side "goodiebaddie" (+0x208 0x10000, the side the Cantina's brawl puts a guest on).
+Not checked: blows between player 2's bot and guests of the villains' side. LSW1's party script leaves each guest on its own
+side (SetSide "goodie" is commented out) and its party member defends against a threat (GenericDefend), and LSW1's damage
+function lets a hit between two AI characters count in the Diner only: in LSW1 the partner fights villains among the guests.
 usage: python diner_brawl.py"""
 import os, sys, json
 import time as rt
@@ -48,14 +50,17 @@ def state(c):
 
 
 REACT = []   # victims whose script took "TakenHitFromPlayer": 0x137cb4 (jal 0xd2ccc) runs only after that state change
+DMG = []     # (attacker, victim, damage, victim's health) where the side rules are done (0x137c54: s4, s0, s2)
 
 
 def attacks(secs, arm=None):
     """(attacker, victim) pairs of every call of the damage function 0x137694 in secs of real time; arm() runs once
     the breakpoints are set (a blow armed before could be dealt before the log starts). Also logs into REACT the
-    victim (s0) each time 0x137cb4 runs (the call after the victim's script took "TakenHitFromPlayer")"""
+    victim (s0) each time 0x137cb4 runs (the call after the victim's script took "TakenHitFromPlayer"), and into DMG
+    each hit's damage after the side rules (0x137c54)"""
     B = 0x08804000; out = []
     f.pausing = True; f.call('cpu.breakpoint.add', address=B + 0x137694, enabled=True); f.call('cpu.breakpoint.add', address=B + 0x137cb4, enabled=True)
+    f.call('cpu.breakpoint.add', address=B + 0x137c54, enabled=True)
     rt.sleep(0.3)                                  # the JIT applies new breakpoints at its next block check: arm after that
     if arm: arm()
     t0 = rt.time(); f.ws.settimeout(1)
@@ -66,8 +71,10 @@ def attacks(secs, arm=None):
         r = f.call('cpu.getAllRegs'); g_ = dict(zip(r['categories'][0]['registerNames'], r['categories'][0]['uintValues']))
         if m.get('pc') == B + 0x137694: out.append((g_['a0'], g_['a1']))
         elif m.get('pc') == B + 0x137cb4: REACT.append(g_['s0'])
+        elif m.get('pc') == B + 0x137c54:
+            d = g_['s2'] - (1 << 32) if g_['s2'] >> 31 else g_['s2']; DMG.append((g_['s4'], g_['s0'], d, f.read(g_['s0'] + 0xf35, 1)[0]))
         f._send('cpu.resume', {})
-    f.call('cpu.breakpoint.remove', address=B + 0x137694); f.call('cpu.breakpoint.remove', address=B + 0x137cb4); f.ws.settimeout(10); f._send('cpu.resume', {}); f.pausing = False
+    f.call('cpu.breakpoint.remove', address=B + 0x137694); f.call('cpu.breakpoint.remove', address=B + 0x137cb4); f.call('cpu.breakpoint.remove', address=B + 0x137c54); f.ws.settimeout(10); f._send('cpu.resume', {}); f.pausing = False
     return out
 
 
@@ -75,11 +82,6 @@ def hit(c, n=1, gap=60):
     """n blows from player 1, gap frames apart (a character hit is briefly invulnerable, +0xed0)"""
     for _ in range(n):
         f.write_u32(S['lsw1_test_hit_by'], f.read_u32(0x2498dc)); f.write_u32(S['lsw1_test_hit'], c); f.wait_frames(gap)
-
-
-def beside(c):
-    """player 1 next to the character (as in play: the Cantina's fight back lasts 2 s)"""
-    x, y, z = (f.read_f32(c + o) for o in (0x6c, 0x70, 0x74)); f.teleport(x + 0.6, y + 0.05, z, hold=0.3); f.wait_frames(20)
 
 
 try:
@@ -107,10 +109,11 @@ try:
     # so a blow of the attacker's default kind went through even before the fix. Pressing the attack button lands only
     # with exact placement in the emulator (the Diner's camera turns the stick), so the swing is dealt through the hook.
     f.write_u32(S['lsw1_test_hit_kind'], 0x4c)
-    # A session of blows from player 1 on up to four guests (up to 8 each, 1.5 s apart): guests walk off, Jedi block and the
-    # brawl hits them too, so each effect is counted over the session. Damage and destruction count only for the guest
-    # under player 1's blow; "TakenHitFromPlayer": 0x137cb4 reached with the guest as the victim.
-    hurt, react, broke, tries, on_p1, on_bot = [], [], [], [], 0, 0
+    # A session of blows from player 1 on up to four guests (up to 8 each, 1.5 s apart): guests walk off and Jedi block, so
+    # each effect is counted over the session. Damage is the hit's damage after the side rules (0x137c54), for the guest
+    # under player 1's blow. A blow at least the guest's health breaks it: it is gone from its slot (the crowd may refill
+    # the slot with another guest at once). "TakenHitFromPlayer": 0x137cb4 reached with the guest as the victim.
+    hurt, react, broke, tries = [], [], [], []
     staff = []
     done_ = set()
     for k in range(4):                                # guests walk off: a fresh one from the room each time
@@ -120,41 +123,35 @@ try:
         while not pick and time.time() - t0 < 30:
             f.wait_frames(60); pick = [x for x in chars() if is_guest(x) and not jedi(x) and cid(x) not in done_]
         if not pick: break
-        c = pick[0]; id_ = cid(c); done_.add(id_); hps = [hp(c)]; guests = {x for x in chars() if is_guest(x)}
+        c = pick[0]; id_ = cid(c); done_.add(id_); hps = [hp(c)]
         for n in range(8):
-            if cid(c) != id_ or c not in chars(): hps.append('left'); break
-            last = hp(c); del REACT[:]; beside(c); at = blow(c); got = any(a == p1 and v == c for a, v in at)
-            on_p1 += sum(1 for a, v in at if a in guests and v == p1); on_bot += sum(1 for a, v in at if a in guests and v == bot)
+            if cid(c) != id_ or c not in chars() or dead(c): hps.append('left'); break
+            del REACT[:]; del DMG[:]; at = blow(c)    # from where player 1 stands: a move into another room of the Diner
+                                                     # would clear the room's guests (lsw1_crowd.c room_change, as LSW1)
             staff += [(n, cid(v), hex(a)) for a, v in at if v in dx + wa]
             if c in REACT: react.append(id_)
-            if cid(c) != id_ or c not in chars():         # removed right after player 1's blow at health 1, after blows that
-                if got and last == 1 and id_ in hurt: broke.append(id_); hps.append('removed by the blow')   # lowered it
-                else: hps.append('left')
+            mine = [(d, h) for a, v, d, h in DMG if a == p1 and v == c]
+            if any(d > 0 for d, h in mine): hurt.append(id_)
+            gone_ = cid(c) != id_ or c not in chars() or dead(c)
+            hps.append(('dmg', [d for d, h in mine], 'gone' if gone_ else hp(c)))
+            if gone_:
+                if any(d > 0 for d, h in mine): broke.append(id_)     # broken by that blow (a walk out takes longer)
                 break
-            h = hp(c); hps.append(h)
-            if got and (h < last or dead(c)): hurt.append(id_)
-            if dead(c) or h == 0: broke.append(id_); break
-            if got and last == 1 and h > last and id_ in hurt: broke.append(id_); break   # broken at 1, rebuilt in its slot
         tries.append((id_, hps))
-        if hurt and react and broke: break
-    check('guests lose health from blows', len(hurt) > 0, guests=sorted(set(hurt)), tried=tries)
-    check('guests react as in the Cantina (TakenHitFromPlayer)', len(react) > 0, guests=sorted(set(react)), guest_hits_on_p1=on_p1, guest_hits_on_bot=on_bot)
+        if hurt and broke: break
+    check('guests take damage from blows', len(hurt) > 0, guests=sorted(set(hurt)), tried=tries)
     check('a guest is destroyed by the blows', len(broke) > 0, guests=broke)
+    check("no guest takes the Cantina's TakenHitFromPlayer (LSW1)", not react, guests=sorted(set(react)))
+    check('no character in a brawl state', not [c for c in chars() if state(c) in BRAWL], states=sorted({str(state(c)) for c in chars()}))
     print('  hits on Dexter / WA-7 during the session:', staff[:10], flush=True)
     if bot:
         bs = []
         for _ in range(10): f.wait_frames(15); bs.append(state(bot))
         check('bot never in a brawl state', not any(x in BRAWL for x in bs), states=sorted(set(map(str, bs))))
-    # After the brawl (#43, reopened): a brawl lasts 10-15 s (GeneralEnterBrawl / NeutralEnterBrawl timer), then Brawl ends
-    # in Restart, which puts the guest's own side back (SetSide "default"; 0x1cb428). Before, a neutral guest stayed on
-    # side "goodiebaddie" (+0x208 bit 0x10000, hostile to the players), and player 2's bot went on attacking it.
-    f.teleport(*home, hold=0.3); f.wait_frames(60 * 25)
+    # Afterwards (#43, reopened): nobody on side "goodiebaddie" (+0x208 bit 0x10000, the Cantina brawl's side).
+    f.teleport(*home, hold=0.3); f.wait_frames(60 * 10)
     hostile = [(cid(c), state(c)) for c in chars() if f.read_u32(c + 0x208) & 0x10000]
-    check('after the brawl: nobody left hostile', not hostile, guests=hostile)
-    if bot:
-        at = attacks(8)
-        check("after the brawl: player 2's bot attacks nobody", not any(a == bot for a, v in at),
-              victims=sorted({cid(v) for a, v in at if a == bot}))
+    check('afterwards: nobody on the brawl side', not hostile, guests=hostile)
     # Entering another room of the Diner (a blow beside a guest there) clears the room's characters, Dexter and WA-7
     # included, and only the main room has them (lsw1_crowd.c room_change, as LSW1): back to it, then find them again.
     f.teleport(*home, hold=0.3)
@@ -166,8 +163,7 @@ try:
         if not lst: check('%s present' % name, False); continue
         c = lst[0]; i0 = cid(c); h0 = hp(c); s0 = state(c); hit(c, 3)
         if cid(c) != i0: check('%s stays in its slot' % name, False, id=(i0, cid(c))); continue
-        if c == bot:      # the Diner's own rules for the party member (unchanged by #43): only its script is checked here (a
-                          # brawl's blows may have knocked it out: the guests' blows can still land on it while they fight)
+        if c == bot:      # the Diner's own rules for the party member: only its script is checked here
             check("player 2's bot: no brawl state", state(c) not in BRAWL, hp=(h0, hp(c)), state=(s0, state(c)))
         else:
             check('%s takes no damage' % name, hp(c) == h0 and not dead(c), hp=(h0, hp(c)), state=(s0, state(c)))

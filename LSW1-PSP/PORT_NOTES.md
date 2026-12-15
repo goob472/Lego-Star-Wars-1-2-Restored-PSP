@@ -924,6 +924,8 @@ pause menu (free roam, `lsw1_pausediner.c` -> `fr_diner_enter`); the screen went
 
 ## Player 2's bot after a Diner brawl (issue #43, reopened; 2026-12-14)
 
+*Superseded by issue #63 below: the Diner no longer has the Cantina's brawl, and bot_peace is gone.*
+
 After a brawl with the Diner's guests, player 2's bot (the AI-driven player slot) kept attacking at random.
 - A neutral guest joins a brawl through NeutralEnterBrawl, which puts it on side "goodiebaddie" (SetSide 0x1cb428:
   char +0x208 bit 0x10000, hostile to the players' side). Only Restart puts its own side back (SetSide "default"), and
@@ -1038,3 +1040,36 @@ Negotiations (area 199) played no music; sound effects were fine.
 - **Decision:** kept as TT shipped it (the PSP draws both passes identically). Turning the pass off (aa77c96, setting
   the links to -1) stopped the flicker but would also remove the shine on a real PSP; reverted. Play-testing on
   PPSSPP: use the software renderer to see these characters as on the PSP.
+
+## Hub hits: the Cantina as LSW2, the Diner as LSW1 (issue #63; 2026-12-15)
+- **Report:** in the Cantina and the Diner the guests' behaviour was wrong: player 1 could not break them and took no damage.
+- **Cantina cause:** `post_areaid.py` makes about 30 tests of an area number in LSW2's code read a "behaves as" copy that
+  `lsw1_areaid.c` writes when the area record is set up, so LSW1's Darth Maul / Dooku / Vader (areas 303-319) act as LSW2's
+  177-193. The copy was kept in +0x1158 / +0x115c, which the engine clears on every area load after that set-up: every one of
+  those tests read 0. One is the damage function's side rules (0x1379bc), which LSW2 skips in its hub (area 0xb0): in the
+  Cantina a player's blow on a patron dealt 0 damage after the side rules.
+- **Cantina fix:** the copy is now in +0x12ec / +0x12f0. No instruction addresses those words or any word near them directly, and a mark
+  written there at the set-up survived loading and playing negotiations_a, l1darthmaul_intro and ep3_ending_vader (the mark
+  in +0x1158 / +0x115c was gone in each). This also brings back the other tests (droid racks, the last fights' cameras,
+  Mustafar) for LSW1's Darth Maul, Dooku and Vader.
+- **Diner, as LSW1:** LSW1's damage function (0x25bcc0) has no side rules. A hit between two AI characters counts only in
+  the Diner (area 123). The victim is sent to "TakenHit", a state the Diner's scripts do not have. Dexter has
+  `hit_points=0`; WA-7 is `untargetable` with `hit_points=0`. So guests in the main room are hurt and broken by blows and do nothing
+  back: there is no fight back and no brawl. (The Outside states of LSW1's party.scp do fight an opponent; they run as LSW1 has them.) #43 had copied the Cantina's brawl states (with MapCombat) into the Diner's
+  party.scp, sent a player's blow to "TakenHitFromPlayer" there, and kept player 2's bot away from guests (bot_peace). All
+  three are removed (`hub_ambient.py`, `lsw1_crowd.c`, `hooks_crowd.txt`). A hit on a guest still reads the hub's side rules
+  (stand-in area block with 0xb0), because LSW2's side rules would cancel it and LSW1 has none.
+- **Partner:** LSW1's party.scp leaves each guest on its own side (`;SetSide "goodie"` is commented out), and its party
+  member defends against threats (GenericDefend). So, as in LSW1, player 2's bot fights the villains among the guests, and
+  those hits count.
+- **Hits after a guest breaks:** in both hubs a guest is gone from its slot right after any landed blow, whatever its health
+  byte reads (LSW2's own Cantina does the same). The test hook in `lsw1_flow.c` now gives a blow only to a character still
+  in use with its type record: a test could aim at a guest freed a frame before, and the damage call then read address 0x20.
+- **Tests:**
+  - `cantina_brawl.py` (lane cbrawl) checks:
+    - the area words in the Cantina (176 / 28) and in l1darthmaul_intro (177 / 29);
+    - player 1's blows hurt patrons and break one, and patrons take TakenHitFromPlayer;
+    - the brawl hurts player 1.
+    Before the fix, player 1's blows on patrons dealt 0.
+  - `diner_brawl.py` checks that guests take damage and one is broken, that nobody takes TakenHitFromPlayer or a brawl state,
+    that Dexter and WA-7 take no damage, and that nobody is on the brawl side.

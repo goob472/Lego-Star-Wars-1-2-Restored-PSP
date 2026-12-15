@@ -2,14 +2,16 @@ r"""Fixed area and level numbers in LSW2's code, for LSW1's own Darth Maul, Coun
 
 LSW2 has the same three levels (areas 177-193, levels 29-31) and about 25 places in its code that do something special there:
 what breaks a thrown droid rack, the cameras of the last fights, hearts and partner changes on Mustafar, the collapsing roof.
-src/lsw1_areaid.c keeps "the area / level this one behaves as" in two unused words of the area record, +0x1158 and +0x115c
-(the same as +0x11c / +0x120 for every other area). This tool finds the loads of +0x11c / +0x120 that are only compared with
+src/lsw1_areaid.c keeps "the area / level this one behaves as" in two free words of the area record, +0x12ec and +0x12f0
+(the same as +0x11c / +0x120 for every other area). Free: no instruction addresses them or a word near them directly, and they keep a
+value written at the record's set-up through loading and play (issue #63: +0x1158 / +0x115c, used before, are cleared on
+every area load after the set-up, so every test below read 0, the Cantina's hit rules included). This tool finds the loads of +0x11c / +0x120 that are only compared with
 constants, one of them a number of those levels, and lets them read the new words: nothing is added to the per-frame cost.
 
   python post_areaid.py BOOT.BIN EBOOT.BIN [-v]      (the built files; patched in place)"""
 import os, struct, sys
 from post_baseid import Img, follow, const_of, CODE_END
-AREA, LEVEL, A_AREA, A_LEVEL = 0x11c, 0x120, 0x1158, 0x115c
+AREA, LEVEL, A_AREA, A_LEVEL = 0x11c, 0x120, 0x12ec, 0x12f0
 AREAS, LEVELS = set(range(177, 194)), {29, 30, 31}
 # a jump table over 178-186 (0x1120dc: a thrown object breaks) and a register the checker thinks a call reads (0x19eae8): read by hand
 TABLE = {0x1120e8, 0x19eb18}

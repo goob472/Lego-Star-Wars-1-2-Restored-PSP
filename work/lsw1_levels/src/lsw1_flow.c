@@ -376,7 +376,11 @@ void lsw1_autohint_pre(u32 *regs)
          * entry of the live character array (gp-0x6310, count gp-0x49cc, stride 0xf68, as the engine's own loop 0x1351f8) */
         u8 *arr = GAMEL1S_chars; s32 n = GAMEL1S_nchars;
         int in_arr = arr && n > 0 && c >= arr && c < arr + n * 0xf68 && (u32)(c - arr) % 0xf68 == 0;
-        if (area && GAME_next_level == -1 && (c == GAMEL1_players[0] || c == GAMEL1_players[1] || in_arr) &&
+        /* and still in use, with its type record (+0x64, read first thing by the damage call): a guest of the Diner
+         * broken by a blow is freed while a test may still aim at it (#63) */
+        int known = c && (c == GAMEL1_players[0] || c == GAMEL1_players[1] || in_arr);
+        int live = known && (*(volatile u32 *)(c + 0x20c) & 1) && *(volatile u32 *)(c + 0x64);
+        if (area && GAME_next_level == -1 && live &&
             (!by || by == GAMEL1_players[0] || by == GAMEL1_players[1])) GAMEL1V_damage(by, c, 1, lsw1_test_hit_kind & 0xff);
     }
     if (lsw1_test_ray_req == 1 && area) test_ray();

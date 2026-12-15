@@ -234,33 +234,10 @@ static NOINL void wa7_sound(u8 *c)
     u8 *mv = *(u8 *volatile *)(c + 0xbb0);
     if (mv && (*(volatile s32 *)(mv + 0x28)) > 0) GAMEO_sfx_name("Dex_WaitBotMoveLp", (float *)(c + 0x90));
 }
-/* Issue #43 (reopened): player 2's bot stays out of the guests' fights. A character's opponent is +0x378 (+0x368 next to
- * it; SetOpponent 0x1f4954 writes +0x378, SetSide 0x1cb9e8 and the engine's resets 0x1b234c / 0x1b24a0 clear both). The
- * bot, an AI-driven player slot (+0x20c & 0x80 clear), took brawling guests as opponents and kept swinging at them after
- * the brawl, and each blow sent the guest to TakenHitFromPlayer, a new brawl around it; the guests took it as theirs
- * (FightBack: SetOpponent "last_attacker", MapCombat). In the Diner neither side keeps the other as an opponent. */
-static int is_guest(u8 *c) { return c && CH_PLAYER(c) == -1 && CH_GROUP(c) == -1 && c != W.dexter && c != W.wa7; }
-#define CH_OPP(c, o)  (*(u8 *volatile *)((c) + (o)))
-static void bot_peace(void)
-{
-    u8 *b, *c; int i, k, o;
-    for (k = 0; k < 8; k++) {
-        if ((b = GAMEW_players[k]) == 0 || !(CH_FLAGS(b) & 1) || (CH_FLAGS(b) & 0x80)) continue;   /* AI-driven slots only */
-        for (o = 0x368; o <= 0x378; o += 0x10) {
-            c = CH_OPP(b, o);
-            if (c >= GAMEW_chars && c < GAMEW_chars + GAMEW_nchars * CHAR_SIZE && is_guest(c)) CH_OPP(b, o) = 0;
-        }
-        for (i = 0; i < GAMEW_nchars; i++)
-            if ((c = chr(i)) != 0 && is_guest(c))
-                for (o = 0x368; o <= 0x378; o += 0x10) if (CH_OPP(c, o) == b) CH_OPP(c, o) = 0;
-    }
-}
-
 void lsw1_crowd_frame(void)
 {
     u8 *l; int id; u32 k;
     if (!W.on) return;
-    bot_peace();
     if (W.wa7) wa7_sound(W.wa7);
     if (W.cur == -1) room_change();
     if (W.cur == -1) return;
@@ -332,36 +309,38 @@ int l1a2_call_dexter_c(u8 *cr, char **argv, int argc, int first, u8 *inst)      
 static const s32 hub_area = 0xb0;
 void lsw1_crowd_tag(u32 *regs) { if (W.on) regs[6] = (u32)&hub_area - 0x11c; }
 
-/* ------------------------------------------------------------------------------------------------ hits (issue #43) */
-/* The damage function 0x137694 has two rules of LSW2's hub (area 0xb0, the Cantina) only:
- *   - the side rules that cancel a hit between friendly characters (0x1379bc..: hit kinds 2 / 4 / 8 against non-players
- *     or the victim's +0x208 bits) are skipped, so the Cantina's patrons take damage and can be destroyed;
- *   - a hit from a player sends the victim's script to its state "TakenHitFromPlayer" (0x137c64), the Cantina's fight
- *     back and brawl (LSW2 map\ai\party.scp; the Diner's guests get those states at build time, hub_ambient.py).
- * The Diner (area 59) got neither: its guests took no damage and never reacted. For a hit in the Diner the function
- * reads the area number 0xb0 at both places, as the tag hook above does: a stand-in area block whose area number is 0xb0
- * and whose level number (read from the same register at 0x137a08..) is the real one. post_areaid.py makes 0x1379bc read
- * the record's "behaves as" copy +0x1158 (lsw1_areaid.c) instead of +0x11c, so the block has both (+0x115c with +0x120).
- * The rule that cancelled a player's sword swing (kind 0x4c) is kind 4 against a spawned character (+0x208 0x400): the
- * Diner's guests are spawned (0x1b45e8), as the Cantina's are by its CreateCreatures. Not for Dexter, WA-7 or a player
- * slot the AI drives (the party member, e.g. player 2's bot): they keep the Diner's rules (owner, #43).
- * Sites: hook 0x1379ac (`lw a0,0xdcc(s0) ; lui a1,0x100`, t0 = area, read at 0x1379bc) and hook 0x137c60
- * (`sb t1,0x4c(sp) ; lw a0,0x11c(a0)`, a0 = area); s0 = the victim in both. */
-static s32 hit_area[0x1160 / 4];       /* stand-in area block (words +0x11c, +0x120, +0x1158, +0x115c used) */
-static int brawl_victim(u8 *v, int any_player)
+/* ------------------------------------------------------------------------------------------------ hits (issues #43, #63) */
+/* LSW1's damage function (0x25bcc0) has no side rules: a hit always counts, and between two characters no player drives it
+ * counts only in the Diner (area 123: `if attacker and victim are AI and area != 123: no damage`). Then the victim's script
+ * goes to its state "TakenHit", which the Diner's scripts (map_e\ai\party.scp, dexter.scp, waitress.scp) do not have, so a
+ * guest is hurt and broken by blows and does nothing back: no fight back, no brawl. Dexter (hit_points=0) and WA-7
+ * (untargetable, hit_points=0) are never hurt (LSW1 chars\dexter\dexter.txt, chars\wa7\wa7.txt).
+ * LSW2's damage function 0x137694 adds side rules that cancel a hit between friendly characters (0x1379bc..: hit kinds 2 / 4
+ * / 8 against non-players or the victim's +0x208 bits, e.g. kind 4 against a spawned character, +0x208 0x400, which every
+ * Diner guest is: 0x1b45e8), all skipped in its own hub (area 0xb0, the Cantina). So for a hit on a guest in the Diner the
+ * function reads the area number 0xb0 there: a stand-in area block whose area number is 0xb0 and whose level number (read
+ * from the same register at 0x137a08..) is the real one. post_areaid.py makes 0x1379bc read the record's "behaves as" copy
+ * (lsw1_areaid.c) instead of +0x11c, so the block has both. The hub's second rule, a player's blow sending the victim to
+ * the Cantina's "TakenHitFromPlayer" (0x137c64, which reads +0x11c itself), is not given to the Diner: LSW1 has no such
+ * state there (issue #63; #43 had copied the Cantina's brawl into the Diner).
+ * Not for Dexter, WA-7 or a player slot the AI drives (the party member, e.g. player 2's bot): they keep the Diner's rules.
+ * Site: hook 0x1379ac (`lw a0,0xdcc(s0) ; lui a1,0x100`, t0 = area, read at 0x1379bc); s0 = the victim. */
+#define A_AREA  0x12ec                 /* lsw1_areaid.c */
+#define A_LEVEL 0x12f0
+static s32 hit_area[A_LEVEL / 4 + 1];  /* stand-in area block (words +0x11c, +0x120, A_AREA, A_LEVEL used) */
+static int hit_victim(u8 *v)
 {
     int i;
     if (!W.on || !v || CH_ID(v) == ID_DEXTER || CH_ID(v) == ID_WA7 || v == W.dexter || v == W.wa7) return 0;
-    for (i = 0; i < 8; i++) if (GAMEW_players[i] == v && (any_player || !(CH_FLAGS(v) & 0x80))) return 0;   /* AI-driven slot */
+    for (i = 0; i < 8; i++) if (GAMEW_players[i] == v && !(CH_FLAGS(v) & 0x80)) return 0;   /* AI-driven slot */
     return 1;
 }
-static u32 hit_area_for(u8 *area)
+/* regs[]: register number (t0 = 8, s0 = 16) */
+void lsw1_crowd_hit_sides(u32 *regs)
 {
-    hit_area[0x11c / 4] = hit_area[0x1158 / 4] = 0xb0;
-    hit_area[0x120 / 4] = *(volatile s32 *)(area + 0x120); hit_area[0x115c / 4] = *(volatile s32 *)(area + 0x115c);
-    return (u32)hit_area;
+    u8 *area = (u8 *)regs[8];
+    if (!hit_victim((u8 *)regs[16]) || !area) return;
+    hit_area[0x11c / 4] = hit_area[A_AREA / 4] = 0xb0;
+    hit_area[0x120 / 4] = *(volatile s32 *)(area + 0x120); hit_area[A_LEVEL / 4] = *(volatile s32 *)(area + A_LEVEL);
+    regs[8] = (u32)hit_area;
 }
-/* regs[]: register number (t0 = 8, a0 = 4, s0 = 16) */
-void lsw1_crowd_hit_sides(u32 *regs) { if (brawl_victim((u8 *)regs[16], 0) && regs[8]) regs[8] = hit_area_for((u8 *)regs[8]); }
-/* no player is sent to the Cantina's TakenHitFromPlayer (a human player 2 hit by player 1 included) */
-void lsw1_crowd_hit_react(u32 *regs) { if (brawl_victim((u8 *)regs[16], 1) && regs[4]) regs[4] = hit_area_for((u8 *)regs[4]); }
