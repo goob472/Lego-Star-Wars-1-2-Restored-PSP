@@ -1024,22 +1024,17 @@ Negotiations (area 199) played no music; sound effects were fine.
   - Movies: the ELF names them in lower case (bionicle, demointro, starwars, thrillville, storysofar<n>_english),
     as the files are; the set of files is LSW2's own. credits2m.at3 is named in lower case in the ELF too.
 
-## TC-14 flicker (issue #62; 2026-12-14)
+## TC-14 flicker: a PPSSPP hardware-renderer artifact (issue #62; 2026-12-14)
 - **Report:** in Negotiations TC-14's black stomach print flickered and triangles of its head seemed to come and go.
 - **Which model:** the LSW1 levels use LSW2's own characters (`character="TC14"` = TT's chars/protocoldroids/tc14.phg,
   txt_file="c3po"); the converted LSW1 model is the roster copy l1tc14 (id 306).
-- **What was ruled out (GE frame dumps of the running game):** no depth fight inside the model (rasterising TC-14's draws
-  with their bone/world/view/projection matrices: 30 of 5490 pixels within 2 depth steps, all on seams; between two
-  frames 97 pixels change their top draw, the idle animation). The print panels are not flush with the body (no panel
-  vertex within 15 units of it).
 - **Cause:** TC-14 is drawn twice. Each base material links (PSP 0x26c) to material 6, an additive env map (texture from
-  the normals, depth GEQUAL, no depth write), drawn after everything else with the same matrices. On PPSSPP the two
-  passes do not get the same depth, so the chrome drops out in patches that change every frame. Turning that pass off
-  in the running game (its depth test set to NEVER) stopped the flicker; TC-14 is then drawn without the shine.
-- **Fix:** `ghg2phg.drop_second_pass` sets every material's link to -1 (the BOOT loader at 0x32558 turns -1 into no
-  linked material). lsw1_install.py installs tc14.phg that way (an LSW2 file, replaced on purpose) and
-  lsw1_chars_install.py does the same for l1tc14 (`ghg2phg.NO_SECOND_PASS`). Other characters keep their chrome pass
-  (C-3PO, Vader, Maul and others use the same two-pass scheme).
-- **Test:** `chrome_pass.py` (lane chrome): both .phg in the archive have no link, and in Negotiations_A TC-14's
-  loaded material records have none (0x26c = 0). On the build before the fix (FIX=0) it finds six links to the chrome
-  material.
+  the normals, depth GEQUAL, no depth write) drawn later with the same bone/world/view/projection matrices (checked in
+  GE frame dumps; no depth fight inside the model: 30 of 5490 pixels within 2 depth steps, all on seams). PPSSPP's
+  hardware renderers do not give the two passes the same depth, so the chrome drops out in patches each frame.
+- **Not a port fault:** TT's own C-3PO flickers the same way in LSW2's own levels, and with PPSSPP's software renderer
+  (SoftwareRenderer = True) neither flickers. 35 character models use such a second pass (30 LSW2 ones: c3po,
+  darthvader, chewbacca, dexter, the X-wing ...; 5 converted LSW1 ones).
+- **Decision:** kept as TT shipped it (the PSP draws both passes identically). Turning the pass off (aa77c96, setting
+  the links to -1) stopped the flicker but would also remove the shine on a real PSP; reverted. Play-testing on
+  PPSSPP: use the software renderer to see these characters as on the PSP.

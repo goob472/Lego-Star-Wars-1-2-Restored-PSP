@@ -259,23 +259,6 @@ def lift_decals(geoms, mats, texs, lift=4.0):
     return lifted
 
 
-# characters drawn without their second (chrome) pass (issue #62). A base material whose link (PSP 0x26c) names another
-# material is drawn twice: then again with that one (TC-14: additive env map, depth GEQUAL, no depth write; BOOT
-# loader 0x32558 turns the index into a pointer, -1 into none). PPSSPP does not give the two passes the same depth, so
-# the chrome drops out in patches that change every frame (TC-14's stomach print and head flickered); without the
-# pass the model is steady.
-NO_SECOND_PASS = {'tc14', 'l1tc14'}
-
-
-def drop_second_pass(phg):
-    """phg (PSP .phg bytes) with every material's link (0x26c) set to -1. Returns (bytes, materials changed)."""
-    b = bytearray(phg); n = struct.unpack_from('<I', b, 0x10)[0]; t = struct.unpack_from('<I', b, 0x14)[0]; k = 0
-    for i in range(n):
-        m = struct.unpack_from('<I', b, t + 4 * i)[0]
-        if struct.unpack_from('<i', b, m + 0x26c)[0] != -1: struct.pack_into('<i', b, m + 0x26c, -1); k += 1
-    return bytes(b), k
-
-
 def convert(g, name='char', target=None, keep=None):
     """target: optional .ghg whose skeleton (bones, inverse binds, locators) replaces g's; meshes are re-bound by bone name.
     keep: cut g's own skeleton to its first `keep` bones (LSW2's engine needs the animation bone count to match)."""

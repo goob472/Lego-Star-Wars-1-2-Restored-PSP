@@ -185,7 +185,6 @@ def install_copies(copies, out, pairs):
             b, info = ghg2phg.convert(g, out_name, target=tg)
         except Exception as e:
             fail[out_name] = 'ghg2phg: %r' % e; continue
-        if out_name.lower() in ghg2phg.NO_SECOND_PASS: b = ghg2phg.drop_second_pass(b)[0]    # issue #62
         treg = reg[tname]['name'].split(BS)[2][:-4]
         txt = gpath[:-4] + '.txt'
         if not os.path.exists(txt): txt = os.path.join('work/lsw1/chars', os.path.basename(gpath)[:-4] + '.txt')
