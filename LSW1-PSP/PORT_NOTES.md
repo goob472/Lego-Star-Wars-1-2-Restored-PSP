@@ -217,7 +217,7 @@ Found with a memory-write watchpoint on Leia's part table (`tools/ppwatch.py <ad
 ### Characters working in engine (ghg → phg, `tools/ghg2phg.py`) — 2026-12-02
 - **Bone palette:** the mesh header's +8 pointer is relative to *header+8* (TT palettes sit at +0x24..+0x30). TT palettes are the **full** PS2 ref list, and the PS2 vertex slot index is the VU matrix slot (ref UNPACK dst − 24). The earlier "last ≤4 refs / suffix" rule was a misreading. `chargeom.skinned_batches` now tracks slot→bone per batch from the UNPACK destination.
 - **Inverse-bind matrices (skeleton +0x24):** PSP = PS2 with only the **3×3 rotation part ×16**. Translation row and w stay unchanged. Scaling all 16 floats was what stretched the limbs.
-- **Rigid (per-bone) PS2 meshes** are emitted as skinned meshes in bind space. They must be drawn through the part's bone-less (skinned) geometry object, not the per-bone one, or the bone transform is applied twice. If a part has no skinned geometry, a synthetic one is created (lod-0 "single" slot).
+- **Rigid (per-bone) PS2 meshes** were emitted as skinned meshes in bind space and merged into the part's bone-less (skinned) geometry object (drawn through the per-bone one, the bone transform would be applied twice). *Superseded by issue #70:* they now stay per-bone geometry objects in TT's own layout (VTYPE 0x122 in the bone's space), see "Destroyed Diner guests vanish" below. `RIGID_MERGE=1` restores the merge.
 - **Textures:** material texture indices are 1-based (0 = none) on both PS2 and PSP. **Character textures are PSP-swizzled** (16-byte × 8-row blocks; `tst0.encode_psp(..., swz=True)`). TT uses 128×128 for characters.
 - **Header +0x88/+0x8c** = `{count, ptr}` block (only Padme and Qui-Gon in LSW2). On PS2 the pointer targets runtime space past the file end. Copying it unrelocated corrupted the heap: the main thread spun in the list walk at 0x186e4 with a black screen. It is now cleared (count 0).
 - Meshes that share a material inside one geometry object are merged while the palette union stays ≤ 8 (fewer draws).
@@ -1156,3 +1156,31 @@ Negotiations (area 199) played no music; sound effects were fine.
 - **Test:** `diner_opponents.py` (lane dopp): every character unlocked, the Diner, a few guests made "baddies"; for 12 s
   no guest has a player as its opponent, no player has the threat bit, and the bot fires no bolt (0x1db210). Without a
   fix the bot fired 5 bolts, and players and guests took each other as opponents.
+
+## Destroyed Diner guests vanish instead of breaking apart (issue #70; 2026-12-15)
+- **Report:** in the Diner a destroyed guest just disappears, with no sound, and only a heart pops out.
+- **How a character breaks apart (BOOT):** the lethal blow (0x13853c) calls 0x136834(victim, -1, skip bone, 1). For each
+  visible part (0xe1de0) it walks the part table entry's per-bone array (+4; one geometry object per bone, model +0x7c
+  bones) and spawns one flying piece per geometry object (0xb5610 at 0x137120, a pool of 64 at gp-0x4b14). TT's own PSP
+  characters keep their rigid pieces there: the LSW2 battledroid has every piece per bone (63 VTYPE 0x122 meshes),
+  hansolo has head, hands and hair per bone beside the skinned body.
+- **Cause:** the Diner's guests are LSW1's playable characters (grid ids 304-358) with LSW1's own models: the 55 "L1"
+  copies `lsw1_chars_install.py` converts with `ghg2phg`. It merged every rigid (per-bone) LSW1 mesh into its part's
+  skinned geometry, so none of the 55 had a per-bone geometry object (nor did the LSW1-only characters of
+  `install_lsw1_native`): the break-apart found nothing to throw and, the guest being a spawned character (no +0x208
+  bit 0x4000, removed by 0x139530 in the same frame), it was simply gone. The death sound is requested as for any
+  character (0x15a03c: FallApart01, found, index 81); the pieces and their clatter were missing. Now all 55 have
+  per-bone pieces.
+- **LSW1:** its models are rigid per bone (141 of 144 have rigid geometry) and its break-apart (SLUS 0x25b7f8, called
+  before the death 0x25abb8) throws those pieces.
+- **Fix:** `ghg2phg.convert` keeps rigid meshes per bone (part table entry +4 / +0xc, slot = the TARGET skeleton bone
+  after `bone_map` / `trunc_map`; source bones mapping to one target bone share its geometry object) and encodes them as
+  TT does: `encode_rigid_bone`, VTYPE 0x122 (s16 uv, s8 normal, s16 position) in the bone's own space (inverse of the
+  skeleton's bind matrix), positions normalized to the mesh box by +-32442 (TT: max |s16| 32442-32443), header +4 ->
+  {half, centre} 16-aligned at +0x30, +0xc radius. Orientation (`orient_strips`), the decal lift and the same-material
+  merge still work on the bind-space strips first. Checked: all 4623 rigid meshes (693380 vertices) of the 144 LSW1
+  models map back to their bind-space positions within 0.22 PSP units (1/2048 world unit).
+- **Test:** `diner_breakapart.py` (lane dbreak): every character unlocked, the Diner; guests that do not deflect are hit
+  (lsw1_test_hit) until the break-apart runs for them (0x136834, a0 = guest); at least 3 destroyed, each spawning
+  pieces (0x137120, s2 = guest). Guests can also leave without dying: a room change
+  (`room_change`, LSW1 0x24e820) removes and refills them all, so a vanished guest only counts with the break-apart.
