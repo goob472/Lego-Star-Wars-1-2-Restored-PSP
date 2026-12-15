@@ -2,7 +2,7 @@ r"""Night Mos Eisley A (make_night_area.py): New Game -> Cantina -> walkway door
   * data checks: area 20's path is the FR copy, level pool free space, frame rate over 10 s (normal speed);
   * window captures of the emulator window from the OS (not the emulator's own screenshot) at a few spots.
 usage: python night_shot.py <game folder> <out dir>"""
-import ctypes, ctypes.wintypes as W, json, os, sys, time
+import ctypes, ctypes.wintypes as W, json, os, struct, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 import route                                         # its helpers; main() only runs as a script
 from route import Fast, area, pos, walk_across, wait_area, splines, ROOT, NEXT_LEVEL, HUB, MOS_A
@@ -79,8 +79,23 @@ try:
         if 0x08800000 <= h < 0x0a000000: hints.add(int.from_bytes(f.read(h, 2), "little"))
         time.sleep(0.05)
     note('no tag tip (602) in the FR spaceport', 602 not in hints, tips_seen=sorted(hints))
+    if 'lsw1_nv_skipped' in syms:                      # parked-vehicle updates skipped / run (lsw1_d3.c), after the 20 s
+        note('parked vehicle updates', True, skipped=f.read_u32(syms['lsw1_nv_skipped']), run=f.read_u32(syms['lsw1_nv_run']))
     note('frame time (20 s, standing)', True, avg_fps=round(len(dts) / sum(dts), 1), worst_fps=round(1 / max(dts), 1))
     capture(f.pid, os.path.join(out, 'night_a_1_arrival.png'))
+    if os.environ.get('PROFILE'):                      # statistical profile: pause, read pc/ra, resume (PROFILE samples)
+        smp = []; f.pausing = True
+        for _ in range(int(os.environ['PROFILE'])):
+            f._send('cpu.stepping', {}); t = time.time()
+            while not f.call('cpu.status').get('stepping') and time.time() - t < 2: pass
+            r = f.call('cpu.getAllRegs'); g = dict(zip(r['categories'][0]['registerNames'], r['categories'][0]['uintValues']))
+            try: st = f.read(g['sp'], 768) if 0x08800000 <= g['sp'] < 0x09fff000 else bytes(768)
+            except Exception: st = bytes(768)
+            smp.append((g['pc'] - 0x08804000, g['ra'] - 0x08804000,
+                        [w - 0x08804000 for w in struct.unpack('<192I', st) if 0x08804000 <= w < 0x08c80000]))
+            f._send('cpu.resume', {}); time.sleep(0.004 + 0.011 * (len(smp) % 3) / 2)
+        f.pausing = False
+        json.dump(smp, open(os.path.join(out, 'prof.json'), 'w')); note('profile', True, samples=len(smp))
     # walk around; meanwhile record every tip the game asks for (fr_hint_hook entry: regs[4] = the tip's text id)
     bp = syms['fr_hint_hook'] + 0x08804000; seen = []
     f.pausing = True; f.call('cpu.breakpoint.add', address=bp, enabled=True); f.ws.settimeout(0.2)
