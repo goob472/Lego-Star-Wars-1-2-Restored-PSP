@@ -69,11 +69,12 @@ extern volatile s32 GAME_mode_b;            /* 0x0025c334 */
 static const char fr_door_name[]  = "door_bridge";
 static const char fr_d_path[]     = "episode_iv\\MosEisley_FR\\MosEisley_D";
 static const char fr_c_path[]     = "episode_iv\\MosEisley_FR\\MosEisley_C";   /* FR area C: no midtro cutscene */
+static const char fr_a_path[]     = "episode_iv\\MosEisley_FR\\MosEisley_A";   /* FR area A: night (make_night_area.py) */
 
 static volatile s32 fr_active;
 static s32 fr_first_area;                   /* set by fr_enter: the next FR area start takes over the Cantina studs */
 static void fr_take_cantina_studs(void);
-static const char *fr_saved_d_path, *fr_saved_c_path;
+static const char *fr_saved_d_path, *fr_saved_c_path, *fr_saved_a_path;
 static s32 fr_saved_fp_mode, fr_saved_fp_flag2;
 static s8  fr_saved_diner_level;
 static s32 fr_saved_freeplay;
@@ -93,6 +94,7 @@ static void fr_enter(void)
     if (fr_active) return;
     fr_saved_d_path      = AREA_PATH(AREA_MOS_D);
     fr_saved_c_path      = AREA_PATH(AREA_MOS_C);
+    fr_saved_a_path      = AREA_PATH(AREA_MOS_A);
     fr_saved_diner_level = AREA_LEVEL_IDX(AREA_DINER);
     fr_saved_freeplay    = GAME_freeplay;
     /* No level-folder swap: the game matches areas to their level by the level folder + name text, so a
@@ -100,6 +102,7 @@ static void fr_enter(void)
      * fr_spawn_gate instead. */
     AREA_PATH(AREA_MOS_C)       = fr_c_path;       /* FR area C: no midtro cutscene          */
     AREA_PATH(AREA_MOS_D)       = fr_d_path;       /* FR area D: falcon door -> Diner        */
+    AREA_PATH(AREA_MOS_A)       = fr_a_path;       /* FR area A: night                       */
     AREA_LEVEL_IDX(AREA_DINER)  = LVL_MOSEISLEY;
     fr_saved_diner_flags        = AREA_FLAGS(AREA_DINER);
     AREA_FLAGS(AREA_DINER)     &= ~AREA_FL_CUTSCENE;  /* Episode4Ending_A is a cutscene slot: make the Diner a play area */
@@ -145,6 +148,7 @@ static void fr_exit(void)
     fr_bank_studs();
     AREA_PATH(AREA_MOS_C)      = fr_saved_c_path;
     AREA_PATH(AREA_MOS_D)      = fr_saved_d_path;
+    AREA_PATH(AREA_MOS_A)      = fr_saved_a_path;
     AREA_LEVEL_IDX(AREA_DINER) = fr_saved_diner_level;
     AREA_FLAGS(AREA_DINER)     = fr_saved_diner_flags;
     GAME_freeplay = fr_saved_freeplay;
