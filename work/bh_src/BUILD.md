@@ -128,6 +128,9 @@ not overwritten) -> `POST(regs)` -> restore everything, `jr` to the caller's ra 
 W_SKIP (=67).  PRE may edit arguments (also f12.. via BH_FREG), or set `regs[W_SKIP]=1` and write v0/v1/f0 to skip the original.  Limits: stack args beyond the first 4
 words are not forwarded; handlers that need arguments after the call must stash them in PRE (callee clobbers a0-a3).  The build log prints for each wrap: site before/after,
 the three `jal` targets (PRE / ORIGINAL = unchanged callee / POST), save/restore slot sets, and the Allegrex check covers the trampolines.
+Since issue #73 (2026-12-15) the two one-sided shapes are shorter, with the same results: with POST `-` the trampoline pops its frame after the
+restore and enters the original by `j X` with the caller's own ra and sp (the unwrapped call; it returns straight to the caller, no second save);
+with PRE `-` it keeps only ra, regs[29], regs[67]=0 and the 4 stack words ($1 as scratch) before `jal X`. See the --wrap text in inject.py.
 
 Converted sites (all 13 former `jal` redirects; old C wrapper -> PRE/POST):
 | site | callee | handlers | behaviour |
