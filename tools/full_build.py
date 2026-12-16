@@ -67,7 +67,7 @@ STAGES = ['discs', 'base', 'extract', 'code', 'audio', 'hd', 'diner', 'lsw1', 'a
 VARIANT_STAGES = STAGES[STAGES.index('hd'):]   # redone when --hd changes
 CODE = ['LSW1-PSP/tools', 'work/diner/tools', 'work/diner/src', 'work/diner/build_diner.sh', 'work/lsw1_levels/tools',
         'work/lsw1_levels/src', 'work/lsw1_levels/build_lsw1.sh', 'work/bh_src', 'work/net_src', 'tools/rt',
-        'work/hd_tex/tools']
+        'work/hd_tex/tools', 'work/hubmod/levels/map/map/ai/hubpark.scp']
 CODE_FILES = ['tools/inject.py', 'tools/ttdat.py', 'tools/sfo.py', 'tools/pspelf.py', 'tools/apply_msfix.py',
               'tools/apply_power.py', 'tools/allegrex_check.py', 'tools/mipsdis.py', 'tools/build_pspdat.py',
               'work/lsw1_levels/build/chars_lsw1.json']   # stable LSW1 character ids (gen_chars writes it once; never regenerate)
@@ -330,18 +330,45 @@ class Build:
         install, then the archive = base + chars + FR + hub map + Diner files."""
         R = self.root; L1 = os.path.join(R, 'LSW1-PSP'); py = sys.executable
         X = 'LSW1-PSP/work/lsw2psp'; D = 'work/diner/build'
-        for d in ('diner', 'fr3', 'bridge5', 'walkway'): shutil.rmtree(os.path.join(R, D, d), ignore_errors=True)
+        for d in ('diner', 'fr3', 'night', 'hubai', 'bridge5', 'walkway'): shutil.rmtree(os.path.join(R, D, d), ignore_errors=True)
         os.makedirs(os.path.join(R, D), exist_ok=True)
         self.run([py, '-I', '../work/diner/tools/diner_chars.py', '../work/diner/build/diner'], cwd=L1, env=self.tools_env())
         self.run([py, '-I', 'work/diner/tools/make_fr_data.py', X, D + '/fr3', '--chars=' + D + '/diner/chars.json'])
+        # free-roam Mos Eisley at night (fr_mode.c points areas A-D at these copies): A and B from the level itself,
+        # C and D from make_fr_data.py's copies; the crowd's scripts come from the hub's ai folder
+        night = []
+        for a, src in (('a', X + '/levels/episode_iv/moseisley'), ('b', X + '/levels/episode_iv/moseisley'),
+                       ('c', D + '/fr3/levels/episode_iv/moseisley_fr'), ('d', D + '/fr3/levels/episode_iv/moseisley_fr')):
+            self.run([py, '-I', 'work/diner/tools/make_night_area.py', '%s/moseisley_%s' % (src, a), D + '/night',
+                      '--hub', X + '/levels/map/map/ai'])
+            night.append('@' + D + '/night/pairs_night_moseisley_%s.txt' % a)
+        # hub scripts: the parked landspeeder's idle script (lsw1_crowd.c) and its line in the hub's script list
+        hubai = os.path.join(R, D, 'hubai'); os.makedirs(hubai)
+        st = open(os.path.join(R, X, 'levels', 'map', 'map', 'ai', 'script.txt'), 'rb').read()
+        if b'hubpark' not in st: st = st.rstrip(b'\r\n') + b'\r\nhubpark'
+        open(os.path.join(hubai, 'script.txt'), 'wb').write(st)
+        park = open(os.path.join(R, 'work', 'hubmod', 'levels', 'map', 'map', 'ai', 'hubpark.scp'), 'rb').read()
+        open(os.path.join(hubai, 'hubpark.scp'), 'wb').write(park.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))   # CRLF, as the game's scripts
+        with open(os.path.join(hubai, 'pairs_hubai.txt'), 'w') as f:
+            for n in ('script.txt', 'hubpark.scp'): f.write('levels/map/map/ai/%s=%s\n' % (n, os.path.join(hubai, n)))
+        # the bridge to the free-roam spaceport: a 4.45 x 1.4 collision deck from under the island edge (no gap at the
+        # corners), walls along it and across its far end, the door halfway along the visible walkway (x 69.75), and
+        # collision walls for the fences on both sides of its entrance
         self.run([py, '-I', 'work/diner/tools/add_bridge.py', X + '/levels/map/map/map.psc', X + '/levels/map/map/map.ter',
-                  X + '/levels/map/map/map.txt', D + '/bridge5'])
+                  X + '/levels/map/map/map.txt', D + '/bridge5', '--x', '67.3', '--len', '4.45', '--width', '1.4',
+                  '--fence', '1.0', '--door-at', '2.45', '--walls',
+                  '67.42,-0.90,67.15,-0.36,1.0,60,-1.65;67.15,-0.36,66.85,0.18,1.0,60,-1.65;'
+                  '67.62,-2.42,67.32,-2.95,1.0,60,-1.65;67.32,-2.95,67.20,-3.55,1.0,60,-1.65'])
         os.makedirs(os.path.join(R, D, 'walkway'), exist_ok=True)
-        self.run([py, '-I', 'work/diner/tools/add_walkway_inst.py', D + '/bridge5/map.psc',
-                  X + '/levels/episode_vi/endorbattle/endorbattle_a/endorbattle_a.psc', D + '/walkway/map.psc',
-                  '--ter', D + '/bridge5/map.ter'])
-        v = self.run([py, '-I', 'work/diner/tools/verify_walkway_inst.py', D + '/bridge5/map.psc', D + '/walkway/map.psc'])
+        self.run([py, '-I', 'work/diner/tools/add_walkway_inst.py', D + '/bridge5/map.psc',      # visible: x 67.75..71.75
+                  X + '/levels/episode_vi/endorbattle/endorbattle_a/endorbattle_a.psc', D + '/walkway/map_walk.psc',
+                  '--ter', D + '/bridge5/map.ter', '--x', '67.75', '--z', '-1.65', '--length', '4.0', '--width', '1.4'])
+        v = self.run([py, '-I', 'work/diner/tools/verify_walkway_inst.py', D + '/bridge5/map.psc', D + '/walkway/map_walk.psc'])
         if 'ALL CHECKS PASSED' not in v: raise BuildError('walkway verify:\n' + v[-800:])
+        self.run([py, '-I', 'work/diner/tools/add_props_inst.py', D + '/walkway/map_walk.psc',   # Tatooine A's fence5, 2 a side
+                  X + '/levels/episode_iv/tatooine/tatooine_a/tatooine_a.psc', 'fence5', D + '/walkway/map.psc',
+                  '--at', '67.285,-0.630,116.6;67.000,-0.090,119.1;67.470,-2.685,-119.5;67.260,-3.250,-101.3',
+                  '--ter', D + '/bridge5/map.ter'])
         self.hd_scene(os.path.join(R, D, 'walkway', 'map.psc'), 'levels/map/map/map.gsc')
         os.makedirs(os.path.join(R, D, 'diner', 'psc'), exist_ok=True)       # diner_install writes the scene there
         self.run([py, '-I', '../work/diner/tools/diner_install.py', '../work/diner/build/diner'], cwd=L1, env=self.tools_env())
@@ -352,7 +379,8 @@ class Build:
         arc = os.path.join(R, D, 'pspdat_diner.dat')
         if os.path.exists(arc): os.remove(arc)
         self.run([py, '-I', 'work/diner/tools/add_files.py', 'LSW1-PSP/work/lsw2_pspdat.dat', arc,
-                  '@' + D + '/diner/pairs_chars.txt', '@' + D + '/fr3/pairs_fr.txt', '@' + hub, '@' + D + '/diner/pairs_diner.txt'])
+                  '@' + D + '/diner/pairs_chars.txt', '@' + D + '/fr3/pairs_fr.txt'] + night +
+                 ['@' + D + '/hubai/pairs_hubai.txt', '@' + hub, '@' + D + '/diner/pairs_diner.txt'])
         return dict(archive=sha256(arc)[:12], size=os.path.getsize(arc))
 
 
