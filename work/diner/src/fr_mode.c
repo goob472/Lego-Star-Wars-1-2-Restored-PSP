@@ -74,6 +74,7 @@ static const char fr_a_path[]     = "episode_iv\\MosEisley_FR\\MosEisley_A";   /
 static const char fr_b_path[]     = "episode_iv\\MosEisley_FR\\MosEisley_B";   /* FR area B: night (make_night_area.py) */
 
 static volatile s32 fr_active;
+static s32 fr_prev_area = -1;          /* FR11: the FR area started before the current one */
 static s32 fr_first_area;                   /* set by fr_enter: the next FR area start takes over the Cantina studs */
 static void fr_take_cantina_studs(void);
 static const char *fr_saved_d_path, *fr_saved_c_path, *fr_saved_a_path, *fr_saved_b_path;
@@ -123,6 +124,7 @@ static void fr_enter(void)
     if (AREA_U16(AREA_DINER, 0x44) < DINER_TERLIST) AREA_U16(AREA_DINER, 0x44) = DINER_TERLIST;
     if (DINER_PLATFORMS && AREA_U16(AREA_DINER, 0x42) < DINER_PLATFORMS) AREA_U16(AREA_DINER, 0x42) = DINER_PLATFORMS;
     fr_first_area = 1;
+    fr_prev_area = -1;
     fr_active = 1;
 }
 
@@ -253,15 +255,43 @@ static void fr_scanner_destroy(u8 *area)
 #define FR_DOORS_FRAMES 40          /* the doors: this many frames after the area start (area A: 151 obstacles) */
 static u8 *volatile fr_doors_area;
 static volatile s32 fr_doors_wait;
+/* FR11 (owner 2026-12-15): the way out of the Cantina (area C, door_c_to_d) leads straight into the Falcon's hangar:
+ * area D's long hallway (x 52..95) is skipped. When D starts right after C, the players are put at the hangar's
+ * entrance (D's own locators ENDTEST and OUTOFWAY_1) from the area's first frame, behind the load fade, for
+ * FR_HANGAR_FRAMES frames, so the door's walk-in does not take them back. All four position copies are written
+ * (+0x6c current, +0x90 / +0x9c / +0xa8 previous and physics). The hallway is still there: the hangar door
+ * (door_falcon_in / _out) and D's door back to C are unchanged. */
+#define FR_HANGAR_FRAMES 20
+static s32 fr_hangar_go, fr_hangar_calls;
+static const float fr_hangar_pos[2][3] = { { 115.75f, -0.48f, -15.48f }, { 117.09f, -0.48f, -14.50f } };
+static void fr_hangar_place(void)
+{
+    static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };
+    s32 i, k;
+    for (i = 0; i < 2; i++) {
+        u8 *p = (u8 *)GAME_players[i];
+        if (!p) continue;
+        for (k = 0; k < 4; k++) {
+            volatile float *v = (volatile float *)(p + off[k]);
+            v[0] = fr_hangar_pos[i][0]; v[1] = fr_hangar_pos[i][1]; v[2] = fr_hangar_pos[i][2];
+        }
+    }
+}
 void fr_obstacle_tick(u32 *regs)
 {
     (void)regs;
+    if (fr_hangar_calls > 0) {
+        if (fr_active && GAME_cur_area && *(volatile s32 *)(GAME_cur_area + 0x11c) == AREA_MOS_D) fr_hangar_place();
+        else fr_hangar_calls = 1;
+        fr_hangar_calls--;
+    }
     if (!fr_doors_area) return;
     if (fr_doors_wait == FR_DOORS_ARMED) {                      /* first call after the area start */
         s32 n = *(volatile s32 *)(fr_doors_area + 0x1cc);
         if (fr_active && GAME_cur_area == fr_doors_area) fr_scanner_destroy(fr_doors_area);
         if (n < 1) n = 1;
         if (n > 1000) n = 1000;
+        if (fr_hangar_go) { fr_hangar_go = 0; fr_hangar_calls = FR_HANGAR_FRAMES * n; fr_hangar_place(); }
         fr_doors_wait = FR_DOORS_FRAMES * n;                    /* this hook runs once per obstacle per frame */
         return;
     }
@@ -283,7 +313,9 @@ void fr_area_hook(u32 *regs)
         if (idx != AREA_DINER) {
             fr_doors_area = area; fr_doors_wait = FR_DOORS_ARMED; GAMEFR_hint_cur = 0;   /* doors: opened once the area's own start-up is over; FR9: no tip left over */
             fr_brawl_area(area, idx);                                                   /* FR10 */
+            fr_hangar_go = (idx == AREA_MOS_D && fr_prev_area == AREA_MOS_C);          /* FR11 */
         }
+        fr_prev_area = idx;
         return;
     }
     fr_exit();

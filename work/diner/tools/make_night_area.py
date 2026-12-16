@@ -1,6 +1,7 @@
 """Night version of a Mos Eisley area for the free-roam (FR) route (proof of concept: area A).
 
-usage: python make_night_area.py <extracted area dir> <out root> [--level-dir episode_iv/moseisley_fr]
+usage: python make_night_area.py <extracted area dir> <out root> [--level-dir episode_iv/moseisley_fr] [--hub <map\\map\\ai dir>]
+  (area C: the input is make_fr_data.py's copy of it, so --hub names the extracted Cantina ai folder)
   in : <area dir>/<name>.psc .rtl .txt ... (e.g. levels/episode_iv/moseisley/moseisley_a)
   out: <out root>/levels/<level dir>/<name>/... (every file of the area, night ones changed) and
        <out root>/pairs_night_<name>.txt  (archive path = file, for add_files.py)
@@ -64,6 +65,16 @@ DRESS = {
         blowups=['junk_02', 'junk_04'],
         crowd=8, troopers=2,
         start=[('MosEisleyCitizen', 3), ('cantinaaliens', 2), ('jawa', 1)],
+        creatures=[]),
+    # the Cantina itself (input: make_fr_data.py's copy, without the midtro): indoors, so a lighter night (the
+    # doorway shows the night sky) with warm pools at the tables; its only locators are WALK, no way in or out, so
+    # the crowd wanders between them and never leaves (top-ups appear out of view, as in its own script)
+    'moseisley_c': dict(
+        tint=(0.62, 0.62, 0.80), light_tint=(0.70, 0.70, 0.88),
+        lamps='auto', lamp_groups=('WALK',),
+        talk='Walk', spawn=None,
+        crowd=8, troopers=2,
+        start=[('cantinaaliens', 3), ('MosEisleyCitizen', 2), ('jawa', 1)],
         creatures=[]),
 }
 TROOPER = 'SandTrooper'
@@ -186,12 +197,14 @@ def sub1(t, old, new, what):
     return t.replace(old, new)
 
 
-def fr_crowd_scp(party):
-    """The Cantina crowd's script (levels/map/map/ai/party.scp) for a free-roam Mos Eisley area."""
+def fr_crowd_scp(party, talk='Talk', spawn='Spawn'):
+    """The Cantina crowd's script (levels/map/map/ai/party.scp) for a free-roam Mos Eisley area. spawn=None: an area
+    without entrances, where the crowd never leaves (ChooseNextLocator always picks another place to stand)."""
     nl = '\r\n' if '\r\n' in party else '\n'
     t = party
-    t = sub1(t, 'GetLocatorFromGroup "name=MainBar" "random"', 'GetLocatorFromGroup "name=Talk" "random"', 'party.scp')
-    t = sub1(t, 'GetLocatorFromGroup "name=MainRoomSpawn"', 'GetLocatorFromGroup "name=Spawn"', 'party.scp')
+    t = sub1(t, 'GetLocatorFromGroup "name=MainBar" "random"', 'GetLocatorFromGroup "name=%s" "random"' % talk, 'party.scp')
+    t = sub1(t, 'GetLocatorFromGroup "name=MainRoomSpawn"', 'GetLocatorFromGroup "name=%s"' % (spawn or talk), 'party.scp')
+    if not spawn: t = sub1(t, 'if Random < 0.75 goto GetIdleLocator', 'if AlwaysTrue == 1 goto GetIdleLocator', 'party.scp')
     # the Cantina picks the room by its "Area" message; a free-roam area has one room, played as the main bar
     t = sub1(t, 'if Message "Area" == 0 goto MainRoom_GetIdleLocator', 'if AlwaysTrue == 1 goto MainRoom_GetIdleLocator', 'party.scp')
     t = sub1(t, 'if Message "Area" == 0 goto MainRoom_GetExitLocator', 'if AlwaysTrue == 1 goto MainRoom_GetExitLocator', 'party.scp')
@@ -225,9 +238,10 @@ def fr_level_scp(t, dress):
     nl = '\r\n' if '\r\n' in t else '\n'
     a = t.index('state Base'); e = t.index(nl + 'state ', a)
     base = t[:e].rstrip() + nl
+    talk, spawn = dress.get('talk', 'Talk'), dress.get('spawn', 'Spawn')
     def cc(ty, st, ex=''):
-        return '\t\tCreateCreatures %s"locator_group=Talk" "type=%s" "script=%s" "addtoset=%d"%s%s' % (
-            '"mingroupsize=1" "maxgroupsize=2" ' if st == 2 and not ex else '', ty, CROWD, st, ex, nl)
+        return '\t\tCreateCreatures %s"locator_group=%s" "type=%s" "script=%s" "addtoset=%d"%s%s' % (
+            '"mingroupsize=1" "maxgroupsize=2" ' if st == 2 and not ex else '', talk, ty, CROWD, st, ex, nl)
     def state(name, body, cond=''):
         return '%sstate %s {%s\tConditions {%s%s\t}%s\tActions {%s%s\t}%s}%s' % (nl, name, nl, nl, cond, nl, nl, body, nl, nl)
     out = base + nl + ("//Free roam (make_night_area.py): no enemies, a crowd with the Cantina crowd's script%s"
@@ -242,7 +256,7 @@ def fr_level_scp(t, dress):
     for name, ty, st in (('ReinforceCitizen', 'MosEisleyCitizen', 2), ('ReinforceCitizenAlien', 'cantinaaliens', 2),
                          ('ReinforceTrooper', TROOPER, 3)):
         # like the Cantina's top-up (Spawn_MainRoom): one at a time, at an entrance, out of view
-        line = cc(ty, st, ' "groupsize=1" "off_screen" "nearest_player"').replace('"locator_group=Talk"', '"locator_group=Spawn"')
+        line = cc(ty, st, ' "groupsize=1" "off_screen" "nearest_player"').replace('"locator_group=%s"' % talk, '"locator_group=%s"' % (spawn or talk))
         out += state(name, line + '\t\tSetState "Update"' + nl)
     if 'goto MissionMode' in base: out += state('MissionMode', '')
     print('  level.scp: start %s + %d %s, keep %d + %d alive, no enemies'
@@ -278,16 +292,16 @@ def ai2_creatures(d):
 def ai2_locators(d):
     """name -> (x, y, z, nav node): LSW2 locator records {name[16], pos[3], yaw u16, u16, node u16, ..} of 0x2e."""
     out = {}
-    for m in re.finditer(rb'(?<![A-Z0-9_])(?:TALK|SPAWN|WOMPRAT|STORM_\w+|PARK_LOC|EXIT_BASE)[_0-9A-Z]*\x00', d):
+    for m in re.finditer(rb'(?<![A-Z0-9_])(?:TALK|SPAWN|WALK|WOMPRAT|STORM_\w+|PARK_LOC|EXIT_BASE)[_0-9A-Z]*\x00', d, re.I):
         i = m.start()
-        out[d[i:i + 16].split(b'\0')[0].decode()] = struct.unpack_from('<3f', d, i + 16) + (struct.unpack_from('<H', d, i + 32)[0],)
+        out[d[i:i + 16].split(b'\0')[0].decode().upper()] = struct.unpack_from('<3f', d, i + 16) + (struct.unpack_from('<H', d, i + 32)[0],)
     return out
 
 
-def auto_lamps(d):
+def auto_lamps(d, groups=('TALK', 'SPAWN')):
     lamps = []
     for name, (x, y, z, _) in sorted(ai2_locators(d).items()):
-        if not (name.startswith('TALK') or name.startswith('SPAWN')): continue
+        if not name.startswith(tuple(groups)): continue
         if not all(abs(v) < 500 for v in (x, y, z)) or (abs(x) < 0.01 and abs(z) < 0.01): continue   # a name inside other data
         if all((x - a) ** 2 + (z - c) ** 2 >= 9 for a, _, c, _ in lamps): lamps.append((x, y, z, 2.4))
     return lamps
@@ -322,15 +336,19 @@ def main():
     a = sys.argv[1:]
 
     level_dir = 'episode_iv/moseisley_fr'
+    hub = None                                       # the Cantina's ai folder (default: next to the area's level)
+    if '--hub' in a: i = a.index('--hub'); hub = a[i + 1]; del a[i:i + 2]
     if '--level-dir' in a: i = a.index('--level-dir'); level_dir = a[i + 1]; del a[i:i + 2]
     src, out = a
     name = os.path.basename(os.path.normpath(src)).lower()
     arch = 'levels/%s/%s' % (level_dir, name)
     pairs = []
     dress = DRESS.get(name)
+    global NIGHT_TINT, LIGHT_TINT
+    if dress and 'tint' in dress: NIGHT_TINT, LIGHT_TINT = dress['tint'], dress['light_tint']
     lamps = dress['lamps'] if dress else ()
     if lamps == 'auto':
-        lamps = auto_lamps(open(os.path.join(src, 'ai', name + '.ai2'), 'rb').read())
+        lamps = auto_lamps(open(os.path.join(src, 'ai', name + '.ai2'), 'rb').read(), dress.get('lamp_groups', ('TALK', 'SPAWN')))
         print('  lamps (auto): %s' % [(round(x, 2), round(z, 2)) for x, _, z, _ in lamps])
     for root, _, files in os.walk(src):
         for f in sorted(files):
@@ -346,11 +364,11 @@ def main():
             open(dst, 'wb').write(b)
             pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
     if dress:                                        # the Cantina crowd's scripts
-        hub = os.path.join(src, '..', '..', '..', 'map', 'map', 'ai')
+        hub = hub or os.path.join(src, '..', '..', '..', 'map', 'map', 'ai')
         for n in (CROWD,) + CROWD_COMBAT:
             rel = 'ai/%s.scp' % n.lower(); dst = os.path.join(out, arch, rel)
             b = open(os.path.join(hub, ('party' if n == CROWD else n.lower()) + '.scp'), 'rb').read()
-            if n == CROWD: b = fr_crowd_scp(b.decode('latin-1')).encode('latin-1')
+            if n == CROWD: b = fr_crowd_scp(b.decode('latin-1'), dress.get('talk', 'Talk'), dress.get('spawn', 'Spawn')).encode('latin-1')
             open(dst, 'wb').write(b); pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
     p = os.path.join(out, 'pairs_night_%s.txt' % name)
     open(p, 'w').write('\n'.join(pairs) + '\n')
