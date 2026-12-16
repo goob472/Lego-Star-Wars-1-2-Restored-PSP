@@ -233,12 +233,16 @@ static int sitter_locked(u32 id)
      * (when we load their models for the table, the stock picker would otherwise send them wandering) */
     return id == CHAR_HANSOLO || id == CHAR_GREEDO;
 }
+/* one more id the crowd never picks, set by a build that parks that character itself (lsw1_crowd.c: the hub
+ * landspeeder, whose model is then loaded in the hub; picked by the crowd it drove about the Cantina) */
+u32 bh_randommap_never = 0xffffffffu;
+static int never_pick(u32 id) { return sitter_locked(id) || id == bh_randommap_never; }
 void bh_sit_randommap_post(u32 *regs)
 {
     int tries = 0;
     u32 id = regs[2] & 0xff;
-    while (sitter_locked(id) && tries++ < 8) id = GAME_randommap_pick() & 0xff;
-    if (sitter_locked(id)) id = 0xff;
+    while (never_pick(id) && tries++ < 8) id = GAME_randommap_pick() & 0xff;
+    if (never_pick(id)) id = 0xff;
     regs[2] = id;
 }
 

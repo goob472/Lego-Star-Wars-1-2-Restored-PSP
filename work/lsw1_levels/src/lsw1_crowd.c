@@ -54,6 +54,7 @@ extern volatile s32 GAMEW_models_add;                         /* 0x25becc */
 extern volatile u32 GAME_pool_cur, GAME_pool_end;
 u8  *l1_spawn_ai(u32 type, const float *pos, u32 yaw, const char *script, void *locinfo, int snap);
 int  fr_on(void);
+int  bh_on(void);
 
 static const char *const room_name[ROOMS] = { "MAINROOM", "EPISODE_1", "EPISODE_2", "EPISODE_3", "OUTSIDE" };   /* 0x360f00 */
 static const u8 room_cap[ROOMS] = { 4, 4, 4, 4, 9 };          /* 0x360f18 */
@@ -345,6 +346,133 @@ void lsw1_crowd_hit_sides(u32 *regs)
     regs[8] = (u32)hit_area;
 }
 
+/* ------------------------------------------------------------------------------------------------ FR spaceport */
+/* Free roam's Mos Eisley (2026-12-15): the player's unlocked characters, LSW2's and LSW1's, join the crowd of
+ * every area, on the Cantina crowd's script (frcrowd / frcrowd2, make_night_area.py). As in the Diner: a random set of
+ * them is loaded with the level (lsw1_fr_crowd_load, from lsw1_d3.c), and they are placed here, one at a time at one
+ * of the area's crowd places out of the players' way, up to FR_CAP per place group. (Not through the scripts'
+ * CreateCreatures: its type list holds bytes, so ids past 255, most LSW1 characters, cannot be named there.) */
+extern u8  GAME_char_table[];                  /* = lsw1_chars_table: stride 0x48, +4 flags */
+extern u8 *volatile GAME_model_table_ptr;      /* 0x24a480 entries 0x10, +2 type (4 = vehicle) */
+int GAME_char_unlocked(int id);                /* 0xff7a0: LSW2's own (ids < 240) */
+#define FR_KEEP_FREE  0xa0000u                 /* level pool left free after the crowd's models (the Diner: 1 MB) */
+#define FR_LOAD_MAX   8
+#define FR_GROUPS     2
+#define FR_CAP        3
+#define FR_LOCS       24
+#define FR_AWAY       (7.0f * 7.0f)            /* not this close to a player (squared): appears out of view */
+static NOINL int fr_person(int id)
+{
+    s16 slot; const u8 *mt = GAME_model_table_ptr;
+    if (id == LSW1_CHAR_UNUSED || id == ID_DEXTER || id == ID_WA7 || (u32)(id - 0xa2) < 2u) return 0;   /* weirdo1/2 */
+    if (id > ID_WA7) return guest(id);   /* LSW1's: the Diner's rule (+0xec there is the place in Dexter's grid, not a model) */
+    if (*(volatile u32 *)(GAME_char_table + 4u + (u32)id * 0x48u) & 0x2000u) return 0;
+    slot = *(volatile s16 *)(lsw1_chars_state + id * 0x11c + 0xec);
+    if (slot == -1 || !mt || mt[(u32)(s32)slot * 0x10u + 2u] == 4) return 0;                          /* vehicles */
+    return GAME_char_unlocked(id) != 0;
+}
+int lsw1_fr_crowd_loaded;
+void lsw1_fr_crowd_load(void)
+{
+    static s16 list[4]; int id, n, pick, k;
+    lsw1_fr_crowd_loaded = 0;
+    for (k = 0; k < FR_LOAD_MAX && GAME_pool_end - GAME_pool_cur > FR_KEEP_FREE && GAMEW_charsys[4] + 1 < GAMEW_charsys[1]; k++) {
+        bh_args a = BH_ARGS0; bh_ret r;
+        for (n = 0, id = 0; id < LSW1_CHARS_TOTAL; id++) if (fr_person(id) && !loaded(id)) n++;
+        if (!n) break;
+        pick = (int)(GAMEW_rand() * (u32)n >> 16);
+        for (id = 0; id < LSW1_CHARS_TOTAL; id++) if (fr_person(id) && !loaded(id) && pick-- == 0) break;
+        list[0] = (s16)id; list[1] = 1; list[2] = -1; list[3] = 0;
+        GAMEW_models_add = 1;
+        a.i[0] = (u32)list; a.i[1] = 0; a.i[2] = (u32)&GAME_pool_cur; a.i[3] = GAME_pool_end; a.i[4] = 1;
+        bh_call((void *)GAMEW_load_models, &a, &r);
+        if (!loaded(id)) break;
+        lsw1_fr_crowd_loaded++;
+    }
+}
+static const struct { s32 area; const char *group[FR_GROUPS]; const char *script[FR_GROUPS]; } fr_places[] = {
+    { 20, { "Talk", 0 }, { "frcrowd", 0 } },
+    { 21, { "Talk", 0 }, { "frcrowd", 0 } },
+    { 22, { "Walk", 0 }, { "frcrowd", 0 } },
+    { 23, { "MissionTalk", "HSpawnRight" }, { "frcrowd", "frcrowd2" } },      /* the street; the hangar */
+};
+struct fr_state { s32 area; u32 tick; s32 n[FR_GROUPS]; u8 *loc[FR_GROUPS][FR_LOCS]; u8 *who[FR_GROUPS][FR_CAP]; s16 id[FR_GROUPS][FR_CAP]; };
+static struct fr_state fr_st = { -1 };
+/* through these (not inlined): inject.py needs each lui of a static's address paired with its own users */
+static NOINL struct fr_state *fr_self(void) { return &fr_st; }
+static NOINL const char *fr_group(int k, int g) { return fr_places[k].group[g]; }
+static NOINL const char *fr_script(int k, int g) { return fr_places[k].script[g]; }
+static NOINL s32 fr_place_area(int k) { return fr_places[k].area; }
+#define FR_NPLACES ((int)(sizeof fr_places / sizeof fr_places[0]))
+static NOINL int fr_far(const float *p)
+{
+    int i; u8 *c;
+    for (i = 0; i < 8; i++) if ((c = GAMEW_players[i]) != 0 && (CH_FLAGS(c) & 1)) {
+        float dx = *(volatile float *)(c + 0x6c) - p[0], dz = *(volatile float *)(c + 0x74) - p[2];
+        if (dx * dx + dz * dz < FR_AWAY) return 0;
+    }
+    return 1;
+}
+static NOINL int fr_pick(void)                                      /* a loaded one not in the area yet, or -1 */
+{
+    u8 here[(LSW1_CHARS_TOTAL + 7) / 8]; int i, id, n = 0, p; u8 *c;
+    for (i = 0; i < (int)sizeof here; i++) here[i] = 0;
+    for (i = 0; i < GAMEW_nchars; i++) if ((c = chr(i)) != 0 && CH_ID(c) >= 0 && CH_ID(c) < LSW1_CHARS_TOTAL) here[CH_ID(c) >> 3] |= 1 << (CH_ID(c) & 7);
+#define CAN(id) (loaded(id) && !(here[(id) >> 3] >> ((id) & 7) & 1) && fr_person(id))
+    for (id = 0; id < LSW1_CHARS_TOTAL; id++) if (CAN(id)) n++;
+    if (!n) return -1;
+    p = (int)(GAMEW_rand() * (u32)n >> 16);
+    for (id = 0; id < LSW1_CHARS_TOTAL; id++) if (CAN(id) && p-- == 0) return id;
+    return -1;
+#undef CAN
+}
+void lsw1_fr_crowd_frame(u8 *area)
+{
+    struct fr_state *f = fr_self();
+    s32 idx = area ? *(volatile s32 *)(area + 0x11c) : -1;
+    int g, k, t, e;
+    if (idx != f->area) {                                      /* a new area (or none): find its crowd places */
+        int pl = -1;
+        f->area = idx; f->tick = 0;
+        for (g = 0; g < FR_GROUPS; g++) { f->n[g] = 0; for (k = 0; k < FR_CAP; k++) f->who[g][k] = 0; }
+        for (k = 0; k < FR_NPLACES; k++) if (fr_place_area(k) == idx) pl = k;
+        if (pl < 0 || !AI()) { f->area = pl < 0 ? idx : -1; return; }
+        for (g = 0; g < FR_GROUPS; g++) {
+            const char *s = fr_group(pl, g);
+            if (!s) continue;
+            for (k = 0; k < 30 && f->n[g] < FR_LOCS; k++) {     /* Group_0 .. Group_29 */
+                char b[24]; char *q = b; const char *u = s; u8 *l;
+                while (*u) *q++ = *u++;
+                *q++ = '_'; if (k >= 10) *q++ = (char)('0' + k / 10); *q++ = (char)('0' + k % 10); *q = 0;
+                if ((l = GAMEW_loc(AI(), b)) != 0) f->loc[g][f->n[g]++] = l;
+            }
+        }
+    }
+    if (idx < 20 || ++f->tick % 45u) return;                   /* one look every 3/4 s */
+    for (k = 0; k < FR_NPLACES && fr_place_area(k) != idx; k++) ;
+    if (k == FR_NPLACES) return;
+    for (g = 0; g < FR_GROUPS; g++) {
+        int free_slot = -1, id; u8 *c;
+        if (!f->n[g]) continue;
+        for (t = 0; t < FR_CAP; t++) {
+            c = f->who[g][t];
+            if (c && (!(CH_FLAGS(c) & 1) || CH_ID(c) != f->id[g][t])) c = f->who[g][t] = 0;   /* left or gone */
+            if (!c && free_slot < 0) free_slot = t;
+        }
+        if (free_slot < 0 || (id = fr_pick()) < 0) continue;
+        for (t = 0; t < 4; t++) {                             /* a place away from the players */
+            u8 *l = f->loc[g][(GAMEW_rand() * (u32)f->n[g]) >> 16];
+            if (!fr_far(LOC_POS(l))) continue;
+            e = 0;
+            c = l1_spawn_ai((u32)id, LOC_POS(l), LOC_YAW(l), fr_script(k, g), 0, 1);
+            if (c) { f->who[g][free_slot] = c; f->id[g][free_slot] = (s16)id; e = 1; }
+            break;
+        }
+        (void)e;
+        return;                                               /* one per look */
+    }
+}
+
 /* ------------------------------------------------------------------------------------------------ opponents (issue #69) */
 /* LSW1's opponent scan (0x2b88b8) has a rule for its hub: in the Diner (area 123) a character never becomes hostile to a
  * player (+0x27c != -1; 0x2b8a40 on one side of the pair, 0x2b8ce4 on the other). So no guest targets a player, and a
@@ -354,13 +482,70 @@ void lsw1_crowd_hit_sides(u32 *regs)
  * hub: it reads the area's +0x11c (0x1aca68) and in area 0xb0 a target with +0x290 != -1 is never hostile (0x1aca8c).
  * In the Diner that read now sees 0xb0: t0 is a stand-in area block with +0x11c = 0xb0 and the real area's +0x264
  * (the side table, the only other read of t0: 0x1aca9c), as the tag search does (lsw1_crowd_tag).
+ * The free-roam spaceport (2026-12-15) gets the same: its crowd is the Cantina's, and its "baddie" members
+ * (sandtroopers, the player's unlocked villains, droids) must not turn on the players there either.
  * Site: hook 0x1aca64 (`ori t1,zero,0xb0 ; lw t2,0x11c(t0)`; t0 = the area, loaded at 0x1aca60). */
 static u32 opp_area[0x264 / 4 + 1];
 void lsw1_crowd_opponent(u32 *regs)
 {
     u8 *area = (u8 *)regs[8];
-    if (!W.on || !area) return;
+    s32 idx;
+    if (!area) return;
+    idx = *(volatile s32 *)(area + 0x11c);
+    if (!W.on && !(idx >= 20 && idx <= 24 && fr_on() && !bh_on())) return;
     opp_area[0x11c / 4] = 0xb0;
     opp_area[0x264 / 4] = *(volatile u32 *)(area + 0x264);
     regs[8] = (u32)opp_area;
+}
+
+/* ------------------------------------------------------------------------------------------------ hub speeder */
+/* 2026-12-15: a landspeeder parked on the Cantina island beside the bridge to the free-roam spaceport. The hub
+ * has no character list of its own, so its model is loaded with the hub (lsw1_hub_speeder_load, from lsw1_d3.c), and
+ * it is placed once per visit to the outside area, on an idle script (hubpark.scp) so that it stays parked. */
+int lsw1_char_id(const char *name);
+#define HUB_AREA      0xb0
+static const float hub_speeder_pos[3] = { 66.20f, 0.02f, 0.10f };   /* on the island, in front of the bridge's front-left fence */
+#define HUB_SPEEDER_YAW 0x4000u
+static NOINL int hub_speeder_id(void) { return lsw1_char_id("speeder_land"); }
+extern u32 bh_randommap_never;                 /* bh_sitters.c: the hub crowd's picker re-rolls this id */
+void lsw1_hub_speeder_load(void)
+{
+    static s16 list[4]; bh_args a = BH_ARGS0; bh_ret r; int id = hub_speeder_id();
+    if (id >= 0) bh_randommap_never = (u32)id;     /* ours, parked: never one of the crowd */
+    if (id < 0 || loaded(id) || GAME_pool_end - GAME_pool_cur < 0x40000u) return;
+    list[0] = (s16)id; list[1] = 1; list[2] = -1; list[3] = 0;
+    GAMEW_models_add = 1;
+    a.i[0] = (u32)list; a.i[1] = 0; a.i[2] = (u32)&GAME_pool_cur; a.i[3] = GAME_pool_end; a.i[4] = 1;
+    bh_call((void *)GAMEW_load_models, &a, &r);
+}
+struct hub_sp { u8 *area; u32 frames; u8 *who; s32 rode; float hold[3]; };
+static struct hub_sp hub_sp_st;
+static NOINL struct hub_sp *hub_sp_self(void) { return &hub_sp_st; }
+void lsw1_hub_speeder_frame(u8 *area, int quiet)
+{
+    struct hub_sp *h = hub_sp_self(); int id, i; u8 *c;
+    if (!area || *(volatile s32 *)(area + 0x11c) != HUB_AREA || !quiet || bh_on()) { h->area = 0; h->who = 0; return; }
+    if (area != h->area) { h->area = area; h->frames = 0; h->who = 0; h->rode = 0; }
+    if (h->who) {                                             /* parked: pinned where it stands while nobody rides it */
+        static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };   /* its position words (as fr_mode.c's hangar arrival) */
+        u8 *v = h->who; int k;
+        if (!(CH_FLAGS(v) & 1) || CH_ID(v) != hub_speeder_id()) { h->who = 0; return; }
+        if (CH_PLAYER(v) != -1 || (CH_FLAGS(v) & 0x80)) { h->rode = 1; return; }      /* a player has it */
+        if (h->rode) {                                        /* left by a player: parked where they left it */
+            h->rode = 0; for (k = 0; k < 3; k++) h->hold[k] = *(volatile float *)(v + 0x6c + 4 * k);
+        }
+        for (k = 0; k < 4; k++) {
+            volatile float *q = (volatile float *)(v + off[k]);
+            q[0] = h->hold[0]; q[1] = h->hold[1]; q[2] = h->hold[2];
+        }
+        return;
+    }
+    if (++h->frames != 30) return;                            /* once, half a second into the visit */
+    if ((id = hub_speeder_id()) < 0 || !loaded(id)) return;
+    for (i = 0; i < GAMEW_nchars; i++) if ((c = chr(i)) != 0 && CH_ID(c) == id) {   /* one already: a player's */
+        h->who = c; h->rode = 1; return;
+    }
+    h->who = l1_spawn_ai((u32)id, hub_speeder_pos, HUB_SPEEDER_YAW, "hubpark", 0, 1);   /* idle (work/hubmod) */
+    h->rode = 0; h->hold[0] = hub_speeder_pos[0]; h->hold[1] = hub_speeder_pos[1]; h->hold[2] = hub_speeder_pos[2];
+    /* (a vehicle with no rider still drives itself about, script or not: hence the pin above) */
 }

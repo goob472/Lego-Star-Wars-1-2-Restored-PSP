@@ -40,6 +40,7 @@ extern volatile s32 GAME_mode_b;            /* 0x0025c334 */
 #define HUB_TYPE      0x1c
 #define LVL_MOSEISLEY 2
 #define AREA_MOS_A    20
+#define AREA_MOS_B    21
 #define AREA_MOS_C    22
 #define AREA_MOS_D    23
 #define AREA_MOS_E    24
@@ -69,11 +70,14 @@ extern volatile s32 GAME_mode_b;            /* 0x0025c334 */
 static const char fr_door_name[]  = "door_bridge";
 static const char fr_d_path[]     = "episode_iv\\MosEisley_FR\\MosEisley_D";
 static const char fr_c_path[]     = "episode_iv\\MosEisley_FR\\MosEisley_C";   /* FR area C: no midtro cutscene */
+static const char fr_a_path[]     = "episode_iv\\MosEisley_FR\\MosEisley_A";   /* FR area A: night (make_night_area.py) */
+static const char fr_b_path[]     = "episode_iv\\MosEisley_FR\\MosEisley_B";   /* FR area B: night (make_night_area.py) */
 
 static volatile s32 fr_active;
+static s32 fr_prev_area = -1;          /* FR11: the FR area started before the current one */
 static s32 fr_first_area;                   /* set by fr_enter: the next FR area start takes over the Cantina studs */
 static void fr_take_cantina_studs(void);
-static const char *fr_saved_d_path, *fr_saved_c_path;
+static const char *fr_saved_d_path, *fr_saved_c_path, *fr_saved_a_path, *fr_saved_b_path;
 static s32 fr_saved_fp_mode, fr_saved_fp_flag2;
 static s8  fr_saved_diner_level;
 static s32 fr_saved_freeplay;
@@ -93,6 +97,8 @@ static void fr_enter(void)
     if (fr_active) return;
     fr_saved_d_path      = AREA_PATH(AREA_MOS_D);
     fr_saved_c_path      = AREA_PATH(AREA_MOS_C);
+    fr_saved_a_path      = AREA_PATH(AREA_MOS_A);
+    fr_saved_b_path      = AREA_PATH(AREA_MOS_B);
     fr_saved_diner_level = AREA_LEVEL_IDX(AREA_DINER);
     fr_saved_freeplay    = GAME_freeplay;
     /* No level-folder swap: the game matches areas to their level by the level folder + name text, so a
@@ -100,6 +106,8 @@ static void fr_enter(void)
      * fr_spawn_gate instead. */
     AREA_PATH(AREA_MOS_C)       = fr_c_path;       /* FR area C: no midtro cutscene          */
     AREA_PATH(AREA_MOS_D)       = fr_d_path;       /* FR area D: falcon door -> Diner        */
+    AREA_PATH(AREA_MOS_A)       = fr_a_path;       /* FR area A: night                       */
+    AREA_PATH(AREA_MOS_B)       = fr_b_path;       /* FR area B: night                       */
     AREA_LEVEL_IDX(AREA_DINER)  = LVL_MOSEISLEY;
     fr_saved_diner_flags        = AREA_FLAGS(AREA_DINER);
     AREA_FLAGS(AREA_DINER)     &= ~AREA_FL_CUTSCENE;  /* Episode4Ending_A is a cutscene slot: make the Diner a play area */
@@ -116,6 +124,7 @@ static void fr_enter(void)
     if (AREA_U16(AREA_DINER, 0x44) < DINER_TERLIST) AREA_U16(AREA_DINER, 0x44) = DINER_TERLIST;
     if (DINER_PLATFORMS && AREA_U16(AREA_DINER, 0x42) < DINER_PLATFORMS) AREA_U16(AREA_DINER, 0x42) = DINER_PLATFORMS;
     fr_first_area = 1;
+    fr_prev_area = -1;
     fr_active = 1;
 }
 
@@ -139,12 +148,17 @@ static void fr_bank_studs(void)
     fr_stud_valid = 0;
 }
 
+static void fr_brawl_restore(void);
+static void fr_brawl_area(u8 *area, s32 idx);
 static void fr_exit(void)
 {
     if (!fr_active) return;
+    fr_brawl_restore();
     fr_bank_studs();
     AREA_PATH(AREA_MOS_C)      = fr_saved_c_path;
     AREA_PATH(AREA_MOS_D)      = fr_saved_d_path;
+    AREA_PATH(AREA_MOS_A)      = fr_saved_a_path;
+    AREA_PATH(AREA_MOS_B)      = fr_saved_b_path;
     AREA_LEVEL_IDX(AREA_DINER) = fr_saved_diner_level;
     AREA_FLAGS(AREA_DINER)     = fr_saved_diner_flags;
     GAME_freeplay = fr_saved_freeplay;
@@ -217,20 +231,27 @@ static void fr_open_terminal_doors(u8 *area)
 
 /* Runs on the first obstacle update of the area (the first game frame, still behind the load fade), so the player
  * never sees the scanner (owner 2026-12-09: "destroyed from the start"). */
-static void fr_scanner_destroy(u8 *area)
+/* Area B (2026-12-15): its two scrap barricades across the street (blow-ups only an AT-ST shot breaks,
+ * junk_01 .. junk_04, two halves each) go the same way, so they are gone from the first frame: no debris, no studs. */
+static void fr_gone_specials(u8 *area, const char *const *names, s32 n)
 {
     s32 k;
-    fr_scanner_off = 0;
-    if (*(volatile s32 *)(area + 0x11c) == AREA_MOS_C) {
-        static const char *const spark[4] = { "spark1", "spark2", "spark3", "spark4" };
-        for (k = 0; k < 4; k++) {
-            u8 *sp = GAMEFR_special_find(area, spark[k], 0);
-            if (!sp || (*(volatile u16 *)(sp + 0x20) & 0x100)) continue;
-            GAMEFR_blowup(sp, 0, 0);                                /* the blow-up a finished Force move ends in (0x1d5fd0), without debris */
-            if (!(*(volatile u16 *)(sp + 0x20) & 0x100)) GAMEFR_consume(sp);
-            fr_scanner_off++;
-        }
+    for (k = 0; k < n; k++) {
+        u8 *sp = GAMEFR_special_find(area, names[k], 0);
+        if (!sp || (*(volatile u16 *)(sp + 0x20) & 0x100)) continue;
+        GAMEFR_blowup(sp, 0, 0);                                    /* the blow-up a finished Force move ends in (0x1d5fd0), without debris */
+        if (!(*(volatile u16 *)(sp + 0x20) & 0x100)) GAMEFR_consume(sp);
+        fr_scanner_off++;
     }
+}
+static void fr_scanner_destroy(u8 *area)
+{
+    static const char *const spark[4] = { "spark1", "spark2", "spark3", "spark4" };
+    static const char *const junk[4] = { "junk_01", "junk_02", "junk_03", "junk_04" };   /* two halves each */
+    s32 idx = *(volatile s32 *)(area + 0x11c);
+    fr_scanner_off = 0;
+    if (idx == AREA_MOS_C) fr_gone_specials(area, spark, 4);
+    if (idx == AREA_MOS_B) fr_gone_specials(area, junk, 4);
 }
 
 /* The area start (and the level script's first frames) set the locks again after FR2 runs, so the doors are opened
@@ -241,15 +262,43 @@ static void fr_scanner_destroy(u8 *area)
 #define FR_DOORS_FRAMES 40          /* the doors: this many frames after the area start (area A: 151 obstacles) */
 static u8 *volatile fr_doors_area;
 static volatile s32 fr_doors_wait;
+/* FR11 (2026-12-15): the way out of the Cantina (area C, door_c_to_d) leads straight into the Falcon's hangar:
+ * area D's long hallway (x 52..95) is skipped. When D starts right after C, the players are put at the hangar's
+ * entrance (D's own locators ENDTEST and OUTOFWAY_1) from the area's first frame, behind the load fade, for
+ * FR_HANGAR_FRAMES frames, so the door's walk-in does not take them back. All four position copies are written
+ * (+0x6c current, +0x90 / +0x9c / +0xa8 previous and physics). The hallway is still there: the hangar door
+ * (door_falcon_in / _out) and D's door back to C are unchanged. */
+#define FR_HANGAR_FRAMES 20
+static s32 fr_hangar_go, fr_hangar_calls;
+static const float fr_hangar_pos[2][3] = { { 115.75f, -0.48f, -15.48f }, { 117.09f, -0.48f, -14.50f } };
+static void fr_hangar_place(void)
+{
+    static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };
+    s32 i, k;
+    for (i = 0; i < 2; i++) {
+        u8 *p = (u8 *)GAME_players[i];
+        if (!p) continue;
+        for (k = 0; k < 4; k++) {
+            volatile float *v = (volatile float *)(p + off[k]);
+            v[0] = fr_hangar_pos[i][0]; v[1] = fr_hangar_pos[i][1]; v[2] = fr_hangar_pos[i][2];
+        }
+    }
+}
 void fr_obstacle_tick(u32 *regs)
 {
     (void)regs;
+    if (fr_hangar_calls > 0) {
+        if (fr_active && GAME_cur_area && *(volatile s32 *)(GAME_cur_area + 0x11c) == AREA_MOS_D) fr_hangar_place();
+        else fr_hangar_calls = 1;
+        fr_hangar_calls--;
+    }
     if (!fr_doors_area) return;
     if (fr_doors_wait == FR_DOORS_ARMED) {                      /* first call after the area start */
         s32 n = *(volatile s32 *)(fr_doors_area + 0x1cc);
         if (fr_active && GAME_cur_area == fr_doors_area) fr_scanner_destroy(fr_doors_area);
         if (n < 1) n = 1;
         if (n > 1000) n = 1000;
+        if (fr_hangar_go) { fr_hangar_go = 0; fr_hangar_calls = FR_HANGAR_FRAMES * n; fr_hangar_place(); }
         fr_doors_wait = FR_DOORS_FRAMES * n;                    /* this hook runs once per obstacle per frame */
         return;
     }
@@ -258,6 +307,7 @@ void fr_obstacle_tick(u32 *regs)
     fr_doors_area = 0;
 }
 
+extern volatile u32 GAMEFR_hint_cur;          /* FR9, below */
 /* FR2: hook 0x0012d9c4, entry of the area-start function 0x0012d9c0(area); a0 = area struct
  * (+0x11c area index). Leaving the FR set of areas (Mos Eisley A..E, Diner) ends FR mode. */
 void fr_area_hook(u32 *regs)
@@ -267,7 +317,12 @@ void fr_area_hook(u32 *regs)
     if (!fr_active || !area) return;
     idx = *(volatile s32 *)(area + 0x11c);
     if ((idx >= AREA_MOS_A && idx <= AREA_MOS_E) || idx == AREA_DINER) {
-        if (idx != AREA_DINER) { fr_doors_area = area; fr_doors_wait = FR_DOORS_ARMED; }   /* opened once the area's own start-up is over */
+        if (idx != AREA_DINER) {
+            fr_doors_area = area; fr_doors_wait = FR_DOORS_ARMED; GAMEFR_hint_cur = 0;   /* doors: opened once the area's own start-up is over; FR9: no tip left over */
+            fr_brawl_area(area, idx);                                                   /* FR10 */
+            fr_hangar_go = (idx == AREA_MOS_D && fr_prev_area == AREA_MOS_C);          /* FR11 */
+        }
+        fr_prev_area = idx;
         return;
     }
     fr_exit();
@@ -275,10 +330,13 @@ void fr_area_hook(u32 *regs)
 
 /* FR3: hook 0x001b4620 in the creature constructor 0x001b45e8; a3 = AI script name.
  * The displaced `or v0,a1,t3` is the constructor's "nothing to build" test: a1 = t3 = 0
- * makes it return 0, so the enemy is never created (no per-frame cost, no despawn pop). */
+ * makes it return 0, so the enemy is never created (no per-frame cost, no despawn pop).
+ * Every enemy script of Mos Eisley A-E (their level scripts and the creatures placed in their .ai2): area B's
+ * patrol (TROOP..TROOP_2), the reinforcements' SpawnAttack, and the jawa speeder thieves (thief) too. The
+ * sandtroopers of the free-roam crowd use the crowd script (frcrowd, make_night_area.py), so they are built. */
 static const char *const fr_enemy_scripts[] = {
     "storm", "stormreinforce", "stormgate", "stormthief", "takeover",
-    "atsttrooper", "missiontrooper", "spy", "hangarattack", 0
+    "atsttrooper", "missiontrooper", "spy", "hangarattack", "patrol", "spawnattack", "thief", "sniper", 0
 };
 void fr_spawn_gate(u32 *regs)
 {
@@ -383,4 +441,67 @@ void fr_studinit_post(u32 *regs)
     if (!fr_active || bh_on() || !fr_first_area) return;
     fr_first_area = 0;
     fr_take_cantina_studs();
+}
+
+/* FR9 (2026-12-15): no tips in the free-roam spaceport (areas A-E), e.g. "Walk up to friendly characters and
+ * press [TAG] ..." (text 602) or "Approach piles of LEGO and hold [SPECIAL] to build" (604). Every tip goes through
+ * hint_set 0x140bac(text id, force) (34 callers: the engine's own checks and the scripts' SetHint); for a negative id
+ * it returns at once through 0x140d10, which also clears the tip on screen (gp-0x616c = 0). So while FR is on in Mos
+ * Eisley the id reads -1. fr_area_hook clears a tip still up from the area before. The Diner and every other place
+ * are unchanged. */
+static int fr_in_spaceport(u8 *area)
+{
+    s32 idx;
+    if (!fr_active || !area) return 0;
+    idx = *(volatile s32 *)(area + 0x11c);
+    return idx >= AREA_MOS_A && idx <= AREA_MOS_E;
+}
+void fr_hint_hook(u32 *regs)                 /* hook 0x00140bac */
+{
+    if (fr_in_spaceport(GAME_cur_area)) regs[W_A0] = 0xffffffffu;
+}
+
+/* FR10: the Cantina's brawl in the free-roam spaceport (2026-12-15: the crowd there, sandtroopers too,
+ * behaves as the Cantina's; its script is the Cantina crowd's, make_night_area.py). The damage function 0x137694
+ * has two Cantina-only rules, and the free-roam spaceport areas get both:
+ *  - the side rules (0x1379bc..0x137be0) let a blow land on a neutral character when the area "behaves as" the
+ *    Cantina, 176: the area record's word +0x12ec, which lsw1_areaid.c / post_areaid.py keep (only this load
+ *    compares that word with 176). While FR is on the areas' words say 176; fr_exit puts their own number back.
+ *  - the hit victim's script goes to "TakenHitFromPlayer" (0x230f54) when the attacker is a player
+ *    (+0x20c & 0x80) and the real area +0x11c is 176 (0x137c64), else to "TakenHit" (0x230f68, 0x137ccc), with
+ *    the same call after either. fr_takenhit_pre / _post wrap that second call: in the free-roam spaceport a
+ *    player's hit asks for "TakenHitFromPlayer" and, if the script has no such state, for "TakenHit", as the
+ *    Cantina does. The crowd script's TakenHitFromPlayer starts the brawl (SetStateArea EnterBrawl). */
+#define AREA_ACTS_AS 0x12ec
+#define CANTINA_AREA 176
+extern int  GAMEFR_set_state(u8 *ai, const char *state);   /* 0x000cbc24 */
+extern char GAMEFR_str_hit_player[], GAMEFR_str_hit[];     /* "TakenHitFromPlayer" / "TakenHit" */
+static u8 *fr_brawl_areas[AREA_MOS_E - AREA_MOS_A + 1];
+static s32 fr_hit_swapped;
+static void fr_brawl_area(u8 *area, s32 idx)
+{
+    if (idx < AREA_MOS_A || idx > AREA_MOS_E) return;
+    fr_brawl_areas[idx - AREA_MOS_A] = area;
+    *(volatile s32 *)(area + AREA_ACTS_AS) = CANTINA_AREA;
+}
+static void fr_brawl_restore(void)
+{
+    s32 i;
+    for (i = 0; i <= AREA_MOS_E - AREA_MOS_A; i++) {
+        u8 *a = fr_brawl_areas[i];
+        if (a && *(volatile s32 *)(a + AREA_ACTS_AS) == CANTINA_AREA) *(volatile s32 *)(a + AREA_ACTS_AS) = *(volatile s32 *)(a + 0x11c);
+        fr_brawl_areas[i] = 0;
+    }
+}
+void fr_takenhit_pre(u32 *regs)              /* wrap 0x00137ccc: jal 0xcbc24(victim AI = s7, "TakenHit"); s4 = attacker */
+{
+    u8 *att = (u8 *)regs[20];
+    fr_hit_swapped = 0;
+    if (!fr_in_spaceport(GAME_cur_area) || !att || !(*(volatile u32 *)(att + 0x20c) & 0x80)) return;
+    regs[W_A1] = (u32)GAMEFR_str_hit_player; fr_hit_swapped = 1;
+}
+void fr_takenhit_post(u32 *regs)
+{
+    if (fr_hit_swapped && !regs[2]) regs[2] = (u32)GAMEFR_set_state((u8 *)regs[23], GAMEFR_str_hit);
+    fr_hit_swapped = 0;
 }

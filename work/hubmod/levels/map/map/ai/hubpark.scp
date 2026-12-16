@@ -1,0 +1,8 @@
+// The landspeeder parked beside the bridge to the free-roam spaceport (lsw1_crowd.c): it stays put until a
+// player gets in (the "default" script drives it about)
+state Base {
+	Conditions {
+	}
+	Actions {
+	}
+}

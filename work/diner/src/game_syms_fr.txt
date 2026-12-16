@@ -1,6 +1,7 @@
 GAME_area_table   0x0024c164   # area records, 198 x 0x80 (+0 path*, +4 name*, +0x28 s8 level idx)
 GAME_level_table  0x002523dc   # level records, 28 x 0x70 (+0 u16 area list*, +4 path*, +8 name*)
 GAME_seg0 0x00000000
+GAMEFR_hint_cur   0x0025c6fc   # gp-0x616c active tip record (+0 s16 text id), 0 = none; hint_set 0x140bac sets it
 GAME_seg1 0x0025a878
 GAME_party_setup  0x00117b20   # party setup (char1, char2, level idx, -1, 1); the Free Play menu start 001542d8 calls it
 GAMEFR_cur_level  0x0025c444   # gp-0x6424 level index (the level start 0x12e338 reads it)
@@ -16,3 +17,6 @@ GAMEFR_obstacle_play   0x00188408   # obstacle gizmo play (zero, gizmo, play, ze
 GAMEFR_special_find 0x001a2704
 GAMEFR_consume 0x001a4a68
 GAMEFR_blowup 0x001a3538
+GAMEFR_set_state  0x000cbc24   # AI state change (ai, state name) -> found (lsw1_crowd.c GAMEW_set_state)
+GAMEFR_str_hit_player 0x00230f54   # "TakenHitFromPlayer" (damage 0x137694, Cantina only)
+GAMEFR_str_hit   0x00230f68   # "TakenHit" (damage 0x137694, elsewhere)

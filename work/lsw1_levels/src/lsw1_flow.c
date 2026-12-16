@@ -263,11 +263,23 @@ static u8 hint_saved;
  * whole character update kept stud pickups - which it also runs - on the level's number: the meter came back).
  * lsw1_diner_hub = 0 turns it off (A/B). */
 volatile s32 lsw1_diner_hub = 1;
+/* The free-roam spaceport (Mos Eisley A-E while FR is on) too (2026-12-15): no True Jedi meter, studs
+ * to the saved total as in the Cantina and the Diner. fr_mode.c's carry / bank of the level counter then has nothing
+ * to add for these areas (the counter no longer moves there), so no stud is counted twice. */
+static int fr_spaceport_now(u8 *area)
+{
+    s32 id = area ? *(volatile s32 *)(area + 0x11c) : -1;
+    return id >= 20 && id <= 24 && fr_on() && !bh_on();
+}
 static u8 *hub_area; static s32 hub_real = -1;
 static u8 *realnum_area; static s32 realnum_depth;
+void lsw1_fr_crowd_frame(u8 *area);   /* lsw1_crowd.c: the player's unlocked characters in the spaceport crowd */
+void lsw1_hub_speeder_frame(u8 *area, int quiet);   /* lsw1_crowd.c: the landspeeder beside the bridge */
 static void lsw1_hubnum_frame(u8 *area)
 {
-    if (!lsw1_diner_hub || !area || !diner_now(area) || GAME_next_level != -1) return;
+    lsw1_fr_crowd_frame(area && fr_spaceport_now(area) && GAME_next_level == -1 ? area : 0);
+    lsw1_hub_speeder_frame(area, GAME_next_level == -1);
+    if (!lsw1_diner_hub || !area || !(diner_now(area) || fr_spaceport_now(area)) || GAME_next_level != -1) return;
     if (*(volatile s32 *)(area + 0x120) != LEVEL_HUB) {
         hub_real = *(volatile s32 *)(area + 0x120); hub_area = area;
         *(volatile s32 *)(area + 0x120) = LEVEL_HUB;

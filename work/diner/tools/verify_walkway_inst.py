@@ -101,12 +101,14 @@ for ii in range(ni):
 if badi: print('  first bad instance (ii, n, n_in, start, rec idx, mat idx, nparts, old recs, new recs):', badi[0])
 check(iok, 'all %d instances: arrays/starts/nparts consistent, record indices remapped; %s' % (ni, msg))
 # new meshes
+_bp = {t: p for t, p, _ in nu20.chunks(ob)[0]}['BNDS']; BX = struct.unpack_from('<8f', ob, _bp + 16 + 32 * host)
 mtx = OR[INS + 5]['tgt']; hm = OR[nidx(u32(idd, rai + 0)) - 1]['tgt'] if False else None
 for jb in range(3):
     m = disp.decode_mesh(odd, OR[INS + 7 * jb + 6]['tgt'])
     pts = [v for _, vs in m['strips'] for v in vs]
     lo = [min(p[i] for p in pts) for i in range(3)]; hi = [max(p[i] for p in pts) for i in range(3)]
-    check(m['posf'] and 67.7 <= lo[0] and hi[0] <= 69.7 and -2.2 <= lo[2] and hi[2] <= -1.1,
+    # inside the host instance's bounds (BNDS entry: centre xyz, radius, half extents xyz): what the engine culls by
+    check(m['posf'] and BX[0] - BX[4] <= lo[0] and hi[0] <= BX[0] + BX[4] and BX[2] - BX[6] <= lo[2] and hi[2] <= BX[2] + BX[6],
           'new mesh %d: vtype %x float positions, %d verts, x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f'
           % (jb, m['vtype'], len(pts), lo[0], hi[0], lo[1], hi[1], lo[2], hi[2]))
 host_mtx = OR[OR.index(next(r for r in OR if r['type'] == 0x82)) - 1]

@@ -103,7 +103,10 @@ def float_block(part, W, T, A):
     return bytes(out), origin, pts
 
 
-def rewrite_disp(hub, src, W, T, A, new_mat0, mp_new, dp_new, shift, host):
+def rewrite_disp(hub, src, W, T, A, new_mat0, mp_new, dp_new, shift, host, items=None):
+    """items: [(part, W, T, A)] to draw (default: every part of src with W, T, A): one new material block each"""
+    blocks = [float_block(p, W_, T_, A_) for p, W_, T_, A_ in (items or [(p, W, T, A) for p in src.parts])]
+    NEWMAT = len(blocks); NNEW = BLK * NEWMAT
     cm = chunk_map(hub); dp, ds = cm['DISP']; mp, ms = cm['MS00']
     od = bytes(hub[dp:dp + ds]); d = bytearray(od)
     R = disp.records(od); NR = len(R); L0 = R[0]['at']; LEND = R[-1]['at'] + 8
@@ -131,8 +134,13 @@ def rewrite_disp(hub, src, W, T, A, new_mat0, mp_new, dp_new, shift, host):
     hstart = struct.unpack_from('<H', od, st_ + 2 * host)[0]
     assert hrec == rec_ + 4 * hstart and hmat == mat_ + 4 * hstart, 'host arrays do not follow starts[]'
     rec_len = mat_ - rec_; mat_len = t28 - mat_
+    # after an earlier insertion both arrays sit at the DISP end (recarr, then matarr) and t28 is still the old
+    # neighbour: they hold one entry per part either way (4 x max(start + nparts), checked on the stock hub)
+    nall = 4 * max(struct.unpack_from('<H', od, st_ + 2 * q)[0] + struct.unpack_from('<H', od, np_ + 2 * q)[0]
+                   for q in range(u32(od, S0 + 0x10)))
+    if mat_len != rec_len: rec_len = mat_len = nall
+    assert rec_len == mat_len == nall, (rec_len, mat_len, nall)
     # ---- meshes (into the old list area if they fit, else appended)
-    blocks = [float_block(p, W, T, A) for p in src.parts]
     room = a16(L0); need = room
     for b_, o_, _ in blocks: need = a16(need) + len(b_)
     use_old = need <= LEND
