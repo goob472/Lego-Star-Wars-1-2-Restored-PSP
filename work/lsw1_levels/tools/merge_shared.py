@@ -15,6 +15,7 @@ def merge_fpk(base, extras):
     b = fpk.read(open(base, 'rb').read())
     reg = {f['name'].split(BS)[-1][:-4].lower(): dict(name=f['name'], data=f['data']) for f in b['files']}
     lsw2 = dict(reg); added = {}; conflicts = []; ext = set()
+    base_all = {(f['name'], f['data']) for f in b['files']}
     for x in extras:
         for f in fpk.read(open(x, 'rb').read())['files']:
             k = f['name'].split(BS)[-1][:-4].lower(); e = dict(name=f['name'], data=f['data'])
@@ -22,13 +23,15 @@ def merge_fpk(base, extras):
                 if k in added and added[k]['data'] != f['data']: raise SystemExit('charstxt: %s extended twice' % k)
                 added[k] = e; reg[k] = e; ext.add(k); continue
             if k in lsw2:
-                if lsw2[k]['data'] != f['data'] or lsw2[k]['name'] != f['name']: conflicts.append(k)
+                if (f['name'], f['data']) not in base_all: conflicts.append(k)     # an LSW2 entry itself is no conflict
                 continue
             if k in added and added[k]['data'] != f['data']:
                 if extends(added[k]['data'], f['data']): continue
                 if not extends(f['data'], added[k]['data']): raise SystemExit('charstxt: %s differs between extras' % k)
             added[k] = e; reg[k] = e
-    regs = sorted(reg.values(), key=lambda f: f['name'].upper(), reverse=True)     # as install_lsw1_native
+    have = {f['name'].lower() for f in reg.values()}       # reg is keyed by file name: keep the LSW2 entries it shadows
+    shadowed = [dict(name=f['name'], data=f['data']) for f in b['files'] if f['name'].lower() not in have]   # (#83)
+    regs = sorted(list(reg.values()) + shadowed, key=lambda f: f['name'].upper(), reverse=True)     # as install_lsw1_native
     rep = '%d LSW2 (%s extended) + %d added%s' % (len(lsw2), sorted(ext), len(added) - len(ext), (', kept LSW2 over %s' % sorted(set(conflicts))) if conflicts else '')
     return fpk.write([dict(name=f['name'], data=f['data']) for f in regs], b['x']), rep
 

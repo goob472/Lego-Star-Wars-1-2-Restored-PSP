@@ -163,7 +163,12 @@ def main(only):
                 report.append(dict(name=name, folder=folder, size=len(b), model_only=True))
             except Exception as e:
                 report.append(dict(name=name, folder=folder, error=repr(e), model_only=True))
-    regs = sorted(reg.values(), key=lambda f: f['name'].upper(), reverse=True)
+    # reg is keyed by file name, so of two LSW2 entries with the same name in different folders only the last was kept
+    # (#83: chars\MosEisleyCitizen\CantinaAliens.txt among 6; character 197 then had no settings, radius 0.5): keep
+    # every original entry (LSW1 characters whose name LSW2 registers are skipped above, so none is meant to go)
+    have = {f['name'].lower() for f in reg.values()}
+    regs = sorted(list(reg.values()) + [f for f in reg_fpk['files'] if f['name'].lower() not in have],
+                  key=lambda f: f['name'].upper(), reverse=True)
     put('chars/charstxt.fpk', force=True, data=fpk.write([dict(name=f['name'], data=f['data']) for f in regs], reg_fpk['x']))
     os.makedirs('build/lsw1native', exist_ok=True)
     open('build/lsw1native/pairs.txt', 'w').write('\n'.join('%s=%s' % kv for kv in sorted(pairs.items())) + '\n')

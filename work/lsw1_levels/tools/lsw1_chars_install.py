@@ -220,7 +220,10 @@ def install_copies(copies, out, pairs):
         if f['data'] == before.get(k): continue
         arc = f['name'].lower(); p = os.path.join(files_dir, *arc.split(BS)); os.makedirs(os.path.dirname(p), exist_ok=True)
         open(p, 'wb').write(f['data']); pairs[arc] = os.path.abspath(p)
-    regs = sorted(reg.values(), key=lambda f: f['name'].upper(), reverse=True)
+    # reg is keyed by file name: keep the entries it shadows (the same name in another folder, #83)
+    have = {f['name'].lower() for f in reg.values()}
+    regs = sorted(list(reg.values()) + [f for f in reg_fpk['files'] if f['name'].lower() not in have],
+                  key=lambda f: f['name'].upper(), reverse=True)
     p = os.path.join(files_dir, 'chars', 'charstxt.fpk'); os.makedirs(os.path.dirname(p), exist_ok=True)
     open(p, 'wb').write(fpk.write([dict(name=f['name'], data=f['data']) for f in regs], reg_fpk['x']))
     pairs['chars' + BS + 'charstxt.fpk'] = os.path.abspath(p)
