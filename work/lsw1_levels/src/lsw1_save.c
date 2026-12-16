@@ -278,9 +278,14 @@ G12(lsw1_g148798, W_A1, R_FP)   /* addu a1,a1,fp ; lbu a3,0x1a4(a1)             
 GAREA(lsw1_g1481e0, W_A3, R_FP) /* addu a3,a3,fp ; sh t1,0x12(a3)      area bits write       */
 /* current level (base = SAVE in a register) */
 G12(lsw1_g1108e8, W_A0, W_A2)   /* addu a0,a0,a2 ; lbu a0,0x1a5(a0)                          */
+G12(lsw1_g14162c, W_A0, W_A2)   /* HUD minikit icon arrives 0x1415cc (a2 = SAVE from 0x141390): counter + 1 capped at
+                                 * addu a0,a0,a2 ; lbu a0,0x1a5(a0), the record's count; LSW2's bytes kept it 0 (#93) */
 G12(lsw1_g1424bc, W_A0, W_A1)   /* addu a0,a0,a1 ; lbu a0,0x1a6(a0)                          */
 G12(lsw1_g1441b4, W_A0, W_A1)   /* addu a0,a0,a1 ; lwc1 f14,0x1a8(a0)  HUD best time         */
 G12(lsw1_g14bc2c, W_A0, W_A2)   /* addu a0,a0,a2 ; lui a2,0x3f80 ; lbu a0,0x1a5(a0)          */
+G12(lsw1_g14bfb8, W_A0, R_FP)   /* results minikit page (0x14b540 case 4, fp = SAVE): addu a0,a0,fp ;
+                                 * add.s f13,f18,f16 ; lbu a0,0x1a5(a0)  the kit's pieces (#93)  */
+G12(lsw1_g14c05c, W_A0, R_FP)   /* same page, its n/10: addu a0,a0,fp ; lbu a0,0x1a5(a0) (#93) */
 G12(lsw1_g14c114, W_A0, R_S1)   /* addu a0,a0,s1 ; lbu a0,0x1a5(a0)                          */
 G12(lsw1_g14c14c, W_A0, R_S1)   /* addu a0,a0,s1 ; lbu a0,0x1a5(a0)                          */
 G12(lsw1_g14f5ac, W_A1, W_A2)   /* menu 0x10 init: addu a1,a1,a2 ; lbu a1,0x1a1(a1) (free play allowed) */
