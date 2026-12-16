@@ -1245,7 +1245,14 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         k = (bytes(blk), org)
         if dedup and k in mesh_at and not parts[pi].get('sprite'): B.labels[('mesh', pi)] = mesh_at[k]; return
         B.align(16); base = B.here(); B.raw(blk); B.labels[('mesh', pi)] = mesh_at[k] = base + org
+    # Only meshes that something draws (a 0x82 record) or a sprite table names are written. The rest were dead weight in
+    # level scenes (issue #75): lower-detail LOD objects no instance uses (scene LOD is off), originals of parts that a
+    # pass replaced by an edited copy (decal / depth layers), parts of hidden static instances. Nothing points at them.
+    # GEN_KEEP_UNDRAWN=1 writes them all as before. Character models (gen.direct) are left as they were.
+    used_parts = {d['part'] for d in draws}
+    keep_all = gen.direct or os.environ.get('GEN_KEEP_UNDRAWN') == '1'
     for pi, p in enumerate(parts):
+        if not keep_all and pi not in used_parts and not p.get('sprite'): continue
         if 'block' in p:
             put_mesh(pi, *p['block'])
             continue
@@ -1352,6 +1359,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         s = [h * 32768.0 / NORM for h in half]
         if FLOATPOS: s, cen = [1.0, 1.0, 1.0], [0.0, 0.0, 0.0]
         m = ins['m']
+        if FLOATPOS and ins.get('mlist'): m = ins['mlist']    # a model's own draw matrix (ghg2phg: a rigid piece's box)
         # world = S(scale) * T(cen) * INST  (row-vector convention, PS2/PSP both row-major 4x3)
         R = [[m[0], m[1], m[2]], [m[4], m[5], m[6]], [m[8], m[9], m[10]]]; t = [m[12], m[13], m[14]]
         W = [[R[r][k] * s[r] for k in range(3)] for r in range(3)]
@@ -1715,8 +1723,10 @@ def build_scene(gsc_path, template_psc, out_path):
 # ---------------------------------------------------------------- MATFIX (2026-12-08, material audit)
 def matfix_stats(ms_ps2, gb, gc, parts=None):
     """Per material of the (clone-extended) PS2 MS00 chunk: the alpha the PS2 alpha test sees, for ms00.convert.
-    v = (min, max) PS2-scale vertex alpha over the parts that are actually emitted (after the glass/shadow/opaque
-    rewrites of _gen_core; LSW1 bakes the material alpha into the vertex alpha, lit parts included),
+    v = (min, max) PS2-scale vertex alpha over all parts (after the glass/shadow/opaque rewrites of _gen_core, which
+    skip parts that no draw uses (issue #75); those still count, unrewritten: MS00 stays byte-identical to
+    before in all 138 scenes, while leaving them out would change Kamino_D's and Dogfight_A's; LSW1 bakes the
+    material alpha into the vertex alpha, lit parts included),
     t = {texel alpha: count} of the material's texture (None = untextured). Materials with no emitted part: v None."""
     import tst0
     parts = gen.parts if parts is None else parts

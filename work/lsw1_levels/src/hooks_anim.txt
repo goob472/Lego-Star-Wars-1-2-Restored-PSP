@@ -1,0 +1,4 @@
+# LSW1 version-2 animations in a character's .fpk (lsw1_anim.c, #68)
+hook 0x000e4e04 lsw1_anim_v2_fix            # character loader, animation just read from the .fpk: `lw a1,0x484(sp) ; lui a3,0x414e`
+wrap 0x000e4e5c lsw1_anim_v2_refix_pre,-    # character loader `jal 0x1a118` (relocate): skipped for a version-2 header already relocated by the hook
+wrap 0x000e4e74 lsw1_anim_v2_reg_pre,-      # character loader `jal 0xe1790` (register the animation): a version-2 header's byte +0x12 put back

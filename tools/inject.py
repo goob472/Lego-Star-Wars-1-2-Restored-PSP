@@ -33,6 +33,14 @@ HOOK KINDS (ADDR is a module-relative Ghidra address; SYM a function in the blob
                             EVERY register from regs[] and, if regs[67]==0, executes `jal X ; nop` with the exact game-ABI registers,
                          4. saves the whole register file again (v0/v1/f0.. now hold the results; regs[29]/regs[31] are not re-saved),
                          5. calls POST(regs) if given (may read/edit results), restores everything and `jr`s to the caller's ra.
+                       With POST `-` steps 4-5 are left out: after step 3 the frame is popped and the original is entered by a
+                       plain `j X` with the caller's ra and sp (it returns straight to the caller; a skip returns at once). With
+                       PRE `-` steps 1-3 keep only ra, regs[29], regs[67]=0 and the 4 stack-arg words ($1 is used as scratch): the
+                       registers reach the original as they came.
+                       A gate after the names skips the whole wrap (the original is entered by `j X`, every register as it
+                       came) where its handlers would do nothing: `PRE,POST@word:SYM` while the u32 SYM (blob) is 0;
+                       `PRE,POST@area:TABLE:MASK` unless TABLE[(GAME_cur_area->+0x11c) & 0x3ff] & MASK (TABLE: u8[1024] in
+                       the blob; no area = skipped). Each gate must be implied by its handlers' own early-outs.
                        PRE/POST are plain C functions `void f(uint32_t *regs)`.  Frame 288 bytes (16 byte o32 arg area + 68 words),
                        sp stays 8-byte aligned.  A site that passes more than 4 stack words (>12 int args) is not supported.
                        Because every register (incl. odd $f21.. and fcr31) is restored from regs[], the C code never has to follow
@@ -437,6 +445,13 @@ class Tramp:
         self.relocs.append((len(self.words), R26, seg, target))
         self.w((op << 26) | (((target - segv[seg]) >> 2) & 0x3ffffff))
 
+    def hilo(self, hi_word, lo_word, target, seg, segv):
+        """`lui` (hi_word, imm 0) + a load/addiu using its low half (lo_word, imm 0): an absolute address as a HI16 entry
+        followed at once by its LO16 (the loader's pairing; rel_table keeps emission order). Values are seg-relative."""
+        v = target - segv[seg]
+        self.relocs.append((len(self.words), HI16, seg, target)); self.w(hi_word | (((v + 0x8000) >> 16) & 0xffff))
+        self.relocs.append((len(self.words), LO16, seg, target)); self.w(lo_word | (v & 0xffff))
+
 
 def build_tramp(A, d0, d1, handler, seg2v, segv):
     t = Tramp()
@@ -469,8 +484,9 @@ def build_tramp(A, d0, d1, handler, seg2v, segv):
 WREG_FLAG = 67                  # regs[67] = "skip original call" flag of --wrap frames (68 words, FRAME is unchanged)
 
 
-def build_wrap(A, jal_word, pre, post, seg2v, segv):
-    """Trampoline for `--wrap`.  pre/post: link-time addresses or None.  Returns (Tramp, markers)."""
+def build_wrap(A, jal_word, pre, post, seg2v, segv, gate=None):
+    """Trampoline for `--wrap`.  pre/post: link-time addresses or None; gate: None, ('word', addr, seg) or
+    ('area', ptr_addr, ptr_seg, table_addr, mask).  Returns (Tramp, markers)."""
     t = Tramp()
     mk = {}
     R = lambda n: 16 + 4 * n
@@ -495,35 +511,97 @@ def build_wrap(A, jal_word, pre, post, seg2v, segv):
             if skip1 and n == 1: continue
             t.w(m.lw(n, R(n), 29))
 
-    t.w(m.addiu(29, 29, -FRAME))
-    mk['save1'] = len(t.words)
-    save(False)
-    t.w(m.addiu(1, 29, FRAME)); t.w(m.sw(1, R(29), 29))
-    t.w(m.sw(0, R(WREG_FLAG), 29))
-    mk['save1_end'] = len(t.words)
-    if pre is not None:
-        t.w(m.addiu(4, 29, 16)); mk['pre'] = len(t.words); t.jump(3, pre, 2, segv); t.w(m.NOP)
-    for k in range(4):                      # forward the caller's stack args (0..12(caller sp)) to our arg area
-        t.w(m.lw(8 + k, FRAME + 4 * k, 29))
-    for k in range(4):
-        t.w(m.sw(8 + k, 4 * k, 29))
-    mk['rest1'] = len(t.words)
-    restore(True)                           # all but $1
-    mk['rest1_end'] = len(t.words)
-    t.w(m.lw(1, R(WREG_FLAG), 29))
-    bi = len(t.words)
-    t.w(0)                                  # bne $1,$0,Lpost  (patched below)
-    t.w(m.lw(1, R(1), 29))                  # delay slot: $1 restored on both paths
     xt = ((jal_word & 0x3ffffff) << 2) + segv[0]
-    mk['orig'] = len(t.words)
-    t.jump(3, xt, 0, segv); t.w(m.NOP)
-    lpost = len(t.words)
-    t.words[bi] = (5 << 26) | (1 << 21) | (0 << 16) | ((lpost - (bi + 1)) & 0xffff)
+    mk['shape'] = 'pre' if post is None else ('post' if pre is None else 'both')
+    mk['gate'] = gate[0] if gate else None
+    mk['gate_info'] = gate
+    LUI = lambda rt: (0xf << 26) | (rt << 16)
+    if gate and gate[0] == 'word':
+        # the wrap's handlers do nothing while the word is 0: go straight to the original (registers, ra, sp untouched;
+        # $1 is free at a call). `lui $1 ; lw $1,lo($1) ; bne $1,$0,full ; nop ; j X ; nop`
+        t.hilo(LUI(1), (0x23 << 26) | (1 << 21) | (1 << 16), gate[1], gate[2], segv)
+        bi = len(t.words); t.w(0); t.w(m.NOP)
+        mk['plain'] = len(t.words); t.jump(2, xt, 0, segv); t.w(m.NOP)
+        t.words[bi] = (5 << 26) | (1 << 21) | ((len(t.words) - (bi + 1)) & 0xffff)
+        mk['gate_end'] = mk['body0'] = len(t.words)
+        t.w(m.addiu(29, 29, -FRAME))
+    elif gate and gate[0] == 'area':
+        # the handlers do nothing outside some areas: table[(*(area ptr) + 0x11c) & 0x3ff] & mask, a byte table in the
+        # blob (ids alias mod 1024: a false positive only runs the full wrap). $24 is borrowed through its frame slot,
+        # so the original gets every register as it came.
+        mk['body0'] = len(t.words)
+        t.w(m.addiu(29, 29, -FRAME)); t.w(m.sw(24, R(24), 29))
+        t.hilo(LUI(1), (0x23 << 26) | (1 << 21) | (1 << 16), gate[1], gate[2], segv)          # $1 = area ptr
+        b0 = len(t.words); t.w(0); t.w(m.NOP)                                                   # beq $1,$0,plain
+        t.w((0x23 << 26) | (1 << 21) | (1 << 16) | 0x11c)                                       # lw $1,0x11c($1)
+        t.w((0xc << 26) | (1 << 21) | (1 << 16) | 0x3ff)                                        # andi $1,$1,0x3ff
+        v = gate[3] - segv[2]
+        t.relocs.append((len(t.words), HI16, 2, gate[3])); t.w(LUI(24) | (((v + 0x8000) >> 16) & 0xffff))
+        t.w((1 << 21) | (24 << 16) | (1 << 11) | 0x21)                                          # addu $1,$1,$24
+        t.relocs.append((len(t.words), LO16, 2, gate[3])); t.w((0x24 << 26) | (1 << 21) | (1 << 16) | (v & 0xffff))   # lbu
+        t.w((0xc << 26) | (1 << 21) | (1 << 16) | (gate[4] & 0xffff))                           # andi $1,$1,mask
+        mk['plain'] = len(t.words)
+        t.words[b0] = (4 << 26) | (1 << 21) | ((mk['plain'] - (b0 + 1)) & 0xffff)
+        t.w(m.lw(24, R(24), 29))                                                                # $24 back on both paths
+        b1 = len(t.words); t.w(0); t.w(m.NOP)                                                   # bne $1,$0,full
+        t.jump(2, xt, 0, segv); t.w(m.addiu(29, 29, FRAME))                                     # plain: frame popped
+        t.words[b1] = (5 << 26) | (1 << 21) | ((len(t.words) - (b1 + 1)) & 0xffff)
+        mk['gate_end'] = len(t.words)
+        # the beq at b0 lands on `lw $24` (mk['plain']): with no area $1 is 0 and the bne falls through to the plain jump
+    else:
+        mk['gate_end'] = mk['body0'] = 0
+        t.w(m.addiu(29, 29, -FRAME))
+    if pre is None:
+        # POST only: nothing edits the registers before the call, so they go to the original as they came; only ra
+        # (overwritten by our jal), regs[29] (for POST) and the caller's stack args (sp moves) are kept. $1 is free.
+        mk['save1'] = len(t.words)
+        t.w(m.sw(31, R(31), 29))
+        t.w(m.addiu(1, 29, FRAME)); t.w(m.sw(1, R(29), 29))
+        t.w(m.sw(0, R(WREG_FLAG), 29))      # regs[67] = 0 as in the other shapes (a POST may read it)
+        mk['save1_end'] = len(t.words)
+        for k in range(4):                  # forward the caller's stack args (0..12(caller sp)) to our arg area
+            t.w(m.lw(1, FRAME + 4 * k, 29)); t.w(m.sw(1, 4 * k, 29))
+        mk['orig'] = len(t.words)
+        t.jump(3, xt, 0, segv); t.w(m.NOP)
+    else:
+        mk['save1'] = len(t.words)
+        save(False)
+        t.w(m.addiu(1, 29, FRAME)); t.w(m.sw(1, R(29), 29))
+        t.w(m.sw(0, R(WREG_FLAG), 29))
+        mk['save1_end'] = len(t.words)
+        t.w(m.addiu(4, 29, 16)); mk['pre'] = len(t.words); t.jump(3, pre, 2, segv); t.w(m.NOP)
+        if post is not None:
+            for k in range(4):              # forward the caller's stack args (0..12(caller sp)) to our arg area
+                t.w(m.lw(8 + k, FRAME + 4 * k, 29))
+            for k in range(4):
+                t.w(m.sw(8 + k, 4 * k, 29))
+        mk['rest1'] = len(t.words)
+        restore(True)                       # all but $1
+        mk['rest1_end'] = len(t.words)
+        t.w(m.lw(1, R(WREG_FLAG), 29))
+        bi = len(t.words)
+        t.w(0)                              # bne $1,$0,Lpost / Lret  (patched below)
+        t.w(m.lw(1, R(1), 29))              # delay slot: $1 restored on both paths
+        if post is None:
+            # PRE only: the second save/restore would restore exactly what the original left, so the frame is popped
+            # and the original is entered by a plain jump with the caller's own ra and sp, as the unwrapped call;
+            # it returns straight to the caller. Skipped (regs[67]): return to the caller with PRE's results.
+            mk['tail'] = len(t.words)
+            t.jump(2, xt, 0, segv)
+            t.w(m.addiu(29, 29, FRAME))     # delay slot: the original sees the caller's sp
+            t.words[bi] = (5 << 26) | (1 << 21) | (0 << 16) | ((len(t.words) - (bi + 1)) & 0xffff)
+            mk['lret'] = len(t.words)
+            t.w((31 << 21) | 8)             # jr $31
+            t.w(m.addiu(29, 29, FRAME))     # delay slot
+            return t, mk, xt
+        mk['orig'] = len(t.words)
+        t.jump(3, xt, 0, segv); t.w(m.NOP)
+        lpost = len(t.words)
+        t.words[bi] = (5 << 26) | (1 << 21) | (0 << 16) | ((lpost - (bi + 1)) & 0xffff)
     mk['save2'] = len(t.words)
     save(True)
     mk['save2_end'] = len(t.words)
-    if post is not None:
-        t.w(m.addiu(4, 29, 16)); mk['post'] = len(t.words); t.jump(3, post, 2, segv); t.w(m.NOP)
+    t.w(m.addiu(4, 29, 16)); mk['post'] = len(t.words); t.jump(3, post, 2, segv); t.w(m.NOP)
     mk['rest2'] = len(t.words)
     restore(False)
     mk['rest2_end'] = len(t.words)
@@ -574,7 +652,8 @@ def main():
     if cmode:
         if any(x.lower().endswith('.asm') for x in a.src):
             die('cannot mix armips .asm with C/.S sources')
-        roots = [h.split('=')[1] for h in a.hook + a.jal + a.word + a.replace + a.move] + [x for h in a.wrap for x in h.split('=')[1].split(',') if x != '-']
+        roots = [h.split('=')[1] for h in a.hook + a.jal + a.word + a.replace + a.move] + [x for h in a.wrap for x in h.split('=')[1].split('@')[0].split(',') if x != '-'] \
+            + [h.split('@')[1].split(':')[1] for h in a.wrap if '@' in h]
         objs = compile_c(a.src, wd, a.incs)
         build = lambda base, gs, tag: link_c(objs, base, gs, roots, tag, wd)
     else:
@@ -667,7 +746,20 @@ def main():
     for h in a.wrap:
         s_addr, names = h.split('=')
         A = int(s_addr, 0)
+        names, _, gspec = names.partition('@')
         pre_n, post_n = (names.split(',') + ['-'])[:2]
+        gate = None
+        if gspec:                           # @word:SYM  or  @area:TABLE:MASK (see --wrap)
+            gk = gspec.split(':')
+            if gk[0] == 'word' and len(gk) == 2:
+                gate = ('word', sym_addr(gk[1]), 2)
+            elif gk[0] == 'area' and len(gk) == 3:
+                if 'GAME_cur_area' not in gsyms: die('--wrap 0x%x: @area needs game symbol GAME_cur_area' % A)
+                pa = gsyms['GAME_cur_area']
+                gate = ('area', pa, 0 if pa < segv[1] else 1, sym_addr(gk[1]), int(gk[2], 0))
+                if not 0 < gate[4] <= 0xff: die('--wrap 0x%x: @area mask must be 1..0xff' % A)
+            else:
+                die('--wrap 0x%x: bad gate %r' % (A, gspec))
         if pre_n == '-' and post_n == '-':
             die('--wrap 0x%x: PRE and POST are both empty' % A)
         w = text_words[A // 4] if A % 4 == 0 and A < text_end else 0
@@ -679,7 +771,7 @@ def main():
         pre = None if pre_n == '-' else sym_addr(pre_n)
         post = None if post_n == '-' else sym_addr(post_n)
         toff = len(payload)
-        t, mk, xt = build_wrap(A, w, pre, post, seg2v, segv)
+        t, mk, xt = build_wrap(A, w, pre, post, seg2v, segv, gate)
         for wd_ in t.words: payload += struct.pack('<I', wd_)
         for idx, typ, seg, target in t.relocs:
             brel.append((toff + 4 * idx, typ, seg))
@@ -1013,33 +1105,78 @@ def verify(path, orig, args, gsyms, hooks, seg2v, segv, blob_len, build, edits, 
         print('   runtime site   : %08x %s   (expect jal 0x%x = trampoline)' % (r0, m.dis(r0, base[0] + A), base[2] + toff))
         if r0 >> 26 != 3 or m.branch_target(r0, base[0] + A) != base[2] + toff: fail.append('wrap site 0x%x does not reach trampoline' % A)
         calls = [q for q, w in enumerate(tw) if w >> 26 == 3]
-        want_calls = [x for x in (mk.get('pre'), mk['orig'], mk.get('post')) if x is not None]
+        want_calls = [x for x in (mk.get('pre'), mk.get('orig'), mk.get('post')) if x is not None]
         if calls != want_calls: fail.append('wrap 0x%x: jal positions %s != %s' % (A, calls, want_calls))
         else:
             for q in calls:
                 tg = m.branch_target(tw[q], base[2] + toff + 4 * q)
-                nm = 'PRE' if q == mk.get('pre') else ('ORIGINAL' if q == mk['orig'] else 'POST')
+                nm = 'PRE' if q == mk.get('pre') else ('ORIGINAL' if q == mk.get('orig') else 'POST')
                 exp = base[0] + xt if nm == 'ORIGINAL' else base[2] + ((pre if nm == 'PRE' else post) - seg2v)
                 print('   jal @+0x%03x %-8s -> 0x%08x %s' % (4 * q, nm, tg, 'ok' if tg == exp else 'WRONG (expect 0x%08x)' % exp))
                 if tg != exp: fail.append('wrap 0x%x %s jal target wrong' % (A, nm))
                 if tw[q + 1] != 0: fail.append('wrap 0x%x: delay slot of jal @%d is not nop' % (A, q))
-        for tag, (x0, x1), isst, skip in (('save1', (mk['save1'], mk['save1_end']), True, ()), ('restore1', (mk['rest1'], mk['rest1_end']), False, (1,)),
-                                           ('save2', (mk['save2'], mk['save2_end']), True, (31,)), ('restore2', (mk['rest2'], mk['rest2_end']), False, ())):
+        sh = mk['shape']
+        blocks = []
+        if sh != 'post': blocks += [('save1', 'save1', 'save1_end', True, ()), ('restore1', 'rest1', 'rest1_end', False, (1,))]
+        if sh != 'pre': blocks += [('save2', 'save2', 'save2_end', True, (31,)), ('restore2', 'rest2', 'rest2_end', False, ())]
+        for tag, k0, k1, isst, skip in blocks:
+            x0, x1 = mk[k0], mk[k1]
             ops = (0x2b, 0x39) if isst else (0x23, 0x31)
             got = {w & 0xffff for w in tw[x0:x1] if (w >> 26) in ops and ((w >> 21) & 31) == 29}
             want = {16 + 4 * i for i in range(NREGS) if i not in (0, 29) and i not in skip}
             if isst and tag == 'save1': want |= {16 + 4 * 29, 16 + 4 * WREG_FLAG}
             if got != want: fail.append('wrap 0x%x %s slots differ: missing %s extra %s' % (A, tag, sorted(want - got), sorted(got - want)))
-        bn = [q for q, w in enumerate(tw) if (w >> 26) == 5]
-        if len(bn) != 1 or ((tw[bn[0]] >> 21) & 31) != 1 or m.branch_target(tw[bn[0]], 4 * bn[0]) != 4 * mk['save2']:
+        if sh == 'post':                    # the whole prologue, word for word: ra, regs[29], regs[67], the 4 stack words
+            want_pro = [m.addiu(29, 29, -FRAME), m.sw(31, 16 + 4 * 31, 29), m.addiu(1, 29, FRAME), m.sw(1, 16 + 4 * 29, 29),
+                        m.sw(0, 16 + 4 * WREG_FLAG, 29)]
+            for k in range(4): want_pro += [m.lw(1, FRAME + 4 * k, 29), m.sw(1, 4 * k, 29)]
+            if mk['gate'] == 'area': ok_ = tw[mk['gate_end']:mk['orig']] == want_pro[1:]      # frame made by the gate
+            else: ok_ = tw[mk['body0']:mk['orig']] == want_pro
+            if not ok_: fail.append('wrap 0x%x: post-only prologue differs' % A)
+        if sh != 'post' and tw[mk['rest1_end'] + 2] != m.lw(1, 16 + 4 * 1, 29):
+            fail.append('wrap 0x%x: $1 not restored in the skip branch delay slot' % A)
+        if sh == 'pre':                     # tail: j original with the frame popped in its delay slot
+            q = mk['tail']; tg = ((tw[q] & 0x3ffffff) << 2) | ((base[2] + toff + 4 * q) & 0xf0000000)
+            if tw[q] >> 26 != 2 or tg != base[0] + xt or tw[q + 1] != m.addiu(29, 29, FRAME):
+                fail.append('wrap 0x%x: tail jump wrong' % A)
+            else:
+                print('   j   @+0x%03x ORIGINAL -> 0x%08x ok (tail jump, frame popped, caller ra/sp)' % (4 * q, tg))
+        bn = [q for q, w in enumerate(tw) if (w >> 26) == 5 and q >= mk['gate_end']]
+        btg = {'both': mk.get('save2'), 'pre': mk.get('lret')}.get(sh)
+        if sh == 'post':
+            if bn: fail.append('wrap 0x%x: post-only has a branch' % A)
+        elif len(bn) != 1 or ((tw[bn[0]] >> 21) & 31) != 1 or m.branch_target(tw[bn[0]], 4 * bn[0]) != 4 * btg:
             fail.append('wrap 0x%x: skip branch wrong' % A)
         if tw[nw - 2] != ((31 << 21) | 8) or tw[nw - 1] != m.addiu(29, 29, FRAME): fail.append('wrap 0x%x: bad epilogue' % A)
-        if tw[0] != m.addiu(29, 29, -FRAME): fail.append('wrap 0x%x: bad prologue' % A)
+        if tw[mk['body0']] != m.addiu(29, 29, -FRAME): fail.append('wrap 0x%x: bad prologue' % A)
+        if mk['gate']:                      # the gate, after relocation: what it reads and where it goes
+            at = lambda q: base[2] + toff + 4 * q
+            hl = lambda qh, ql: ((tw[qh] & 0xffff) << 16) + s16(tw[ql] & 0xffff)
+            jx = lambda q: tw[q] >> 26 == 2 and ((tw[q] & 0x3ffffff) << 2) | (at(q) & 0xf0000000) == base[0] + xt
+            g = mk['gate_info']; ok_ = True
+            if mk['gate'] == 'word':
+                ok_ = (tw[0] >> 16 == 0x3c01 and tw[1] >> 16 == 0x8c21 and hl(0, 1) == base[g[2]] + g[1] - segv[g[2]]
+                       and tw[2] >> 16 == 0x1420 and m.branch_target(tw[2], 8) == 4 * mk['gate_end'] and tw[3] == 0
+                       and mk['plain'] == 4 and jx(4) and tw[5] == 0 and mk['gate_end'] == 6)
+                what = 'word 0x%08x' % hl(0, 1)
+            else:
+                pl = mk['plain']
+                ok_ = (tw[0] == m.addiu(29, 29, -FRAME) and tw[1] == m.sw(24, 16 + 4 * 24, 29)
+                       and tw[2] >> 16 == 0x3c01 and tw[3] >> 16 == 0x8c21 and hl(2, 3) == base[g[2]] + g[1] - segv[g[2]]
+                       and tw[4] >> 16 == 0x1020 and m.branch_target(tw[4], 16) == 4 * pl and tw[5] == 0
+                       and tw[6] == 0x8c21011c and tw[7] == 0x302103ff and tw[8] >> 16 == 0x3c18 and tw[9] == 0x00380821
+                       and tw[10] >> 16 == 0x9021 and hl(8, 10) == base[2] + g[3] - seg2v and tw[11] == 0x30210000 | g[4]
+                       and pl == 12 and tw[pl] == m.lw(24, 16 + 4 * 24, 29) and tw[pl + 1] >> 16 == 0x1420
+                       and m.branch_target(tw[pl + 1], 4 * (pl + 1)) == 4 * mk['gate_end'] and tw[pl + 2] == 0
+                       and jx(pl + 3) and tw[pl + 4] == m.addiu(29, 29, FRAME) and mk['gate_end'] == pl + 5)
+                what = 'area table 0x%08x mask 0x%x (area ptr 0x%08x + 0x11c)' % (hl(8, 10), g[4], hl(2, 3))
+            print('   gate: %s -> plain j 0x%08x %s' % (what, base[0] + xt, 'ok' if ok_ else 'WRONG'))
+            if not ok_: fail.append('wrap 0x%x: gate wrong' % A)
         # the original jal must keep the SAME callee as the unpatched site
         if ((orig_w & 0x3ffffff) << 2) + segv[0] != xt: fail.append('wrap 0x%x: callee mismatch' % A)
-        print('   frame %d (sp 8-byte aligned), %d words; save1/restore1/save2/restore2 slot sets verified; skip flag regs[%d]; ' % (FRAME, nw, WREG_FLAG) +
-              'stack args 0..12(sp) forwarded; ra saved in regs[31] and returned to; callee = original 0x%x' % xt)
-        for q in sorted(set(list(range(0, 3)) + list(range(mk['rest1_end'] - 1, mk['save2'] + 1)) + list(range(nw - 4, nw)))):
+        print('   %s wrap, frame %d (sp 8-byte aligned), %d words; slot sets verified; callee = original 0x%x' % (sh, FRAME, nw, xt))
+        mid = list(range(mk['rest1_end'] - 1, mk['save2'] + 1)) if sh == 'both' else (list(range(mk['rest1_end'] - 1, nw)) if sh == 'pre' else list(range(mk['save1'], mk['orig'] + 2)))
+        for q in sorted(set(list(range(0, 3)) + mid + list(range(nw - 4, nw)))):
             print('     %08x: %08x  %s' % (base[2] + toff + 4 * q, tw[q], m.dis(tw[q], base[2] + toff + 4 * q)))
     # 5. jal / word / replace edits
     for (kind, A, sym, sa, entoff, orig_v) in edits:

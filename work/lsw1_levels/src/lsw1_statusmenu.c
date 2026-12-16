@@ -253,9 +253,11 @@ void lsw1_end_load_post(u32 *regs)         /* wrap 0x0012e448 -,lsw1_end_load_po
     if (*sm_end_type & LEVEL_TYPE_ENDING) { sm_end_type = 0; return; }      /* already an ending for the engine */
     *sm_end_type |= LEVEL_TYPE_ENDING;
 }
+void lsw1_status_diner_restore(void);      /* lsw1_flow.c (#66) */
 void lsw1_end_load_pre(u32 *regs)          /* wrap 0x0012e5f4 lsw1_end_load_pre,- */
 {
     (void)regs;
+    lsw1_status_diner_restore();           /* #66: the real current level, before the loader reads it */
     if (sm_end_type) { *sm_end_type &= (u8)~LEVEL_TYPE_ENDING; sm_end_type = 0; }
 }
 void lsw1_end_cut_post(u32 *regs)          /* wrap 0x001a0ce8 -,lsw1_end_cut_post */

@@ -341,10 +341,58 @@ void lsw1_crawl_test_hook(u32 *regs)           /* hook 0x0012e4c8, displaced `lw
         crawl_prev = GAMEP_prev_level; GAMEP_prev_level = -2;            /* #42 -> on to 0x12e508 */
     }
 }
+/* #66 The load into the Diner from an LSW1 level's end-of-level menu (its hub option, lsw1_commit_hook ->
+ * fr_diner_enter()). When the area left is a status area (area record +4 & 0x40) and the level started is not the
+ * hub level 28, the level start takes its loading-screen way 0x12e798 (0x12e5b4..0x12e5ec: LSW2's status screen ->
+ * the next chapter, with its crawl), which starts the title theme when nothing streams (0x12e8f8). Under FR the Diner
+ * is level 2 (fr_mode.c), so that test sent the Diner load there: the title theme over the black screen, then the
+ * Diner's own music. LSW1 never shows it on the way into its hub: the load now takes the plain way, without the
+ * loading screen, as the #42 hub -> Diner load does. For a load into the Diner that one read of the
+ * current level (0x12e5e4) sees 28, so the test falls through to the plain way 0x12e5f4, and the real level is put
+ * back at once there (lsw1_end_load_pre, before the loader 0x127ae8 reads it). 0x12e5e4 is reached only through
+ * 0x12e5e0 (nothing branches to 0x12e5e4 / 0x12e5e8) and always goes on to 0x12e5f4. */
+static s32 sd_level = -1;                      /* the real current level while the test reads 28; -1 = none */
+void lsw1_status_diner_restore(void) { if (sd_level != -1) { GAMEA2_cur_level = sd_level; sd_level = -1; } }
+void lsw1_status_diner_test(u32 *regs)         /* hook 0x0012e5e4, displaced `lw a0,-0x6424(gp) ; ori a1,zero,0x1c` */
+{
+    (void)regs;
+    lsw1_status_diner_restore();
+    if (bh_on() || GAME_next_level != AREA_DINER || GAMEA2_cur_level == LEVEL_HUB) return;
+    sd_level = GAMEA2_cur_level; GAMEA2_cur_level = LEVEL_HUB;
+}
 void lsw1_crawl_path_pre(u32 *regs)            /* wrap 0x0012e860 (crawl path: jal 0x214f0) */
 {
     (void)regs;
     crawl_restore();
+}
+/* #65 The crawl's title lines. LSW2's crawl drawer 0x158e10 (and LSW1's, 0x26c4e8) draws above the scrolling text the
+ * episode's name and title ("Episode I", "THE PHANTOM MENACE": the episode record's +0 / +2 text ids), "Chapter N" (the
+ * level's chapter +0x3d, 0-based) and the level's name. Both take the episode and chapter from the level record, which
+ * the boot fills from the episode lists (LSW1's 0x367148, LSW2's 0x25323c). LSW1's levels are in no LSW2 episode list
+ * (+0x3c / +0x3d -1: the progress code reads them too), so the drawer skipped all four lines. For an LSW1 chapter the
+ * drawer alone gets LSW1's episode and chapter (lsw1_levels[]: ep 1-3, chapter 1.. = its place in LSW1's list) and a
+ * record of LSW1's episode texts (500/501, 530/531, 560/561, moved to free ids by lsw1_install.py: l1_hint_text).
+ * LSW1's bonus level (its level 20) draws LSW1's 571/572 ("Episode IV", "A NEW HOPE") and no chapter or name line
+ * (0x26c508..0x26c530): here episode on, chapter -1, which skips those two lines (0x158fd8). */
+int l1_hint_text(int lsw1_id);                  /* lsw1_hud.c */
+static s16 crawl_ep[2];                         /* episode record +0 name, +2 title */
+static u8 crawl_ep_on;
+void lsw1_crawl_title_ep(u32 *regs)            /* hook 0x00158ee4 (drawer, after the record's reads), displaced `ori s3,zero,0 ; ori s4,zero,0`: s0 = level record, a2 = episode, a0 = chapter */
+{
+    u8 *r = (u8 *)regs[16]; const lsw1_level_info *row; int lv, e;
+    crawl_ep_on = 0;
+    if (r < lsw1_level_table || r >= lsw1_level_table + LSW1_LEVEL_TOTAL * 0x70 || (u32)(r - lsw1_level_table) % 0x70) return;
+    lv = (int)(u32)(r - lsw1_level_table) / 0x70;
+    if (lv < LSW1_FIRST_LEVEL || (s32)regs[6] != -1 || !(row = row_of(lv)) || row->is_ending || row->ep < 1 || row->ep > 4) return;
+    e = row->ep == 4 ? 571 : 500 + 30 * (row->ep - 1);   /* LSW1 0x367148: 500/501, 530/531, 560/561; the bonus 571/572 */
+    crawl_ep[0] = (s16)l1_hint_text(e); crawl_ep[1] = (s16)l1_hint_text(e + 1);
+    if (crawl_ep[0] < 0 || crawl_ep[1] < 0) return;
+    regs[6] = 0; regs[4] = row->ep == 4 ? (u32)-1 : (u32)(row->chapter - 1); crawl_ep_on = 1;
+}
+void lsw1_crawl_title_rec(u32 *regs)           /* hook 0x00158f94, displaced `addu t0,a3,t0 ; lh a3,0(t0)`: t0 = episode record */
+{
+    if (!crawl_ep_on) return;
+    regs[7] = 0; regs[8] = (u32)crawl_ep;
 }
 void lsw1_pd_load_join(u32 *regs)              /* hook 0x0012e508, displaced `sll a1,a0,0x7 ; sll a0,a0,0x4` */
 {

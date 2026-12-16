@@ -42,6 +42,16 @@ def main(only):
     pairs = {}; report = []; skipped = []
     lsw2 = {n.lower() for n in TTDat('work/lsw2_pspdat.dat').names.values()}
     lsw2_reg = set(reg)
+    import anim_actions   # action= lines: LSW2's engine loads only the animations a .txt declares (#68)
+    tt = TTDat('work/lsw2_pspdat.dat')
+    tt_txt = {}
+    for n in tt.names.values():
+        q = n.lower().split('/')
+        if len(q) == 3 and q[0] == 'chars' and q[2] == q[1] + '.txt': tt_txt[q[1]] = tt.read(n).decode('latin-1')
+    l1_anims = {os.path.basename(d).lower(): {os.path.basename(x)[:-4].lower() for x in glob.glob(d + '/*.ani')}
+                for d in glob.glob(SRC + '/*')}
+    amap, actions = anim_actions.tt_map(tt_txt, l1_anims)
+    no_action = {}
 
     def put(arc, data, force=False):
         if arc.lower() in lsw2 and not force:      # never overwrite LSW2's own files
@@ -115,7 +125,10 @@ def main(only):
         arcdir = 'chars/' + folder.lower()
         put(arcdir + '/' + name.lower() + '.phg', b)
         import char_lod_txt   # swapdist lines as LSW1's keyword handlers leave them (PSP handlers differ)
-        tdata = char_lod_txt.fix(open(txt, 'rb').read().decode('latin-1')).encode('latin-1')
+        ttxt, _, miss = anim_actions.add(char_lod_txt.fix(open(txt, 'rb').read().decode('latin-1')),
+                                         [os.path.basename(x)[:-4] for x in anims], amap, actions)
+        if miss: no_action[name] = miss
+        tdata = ttxt.encode('latin-1')
         put(arcdir + '/' + name.lower() + '.txt', tdata)
         entries = []
         for a in anims:
@@ -155,6 +168,7 @@ def main(only):
     os.makedirs('build/lsw1native', exist_ok=True)
     open('build/lsw1native/pairs.txt', 'w').write('\n'.join('%s=%s' % kv for kv in sorted(pairs.items())) + '\n')
     json.dump(report, open('build/lsw1native/report.json', 'w'), indent=1)
+    json.dump(no_action, open('build/lsw1native/no_action.json', 'w'), indent=1)   # animations no action maps to (not loaded)
     errs = [r for r in report if 'error' in r]
     print('characters', len(report) - len(errs), 'errors', len(errs), 'replaced LSW2 entries',
           sum(1 for r in report if r.get('replaced')), 'files', len(pairs), 'registry', len(regs))

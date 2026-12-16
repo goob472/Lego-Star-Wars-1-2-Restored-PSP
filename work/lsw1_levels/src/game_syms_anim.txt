@@ -1,0 +1,2 @@
+# LSW1 version-2 animations in a character's .fpk (src/lsw1_anim.c, #68)
+GAMEAN_anim_fixup      0x0001a118   # (aux, &file): relocate a loaded animation (ANI3/ANI4; version 2 = LSW1's own .ani)

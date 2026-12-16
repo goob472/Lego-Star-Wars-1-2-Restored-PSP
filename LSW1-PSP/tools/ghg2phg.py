@@ -84,6 +84,68 @@ def encode_rigid(batches):
     return emit.encode_mesh(strips, 0x122, bytes(hdr), xf, (cen, 1), clip=False)   # scene-only clipper layout off for characters
 
 
+def f24v(x): return struct.unpack('<f', struct.pack('<I', f24(x) << 8))[0]
+
+
+def rigid_points(strips_all, S, bone):
+    """bind-space vertex dicts -> (position, normal, uv) in the bone's own space"""
+    R, t = bind_matrix(S, bone)                      # p_bind = p_local . R + t (row vectors), R orthonormal
+    loc = lambda p: [sum((p[k] - t[k]) * R[c][k] for k in range(3)) for c in range(3)]
+    rot = lambda n: [sum(n[k] * R[c][k] for k in range(3)) for c in range(3)]
+    return [[(loc([c / 2048.0 for c in v['pos']]), rot(v['n']), v['uv']) for v in s] for s in strips_all]
+
+
+def rigid_box(pts):
+    """(centre, half) of bone-space points, as the f24 values the GE gets"""
+    mn = [min(p[i] for p in pts) for i in range(3)]; mx = [max(p[i] for p in pts) for i in range(3)]
+    return [f24v((mn[i] + mx[i]) / 2) for i in range(3)], [f24v(max((mx[i] - mn[i]) / 2, 1e-5)) for i in range(3)]
+
+
+def encode_rigid_bone(strips_all, S, bone, box=None):
+    """Bind-space strips bound to one bone (oriented, decals lifted: the vertex dicts of rigid_to_skinned) -> TT's
+    per-bone character mesh: VTYPE 0x122 (s16 uv, s8 normal, s16 pos) in the bone's own space, positions normalized to
+    the mesh box by +-32442, header +4 -> {half xyz, centre xyz} (16-aligned at +0x30), +0xc radius. That is the layout
+    of TT's rigid pieces (LSW2 PSP battledroid / hansolo / gonkdroid: max |s16| 32442-32443, box 16-aligned).
+    The GE gets the box from the draw's matrix, not from the header: TT's matrix list before each rigid piece is
+    diag(half) with the centre as translation (LSW2 PSP c3po / hansolo / gonkdroid: exactly the header's values), so
+    the caller gives the piece's instance that matrix (insts 'mlist'); box = the piece's shared (centre, half).
+    Returns ((block, origin), points in bone space x2048 for the instance bounds)."""
+    vt = 0x122
+    vsz, F = disp.vlayout(vt)
+    L_ = rigid_points(strips_all, S, bone)
+    pts = [p for s in L_ for p, _, _ in s]
+    cen, half = box or rigid_box(pts)
+    us = [uv[0] for s in L_ for _, _, uv in s]; vs_ = [uv[1] for s in L_ for _, _, uv in s]
+    u0, u1, v0, v1 = min(us), max(us), min(vs_), max(vs_); su = (u1 - u0) or 1.0; sv = (v1 - v0) or 1.0
+    hdr = bytearray(0x50)
+    struct.pack_into('<I', hdr, 4, 0x2c)                                    # field-relative -> box at +0x30
+    struct.pack_into('<f', hdr, 0xc, max(math.sqrt(sum(c * c for c in p)) for p in pts))
+    for i in range(3): struct.pack_into('<I', hdr, 0x30 + 4 * i, f24(half[i]) << 8)
+    for i in range(3): struct.pack_into('<I', hdr, 0x3c + 4 * i, f24(cen[i]) << 8)
+    blk = bytearray(hdr); va0 = len(blk); counts = []
+    for s in L_:
+        for p, n, uv in s:
+            rec = bytearray(vsz)
+            o, f, _ = F['uv']
+            struct.pack_into('<hh', rec, o, int(round((uv[0] - u0) / su * 32767)), int(round((uv[1] - v0) / sv * 32767)))
+            o, f, _ = F['n']
+            l = math.sqrt(sum(c * c for c in n)) or 1.0
+            struct.pack_into('<bbb', rec, o, *[max(-127, min(127, int(round(c / l * 127)))) for c in n])
+            o, f, _ = F['p']
+            struct.pack_into('<hhh', rec, o, *[max(-32768, min(32767, int(round((p[i] - cen[i]) / half[i] * 32442.0)))) for i in range(3)])
+            blk += rec
+        counts.append(len(s))
+    blk += bytes((-len(blk)) % 4)
+    origin = len(blk)
+    L = [0x48 << 24 | f24(su), 0x49 << 24 | f24(sv), 0x4a << 24 | f24(u0), 0x4b << 24 | f24(v0), 0x12000000 | vt]
+    va = va0
+    for n_ in counts:
+        L += [0x10ff0000, 0x01000000 | ((va - origin) & 0xffffff), 0x04040000 | n_]; va += n_ * vsz
+    L.append(0x0b000000)
+    blk += struct.pack('<I', origin) + struct.pack(f'<{len(L)}I', *L)
+    return (bytes(blk), origin), [tuple(c * 2048 for c in p) for p in pts]
+
+
 def bind_matrix(g, bone):
     """Inverse of the bone's inverse-bind matrix (skeleton section +0x24, 4x4 row-vector) -> (R rows, t)."""
     m = struct.unpack_from('<16f', g, U(g, 0x24) + 64 * bone)
@@ -328,17 +390,31 @@ def convert(g, name='char', target=None, keep=None):
                     if bmap: bone = bmap[bone]; [v.update(w={bone: 128}) for s_ in strips for v in s_]
                     pal = [bone]
                 if strips and len(pal) <= 8: ms.append((mat if mat < nMat else 0, strips, pal))
-            geoms.append(dict(gm, part=pi, meshes=ms))
+            tb = None if gm['bone'] is None else (bmap[gm['bone']] if bmap else gm['bone'])   # target skeleton bone
+            geoms.append(dict(gm, part=pi, meshes=ms, tbone=tb))
     if os.environ.get('CHAR_DECAL_LIFT', '1') == '1':
         convert.lifted = lift_decals(geoms, mats, texs)
-    # rigid (per-bone) meshes are emitted as skinned in bind space; drawing them through a per-bone geometry
-    # would apply the bone matrix twice, so they join their part's skinned (bone-less) geometry instead.
-    if os.environ.get('RIGID_MERGE', '1') == '1':
+    # Rigid (per-bone) meshes stay per-bone geometry objects, as in TT's own PSP characters (LSW2 hansolo: head, hands
+    # and hair per bone beside the skinned body; battledroid: every piece): the engine draws a part table's per-bone
+    # array with that bone's matrix, and the death break-apart (BOOT 0x136834) spawns one flying piece per per-bone
+    # geometry of the visible parts. They are encoded in the bone's own space (encode_rigid_bone) when the DISP is
+    # built; up to then they are bind-space strips like the skinned ones (orientation and decal lift work on those).
+    # Source bones that map to one target bone (bone_map / trunc_map) share that bone's geometry object.
+    # RIGID_MERGE=1: the old layout, every rigid mesh merged into its part's skinned geometry (characters then had no
+    # pieces to break into: issue #70, LSW1-only characters vanished when destroyed).
+    rigid_slot = {}
+    if os.environ.get('RIGID_MERGE', '0') != '1':
+        for gx in geoms:
+            if gx['tbone'] is None or not gx['meshes']: continue
+            host = rigid_slot.setdefault((gx['part'], gx['lod'], gx['tbone']), gx)
+            if host is not gx: host['meshes'] += gx['meshes']; gx['meshes'] = []
+    else:
+        for gx in geoms: gx['tbone'] = None
         for pi in range(len(P)):
             host = [gx for gx in geoms if gx['part'] == pi and gx['bone'] is None]
             if not host:      # part has only per-bone geometry: give it a synthetic skinned geometry (lod 0 single)
                 if not any(gx['part'] == pi and gx['meshes'] for gx in geoms): continue
-                host = [dict(lod=0, bone=None, ptr=('synth', pi), part=pi, meshes=[])]; geoms.append(host[0])
+                host = [dict(lod=0, bone=None, ptr=('synth', pi), part=pi, meshes=[], tbone=None)]; geoms.append(host[0])
             for gx in geoms:
                 if gx['part'] == pi and gx['bone'] is not None and gx['meshes']:
                     host[0]['meshes'] += gx['meshes']; gx['meshes'] = []
@@ -358,14 +434,18 @@ def convert(g, name='char', target=None, keep=None):
     live = [gx for gx in geoms if gx['meshes']]
     # scene inputs for the DISP generator: object k = geometry k, instance k = object k (dynamic), special k -> inst k
     objs = []; parts = []; obj_parts = []; norm = []
+    rbox = {}                                        # rigid piece k -> (centre, half): one box for all its meshes (one matrix)
     for k, gx in enumerate(live):
         lst = []
         pts = []
+        if gx['tbone'] is not None:
+            rbox[k] = rigid_box([p for me in gx['meshes'] for s in rigid_points(me[1], S, gx['tbone']) for p, _, _ in s])
         for me in gx['meshes']:
-            if me[1] == 'rigid':
-                mat, _, blk, RB = me
+            if gx['tbone'] is not None:              # per-bone rigid geometry: TT's VTYPE 0x122 in the bone's space
+                mat, strips, pal = me
+                blk, bp = encode_rigid_bone(strips, S, gx['tbone'], rbox[k])
                 lst.append(len(parts)); parts.append(dict(obj=k, mat=mat, strips=[[0]], block=blk))
-                pts += [tuple(c * 2048 for c in v[:3]) for b in RB for v in b['v']]
+                pts += bp
             else:
                 mat, strips, pal = me
                 lst.append(len(parts)); parts.append(dict(obj=k, mat=mat, strips=[[0]], block=encode_skinned(strips, pal)))
@@ -375,6 +455,8 @@ def convert(g, name='char', target=None, keep=None):
         norm.append(([(mn[i] + mx[i]) / 2 for i in range(3)], [max((mx[i] - mn[i]) / 2, 1e-4) for i in range(3)]))
     ident = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
     insts = [dict(m=ident, obj=k, flags=0x25) for k in range(len(live))]
+    for k, (c, h) in rbox.items():                   # the GE matrix of a rigid piece: diag(half), translation = centre (TT)
+        insts[k]['mlist'] = (h[0], 0, 0, 0, 0, h[1], 0, 0, 0, 0, h[2], 0, c[0], c[1], c[2], 1)
     specs = [dict(m=ident, tail=(k, None, 0, 0)) for k in range(len(live))]
     old_float = gen_disp.FLOATPOS; gen_disp.FLOATPOS = True
     try:
@@ -437,9 +519,8 @@ def convert(g, name='char', target=None, keep=None):
         for slot, (arr, single) in enumerate(((e[1], e[2]), (e[3], e[4]))):
             if arr:
                 a = len(out); out += bytes(4 * nBone); struct.pack_into('<I', out, base + 4 + 8 * slot, a)
-                for b in range(nBone):
-                    gp = U(g, arr + 4 * b)
-                    gx = by_ptr.get(gp) if gp else None
+                for b in range(nBone):                     # indexed by TARGET bone (rigid_slot), not the source's
+                    gx = rigid_slot.get((i, slot, b))
                     if gx is not None and id(gx) in live_ids:      # TT leaves empty bone slots null
                         gobj_slots.append((a + 4 * b, gx))
             if not single and slot == 0 and ('synth', i) in by_ptr: single = ('synth', i)

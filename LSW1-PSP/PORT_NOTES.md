@@ -217,7 +217,7 @@ Found with a memory-write watchpoint on Leia's part table (`tools/ppwatch.py <ad
 ### Characters working in engine (ghg → phg, `tools/ghg2phg.py`) — 2026-12-02
 - **Bone palette:** the mesh header's +8 pointer is relative to *header+8* (TT palettes sit at +0x24..+0x30). TT palettes are the **full** PS2 ref list, and the PS2 vertex slot index is the VU matrix slot (ref UNPACK dst − 24). The earlier "last ≤4 refs / suffix" rule was a misreading. `chargeom.skinned_batches` now tracks slot→bone per batch from the UNPACK destination.
 - **Inverse-bind matrices (skeleton +0x24):** PSP = PS2 with only the **3×3 rotation part ×16**. Translation row and w stay unchanged. Scaling all 16 floats was what stretched the limbs.
-- **Rigid (per-bone) PS2 meshes** are emitted as skinned meshes in bind space. They must be drawn through the part's bone-less (skinned) geometry object, not the per-bone one, or the bone transform is applied twice. If a part has no skinned geometry, a synthetic one is created (lod-0 "single" slot).
+- **Rigid (per-bone) PS2 meshes** were emitted as skinned meshes in bind space and merged into the part's bone-less (skinned) geometry object (drawn through the per-bone one, the bone transform would be applied twice). *Superseded by issue #70:* they now stay per-bone geometry objects in TT's own layout (VTYPE 0x122 in the bone's space), see "Destroyed Diner guests vanish" below. `RIGID_MERGE=1` restores the merge.
 - **Textures:** material texture indices are 1-based (0 = none) on both PS2 and PSP. **Character textures are PSP-swizzled** (16-byte × 8-row blocks; `tst0.encode_psp(..., swz=True)`). TT uses 128×128 for characters.
 - **Header +0x88/+0x8c** = `{count, ptr}` block (only Padme and Qui-Gon in LSW2). On PS2 the pointer targets runtime space past the file end. Copying it unrelocated corrupted the heap: the main thread spun in the list walk at 0x186e4 with a black screen. It is now cleared (count 0).
 - Meshes that share a material inside one geometry object are merged while the palette union stays ≤ 8 (fewer draws).
@@ -1060,8 +1060,8 @@ Negotiations (area 199) played no music; sound effects were fine.
   three are removed (`hub_ambient.py`, `lsw1_crowd.c`, `hooks_crowd.txt`). A hit on a guest still reads the hub's side rules
   (stand-in area block with 0xb0), because LSW2's side rules would cancel it and LSW1 has none.
 - **Partner:** LSW1's party.scp leaves each guest on its own side (`;SetSide "goodie"` is commented out), and its party
-  member defends against threats (GenericDefend). So, as in LSW1, player 2's bot fights the villains among the guests, and
-  those hits count.
+  member defends against threats (GenericDefend). *Corrected by issue #69 below:* in LSW1's Diner nobody becomes hostile to
+  a player, so the partner is never threatened and leaves the villains among the guests alone.
 - **Hits after a guest breaks:** in both hubs a guest is gone from its slot right after any landed blow, whatever its health
   byte reads (LSW2's own Cantina does the same). The test hook in `lsw1_flow.c` now gives a blow only to a character still
   in use with its type record: a test could aim at a guest freed a frame before, and the damage call then read address 0x20.
@@ -1085,3 +1085,141 @@ Negotiations (area 199) played no music; sound effects were fine.
   slightly: PRI, near/far of hurt sounds, pitch_rnd of the saber swings and the training droid, BlastHit6 9000 vs 8000.
 - **Check:** `work/lsw1_levels/tools/check_sfx.py GAME_FOLDER` (no emulator) compares the built audio.cfg with LSW2's. FAIL before the fix
   (FS_JWalkS2 had no volume against 5000, and so on), PASS after.
+
+## The chapter crawl's title lines (issue #65; 2026-12-15)
+- **Report:** an LSW1 chapter's crawl had no large chapter title and subtitle at its top.
+- **What draws them:** LSW2's crawl drawer 0x158e10 draws four lines above the scrolling text:
+  - the episode's name and title, from the episode record's +0 / +2 text ids;
+  - "Chapter N", from the level record's chapter +0x3d plus 1, formatted "%s %i" with text 60;
+  - the level's name (+0x18).
+  LSW1's drawer (0x26c4e8) draws the same lines from its own records (+0x3b episode, +0x3c chapter; episode table
+  0x367148, "Chapter" text 300). Both games fill episode and chapter at boot from their episode lists.
+- **Cause:** LSW1's levels are in no LSW2 episode list. Their +0x3c / +0x3d stay -1 on purpose, because the progress
+  code reads them too, so the drawer skipped all four lines.
+- **Fix:** for an LSW1 chapter, the drawer alone gets LSW1's episode and chapter (`lsw1_levels[]`: ep 1-3, chapter = its
+  place in LSW1's list) and a record of LSW1's episode texts. This is done by `lsw1_crawl_title_ep` (hook 0x158ee4) and
+  `lsw1_crawl_title_rec` (hook 0x158f94) in `lsw1_flow.c`. The texts 500/501, 530/531 and 560/561 are moved to free ids
+  in every language through the hint map (`lsw1_install.py`, `l1_hint_text`); they take ids after every hint, so the
+  hints keep their ids. LSW1's bonus level draws LSW1's 571/572 ("Episode IV", "A NEW HOPE") and no chapter or name
+  line (LSW1 0x26c508..0x26c530); the port gives it the episode lines with chapter -1, which skips the other two (0x158fd8).
+  LSW2's levels are untouched.
+- **Test:** `crawl_titles.py` (lane ctitle) reads the four strings the drawer has (0x159048) for Secret Plans, Negotiations,
+  Darth Maul (e1_06, folder chapter_07), Jedi Battle, Darth Vader and the bonus level. Before the fix, LSW1's chapters had none.
+
+## LSW1 characters' own animations (issue #68; 2026-12-15)
+- **Report:** in Invasion of Naboo (Gungan_A) the saddled creature crossing the path (LSW1's Kaadu) slid along without
+  animating. Every LSW1-only character installed natively (LSW1's own skeleton and `.ani` files; 57 packs: the Kaadu,
+  the Falumpaset, the pods, starfighters, AAT, MTT, Boss Nass, ...) was in the same state. Three faults stacked up.
+- **1. Pack checksum.** Word +0xc of a `.fpk` is a checksum: 0x12345678 plus the sum of every byte of the file with
+  that word as 0. The loader (BOOT 0x80d8; 0x82b4 for magic 0x1234567a, sum 0x805c) refuses a pack whose checksum is
+  wrong. `fpk.write()` stored 0, or the old file's value after a rebuild. It now always computes the checksum; all 179
+  of TT's packs rebuild byte for byte, and all 291 packs of the built game pass.
+- **2. `action=` lines.** LSW1 loads every animation its class table names (SLUS 0x1fde40), so LSW1's `.txt` files
+  only have `anim_start` blocks for animations with extra settings, and no `action=`. LSW2's engine loads only the
+  animations a `.txt` declares: the parser (0x1958ac) gives a block the slot of its `action="..."` (one of the 142
+  names at 0x253f34) and drops a block without one (0x195b7c, 0x195c48). TT met this when it ported 74 LSW1
+  characters: each animation got a block with its file name and an LSW2 action, sometimes renamed (rungunout -> run2,
+  gunout -> weaponout, zipup -> up, ...). `tools/anim_actions.py` reads those pairs from TT's own files at build time
+  and gives each natively installed character the same blocks (an action line added to LSW1's block, or a new block).
+  Names TT never mapped keep their own name when it is an engine action; the rest (pods' moveforward / turnleft /
+  turnright, anticipatejump, dance) are listed in `build/lsw1native/no_action.json` and stay unloaded.
+- **3. Version-2 files in a character pack.** The engine still plays LSW1's `.ani` format: 0x1a118 relocates a
+  version-2 file (0x1a148 -> 0x19f98, header at file+0xc) and the legacy sampler plays its header (0x1cb38 ->
+  0x1cbb0). But the character loader (0xe4b48) relocates only when the file's byte +0x12 is 0 (the ANI4 "relocated"
+  flag, set to 1 at 0xe4e68), which in a version-2 file is the channel count. It also registers the file, where the
+  engine's own version-2 callers (0x1a2cc, 0x1a3a0) register the header that 0x1a118 returns. `src/lsw1_anim.c`
+  (hook 0xe4e04) relocates a version-2 file with the engine's own 0x1a118 and hands the loader the header. If the
+  header's byte +0x12 (part of a relocated pointer) happens to be 0, the wraps at 0xe4e5c and 0xe4e74 skip the second
+  relocation and put the byte back. LSW1's curves play unchanged through the engine's own sampler; TT only shipped
+  ANI4 files, so this path never came up for it.
+- **Test:** `anim_native.py` (lane animnat): every pack passes the checksum, the Kaadu's and the Falumpaset's `.txt`
+  have an action per animation, and in Gungan_A the character sampler gets the Kaadu's (28 bones) and the Falumpaset's
+  (24 bones) own animations. Before the fix it got only ANI4 animations (players, gungans, battle droids).
+
+## Player 2's bot fires at the Diner's guests (issue #69; 2026-12-15)
+- **Report:** in the Diner, player 2's bot opened fire as soon as it arrived (seen coming from the Cantina).
+- **Cause:** "baddie" guests (Battle Droids: side word 0x443) keep their own side, as in LSW1. Every frame the engine's
+  opponent scan (BOOT 0x1af598..0x1b00c8) gives each character its best hostile candidate (AI +0xc8). At 0x1b03d4 that
+  candidate becomes the opponent (AI +0xc0, char +0x378), and the "it targets me" bit becomes the threat bit 0x800. So the
+  bot took a Battle Droid, the droid took the bot or player 1, and the Diner party script's GenericDefend (`GotOpponent ==
+  1 and OpponentIsAThreat == 1`) fired. Seen in a running game: player 1, the bot and the guests all had Battle Droid 331
+  as their opponent.
+- **LSW1:** its scan (SLUS 0x2b88b8) has a rule for its hub: in area 123 nobody becomes hostile to a player (+0x27c != -1;
+  0x2b8a40 for one side of the pair, 0x2b8ce4 for the other). A player (or the partner) may still take a guest as its
+  opponent, but no guest ever targets it back, so the partner's threat bit is never set and GenericDefend never starts.
+  Guests still fight each other (the Outside states). #63 had read only the scripts and wrongly said the partner fights
+  the villains there.
+- **PSP:** the same rule is in LSW2's hostility test 0x1ac9c4 (called from the scan at 0x1af728 / 0x1af9d8), for its own
+  hub: in area 0xb0 (area +0x11c, read at 0x1aca68) a target with +0x290 != -1 is never hostile (0x1aca8c).
+- **Fix:** `lsw1_crowd.c` (hook 0x1aca64, the Diner only): that read sees 0xb0. t0 points at a stand-in area block with
+  +0x11c = 0xb0 and the real area's +0x264 (the side table, the only other read of t0, 0x1aca9c), as the tag search does.
+- **Test:** `diner_opponents.py` (lane dopp): every character unlocked, the Diner, a few guests made "baddies"; for 12 s
+  no guest has a player as its opponent, no player has the threat bit, and the bot fires no bolt (0x1db210). Without a
+  fix the bot fired 5 bolts, and players and guests took each other as opponents.
+
+## Destroyed Diner guests vanish instead of breaking apart (issue #70; 2026-12-15)
+- **Report:** in the Diner a destroyed guest just disappears, with no sound, and only a heart pops out.
+- **How a character breaks apart (BOOT):** the lethal blow (0x13853c) calls 0x136834(victim, -1, skip bone, 1). For each
+  visible part (0xe1de0) it walks the part table entry's per-bone array (+4; one geometry object per bone, model +0x7c
+  bones) and spawns one flying piece per geometry object (0xb5610 at 0x137120, a pool of 64 at gp-0x4b14). TT's own PSP
+  characters keep their rigid pieces there: the LSW2 battledroid has every piece per bone (63 VTYPE 0x122 meshes),
+  hansolo has head, hands and hair per bone beside the skinned body.
+- **Cause:** the Diner's guests are LSW1's playable characters (grid ids 304-358) with LSW1's own models: the 55 "L1"
+  copies `lsw1_chars_install.py` converts with `ghg2phg`. It merged every rigid (per-bone) LSW1 mesh into its part's
+  skinned geometry, so none of the 55 had a per-bone geometry object (nor did the LSW1-only characters of
+  `install_lsw1_native`): the break-apart found nothing to throw and, the guest being a spawned character (no +0x208
+  bit 0x4000, removed by 0x139530 in the same frame), it was simply gone. The death sound is requested as for any
+  character (0x15a03c: FallApart01, found, index 81); the pieces and their clatter were missing. Now all 55 have
+  per-bone pieces.
+- **LSW1:** its models are rigid per bone (141 of 144 have rigid geometry) and its break-apart (SLUS 0x25b7f8, called
+  before the death 0x25abb8) throws those pieces.
+- **Fix:** `ghg2phg.convert` keeps rigid meshes per bone (part table entry +4 / +0xc, slot = the TARGET skeleton bone
+  after `bone_map` / `trunc_map`; source bones mapping to one target bone share its geometry object) and encodes them as
+  TT does: `encode_rigid_bone`, VTYPE 0x122 (s16 uv, s8 normal, s16 position) in the bone's own space (inverse of the
+  skeleton's bind matrix), positions normalized to the mesh box by +-32442 (TT: max |s16| 32442-32443), header +4 ->
+  {half, centre} 16-aligned at +0x30, +0xc radius. Orientation (`orient_strips`), the decal lift and the same-material
+  merge still work on the bind-space strips first. Checked: all 4623 rigid meshes (693380 vertices) of the 144 LSW1
+  models map back to their bind-space positions within 0.22 PSP units (1/2048 world unit).
+- **Test:** `diner_breakapart.py` (lane dbreak): every character unlocked, the Diner; guests that do not deflect are hit
+  (lsw1_test_hit) until the break-apart runs for them (0x136834, a0 = guest); at least 3 destroyed, each spawning
+  pieces (0x137120, s2 = guest). Guests can also leave without dying: a room change
+  (`room_change`, LSW1 0x24e820) removes and refills them all, so a vanished guest only counts with the break-apart.
+
+## Diner slowdown facing Dexter's counter (issue #71; 2026-12-15)
+- **Report:** near the spawn, the game slows down when the camera turns right, towards Dexter's counter.
+- **Measured** (debugger GE stats; visible-entry bitfield of the visibility pass BOOT 0x13bc8, scene +0x30/+0x34, 2 bits
+  per entry, read after it at 0x14280): at the spawn 8 300 GE draws / 73 000 vertices a frame, 162 visible entries; at
+  (-8.35, 0.8) facing the counter 21 500 draws / 169 000 vertices, 373 entries, up to 25-29 ms frames. CPU work (logic
+  ~3.4 ms, draw submission ~6 ms) hardly changes: the GE load does.
+- **Cause:** LSW1's Diner scene (map_e, 1502 instances) holds all its rooms far apart (map_e.ai2 boxes, the rooms of
+  `room_change`): MAINROOM at the origin, EPISODE_1 (59.6, 52.2), EPISODE_2 (-41.0, 83.8), EPISODE_3 (-94.7, 24.9) and
+  OUTSIDE (196.9, 2.1), entered through the doors. Nothing lies 20-80 units from the main room. With LSW1's farclip of
+  218 every other room in front of the camera passes the visibility test and is drawn behind the walls: facing +x
+  (towards OUTSIDE), 10 600 of the 12 300 visible strips were other rooms, at the spawn 3 200 of 4 500. LSW1 uses the
+  same farclip (and fog 5-30); its PS2 draws them too.
+- **Fix:** `diner_install.diner_farclip`: the Diner's gameplay farclip is 60 (cut_scene_only blocks untouched), as
+  `psp_nearclip` adapts the near clip. It drops the other rooms and keeps the one the camera is in: no room's geometry
+  reaches farther than 18.3 units from its box (OUTSIDE: 47.6, so a camera up to ~12 units outside that box loses
+  nothing). Same place, same view: the room's visible entries are identical (40 at the spawn, 53 facing the counter);
+  draws 8 300 -> 2 800 (spawn) and 21 500 -> 6 900 (counter), vertices 169 000 -> 55 000.
+- **Test:** `diner_drawcost.py` (lane dcost): at the spawn under 5 000 draws; facing the counter under 12 000 draws and
+  at most 120 visible entries. The build before the fix fails all three.
+
+## Converted characters' rigid pieces drawn at the wrong size (issue #72; 2026-12-15)
+- **Report:** after #70, C-3PO, the waitress droid and other Diner guests show glitched models.
+- **Cause:** #70 made LSW1's rigid parts TT-style per-bone VTYPE 0x122 meshes, whose s16 positions are normalized to
+  the mesh box (header +4 -> half xyz, centre xyz). The GE gets that box only from the matrix drawn with the mesh: in
+  TT's characters the matrix list (0x83 record) in front of every rigid draw is diag(half) with the centre as its
+  translation, exactly the header's values (every rigid draw of TT's own characters in the archive). ghg2phg builds
+  its DISP with `gen_disp.FLOATPOS`, which writes the instance matrix (identity) there, so every converted rigid piece
+  was drawn ~15x too large and off-centre: 3 710 draws in all converted LSW1 models (the Diner guests and the LSW1
+  levels' characters and vehicles). #70's checks decoded the pieces with the header box and counted the spawned
+  break-apart pieces, so they did not see it.
+- **Fix:** ghg2phg gives each rigid piece one box for all its meshes (`rigid_box` over the piece's bone-space points)
+  and its instance an `mlist` = diag(half) + centre; gen_disp writes `mlist` into the matrix list when present
+  (FLOATPOS only; scenes never set it). The instance matrix itself stays identity (decal and bounds passes).
+- **Test:** `char_rigid_box.py` (lane rbox, static, no emulator): every 0x122 draw of every chars/*.phg in pspdat.dat
+  has the matrix of its header box. Before: 3 710 of 8 305 draws wrong (all 1 493 of the l1* guests); after: none.
+  Round trip of all 144 converted models unchanged (4 623 meshes within 0.22 PSP units).
+- `shop_pad.py` (lane pad) fails now and then at the off spot (-8.6, 0.6) (the shop opens next to the strip); the
+  build before this change fails it the same way (3 of 4 runs), so it is not caused by this change.

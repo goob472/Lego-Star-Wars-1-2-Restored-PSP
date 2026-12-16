@@ -31,6 +31,26 @@ AREA_DIR = 'levels/episode_iv/ending/episode4ending_a'
 AREA = 'episode4ending_a'
 
 
+
+# Issue #71: map_e holds all the Diner's rooms far apart (map_e.ai2 boxes, the rooms of lsw1_crowd's room_change):
+# MAINROOM at the origin, EPISODE_1 (59.6, 52.2), EPISODE_2 (-41.0, 83.8), EPISODE_3 (-94.7, 24.9) and OUTSIDE
+# (196.9, 2.1), 80-200 units apart; no geometry lies 20-80 units from the main room, and LSW1's fog ends at 30. With
+# LSW1's farclip of 218 every other room in front of the camera passes the visibility test (BOOT 0x13bc8) and is drawn
+# behind the walls: facing Dexter's counter (+x, towards OUTSIDE) 10 600 of 12 300 visible strips, 21 000 GE draws.
+# A far clip of 60 drops the other rooms and keeps the room the camera is in: no room's geometry reaches farther than
+# 18.3 units from its box (OUTSIDE: 47.6).
+# Gameplay settings only (cut_scene_only blocks keep theirs), as psp_nearclip.
+DINER_FARCLIP = 60.0
+
+
+def diner_farclip(txt):
+    t = txt.decode('latin-1')
+    def one(m):
+        b = m.group(0)
+        if re.search(r'(?im)^\s*cut_scene_only\s*$', b): return b
+        return re.sub(r'(?im)^(\s*farclip\s*=\s*)(-?[\d.]+)', lambda k: k.group(1) + ('%g' % min(float(k.group(2)), DINER_FARCLIP)), b)
+    return re.sub(r'(?is)settings_start.*?settings_end', one, t).encode('latin-1')
+
 def main():
     if len(sys.argv) < 2: raise SystemExit(__doc__)
     out = sys.argv[1]; creatures = '--no-creatures' not in sys.argv
@@ -59,6 +79,7 @@ def main():
         if ext == 'txt':
             data = fix(data)
             import lsw1_install; data = lsw1_install.psp_nearclip(data)          # TT's PSP gameplay near clip (0.1)
+            data = diner_farclip(data)                                          # issue #71: the other rooms (60)
             if not re.search(rb'(?im)^\s*music\s*=', data) and os.path.exists('%s/%s.at3' % (I.MUSIC_DIR, I.HUB_MUSIC[0].lower())):
                 data = ('music="%s"\r\nmusic_other="%s"\r\n' % I.HUB_MUSIC).encode() + data
         if ext == 'for': data, _ = forcefile.convert(data)

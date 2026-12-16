@@ -10,9 +10,8 @@ from the character's AI block (the pointer to the current state's name); calls a
               (0x137cb4 never reached) and none is ever in a brawl state;
   Dexter    : no damage;   WA-7: no damage;   player 2's bot: never in a brawl state;
   after     : no character on side "goodiebaddie" (+0x208 0x10000, the side the Cantina's brawl puts a guest on).
-Not checked: blows between player 2's bot and guests of the villains' side. LSW1's party script leaves each guest on its own
-side (SetSide "goodie" is commented out) and its party member defends against a threat (GenericDefend), and LSW1's damage
-function lets a hit between two AI characters count in the Diner only: in LSW1 the partner fights villains among the guests.
+Not checked here: player 2's bot and the villains among the guests. In LSW1's Diner nobody becomes hostile to a player, so
+the partner is never threatened and never fights them (issue #69; diner_opponents.py).
 usage: python diner_brawl.py"""
 import os, sys, json
 import time as rt
