@@ -97,7 +97,9 @@ set pieces and level endings.
 ## Requirements
 
 The mod needs a PSP-2000, PSP-3000 or PSP Go with extra memory enabled in the custom firmware. The PSP-1000 is not
-supported. It also runs in PPSSPP.
+supported. It also runs in PPSSPP: use PPSSPP 2.0 or newer. With PPSSPP 1.20.4's hardware renderers (Vulkan, OpenGL) on
+the Mac, some characters' shiny second layer flickers (C-3PO, TC-14 and others; see issue #62). PPSSPP 2.0 on the Mac and
+PPSSPP on Windows draw them correctly.
 
 ## Building
 
@@ -165,7 +167,7 @@ condition that kept Jedi Battle from progressing to door collision, special visi
 it is fixed now (among them the Vader duel ending, locked doors that opened by themselves, objects LSW1 hides at the
 start, the Droid Factory conveyor, pressure pads and area restarts); the list and the state of every item are in
 [work/lsw1_levels/REVIEW_2026-12-12.md](work/lsw1_levels/REVIEW_2026-12-12.md). Testing is
-by automated checks in PPSSPP plus the owner's play tests: nobody has played it through from start to finish, and it
+by automated checks in PPSSPP plus play tests: nobody has played it through from start to finish, and it
 has not been run on a real PSP. The current state and known limits are in
 [work/lsw1_levels/STATUS.md](work/lsw1_levels/STATUS.md). To build a test copy and help with testing, see
 [SETUP.md](SETUP.md).
