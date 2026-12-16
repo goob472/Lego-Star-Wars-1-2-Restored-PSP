@@ -67,9 +67,9 @@ DRESS = {
         # breaking apart for a few seconds)
         crowd=8, troopers=2,
         start=[('MosEisleyCitizen', 3), ('cantinaaliens', 2), ('jawa', 1)],
-        # a landspeeder for sale on the used-speeder lot by the sign (USED_CAR, where the lot's jawa puts a speeder
-        # it buys); B has no landspeeder record, so the dewback's (a rideable creature) is the template
-        creatures=[('FR_Speeder_B', 'dewback_1', 'Speeder_Land', 6.99, -24.53, 0x4000)],
+        # (no parked landspeeder on the used lot: its jawa buys any landspeeder that enters, the one driven in from
+        # area A included, which is the game's own feature; a parked one would be sold as soon as it was boarded)
+        creatures=[],
         no_splines=['bonus_zone_1']),     # the used lot's Double Score Zone (the game finds it by this name)
     # the Cantina itself (input: make_fr_data.py's copy, without the midtro): indoors, so a lighter night (the
     # doorway shows the night sky) with warm pools at the tables; its only locators are WALK, no way in or out, so
