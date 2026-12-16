@@ -232,7 +232,7 @@ static void fr_open_terminal_doors(u8 *area)
 /* Runs on the first obstacle update of the area (the first game frame, still behind the load fade), so the player
  * never sees the scanner (owner 2026-12-09: "destroyed from the start"). */
 /* Area B (owner 2026-12-15): its two scrap barricades across the street (blow-ups only an AT-ST shot breaks,
- * junk_02 / junk_04) go the same way, so they are gone from the first frame: no debris, no studs. */
+ * junk_01 .. junk_04, two halves each) go the same way, so they are gone from the first frame: no debris, no studs. */
 static void fr_gone_specials(u8 *area, const char *const *names, s32 n)
 {
     s32 k;
@@ -247,11 +247,11 @@ static void fr_gone_specials(u8 *area, const char *const *names, s32 n)
 static void fr_scanner_destroy(u8 *area)
 {
     static const char *const spark[4] = { "spark1", "spark2", "spark3", "spark4" };
-    static const char *const junk[2] = { "junk_02", "junk_04" };
+    static const char *const junk[4] = { "junk_01", "junk_02", "junk_03", "junk_04" };   /* two halves each */
     s32 idx = *(volatile s32 *)(area + 0x11c);
     fr_scanner_off = 0;
     if (idx == AREA_MOS_C) fr_gone_specials(area, spark, 4);
-    if (idx == AREA_MOS_B) fr_gone_specials(area, junk, 2);
+    if (idx == AREA_MOS_B) fr_gone_specials(area, junk, 4);
 }
 
 /* The area start (and the level script's first frames) set the locks again after FR2 runs, so the doors are opened
