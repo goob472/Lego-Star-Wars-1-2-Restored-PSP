@@ -361,6 +361,8 @@ int GAME_char_unlocked(int id);                /* 0xff7a0: LSW2's own (ids < 240
 #define FR_CAP        3
 #define FR_LOCS       24
 #define FR_AWAY       (7.0f * 7.0f)            /* not this close to a player (squared): appears out of view */
+/* the table's entry count: the u16 at 0x24a486, just after the pointer (the loop at 0x127690 runs to it) */
+#define FR_MODELS() (*(const volatile u16 *)((const u8 *)&GAME_model_table_ptr + 6))
 static NOINL int fr_person(int id)
 {
     s16 slot; const u8 *mt = GAME_model_table_ptr;
@@ -368,7 +370,7 @@ static NOINL int fr_person(int id)
     if (id > ID_WA7) return guest(id);   /* LSW1's: the Diner's rule (+0xec there is the place in Dexter's grid, not a model) */
     if (*(volatile u32 *)(GAME_char_table + 4u + (u32)id * 0x48u) & 0x2000u) return 0;
     slot = *(volatile s16 *)(lsw1_chars_state + id * 0x11c + 0xec);
-    if (slot == -1 || !mt || mt[(u32)(s32)slot * 0x10u + 2u] == 4) return 0;                          /* vehicles */
+    if (slot < 0 || !mt || slot >= FR_MODELS() || mt[(u32)(s32)slot * 0x10u + 2u] == 4) return 0;   /* vehicles */
     return GAME_char_unlocked(id) != 0;
 }
 int lsw1_fr_crowd_loaded;
@@ -506,7 +508,12 @@ int lsw1_char_id(const char *name);
 #define HUB_AREA      0xb0
 static const float hub_speeder_pos[3] = { 66.20f, 0.02f, 0.10f };   /* on the island, in front of the bridge's front-left fence */
 #define HUB_SPEEDER_YAW 0x4000u
-static NOINL int hub_speeder_id(void) { return lsw1_char_id("speeder_land"); }
+static s32 hub_sp_id = -2;                     /* -2: not looked up yet (the character table never changes) */
+static NOINL int hub_speeder_id(void)
+{
+    if (hub_sp_id == -2) hub_sp_id = lsw1_char_id("speeder_land");   /* once: a name search over the whole table */
+    return hub_sp_id;
+}
 extern u32 bh_randommap_never;                 /* bh_sitters.c: the hub crowd's picker re-rolls this id */
 void lsw1_hub_speeder_load(void)
 {

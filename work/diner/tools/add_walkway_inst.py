@@ -285,7 +285,7 @@ def main():
     tex_new = {t_: ntex + k for k, t_ in enumerate(src.tex_order)}
     recs = []
     for m, t_ in src.mats:
-        m = bytearray(m); struct.pack_into('<i', m, 0x2a8, tex_new[t_]); recs.append(bytes(m))
+        m = bytearray(m); struct.pack_into('<i', m, 0x2a8, tex_new[t_] if t_ >= 0 else -1); recs.append(bytes(m))
     new_ms, nmat = ABM.append_ms00(hub[mp:mp + ms], mp + (len(new_tst) - ts), recs)
     dp_new = dp + (len(new_tst) - ts) + (len(new_ms) - ms); mp_new = mp + (len(new_tst) - ts)
     new_disp, info = rewrite_disp(hub, src, W, T, A, nmat, mp_new, dp_new, shift, host)

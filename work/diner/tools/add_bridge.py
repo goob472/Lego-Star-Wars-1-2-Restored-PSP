@@ -4,7 +4,7 @@ usage: python add_bridge.py <map.psc> <map.ter> <map.txt> <out dir> [--x X] [--z
                                 [--fence H] [--door-at U] [--walls "x0,z0,x1,z1,h,ix,iz;..."]
   writes <out>/map.psc, map.ter, map.txt (inputs untouched).
 
-What it adds (positions are a PROPOSAL until the owner confirms: default = east tip of the island, x~68 z~0, heading +x):
+What it adds (positions are a PROPOSAL until confirmed: default = east tip of the island, x~68 z~0, heading +x):
   * map.ter : one new collision group, a flat walkable deck from the island edge across the pit (flags 0x30000,
               the same as the island's own flat floor quads). Group count stays well under maxterlist (256).
   * map.psc : spline "door_bridge" (8 points like every hub door: 4-point trigger plane + 4 arrival points) at the
@@ -136,14 +136,16 @@ def add_ter(ter, F, length, width, host=None, fence=0.0, walls=()):
     return bytes(out)
 
 
-def extend_outline(ter, x0, x1, za, zb, margin=0.02):
+def extend_outline(ter, x0, x1, za, zb, door_x, margin=0.02):
     """Hub island outline (the first MARK block of the .ter: u32 0x12345678, u32 n, n points x,y,z: a closed loop
     players cannot leave).  The y slots hold bounding boxes, one per run of 16 points (xmin, xmax, zmin, zmax in the
     y of the run's first four points), and 2^31 at the start of a short last run.  The stock loop crosses the bridge
     at x 69.44, so players stopped there, short of a door further out (2026-12-15).
     The loop edge crossing the deck's side lines z = za and z = zb (just outside the side walls) is pushed out to the
     deck's far end x1: its two ends move to (x1, za) and (x1, zb).  Same point count and block size; the boxes of the
-    runs holding the moved points are recomputed (the stock boxes are checked against the same rule first)."""
+    runs holding the moved points are recomputed (the stock boxes are checked against the same rule first).
+    Only when the door (x door_x) lies beyond the loop: a door the players reach inside it (the default deck, door
+    TRIGGER_IN along it) needs no change, and the map is returned as it is."""
     hdr, groups, tail = terfix.parse(ter)
     d = hdr * 2; n = struct.unpack_from('<h', ter, d)[0]
     pos = 4; sz = None
@@ -175,6 +177,9 @@ def extend_outline(ter, x0, x1, za, zb, margin=0.02):
         assert best, 'outline: no edge crosses z=%.2f near x=%.2f' % (z, x0)
         return best
     (ja, xa), (jb, xb) = cross(za), cross(zb)
+    if door_x + margin < min(xa, xb):
+        print('  island outline: unchanged (the door at x %.2f is inside it, crossed at x %.2f / %.2f)' % (door_x, xa, xb))
+        return ter
     assert abs(ja - jb) == 1, 'outline: the side lines cross edges %d and %d, not two neighbours' % (ja, jb)
     j = max(ja, jb)                                         # edge j..j+1 lies between the side lines: move its ends
     zs_new = (za, zb) if ja < jb else (zb, za)
@@ -204,7 +209,7 @@ def add_psc(psc, F, length, width, door_at=None):
     struct.pack_into('<I', b, np_ + 8, nlen2)
     sp, ss = ch['SST0']
     cnt, dsz = struct.unpack_from('<II', b, sp + 8)
-    # the owner: the transition fires right after the player steps onto the walkway (far end stays just out of view)
+    # the transition fires right after the player steps onto the walkway (far end stays just out of view)
     h = width / 2 - 0.02; u = min(TRIGGER_IN if door_at is None else door_at, length - 0.1)
     # Point order sets the plane normal. The door is 1_way, and LSW2 fires a 1_way door only when the player goes
     # from the normal's negative side to its positive side (BOOT 0x12debc): this order fires it when walking OUT
@@ -263,7 +268,7 @@ def main():
     if len(pos) != 4: raise SystemExit(__doc__)
     psc, ter, txt, out = pos
     F = frame(opt('--x', 67.75), opt('--z', -1.65), opt('--yaw', 0.0))
-    L, W = opt('--len', 1.88), opt('--width', 0.56)     # Endor A walkway bridge_01 laid flat (the owner's pick)
+    L, W = opt('--len', 1.88), opt('--width', 0.56)     # Endor A walkway bridge_01 laid flat (the chosen model)
     fence = opt('--fence', 0.0)                         # wall height along both sides and the far end (0: none)
     door_at = opt('--door-at', None) if '--door-at' in sys.argv else None   # distance of the door along the deck
     # --walls "x0,z0,x1,z1,height,ix,iz;...": walls from (x0,z0) to (x1,z1), facing the point (ix,iz)
@@ -271,7 +276,8 @@ def main():
              if w.strip()] if '--walls' in sys.argv else []
     os.makedirs(out, exist_ok=True)
     tb = add_ter(open(ter, 'rb').read(), F, L, W, fence=fence, walls=walls)
-    if opt('--yaw', 0.0) == 0: tb = extend_outline(tb, F(0, 0)[0], F(L, 0)[0], F(0, W / 2)[2], F(0, -W / 2)[2])
+    door_x = F(min(TRIGGER_IN if door_at is None else door_at, L - 0.1), 0)[0]   # as add_psc places it
+    if opt('--yaw', 0.0) == 0: tb = extend_outline(tb, F(0, 0)[0], F(L, 0)[0], F(0, W / 2)[2], F(0, -W / 2)[2], door_x)
     open(os.path.join(out, 'map.ter'), 'wb').write(tb)
     open(os.path.join(out, 'map.psc'), 'wb').write(add_psc(open(psc, 'rb').read(), F, L, W, door_at))
     open(os.path.join(out, 'map.txt'), 'wb').write(add_txt(open(txt, 'rb').read()))
