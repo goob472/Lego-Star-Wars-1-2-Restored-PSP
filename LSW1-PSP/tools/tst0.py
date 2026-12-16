@@ -101,10 +101,26 @@ def swizzle(data, stride, h):
                 out += data[y*stride+bx*16:y*stride+bx*16+16] if y < h else bytes(16)
     return bytes(out)
 
+def clut4_if_few(t):
+    """An 8-bit texture whose pixels use 16 or fewer distinct colours (RGBA) is stored as CLUT4 with exactly those
+    colours: the GE looks the palette up per texel before filtering, so every texel and every filtered pixel is the
+    same, at half the pixel data and a 64-byte instead of 1 KB palette (issue #75). TST0_CLUT4=0 keeps CLUT8."""
+    import os
+    if t.get('bpp')!=8 or os.environ.get('TST0_CLUT4','1')!='1': return t
+    cl=t['clut']; new={}; idx=[]
+    for k in t['idx']:
+        c=tuple(cl[k]) if k<len(cl) else (0,0,0,0)
+        if c not in new:
+            if len(new)==16: return t
+            new[c]=len(new)
+        idx.append(new[c])
+    return dict(t,bpp=4,idx=idx,clut=list(new))
+
 def encode_psp(texs, file_off=0, swz=False):
     """texs: list of dict(w,h,bpp(4/8),idx,clut[rgba]). Returns TST0 chunk bytes (mip count 1).
     file_off: absolute offset of the chunk in the file (data is 16-aligned in file coords)."""
     n=len(texs); out=bytearray(12+n*40)
+    texs=[clut4_if_few(t) for t in texs]
     for i,t in enumerate(texs):
         pos=len(out); pad=(-(file_off+pos))%16; out+=b'\x00'*pad
         hdr=len(out); w,h,bpp=t['w'],t['h'],t['bpp']; ra=12+i*40

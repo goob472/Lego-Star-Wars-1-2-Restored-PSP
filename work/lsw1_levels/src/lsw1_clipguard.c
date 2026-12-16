@@ -9,11 +9,4 @@
 extern u8 GAMEL1CG_list[], GAMEL1CG_frame[];
 volatile u32 l1cg_max, l1cg_skipped, l1cg_calls;            /* test: highest count seen, meshes left unclipped, meshes tested */
 
-void l1cg_pre(u32 *regs)                                    /* wrap 0x3f200: t2 = int *clipped */
-{
-    u32 n = *(volatile u32 *)(GAMEL1CG_list + *(volatile u32 *)GAMEL1CG_frame * 0x1810);
-    if (n > l1cg_max) l1cg_max = n;
-    l1cg_calls++;
-    if (n < 0x200) return;
-    *(u32 *)regs[10] = 0; regs[67] = 1; l1cg_skipped++;
-}
+/* the guard itself: l1cg_gate in lsw1_clipguard_gate.S (jal redirect at 0x3f200), which keeps these counters */
