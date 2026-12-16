@@ -15,6 +15,12 @@ int lsw1_char_id(const char *name);
 int lsw1_chars_story_unlock(int char_id);
 int lsw1_chars_story_unlock_name(const char *name);
 
+/* #92: the characters this results screen unlocked (lsw1_chars_story_unlock since the last lsw1_chars_new_clear), in order;
+ * -1 past the end. The status screen's unlock page (5) flies each one to the grid; until its icon lands (0xff964 at the end of
+ * its step) the grid shows it locked, as LSW1 and LSW2 do. */
+int lsw1_chars_new(int k);
+void lsw1_chars_new_clear(void);
+
 /* Dexter's counter (Diner shop). lsw1_shop_enter() swaps the engine's grid for Dexter's LSW1 list (LSW1 prices),
  * lsw1_shop_leave() restores it; between the two the Cantina shop code builds/sells from the LSW1 list and the
  * "bought" state comes from the characters' unlock state, never from LSW2's shop bits. See notes/C.md (what is left:

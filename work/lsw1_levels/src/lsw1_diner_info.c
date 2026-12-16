@@ -273,10 +273,16 @@ static s32 was_story, was_tj, was_all, was_hint;
 static u8  page_text[32];                                   /* T_UNLOCK-based text of a one-line page, 0 = stock */
 static s32 pages_on;
 
+extern volatile s16 GAMESM_unlocks[];                       /* 0x2c0948 the unlock page's characters, -1 ends */
+int lsw1_chars_new(int k); void lsw1_chars_new_clear(void); /* chars_lsw1.c */
+#define PAGE_UNLOCK 5                                       /* a character flies to the grid; 6 fades the grid out    */
+#define PAGE_UNLOCK_END 6
+
 void lsw1_pages_pre(int level)                              /* before 0x1475cc */
 {
     u8 *r = lsw1_rec_any(level);
     pages_on = 0;
+    lsw1_chars_new_clear();
     was_story = r && r[1]; was_tj = lsw1_rec_tj(level); was_all = lsw1_rec_all_tj(); was_hint = GAMEI_brick_hint;
 }
 static int ep_complete(int ep)
@@ -287,7 +293,7 @@ static int ep_complete(int ep)
 }
 void lsw1_pages_post(int level)                             /* after it and our own bookkeeping */
 {
-    u8 old[32], n = 0, i, p; int row, newstory, newtj, bonus;
+    u8 old[32], n = 0, i, p, unl = 0; int row, newstory, newtj, bonus, k, id;
     volatile u8 *list = GAMEF1_results + 0xb4, *arg = GAMEF1_results + 0xd4;
     u8 cnt = GAMEF1_results[0x99];
     if ((s8)GAMEF1_results[0xf4] != level || cnt == 0 || cnt > 24) return;
@@ -296,6 +302,11 @@ void lsw1_pages_post(int level)                             /* after it and our 
     newtj = !was_tj && lsw1_rec_tj(level);
     bonus = newtj && !was_all && lsw1_rec_all_tj();
     for (i = 0; i < cnt; i++) old[i] = list[i];
+    /* #92: the unlock page shows the characters this story win unlocked (LSW1 own ids, lsw1_flow.c), which the LSW1 page of
+     * the grid holds, as LSW1's results do. 0x1475cc's own list is LSW2's rule (the party's LSW2 ids): their slots are on
+     * the other page, so the icon had nowhere to fly, and LSW1 never unlocks them. */
+    for (k = 0; (id = lsw1_chars_new(k)) >= 0 && k < 7; k++) GAMESM_unlocks[k] = (s16)id;
+    GAMESM_unlocks[k] = -1;
     for (i = 0; i < 32; i++) page_text[i] = 0;
     if (newstory && level == lsw1_first_story_level) list[n++] = PAGE_TWO_LINES;
     if (newstory && row < NDOORS && lsw1_door_ep(row) < 3 && ep_complete(lsw1_door_ep(row))) {
@@ -303,13 +314,17 @@ void lsw1_pages_post(int level)                             /* after it and our 
     }
     for (i = 0; i < cnt; i++) {
         p = old[i];
-        if (p == PAGE_LEVEL || p == PAGE_BRICKS || p == PAGE_TWO_LINES) continue;
+        if (p == PAGE_LEVEL || p == PAGE_BRICKS || p == PAGE_TWO_LINES || p == PAGE_UNLOCK || p == PAGE_UNLOCK_END) continue;
+        if (k && !unl && p != PAGE_TWO_LINES && p != PAGE_ONE_LINE) {         /* after the one- and two-line pages, as 0x1475cc */
+            list[n++] = PAGE_UNLOCK; list[n++] = PAGE_UNLOCK_END; unl = 1;
+        }
         if (p == PAGE_STUDS && newtj) {                     /* the True Jedi page; 0x1475cc leaves it out for levels 29-31 */
             if (n == 0 || list[n - 1] != PAGE_TJ) list[n++] = PAGE_TJ;
             if (bonus) { page_text[n] = 2 + 1; list[n++] = PAGE_ONE_LINE; }
         }
         list[n++] = p;
     }
+    if (k && !unl) { list[n++] = PAGE_UNLOCK; list[n++] = PAGE_UNLOCK_END; }
     list[n] = 0xff;
     for (i = 0; i < n; i++) arg[i] = 0;                     /* 1 = a gold brick is drawn on the page */
     GAMEF1_results[0x99] = n;

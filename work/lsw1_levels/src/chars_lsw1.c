@@ -68,6 +68,27 @@ int GAMEC_type5_check(void);              /* 0x1de6cc */
 
 static int lsw1_has(int id) { return lsw1_char_unlocked(id) || lsw1_char_bought(id); }
 
+/* #92: characters unlocked by this results screen, shown locked on the grid until the unlock page has flown them there */
+#define NEW_MAX 8
+s16 lsw1_chars_new_ids[NEW_MAX]; u8 lsw1_chars_new_landed[NEW_MAX]; static int new_count;   /* not static: tests read them */
+extern volatile u8 GAMEF1_results[];      /* 0x253a90: +0x99 pages, +0x9a page shown, +0xb4 page list */
+void lsw1_chars_new_clear(void) { new_count = 0; }
+int lsw1_chars_new(int k) { return k >= 0 && k < new_count ? lsw1_chars_new_ids[k] : -1; }
+static int unlock_page_ahead(void)        /* the status screen has its unlock page (5) still to show or showing */
+{
+    int i, n = GAMEF1_results[0x99];
+    if (n > 24) return 0;
+    for (i = GAMEF1_results[0x9a]; i < n; i++) if (GAMEF1_results[0xb4 + i] == 5) return 1;
+    return 0;
+}
+static int waits_to_land(int id)
+{
+    int k;
+    for (k = 0; k < new_count; k++) if (lsw1_chars_new_ids[k] == id) return !lsw1_chars_new_landed[k] && unlock_page_ahead();
+    return 0;
+}
+static int lsw1_shown(int id) { return lsw1_has(id) && !waits_to_land(id); }
+
 /* story flag (record +1) of a level: LSW2 records in the save block for 0..31 (incl. native 29-31), A2's LSW1 records */
 static int level_story_done(int lvl)
 {
@@ -118,7 +139,7 @@ void *lsw1_char_avail(int id)
         if (s && (lsw1_save_shop[0] >> ((const struct lsw1_grid_rec *)s - lsw1_shop_grid)) & 1) return (void *)rec;   /* code entered (LSW1 0x22fd28) */
         return (s && rec_rule(s)) ? (void *)rec : 0;
     }
-    if (LSW1(id)) return lsw1_has(id) ? (void *)rec : 0;
+    if (LSW1(id)) return lsw1_shown(id) ? (void *)rec : 0;
     if (CHARBIT(0x3a0, id)) return (void *)rec;                           /* 0x0ff680 bits B */
     return rec_rule(rec) ? (void *)rec : 0;
 }
@@ -127,7 +148,7 @@ void *lsw1_char_avail(int id)
 int lsw1_char_usable(int id)
 {
     int k, i;
-    if (LSW1(id)) return (id < LSW1_CHARS_TOTAL && lsw1_has(id)) ? 3 : 0;
+    if (LSW1(id)) return (id < LSW1_CHARS_TOTAL && lsw1_shown(id)) ? 3 : 0;
     k = GAMEC_minikit_level(id);                                          /* 0x0ff7b0 */
     if (k != -1) return GAMEC_save[0x1a0 + k * 12 + 4] ? 1 : 0;           /* rec +4 all minikits */
     k = GAMEC_bonus_index(id);                                            /* 0x0ff800 */
@@ -151,6 +172,8 @@ int lsw1_char_unlock(int id)
     int n;
     if (LSW1(id)) {
         void *ra = __builtin_return_address(0);
+        int k;
+        for (k = 0; k < new_count; k++) if (lsw1_chars_new_ids[k] == id && !lsw1_chars_new_landed[k]) { lsw1_chars_new_landed[k] = 1; return 1; }   /* #92 its icon landed */
         if (id >= LSW1_CHARS_TOTAL || lsw1_has(id)) return 0;
         if (ra == (void *)GAMEC_shop_buy_ret) lsw1_char_set_bought(id); else lsw1_char_set_unlocked(id);
         return GRID_SLOT(id) != -1;
@@ -198,6 +221,7 @@ int lsw1_chars_story_unlock(int id)
     id = lsw1_own_id(id);
     if (id < 0 || lsw1_has(id)) return 0;
     lsw1_char_set_unlocked(id);
+    if (new_count < NEW_MAX) { lsw1_chars_new_landed[new_count] = 0; lsw1_chars_new_ids[new_count++] = (s16)id; }
     return 1;
 }
 
