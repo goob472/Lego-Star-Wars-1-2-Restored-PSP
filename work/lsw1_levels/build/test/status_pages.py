@@ -6,7 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.jo
 import clean_save, check_level_end as C, wincap
 lt = C.lt; D = os.environ.get('SHOTDIR', '.')
 if os.environ.get('LIST'): print([(v['id'], k) for k, v in C.AREA.items() if 'status' in k or k.endswith('_a')]); raise SystemExit
-S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(C.ROOT, 'work', 'inject', 'out_lsw1', 'blob_symbols.txt')) if len(l.split()) == 2}
+S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(C.ROOT, 'work', 'inject', os.environ.get('OUT', 'out_lsw1'), 'blob_symbols.txt')) if len(l.split()) == 2}
 REC = lambda l: S['lsw1_save_levels'] + 12 * (l - 32) if l >= 32 else 0x36ea20 + 12 * l
 CH = [32, 33, 34, 35, 36, 50, 37, 38, 39, 40, 51, 41, 42, 43, 44, 45, 52]
 def setrec(f, l, story, tj, kits=0): f.write(REC(l), bytes([1, story, tj, tj, 0, kits]))
