@@ -6,7 +6,7 @@ extern s32 GAMEPM_state(void), GAMEPM_find(const char *name, void *tab, s32 n);
 extern void *volatile GAMEPM_table;
 extern void GAMEMU_cue(s32 id), GAMEMU_cue_at(u32 pos), GAMEMU_uncue(void), GAMEMU_play(s32 id, s32 one);
 extern s32 GAMEMU_now(void), GAMEMU_cut(void);
-extern volatile u8 GAMEMU_on;
+extern volatile u8 GAMEMU_on, GAMEMU_mgr[];
 extern volatile s32 GAMEMU_other, GAMEMU_pair, GAMEMU_is, GAMEMU_want, GAMEMU_cued, GAMEMU_point, GAMEMU_nocut, GAMEMU_aftercut;
 extern s16 *volatile GAMEMU_pairs;
 extern void *volatile GAMEMU_entry;
@@ -156,10 +156,24 @@ static int fr_mos_d(void)
     u8 *a = GAME_cur_area;
     return a && *(volatile s32 *)(a + 0x11c) == 23 && fr_on() && !bh_on();
 }
+/* #90: a cutscene with holdaudio plays with the stream manager in state 0xd (0x19e560: cut +0x6a, set by holdaudio and
+ * next_cut_scene= 0x19f3e0 / 0x19f4a8), which keeps the level's track running. Its update (0x9ebec) returns state 0xb to
+ * 4 (playing) once the cutscene is over, but never 0xd; the quiet/action change (0x15d5d4) runs only in state 4. LSW2's
+ * intros always end with a cut area without holdaudio; LSW1's last intro cut holds the audio into the first play area
+ * (ep1_failedneg_intro2d -> negotiations_a, and most chapters): the music stayed quiet there for the whole area. Out of
+ * the cutscene, in an LSW1 play area, the hold ends: state 0xb, so the manager's own step (0x9ebec) takes it to 4. */
+static void unhold(void)
+{
+    u8 *a = GAME_cur_area, *r;
+    if (*(volatile s16 *)GAMEMU_mgr != 0xd || *(void *volatile *)(GAMEMU_mgr + 0x20) || !a) return;
+    r = *(u8 *volatile *)(a + 0x12c);                /* area record: +4 flags, 0x20 cutscene area */
+    if (r && !(*(volatile u32 *)(r + 4) & 0x20)) *(volatile s16 *)GAMEMU_mgr = 0xb;
+}
 void lsw1_music_rule(u32 *regs)
 {
     int id = area();
     points(id != 0);
+    if (id) unhold();
     if (id) regs[2] = rule(id);
     else if (fr_mos_d()) {
         if (GAMEMU_other != -1) GAMEMU_want = fights(GAMEL1_players[0]) || fights(GAMEL1_players[1]);

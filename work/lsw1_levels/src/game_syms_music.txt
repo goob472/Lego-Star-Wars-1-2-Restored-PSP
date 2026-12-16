@@ -5,6 +5,7 @@ GAMEMU_uncue           0x0009d2f8   # () = LSW1 0x1dbf88
 GAMEMU_play            0x0009dc5c   # (id, 1) = LSW1 0x1dae28
 GAMEMU_now             0x0009d244   # () -> track = LSW1 0x1dbba0
 GAMEMU_cut             0x0009d254   # () -> cutscene stream = LSW1 0x1dbbb0
+GAMEMU_mgr             0x00242d00   # stream manager: s16 +0 state (4 playing; 0xb/0xc a cutscene's; 0xd a cutscene's with holdaudio), +0x20 cutscene in use
 GAMEMU_on              0x0036e88a   # u8 music option
 GAMEMU_other           0x0025c9e4   # s32 track to change to (-1 none) = LSW1 0x55be60
 GAMEMU_pairs           0x0025d7a0   # s16* quiet/action pairs, 0x1c each = LSW1 0x367a70
