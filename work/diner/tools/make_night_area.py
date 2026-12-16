@@ -92,12 +92,11 @@ DRESS = {
         start=[('MosEisleyCitizen', 3), ('cantinaaliens', 2), ('jawa', 1)],
         keep_states=['OpenGate'],
         # the hangar, where the players arrive from C: a crowd of its own that stays there (its floor's spawn points)
-        room2=dict(talk='HSpawnRight', crowd=3, map=2, start=[('MosEisleyCitizen', 1), ('cantinaaliens', 1)]),
+        room2=dict(talk='HSpawnRight', crowd=3, start=[('MosEisleyCitizen', 1), ('cantinaaliens', 1)]),
         update_extra=['if IsVisible "big_gate_pop3" == 1 and', 'if EitherPlayerInTriggerArea "SpyCut" == 1 goto OpenGate',
                       'if IsVisible "big_gate_pop3" == 1 and', 'if EitherPlayerInTriggerArea "SpyCut2" == 1 goto OpenGate'],
         creatures=[]),
 }
-MAP_CROWD = 3        # the player's unlocked characters in the crowd (type=RandomMap, streamed in by bh_crowd.c)
 CROWD2 = 'frcrowd2'  # the crowd script of a second room (room2: its own locator group)
 TROOPER = 'SandTrooper'
 CROWD = 'frcrowd'
@@ -290,7 +289,7 @@ def fr_level_scp(t, dress):
     def state(name, body, cond=''):
         return '%sstate %s {%s\tConditions {%s%s\t}%s\tActions {%s%s\t}%s}%s' % (nl, name, nl, nl, cond, nl, nl, body, nl, nl)
     out = base + nl + ("//Free roam (make_night_area.py): no enemies, a crowd with the Cantina crowd's script%s"
-                       "//Set 2 : citizens, aliens, jawas    Set 3 : sandtroopers    Set 4 : the player's characters%s" % (nl, nl))
+                       "//Set 2 : citizens, aliens, jawas    Set 3 : sandtroopers    Set 5 : the hangar (area D)%s" % (nl, nl))
     out += state('Start', ''.join('\t\tTriggerBlowUp "name=%s"%s' % (b, nl) for b in dress.get('blowups', ()))
                  + ''.join(cc(ty, 2) for ty, n in dress['start'] for _ in range(n))
                  + ''.join(cc(TROOPER, 3) for _ in range(dress['troopers']))
@@ -298,10 +297,6 @@ def fr_level_scp(t, dress):
                  + '\t\tSetState "Update"' + nl)
     out += state('Update', '', ''.join('\t\t%s%s' % (c, nl) for c in dress.get('update_extra', ()))
                  + '\t\tif NumInSetAlive "3" < %d goto ReinforceTrooper%s' % (dress['troopers'], nl)
-                 # the player's characters: on some frames only, as with none loaded yet the line creates nobody and
-                 # the states below would never get their turn (Update takes the first condition that holds)
-                 + '\t\tif Random < 0.3 and%s\t\tif NumInSetAlive "4" < %d goto ReinforceMap%s' % (nl, MAP_CROWD, nl)
-                 + ('\t\tif Random < 0.3 and%s\t\tif NumInSetAlive "6" < %d goto ReinforceMap2%s' % (nl, r2['map'], nl) if r2 else '')
                  + '\t\tif Random < 0.35 and%s\t\tif NumInSetAlive "2" < %d goto ReinforceCitizenAlien%s'
                  '\t\tif NumInSetAlive "2" < %d goto ReinforceCitizen%s' % (nl, dress['crowd'], nl, dress['crowd'], nl)
                  + ('\t\tif NumInSetAlive "5" < %d goto ReinforceRoom2%s' % (r2['crowd'], nl) if r2 else ''))
@@ -310,13 +305,10 @@ def fr_level_scp(t, dress):
         # like the Cantina's top-up (Spawn_MainRoom): one at a time, at an entrance, out of view
         line = cc(ty, st, ' "groupsize=1" "off_screen" "nearest_player"').replace('"locator_group=%s"' % talk, '"locator_group=%s"' % (spawn or talk))
         out += state(name, line + '\t\tSetState "Update"' + nl)
-    # the player's unlocked characters, as in the Cantina (type=RandomMap: fr_mode.c lets the spaceport use it and
-    # picks among the unlocked ones loaded); with none loaded yet the line creates nobody
-    out += state('ReinforceMap', cc('RandomMap', 4, ' "groupsize=1" "off_screen" "nearest_player"')
-                 + '\t\tSetState "Update"' + nl)
+    # (the player's unlocked characters, LSW2 and LSW1, join the crowd from lsw1_crowd.c: ids past 255 cannot go
+    # through CreateCreatures, whose type list is bytes)
     if r2:
         out += state('ReinforceRoom2', cc2('MosEisleyCitizen', 5, ' "groupsize=1" "off_screen"') + '\t\tSetState "Update"' + nl)
-        out += state('ReinforceMap2', cc2('RandomMap', 6, ' "groupsize=1" "off_screen"') + '\t\tSetState "Update"' + nl)
     for k in dress.get('keep_states', ()):
         i = t.index(nl + 'state ' + k); j = t.find(nl + 'state ', i + 1)
         out += t[i:j if j > 0 else len(t)].rstrip() + nl

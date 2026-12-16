@@ -81,9 +81,12 @@ try:
             names = [scr_name(scr), cstr(f.read_u32(st + 0x18)) if 0x08800000 <= st < 0x0c000000 else None]
             if os.environ.get('AIDUMP'): names.append(' '.join('%x' % w for w in struct.unpack_from('<12I', blk, 0x2b8)))
             names.insert(0, scr_name(struct.unpack_from('<I', blk, 0x2b8)[0]))   # +0: the script running now (a referenced one)
-            out.append((ty, names, round(struct.unpack_from('<f', blk, 0x6c)[0], 1), round(struct.unpack_from('<f', blk, 0x74)[0], 1), c))
+            out.append((ty, names, round(struct.unpack_from('<f', blk, 0x6c)[0], 1), round(struct.unpack_from('<f', blk, 0x74)[0], 1), c, cid))
         return out
     if os.environ.get('HUB_CENSUS'): note('hub census', True, people=census()); raise SystemExit
+    if os.environ.get('UNLOCK_ALL'):                  # every character unlocked before Mos Eisley loads: LSW2's two
+        for k in range(16): f.write_u32(0x36ec00 + 4 * k, 0xffffffff)          # bitfields 0x36ec00/20 and LSW1's own
+        for k in range(16): f.write(syms['lsw1_save_unl'] + k, b'\xff')       # (lsw1_save.c)
     door = splines.find(os.path.join(ROOT, 'work/diner/build/bridge5/map.psc'), 'door_bridge')
     dx = door[0][0]; dz = (door[0][2] + door[2][2]) / 2
     route.shot = lambda f, name: None
@@ -97,8 +100,6 @@ try:
         if nl != 0xffffffff: break
     ok = wait_area(f, MOS_A, 150)
     AREA = int(os.environ.get('AREA', MOS_A))
-    if os.environ.get('UNLOCK_ALL'):                  # every character unlocked (the save's two bitfields 0x36ec00/20)
-        for k in range(16): f.write_u32(0x36ec00 + 4 * k, 0xffffffff)
     if ok and AREA != MOS_A:
         f.wait_frames(300); f.write_u32(NEXT_LEVEL, AREA); ok = wait_area(f, AREA, 150)
     syms0 = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(ROOT, 'work/inject/out_lsw1_night/blob_symbols.txt')) if len(l.split()) == 2}
@@ -124,10 +125,10 @@ try:
     cen = census()
     note('census', True, people=[p[:4] for p in cen])
     if os.environ.get('UNLOCK_ALL'):                  # the player's characters in the crowd (type=RandomMap, frcrowd)
-        loc = ('moseisleycitizen', 'cantinaaliens', 'sandtrooper', 'jawa', 'gonkdroid', 'naffdroid1', 'dewback', 'atst',
-               'moscannon', 'sentrydroid', 'speeder_land', 'barman', 'cantinaband')
-        mine = [p[0] for p in cen if p[1][1] and p[1][1].startswith('frcrowd') and p[0].lower() not in loc]
-        note('unlocked characters in the crowd', len(mine) >= 2, chars=mine)
+        loc = ('moseisleycitizen', 'cantinaaliens', 'sandtrooper', 'jawa')
+        mine = [(p[0], p[5]) for p in cen if p[1][1] and p[1][1].startswith('frcrowd') and p[0].lower() not in loc]
+        note('unlocked characters in the crowd (name, id)', len(mine) >= 2 and any(i >= 242 for _, i in mine)
+             and any(i < 240 for _, i in mine), chars=mine, loaded=f.read_u32(syms['lsw1_fr_crowd_loaded']))
     note('no enemy scripts, crowd on the Cantina script', not [p for p in cen if p[1][1] and p[1][1].split('@')[0].lower() in
          ('storm', 'stormreinforce', 'stormgate', 'stormthief', 'takeover', 'atsttrooper', 'missiontrooper', 'spy',
           'hangarattack', 'patrol', 'spawnattack', 'thief', 'sniper')] and all(p[1][1] and p[1][1].startswith('frcrowd') for p in cen

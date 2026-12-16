@@ -74,7 +74,6 @@ static int is_loaded(int id)
 
 /* PS2 FUN_00256f88, run on the loader thread */
 static u16 load_list[4];
-static volatile int load_fr;                /* the load was asked for by bh_crowd_tick_fr: nobody consumes "last" */
 void bh_crowd_load(void)
 {
     bh_args A = BH_ARGS0; bh_ret R;
@@ -85,29 +84,20 @@ void bh_crowd_load(void)
     bh_call((void *)GAME_chars_load, &A, &R);
     /* PS2 then loads the character's icon .gsc; the PSP hub already has stuff\icons\starwars_icons_all.gsc */
     if (GAME_net_coop_active) { coop_loaded = 1; return; }   /* co-op: published by bh_crowd_tick on a fixed frame */
-    GAME_crowd_last = load_fr ? -1 : GAME_crowd_pending;     /* the hub update consumes it (00152678); FR has none */
+    GAME_crowd_last = GAME_crowd_pending;
     GAME_crowd_pending = -1;
 }
 
-/* replaces PSP 001000c0 (port of PS2 FUN_002571d0); fr: the free-roam spaceport (bh_crowd_tick_fr) */
-static void crowd_tick(int fr);
-void bh_crowd_tick(void) { crowd_tick(0); }
-/* The free-roam Mos Eisley areas (owner 2026-12-15: their crowd is the Cantina's, unlocked characters included):
- * the caller (lsw1_flow.c, once a frame while one of them is loaded and no area change is pending) streams the
- * player's unlocked characters in the same way, one at a time while the level pool keeps 4/27 free. Differences
- * from the hub: no hub-update state to wait on (those words belong to the Cantina's update), none of the Cantina's
- * own first five, and nothing consumes "last loaded" there, so the load leaves it at -1. */
-void bh_crowd_tick_fr(void) { crowd_tick(1); }
-static void crowd_tick(int fr)
+/* replaces PSP 001000c0 (port of PS2 FUN_002571d0) */
+void bh_crowd_tick(void)
 {
     static const u8 first[5] = { 0x10, 0xb2, 0xa4, 0xc5, 0xa1 };   /* barman, jabba, moseisleycitizen, cantinaaliens, womprat */
     static u16 cand[CHR_COUNT];
     s32 st = GAME_game_state();
     u32 need;
     int i, n = 0;
-    if (!fr && (!GAME_level_ptr || *(volatile s32 *)(GAME_level_ptr + 0x11c) != HUB_LEVEL_ID)) return;
-    if (!fr && GAME_hub_busy_a != 0) return;
-    if (fr && GAME_net_coop_active) return;                          /* co-op FR: not in lockstep, leave it out */
+    if (!GAME_level_ptr || *(volatile s32 *)(GAME_level_ptr + 0x11c) != HUB_LEVEL_ID) return;
+    if (GAME_hub_busy_a != 0) return;
     if (st == 0xe || st == 0xa || st == 0x10 || st == 0x11 || st == 0x12) return;   /* PSP values of PS2 0xc,0xa,0xe..0x10 (kept from 001000c0) */
     if (GAME_net_coop_active && GAME_crowd_pending != -1) {          /* co-op: publish on the agreed frame */
         if ((s32)(GAME_frame_counter - coop_publish_at) < 0) return;
@@ -117,13 +107,13 @@ static void crowd_tick(int fr)
         GAME_crowd_pending = -1;
         return;
     }
-    if (!fr && (GAME_hub_busy_b != 0 || GAME_hub_ready == 0)) return;
+    if (GAME_hub_busy_b != 0 || GAME_hub_ready == 0) return;
     if (GAME_crowd_pending != -1 || GAME_crowd_last != -1) return;
     if (!GAME_net_coop_active && GAME_loader_busy() != 0) return;  /* co-op: timing-dependent, the loader queues anyway */
     need = ((u32)(s32)((float)GAME_pool_size * 0.14814815f) + 0x3ffu) & 0xfffffc00u;
     if (GAME_pool_end - GAME_pool_cur < need) return;
 
-    for (i = 0; i < 5 && !fr; i++)
+    for (i = 0; i < 5; i++)
         if (!is_loaded(first[i])) { cand[0] = first[i]; n = 1; break; }
     if (n == 0) {
         const u8 *mt = GAME_model_table_ptr;
@@ -150,7 +140,6 @@ static void crowd_tick(int fr)
         i = (int)(st / (0xffffu / (u32)n + 1u));
     }
     GAME_crowd_pending = cand[i];
-    load_fr = fr;
     if (GAME_net_coop_active) { coop_loaded = 0; coop_publish_at = GAME_frame_counter + COOP_PUBLISH_FRAMES; }
     {
         bh_args A = BH_ARGS0; bh_ret R;

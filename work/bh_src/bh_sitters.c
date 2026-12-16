@@ -233,17 +233,10 @@ static int sitter_locked(u32 id)
      * (when we load their models for the table, the stock picker would otherwise send them wandering) */
     return id == CHAR_HANSOLO || id == CHAR_GREEDO;
 }
-/* bh_randommap_fr (set by fr_mode.c): outside the Cantina (the free-roam spaceport) it makes the pick itself, only
- * among the player's unlocked characters, not the level's own vehicles and locals the stock picker sees as loaded;
- * it returns -1 where it does not apply */
-s32 (*volatile bh_randommap_fr)(void);
 void bh_sit_randommap_post(u32 *regs)
 {
     int tries = 0;
     u32 id = regs[2] & 0xff;
-    s32 (*fr)(void) = bh_randommap_fr;
-    s32 own = fr ? fr() : -1;
-    if (own >= 0) { regs[2] = (u32)own; return; }
     while (sitter_locked(id) && tries++ < 8) id = GAME_randommap_pick() & 0xff;
     if (sitter_locked(id)) id = 0xff;
     regs[2] = id;
