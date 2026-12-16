@@ -274,7 +274,7 @@ static u8  page_text[32];                                   /* T_UNLOCK-based te
 static s32 pages_on;
 
 extern volatile s16 GAMESM_unlocks[];                       /* 0x2c0948 the unlock page's characters, -1 ends */
-int lsw1_chars_new(int k); void lsw1_chars_new_clear(void); /* chars_lsw1.c */
+int lsw1_chars_new(int k);                                   /* chars_lsw1.c */
 #define PAGE_UNLOCK 5                                       /* a character flies to the grid; 6 fades the grid out    */
 #define PAGE_UNLOCK_END 6
 
@@ -282,7 +282,6 @@ void lsw1_pages_pre(int level)                              /* before 0x1475cc *
 {
     u8 *r = lsw1_rec_any(level);
     pages_on = 0;
-    lsw1_chars_new_clear();
     was_story = r && r[1]; was_tj = lsw1_rec_tj(level); was_all = lsw1_rec_all_tj(); was_hint = GAMEI_brick_hint;
 }
 static int ep_complete(int ep)
@@ -296,6 +295,7 @@ void lsw1_pages_post(int level)                             /* after it and our 
     u8 old[32], n = 0, i, p, unl = 0; int row, newstory, newtj, bonus, k, id;
     volatile u8 *list = GAMEF1_results + 0xb4, *arg = GAMEF1_results + 0xd4;
     u8 cnt = GAMEF1_results[0x99];
+    GAMESM_unlocks[0] = -1;                                 /* never LSW2's list from an LSW1 win: case 5 skips a page with none */
     if ((s8)GAMEF1_results[0xf4] != level || cnt == 0 || cnt > 24) return;
     for (row = 0; row < NDOORS; row++) if (lsw1_doors[row].level == level) break;
     newstory = !GAMEF1_results[0x94] && !was_story;
@@ -315,7 +315,7 @@ void lsw1_pages_post(int level)                             /* after it and our 
     for (i = 0; i < cnt; i++) {
         p = old[i];
         if (p == PAGE_LEVEL || p == PAGE_BRICKS || p == PAGE_TWO_LINES || p == PAGE_UNLOCK || p == PAGE_UNLOCK_END) continue;
-        if (k && !unl && p != PAGE_TWO_LINES && p != PAGE_ONE_LINE) {         /* after the one- and two-line pages, as 0x1475cc */
+        if (k && !unl && p != PAGE_ONE_LINE && !(p >= 0xd && p <= 0xf) && p != 0x15) {   /* after the text pages, as 0x1475cc: 0xd..0xf, 7, 0x15, 5, 6 */
             list[n++] = PAGE_UNLOCK; list[n++] = PAGE_UNLOCK_END; unl = 1;
         }
         if (p == PAGE_STUDS && newtj) {                     /* the True Jedi page; 0x1475cc leaves it out for levels 29-31 */

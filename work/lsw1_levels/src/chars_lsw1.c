@@ -204,7 +204,7 @@ int lsw1_char_id(const char *name)
     return -1;
 }
 
-/* E1 (the owner): LSW1 story wins never write LSW2's character bits. A name of the manifest "unlocks" (LSW1/LSW2
+/* E1: LSW1 story wins never write LSW2's character bits. A name of the manifest "unlocks" (LSW1/LSW2
  * spelling, e.g. "quigonjinn") resolves to its LSW1 own entry: an LSW1-only id (darthsidious 242) directly, an
  * LSW2 id through lsw1_copy_map (generated: LSW2 id -> LSW1 copy id >= 242). Its state goes to the LSW1 save block
  * (lsw1_char_set_unlocked). A name without an LSW1 entry is ignored (never routed to 0xff964). */

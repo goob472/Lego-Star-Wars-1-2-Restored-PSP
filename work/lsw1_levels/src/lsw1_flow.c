@@ -731,6 +731,7 @@ void lsw1_results_pre(u32 *regs)
     const lsw1_level_info *row = row_of(lvl);
     u8 *r;
     res_level = -1;
+    lsw1_chars_new_clear();                                  /* #92: every results screen (LSW2 too) starts with no LSW1 flights */
     if (bh_on() || !row || row->is_ending || !(r = rec_any(lvl))) return;
     res_level = lvl;
     res_story_was = r[1];
