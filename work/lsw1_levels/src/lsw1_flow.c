@@ -457,6 +457,17 @@ void lsw1_autohint_pre(u32 *regs)
      * one (600-611); LSW1's scripted hints (remapped ids 698, 699, 1550..) stay */
     if (GAME_hint_cur && *GAME_hint_cur >= 600 && *GAME_hint_cur <= 611) GAME_hint_cur = 0;
 }
+/* #84: wraps 0x001064e8 and 0x001097bc. The spline camera (an obstacle's camera_spline=, e.g. Negotiations_A's
+ * tc14_trigger "tc14_look", 4 s) cancels the hint on screen when it starts (0x10640c ends with jal 0x140d20) and every
+ * frame while it runs (mode 2, 0x1097bc): the cancel sets the fade-out time and the remaining cooldown (+0x10) to 0. LSW1's
+ * camera never cancels a hint (its cancel 0x261fa8 is only called by the script's CancelHint and for a few hints by id):
+ * on the PSP the level script showed its hint again as soon as it had faded (cooldown cleared), with a new colour each
+ * time, over and over while the camera ran. In an LSW1 level and the Diner the call is skipped. */
+void lsw1_camhint_pre(u32 *regs)
+{
+    u8 *area = GAME_cur_area;
+    if (area && (ctx_level >= 0 || diner_now(area))) regs[W_SKIP] = 1;
+}
 void l1cmd_frame(void);                 /* lsw1_cmds.c: LSW1 door triggers + timed script commands */
 void lsw1_autohint_post(u32 *regs)
 {
