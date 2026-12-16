@@ -54,6 +54,7 @@ def stage():
 
 GAME_EXT = ('.ter', '.psc', '.phg', '.gsc', '.ghg', '.vag', '.at3', '.pss', '.fpk', '.cut', '.ani', '.bsa', '.ai2', '.cns', '.scp', '.sfx',
             '.par', '.ptl', '.rtl', '.dat', '.iso', '.elf', '.prx', '.bin')
+OWN_FILES = ('work/hubmod/levels/map/map/ai/hubpark.scp',)   # our own files that look like game files (in the repository)
 
 
 def check_clean(top):
@@ -65,7 +66,9 @@ def check_clean(top):
     for dp, dn, fn in os.walk(top):
         for n in fn:
             p = os.path.join(dp, n); d = open(p, 'rb').read().lower()
-            if n.lower().endswith(GAME_EXT + ('.log', '.old')) or (os.sep + 'levels' + os.sep + 'map' + os.sep) in p: bad.append('file type: ' + p)
+            own = os.path.relpath(p, top).replace(os.sep, '/').endswith(OWN_FILES)
+            if not own and (n.lower().endswith(GAME_EXT + ('.log', '.old')) or (os.sep + 'levels' + os.sep + 'map' + os.sep) in p):
+                bad.append('file type: ' + p)
             bad += ['private text in ' + p for w in words if w in d]
     if bad: raise SystemExit('package not clean:' + chr(10) + chr(10).join(sorted(set(bad))))
 
