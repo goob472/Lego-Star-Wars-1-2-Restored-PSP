@@ -692,7 +692,12 @@ void lsw1_door_hook(u32 *regs)
     if (!level_unlocked(lvl)) { GAME_next_level = -1; return; }
     /* the Cantina hub's own door-menu sequence 0x126030..0x1260b0 */
     GAME_ui_enter();
-    GAMEA2_hub_pick = next;
+    /* #86: the menu's pick is the chapter's FIRST area (its intro cutscene), as the Cantina's door handler makes it
+     * (0x125e40..0x125e94: in the hub level the door's area becomes level record +0 list[0]). The Diner's door targets
+     * name the first play area (LSW1's map_e.txt: negotiations_a ...), and the handler runs with the Diner's own level
+     * number (lsw1_realnum_pre), so that step was skipped and Story started after the intro. Story enters the pick
+     * (0x1540bc); Free Play (0x15405c) steps from it past the cutscene areas (0x127178), as for LSW2's chapters. */
+    GAMEA2_hub_pick = *(volatile s16 *)*(u8 *volatile *)LSW1_LEVEL_REC(lvl);
     GAME_next_level = -1;
     GAMEA2_hub_f1 = 0.0f; GAMEA2_hub_f2 = 0.0f; GAMEA2_hub_f3 = 0.0f;
     GAMEA2_hub_cam_reset();
