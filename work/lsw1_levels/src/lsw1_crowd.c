@@ -497,3 +497,35 @@ void lsw1_crowd_opponent(u32 *regs)
     opp_area[0x264 / 4] = *(volatile u32 *)(area + 0x264);
     regs[8] = (u32)opp_area;
 }
+
+/* ------------------------------------------------------------------------------------------------ hub speeder */
+/* Owner 2026-12-15: a landspeeder parked on the Cantina island beside the bridge to the free-roam spaceport. The hub
+ * has no character list of its own, so its model is loaded with the hub (lsw1_hub_speeder_load, from lsw1_d3.c), and
+ * it is placed once per visit to the outside area, as Mos Eisley places its own (an .ai2 creature, script "default"). */
+int lsw1_char_id(const char *name);
+#define HUB_AREA      0xb0
+static const float hub_speeder_pos[3] = { 66.40f, 0.02f, 0.20f };   /* beside the bridge's near end, on the island */
+#define HUB_SPEEDER_YAW 0x4000u
+static NOINL int hub_speeder_id(void) { return lsw1_char_id("speeder_land"); }
+void lsw1_hub_speeder_load(void)
+{
+    static s16 list[4]; bh_args a = BH_ARGS0; bh_ret r; int id = hub_speeder_id();
+    if (id < 0 || loaded(id) || GAME_pool_end - GAME_pool_cur < 0x40000u) return;
+    list[0] = (s16)id; list[1] = 1; list[2] = -1; list[3] = 0;
+    GAMEW_models_add = 1;
+    a.i[0] = (u32)list; a.i[1] = 0; a.i[2] = (u32)&GAME_pool_cur; a.i[3] = GAME_pool_end; a.i[4] = 1;
+    bh_call((void *)GAMEW_load_models, &a, &r);
+}
+struct hub_sp { u8 *area; u32 frames; u8 *who; };
+static struct hub_sp hub_sp_st;
+static NOINL struct hub_sp *hub_sp_self(void) { return &hub_sp_st; }
+void lsw1_hub_speeder_frame(u8 *area, int quiet)
+{
+    struct hub_sp *h = hub_sp_self(); int id, i; u8 *c;
+    if (!area || *(volatile s32 *)(area + 0x11c) != HUB_AREA || !quiet || bh_on()) { h->area = 0; h->who = 0; return; }
+    if (area != h->area) { h->area = area; h->frames = 0; h->who = 0; }
+    if (h->who || ++h->frames != 30) return;                  /* once, half a second into the visit */
+    if ((id = hub_speeder_id()) < 0 || !loaded(id)) return;
+    for (i = 0; i < GAMEW_nchars; i++) if ((c = chr(i)) != 0 && CH_ID(c) == id) { h->who = c; return; }   /* one already */
+    h->who = l1_spawn_ai((u32)id, hub_speeder_pos, HUB_SPEEDER_YAW, "default", 0, 1);
+}

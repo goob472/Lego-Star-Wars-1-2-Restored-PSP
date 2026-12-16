@@ -1,6 +1,7 @@
 """Add the Cantina-island bridge's loading zone to the hub (area 176, levels\\map\\map).
 
 usage: python add_bridge.py <map.psc> <map.ter> <map.txt> <out dir> [--x X] [--z Z] [--len L] [--width W] [--yaw DEG]
+                                [--fence H] [--door-at U]
   writes <out>/map.psc, map.ter, map.txt (inputs untouched).
 
 What it adds (positions are a PROPOSAL until the owner confirms: default = east tip of the island, x~68 z~0, heading +x):
@@ -42,19 +43,47 @@ def quad(p0, p1, p2, p3):
     return b
 
 
-def deck_group(F, length, width, step=1.0):
+WALL_FLAGS = 0x3020000      # the hub's own vertical wall quads
+
+
+def wall_quad(a, b, height, inward):
+    """vertical quad from ground points a to b, up to height: the hub's wall layout (v0 a low, v1 a high, v2 b low,
+    v3 b high; normal = (v2-v0) x (v1-v0)), turned so the normal faces `inward` (a point on the deck)"""
+    def sub(p, q): return [p[i] - q[i] for i in range(3)]
+    def cross(p, q): return [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]
+    def up(p): return (p[0], p[1] + height, p[2])
+    v = [a, up(a), b, up(b)]
+    nrm = cross(sub(v[2], v[0]), sub(v[1], v[0]))
+    if sum(nrm[i] * (inward[i] - a[i]) for i in range(3)) < 0:
+        a, b = b, a; v = [a, up(a), b, up(b)]; nrm = cross(sub(v[2], v[0]), sub(v[1], v[0]))
+    ln = math.sqrt(sum(x * x for x in nrm)); nrm = [x / ln for x in nrm]
+    xs, ys, zs = [p[0] for p in v], [p[1] for p in v], [p[2] for p in v]
+    q = struct.pack('<6f', min(xs), max(xs), min(ys), max(ys), min(zs), max(zs))
+    q += b''.join(struct.pack('<3f', *p) for p in v) + struct.pack('<6f', *(nrm + nrm)) + struct.pack('<I', WALL_FLAGS)
+    assert len(q) == 100
+    return q
+
+
+def deck_group(F, length, width, step=1.0, fence=0.0):
     qs = []; n = max(1, int(math.ceil(length / step))); h = width / 2
     for i in range(n):
         u0, u1 = length * i / n, length * (i + 1) / n
         # same vertex order as the island's flat quads: (far,+v) (near,+v) (far,-v) (near,-v)
         qs.append(quad(F(u1, h), F(u0, h), F(u1, -h), F(u0, -h)))
+    if fence > 0:       # walls along both sides and across the far end, so nobody walks off the deck (owner 2026-12-15)
+        mid = F(length / 2, 0)
+        for i in range(n):
+            u0, u1 = length * i / n, length * (i + 1) / n
+            qs.append(wall_quad(F(u0, h), F(u1, h), fence, mid))
+            qs.append(wall_quad(F(u0, -h), F(u1, -h), fence, mid))
+        qs.append(wall_quad(F(length, h), F(length, -h), fence, mid))
     pts = [F(u, v) for u in (0, length) for v in (-h, h)]
     node = struct.pack('<hh4f', 0, len(qs), min(p[0] for p in pts), max(p[0] for p in pts),
                        min(p[2] for p in pts), max(p[2] for p in pts)) + b''.join(qs)
     return [node]
 
 
-def add_ter(ter, F, length, width, host=None):
+def add_ter(ter, F, length, width, host=None, fence=0.0):
     """Add the deck as one more node of an existing STATIC terrain group (default: the static group whose bounds
     are nearest the deck = the island tip, group 203 in the hub).
 
@@ -70,7 +99,7 @@ def add_ter(ter, F, length, width, host=None):
     gidx = [i for i, e in enumerate(ents) if struct.unpack_from('<h', e, 0x14)[0] in (0, 1)]
     if len(gidx) != len(groups) or gidx != list(range(len(groups))):
         raise SystemExit('ter: directory does not map 1:1 onto the %d groups' % len(groups))
-    deck = deck_group(F, length, width)[0]
+    deck = deck_group(F, length, width, fence=fence)[0]
     _, _, x0, x1, z0, z1 = struct.unpack_from('<hh4f', deck)
     if host is None:
         best = None
@@ -102,7 +131,7 @@ def add_ter(ter, F, length, width, host=None):
     return bytes(out)
 
 
-def add_psc(psc, F, length, width):
+def add_psc(psc, F, length, width, door_at=None):
     c, end = nu20.chunks(psc); ch = {t: (p, s) for t, p, s in c}
     np_, ns = ch['NTBL']; nlen = struct.unpack_from('<I', psc, np_ + 8)[0]
     names = psc[np_ + 12:np_ + 12 + nlen]
@@ -116,7 +145,7 @@ def add_psc(psc, F, length, width):
     sp, ss = ch['SST0']
     cnt, dsz = struct.unpack_from('<II', b, sp + 8)
     # the owner: the transition fires right after the player steps onto the walkway (far end stays just out of view)
-    h = width / 2 - 0.02; u = min(TRIGGER_IN, length - 0.1)
+    h = width / 2 - 0.02; u = min(TRIGGER_IN if door_at is None else door_at, length - 0.1)
     # Point order sets the plane normal. The door is 1_way, and LSW2 fires a 1_way door only when the player goes
     # from the normal's negative side to its positive side (BOOT 0x12debc): this order fires it when walking OUT
     # onto the walkway (the first version's order fired only when walking back toward the island).
@@ -175,9 +204,11 @@ def main():
     psc, ter, txt, out = pos
     F = frame(opt('--x', 67.75), opt('--z', -1.65), opt('--yaw', 0.0))
     L, W = opt('--len', 1.88), opt('--width', 0.56)     # Endor A walkway bridge_01 laid flat (the owner's pick)
+    fence = opt('--fence', 0.0)                         # wall height along both sides and the far end (0: none)
+    door_at = opt('--door-at', None) if '--door-at' in sys.argv else None   # distance of the door along the deck
     os.makedirs(out, exist_ok=True)
-    open(os.path.join(out, 'map.ter'), 'wb').write(add_ter(open(ter, 'rb').read(), F, L, W))
-    open(os.path.join(out, 'map.psc'), 'wb').write(add_psc(open(psc, 'rb').read(), F, L, W))
+    open(os.path.join(out, 'map.ter'), 'wb').write(add_ter(open(ter, 'rb').read(), F, L, W, fence=fence))
+    open(os.path.join(out, 'map.psc'), 'wb').write(add_psc(open(psc, 'rb').read(), F, L, W, door_at))
     open(os.path.join(out, 'map.txt'), 'wb').write(add_txt(open(txt, 'rb').read()))
     print('bridge: deck %.2f x %.2f from (%.2f, %.2f) yaw %.0f -> %s' % (L, W, opt('--x', 67.75), opt('--z', -1.65), opt('--yaw', 0.0), out))
 

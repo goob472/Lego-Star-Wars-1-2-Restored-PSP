@@ -20,6 +20,7 @@
 int fr_on(void);                                  /* work/diner/src/fr_mode.c */
 void lsw1_crowd_load(void);
 void lsw1_fr_crowd_load(void);
+void lsw1_hub_speeder_load(void);
 extern volatile s32 GAME_next_level_d3;           /* 0x25c420 area being loaded */
 
 extern volatile s16 GAMED3_fp_list[];             /* 0x00381a70 free-play model list {s16 id, u16 flag}, -1 end   */
@@ -64,6 +65,7 @@ void lsw1_models_post(u32 *regs)
     if (d3_list) { d3_list[d3_end * 2] = -1; d3_list = 0; }
     if (fr_on() && !bh_on() && GAME_next_level_d3 == 59) lsw1_crowd_load();       /* lsw1_crowd.c: the Diner's guests */
     if (fr_on() && !bh_on() && GAME_next_level_d3 >= 20 && GAME_next_level_d3 <= 24) lsw1_fr_crowd_load();   /* the FR spaceport's */
+    if (!bh_on() && GAME_next_level_d3 == 0xb0) lsw1_hub_speeder_load();                                     /* the hub's speeder */
 }
 
 /* M2: replaces 0x1ad810. Same contract: case-insensitive table name -> id, -1 if absent. */

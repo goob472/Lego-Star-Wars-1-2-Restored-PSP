@@ -274,9 +274,11 @@ static int fr_spaceport_now(u8 *area)
 static u8 *hub_area; static s32 hub_real = -1;
 static u8 *realnum_area; static s32 realnum_depth;
 void lsw1_fr_crowd_frame(u8 *area);   /* lsw1_crowd.c: the player's unlocked characters in the spaceport crowd */
+void lsw1_hub_speeder_frame(u8 *area, int quiet);   /* lsw1_crowd.c: the landspeeder beside the bridge */
 static void lsw1_hubnum_frame(u8 *area)
 {
     lsw1_fr_crowd_frame(area && fr_spaceport_now(area) && GAME_next_level == -1 ? area : 0);
+    lsw1_hub_speeder_frame(area, GAME_next_level == -1);
     if (!lsw1_diner_hub || !area || !(diner_now(area) || fr_spaceport_now(area)) || GAME_next_level != -1) return;
     if (*(volatile s32 *)(area + 0x120) != LEVEL_HUB) {
         hub_real = *(volatile s32 *)(area + 0x120); hub_area = area;
