@@ -134,11 +134,12 @@ try:
         sx_, sz_ = (float(v) for v in os.environ['STAND'].split(',')); f.teleport(sx_, pos(f)[1] + 0.05, sz_, hold=0.5); f.wait_frames(60)
     if os.environ.get('NO_RATS'):                    # area B: no womp rats (they fought the players: the action track)
         rats = 0; kinds = set()
+        f.teleport(28.5, 0.01, 0.5, hold=0.4)       # by the cantina-side gate, where the sentry droids stood
         for k in range(10):
             f.wait_frames(120)
             for p in census():
-                kinds.add(p[0]); rats += bool(p[0] and 'womp' in p[0].lower())
-        note('no womp rats in 20 s', rats == 0, rats=rats, kinds=sorted(k for k in kinds if k))
+                kinds.add(p[0]); rats += bool(p[0] and ('womp' in p[0].lower() or 'sentry' in p[0].lower()))
+        note('no womp rats or sentry droids in 20 s', rats == 0, rats=rats, kinds=sorted(k for k in kinds if k))
         raise SystemExit
     if os.environ.get('EXIT_C'):                     # area D: the hangar's way back to area C (door_exit_c, x 113.25)
         for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (0.7, -0.7), (-0.7, 0.7), (-0.7, -0.7)):

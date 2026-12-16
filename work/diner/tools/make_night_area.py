@@ -73,7 +73,10 @@ DRESS = {
         no_splines=['bonus_zone_1'],      # the used lot's Double Score Zone (the game finds it by this name)
         # 2026-12-16: area A's music, and no womp rats: level3.scp kept three alive in the alley (set 4, RatSpawn)
         # and they attacked, so the game played the action track (audio/music.txt quiactpair)
-        music='qui_mos_a', idle_scripts=['level3']),
+        music='qui_mos_a', idle_scripts=['level3'],
+        # 2026-12-16: its three placed sentry droids (script "Chatting", which B does not have, so the game's default:
+        # they shoot at the players by the cantina-side gate, so the action track played there every time) are removed
+        drop=['sentrydroid_1', 'sentrydroid_2', 'sentrydroid_3']),
     # the Cantina itself (input: make_fr_data.py's copy, without the midtro): indoors, so a lighter night (the
     # doorway shows the night sky) with warm pools at the tables; its only locators are WALK, no way in or out, so
     # the crowd wanders between them and never leaves (top-ups appear out of view, as in its own script)
@@ -463,8 +466,11 @@ def night_ai2(d, dress):
             d[j + 16:j + 32] = CROWD.encode().ljust(16, b'\0'); k += 1
     d = bytes(d); end = recs[-1] + ai2_size(d, recs[-1])
     # placed enemies are removed (a script missing from script.txt falls back to "default" before FR3 sees its name)
-    gone = [ai2_name(d, j) for j in recs if ai2_name(d, j + 16).lower() in ENEMY_SCRIPTS]
-    keep = [j for j in recs if ai2_name(d, j + 16).lower() not in ENEMY_SCRIPTS]
+    drop = lambda j: ai2_name(d, j + 16).lower() in ENEMY_SCRIPTS or ai2_name(d, j) in dress.get('drop', ())
+    gone = [ai2_name(d, j) for j in recs if drop(j)]
+    keep = [j for j in recs if not drop(j)]
+    for n in dress.get('drop', ()):
+        if n not in gone: raise SystemExit('ai2: %s to drop not found' % n)
     locs = ai2_locators(d); add = b''.join(d[j:j + ai2_size(d, j)] for j in keep)
     for name, tpl, char, x, z, yaw in dress['creatures']:
         t = [j for j in recs if ai2_name(d, j) == tpl]
