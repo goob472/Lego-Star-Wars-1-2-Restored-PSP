@@ -83,7 +83,10 @@ try:
             names.insert(0, scr_name(struct.unpack_from('<I', blk, 0x2b8)[0]))   # +0: the script running now (a referenced one)
             out.append((ty, names, round(struct.unpack_from('<f', blk, 0x6c)[0], 1), round(struct.unpack_from('<f', blk, 0x74)[0], 1), c, cid))
         return out
-    if os.environ.get('HUB_CENSUS'): note('hub census', True, people=census()); raise SystemExit
+    if os.environ.get('HUB_CENSUS'):                  # the Cantina crowd's states, a few times a minute apart
+        for k in range(int(os.environ.get('HUB_CENSUS'))):
+            note('hub census', True, people=[(p[0], p[1][2], p[2], p[3]) for p in census()]); f.wait_frames(600)
+        raise SystemExit
     if os.environ.get('UNLOCK_ALL'):                  # every character unlocked before Mos Eisley loads: LSW2's two
         for k in range(16): f.write_u32(0x36ec00 + 4 * k, 0xffffffff)          # bitfields 0x36ec00/20 and LSW1's own
         for k in range(16): f.write(syms['lsw1_save_unl'] + k, b'\xff')       # (lsw1_save.c)

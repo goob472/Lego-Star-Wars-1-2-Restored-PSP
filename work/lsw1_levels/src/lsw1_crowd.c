@@ -54,6 +54,7 @@ extern volatile s32 GAMEW_models_add;                         /* 0x25becc */
 extern volatile u32 GAME_pool_cur, GAME_pool_end;
 u8  *l1_spawn_ai(u32 type, const float *pos, u32 yaw, const char *script, void *locinfo, int snap);
 int  fr_on(void);
+int  bh_on(void);
 
 static const char *const room_name[ROOMS] = { "MAINROOM", "EPISODE_1", "EPISODE_2", "EPISODE_3", "OUTSIDE" };   /* 0x360f00 */
 static const u8 room_cap[ROOMS] = { 4, 4, 4, 4, 9 };          /* 0x360f18 */
@@ -470,4 +471,29 @@ void lsw1_fr_crowd_frame(u8 *area)
         (void)e;
         return;                                               /* one per look */
     }
+}
+
+/* ------------------------------------------------------------------------------------------------ opponents (issue #69) */
+/* LSW1's opponent scan (0x2b88b8) has a rule for its hub: in the Diner (area 123) a character never becomes hostile to a
+ * player (+0x27c != -1; 0x2b8a40 on one side of the pair, 0x2b8ce4 on the other). So no guest targets a player, and a
+ * player slot the AI drives (the party member, e.g. player 2's bot) is never threatened: the party script's GenericDefend
+ * (`GotOpponent == 1 and OpponentIsAThreat == 1`) never starts, and the bot never fires at the Battle Droids and other
+ * "baddie" guests. LSW2's hostility test (0x1ac9c4, from the scan at 0x1af728 / 0x1af9d8) has the same rule for its own
+ * hub: it reads the area's +0x11c (0x1aca68) and in area 0xb0 a target with +0x290 != -1 is never hostile (0x1aca8c).
+ * In the Diner that read now sees 0xb0: t0 is a stand-in area block with +0x11c = 0xb0 and the real area's +0x264
+ * (the side table, the only other read of t0: 0x1aca9c), as the tag search does (lsw1_crowd_tag).
+ * The free-roam spaceport (owner 2026-12-15) gets the same: its crowd is the Cantina's, and its "baddie" members
+ * (sandtroopers, the player's unlocked villains, droids) must not turn on the players there either.
+ * Site: hook 0x1aca64 (`ori t1,zero,0xb0 ; lw t2,0x11c(t0)`; t0 = the area, loaded at 0x1aca60). */
+static u32 opp_area[0x264 / 4 + 1];
+void lsw1_crowd_opponent(u32 *regs)
+{
+    u8 *area = (u8 *)regs[8];
+    s32 idx;
+    if (!area) return;
+    idx = *(volatile s32 *)(area + 0x11c);
+    if (!W.on && !(idx >= 20 && idx <= 24 && fr_on() && !bh_on())) return;
+    opp_area[0x11c / 4] = 0xb0;
+    opp_area[0x264 / 4] = *(volatile u32 *)(area + 0x264);
+    regs[8] = (u32)opp_area;
 }
