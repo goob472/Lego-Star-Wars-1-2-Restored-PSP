@@ -57,7 +57,7 @@ try:
     for k in range(90):
         f.wait_frames(60); s = st(f); print(k, s, flush=True)
         if s['nl'] == '0xffffffff' and s['area'] not in (STATUS, 0xffffffff, -1):
-            print('REACHED', 'DINER' if s['area'] == lt.DINER else 'AREA %d' % s['area'], flush=True); f.wait_frames(600); print('still alive', st(f), flush=True); lt.shot(f, 'neg_after'); break
+            print('SKIPPED', f.read_u32(S['l1dw_skipped']), flush=True); print('REACHED', 'DINER' if s['area'] == lt.DINER else 'AREA %d' % s['area'], flush=True); f.wait_frames(600); print('still alive', st(f), flush=True); lt.shot(f, 'neg_after'); break
     print('RESULT: no crash', flush=True)
 except Exception as e:
     print('EXC', str(e)[:400], flush=True)

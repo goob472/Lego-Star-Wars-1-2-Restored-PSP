@@ -1,0 +1,2 @@
+# lsw1_dlwalk.c: the scene display-data mover 0x4322c leaves lists with a PRIM before BASE/VADDR (LSW1 billboards) alone
+wrap 0x000432e8 l1dw_pre,-    # 0x4322c: jal 0x42eb0 (move one mesh's vertex data), a0 = list (delay slot)
