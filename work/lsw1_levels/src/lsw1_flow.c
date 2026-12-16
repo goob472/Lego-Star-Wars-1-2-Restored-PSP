@@ -654,11 +654,17 @@ void lsw1_area_start_hook(u32 *regs)
 int lsw1_diner_is_now(void) { return GAME_cur_area && diner_now(GAME_cur_area); }
 
 /* ---------------------------------------------------------------- F3 Diner set-up */
-/* hook 0x0012dbe4, displaced `lw a0,0x120(s6) ; ori a1,zero,0x1c` (hub spawn test; every path of 0x12d9c0 passes) */
+/* hook 0x0012dbe4, displaced `lw a0,0x120(s6) ; ori a1,zero,0x1c` (hub spawn test; every path of 0x12d9c0 passes)
+ * The Cantina from the Diner (its pause entry "Mos Eisley Cantina", 2026-12-16): the hub starts the player at the door
+ * of the previous level 0x25debc (0x12dbf4 -> 0x1188c8), or at its own start when that is the hub. Under FR the
+ * Diner is loaded under Mos Eisley's level (fr_mode.c), so the player came back in front of Mos Eisley's door; the
+ * Diner is the Cantina's own place (as before FR, when it was loaded under the hub level): the hub's own start. */
 void lsw1_diner_setup_hook(u32 *regs)
 {
     u8 *area = (u8 *)regs[R_S6];
     const lsw1_level_info *row;
+    if (*(volatile s32 *)(area + 0x120) == LEVEL_HUB && GAMEA2_prev_area_id == AREA_DINER && !bh_on())
+        GAMEP_prev_level = LEVEL_HUB;
     if (!diner_now(area)) return;
     lsw1_info_start(area); lsw1_kits_start(area);               /* locks and lights of the doors */
     row = row_of(ret_level);

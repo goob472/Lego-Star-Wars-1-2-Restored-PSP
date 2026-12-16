@@ -56,6 +56,7 @@ try:
                  poll=0, desc="spawn", fast_after=0)
     f.wait_frames(200)
     note('new game -> hub', area(f) == HUB, area=area(f))
+    hub_start = pos(f)
     syms = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(ROOT, 'work/inject/out_lsw1_night/blob_symbols.txt')) if len(l.split()) == 2}
     def cstr(a, n=24):
         if not 0x08800000 <= a < 0x0c000000: return None
@@ -142,6 +143,14 @@ try:
     note('Mos Eisley %s (FR)' % tag.upper(), ok and area(f) == AREA and 'MosEisley_FR' in apath, area=area(f), path=apath, pos=pos(f))
     if os.environ.get('STAND'):                       # measure standing here (x,z) instead of at the arrival
         sx_, sz_ = (float(v) for v in os.environ['STAND'].split(',')); f.teleport(sx_, pos(f)[1] + 0.05, sz_, hold=0.5); f.wait_frames(60)
+    if os.environ.get('DINER_BACK'):                  # Diner -> its pause entry "Mos Eisley Cantina": the hub's own start
+        f.write_u32(NEXT_LEVEL, 59); ok = wait_area(f, 59, 150); f.wait_frames(300)
+        note('Diner', ok and area(f) == 59, area=area(f))
+        f.write_u32(NEXT_LEVEL, HUB); ok = wait_area(f, HUB, 150); f.wait_frames(120); p_ = pos(f)
+        near = abs(p_[0] - hub_start[0]) < 1.5 and abs(p_[2] - hub_start[2]) < 1.5
+        note('Cantina from the Diner, at the hub start', ok and area(f) == HUB and near, pos=p_, hub_start=hub_start,
+             prev_level=struct.unpack('<i', f.read(0x25debc, 4))[0])
+        raise SystemExit
     if os.environ.get('NO_RATS'):                    # area B: no womp rats (they fought the players: the action track)
         rats = 0; kinds = set()
         f.teleport(28.5, 0.01, 0.5, hold=0.4)       # by the cantina-side gate, where the sentry droids stood
