@@ -104,8 +104,10 @@ def edit_jabba(t):
 
 def edit_fr_falcon_door(psc):
     """FR Mos Eisley D: the finish door at the Falcon (door_finish_in, the way into the Diner) has a trigger plane only
-    0.45 wide and 0.5 high, deep under the ship. Owner 2026-12-09: larger and further out so it is easy to trigger:
-    0.9 more at each end (2.25 wide), 1.2 high, moved 0.6 out of the ship."""
+    0.45 wide and 0.5 high, deep under the ship. 2026-12-09: larger and further out so it is easy to trigger:
+    0.9 more at each end (2.25 wide), 1.2 high, moved 0.6 out of the ship, toward the hangar floor the players come
+    from. (Not toward the door's own arrival points 5..8: those lie up the ramp, inside the ship, past a lip at about
+    x 121.41 that stops a player walking in; moved that way, 2026-12-16 found, the plane could not be reached.)"""
     import struct
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'LSW1-PSP', 'tools'))
     import nu20
@@ -121,11 +123,12 @@ def edit_fr_falcon_door(psc):
             ux, uz = dx / L * 0.9, dz / L * 0.9
             for i in (0, 1): p[i][0] -= ux; p[i][2] -= uz
             for i in (2, 3): p[i][0] += ux; p[i][2] += uz
-            # out of the ship: 0.6 along the plane's normal toward the door's own arrival points (points 5..8, outside)
+            # out of the ship: 0.6 along the plane's normal, away from the door's own arrival points (points 5..8, up
+            # the ramp inside the ship), i.e. toward the hangar floor
             q = [struct.unpack_from('<3f', psc, o + 8 + 12 * i) for i in range(4, min(n, 8))]
             cx = sum(v[0] for v in q) / len(q) - (p[0][0] + p[3][0]) / 2; cz = sum(v[2] for v in q) / len(q) - (p[0][2] + p[3][2]) / 2
             nx, nz = -dz / L, dx / L
-            if nx * cx + nz * cz < 0: nx, nz = -nx, -nz
+            if nx * cx + nz * cz > 0: nx, nz = -nx, -nz
             for i in range(4): p[i][0] += nx * 0.6; p[i][2] += nz * 0.6
             p[1][1] = p[2][1] = p[0][1] + 1.2
             for i in range(4): struct.pack_into('<3f', psc, o + 8 + 12 * i, *p[i])

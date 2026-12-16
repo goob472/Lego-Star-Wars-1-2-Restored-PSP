@@ -132,6 +132,49 @@ try:
     note('Mos Eisley %s (FR)' % tag.upper(), ok and area(f) == AREA and 'MosEisley_FR' in apath, area=area(f), path=apath, pos=pos(f))
     if os.environ.get('STAND'):                       # measure standing here (x,z) instead of at the arrival
         sx_, sz_ = (float(v) for v in os.environ['STAND'].split(',')); f.teleport(sx_, pos(f)[1] + 0.05, sz_, hold=0.5); f.wait_frames(60)
+    if os.environ.get('FALCON_IN8'):                 # from the hangar floor outside the Falcon: each stick direction for 3 s
+        for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (0.7, -0.7), (-0.7, 0.7), (-0.7, -0.7)):
+            f.teleport(122.9, -0.486, -14.6, hold=0.4); f.wait_frames(20)
+            f.stick(sx, sy); t = time.time(); nl = 0xffffffff; path = []
+            while time.time() - t < 3 and nl == 0xffffffff: f.wait_frames(6); nl = f.read_u32(NEXT_LEVEL); path.append(pos(f))
+            f.stick(0, 0)
+            note('from outside, stick %s' % ((sx, sy),), nl != 0xffffffff, next=nl,
+                 path=[(round(q[0], 2), round(q[2], 2)) for q in path[::4]] + [(round(path[-1][0], 2), round(path[-1][2], 2))])
+            if nl != 0xffffffff: raise SystemExit
+        raise SystemExit
+    if os.environ.get('FALCON_WALK'):                # out of the Falcon through door_finish_in (the macOS session's route.py walk)
+        # FALCON_WALK=in: from the hangar floor outside into the ship (as a player comes); else out of the ship
+        sx0, sz0, tx, tz = {'in': (122.9, -14.6, 120.863, -13.682),         # FALCON_WALK=hangar: the owner's way in
+                            'hangar': (119.6, -13.75, 121.39, -13.8)}.get(os.environ['FALCON_WALK'], (120.863, -13.682, 121.74, -14.08))
+        f.wait_frames(60); f.teleport(sx0, -0.486, sz0, hold=0.4); f.wait_frames(60); best = None
+        for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (0.7, -0.7), (-0.7, 0.7), (-0.7, -0.7)):
+            f.teleport(sx0, -0.486, sz0, hold=0.2); f.wait_frames(10)
+            x0, _, z0 = pos(f); f.stick(sx, sy); f.wait_frames(6); f.stick(0, 0); f.wait_frames(4); x1, _, z1 = pos(f)
+            gain = ((tx - x0) ** 2 + (tz - z0) ** 2) ** 0.5 - ((tx - x1) ** 2 + (tz - z1) ** 2) ** 0.5
+            if best is None or gain > best[0]: best = (gain, sx, sy)
+        f.teleport(sx0, -0.486, sz0, hold=0.3); f.wait_frames(10)
+        f.stick(best[1], best[2]); t = time.time(); nl = 0xffffffff
+        while time.time() - t < 5 and nl == 0xffffffff: f.wait_frames(4); nl = f.read_u32(NEXT_LEVEL)
+        f.stick(0, 0); px, py, pz = pos(f)
+        base, n = f.read_u32(0x25c558), f.read_u32(0x25de9c); near = []
+        for i in range(n):
+            cc = base + i * 0xf68
+            if not f.read_u32(cc + 0x20c) & 1: continue
+            x, y, z = struct.unpack('<3f', f.read(cc + 0x6c, 12))
+            if ((x - px) ** 2 + (z - pz) ** 2) ** 0.5 < 1.2:
+                near.append((i, struct.unpack('<h', f.read(cc + 0xf22, 2))[0], struct.unpack('<b', f.read(cc + 0x290, 1))[0], round(x, 2), round(y, 2), round(z, 2)))
+        note('out of the Falcon through its door', nl != 0xffffffff, stick=best[1:], pos=(px, py, pz), next=nl, near=near)
+        raise SystemExit
+    if os.environ.get('RAMP_WATCH'):                 # who stands at the Falcon's door (door_finish_in, x 121.2..121.4, z -14)
+        f.teleport(117.0, 0.3, -14.5, hold=0.5)
+        seen = {}
+        for k in range(15):
+            f.wait_frames(120)
+            for p in census():
+                dd = ((p[2] - 121.45) ** 2 + (p[3] + 14.0) ** 2) ** 0.5
+                if dd < 1.5: seen.setdefault((p[0], p[1][1] if len(p[1]) > 1 else None), []).append((k * 2, p[2], p[3]))
+        note('characters within 1.5 of the Falcon door in 30 s', not seen, near=[(str(k), v[:4], len(v)) for k, v in seen.items()])
+        raise SystemExit
     if os.environ.get('HANGAR_RESPAWN'):             # area D: the hangar's crowd (frcrowd2) comes back after the
         def crowd(scr):                              # player knocks it out, while the player is in the hangar
             return [p for p in census() if any(n and n.lower().startswith(scr + '@') for n in p[1][:2])]
