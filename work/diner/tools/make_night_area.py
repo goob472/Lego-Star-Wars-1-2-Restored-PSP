@@ -30,6 +30,7 @@ Per-area dressing (DRESS, area A so far; areas are done one at a time):
   * creatures: extra .ai2 creature records (parked vehicles, droids) copied from a template record of the area,
     with a new name, position, yaw and the nav node of the nearest locator. Their models must be loaded with the
     level (FR keeps Mos Eisley's own level file, so the FR level .txt in the archive is never read).
+  * blowups: blow-ups destroyed as the area starts (script TriggerBlowUp "name=x", engine 0x1c5b30): barricades.
   * lamps='auto': one lamp on each TALK / SPAWN locator (where people gather and come in), none closer than 3 units
     to another.
 """
@@ -59,6 +60,8 @@ DRESS = {
         creatures=[('FR_Gonk_4', 'GonkDroid_1', 'GonkDroid', 1.57, -4.0, 0x0000)]),
     'moseisley_b': dict(
         lamps='auto',
+        # the two scrap barricades across the street (blow-ups only an AT-ST shot can break, moseisley_b.txt): gone
+        blowups=['junk_02', 'junk_04'],
         crowd=8, troopers=2,
         start=[('MosEisleyCitizen', 3), ('cantinaaliens', 2), ('jawa', 1)],
         creatures=[]),
@@ -229,7 +232,8 @@ def fr_level_scp(t, dress):
         return '%sstate %s {%s\tConditions {%s%s\t}%s\tActions {%s%s\t}%s}%s' % (nl, name, nl, nl, cond, nl, nl, body, nl, nl)
     out = base + nl + ("//Free roam (make_night_area.py): no enemies, a crowd with the Cantina crowd's script%s"
                        "//Set 2 : citizens, aliens, jawas    Set 3 : sandtroopers%s" % (nl, nl))
-    out += state('Start', ''.join(cc(ty, 2) for ty, n in dress['start'] for _ in range(n))
+    out += state('Start', ''.join('\t\tTriggerBlowUp "name=%s"%s' % (b, nl) for b in dress.get('blowups', ()))
+                 + ''.join(cc(ty, 2) for ty, n in dress['start'] for _ in range(n))
                  + ''.join(cc(TROOPER, 3) for _ in range(dress['troopers'])) + '\t\tSetState "Update"' + nl)
     out += state('Update', '', '\t\tif NumInSetAlive "3" < %d goto ReinforceTrooper%s'
                  '\t\tif Random < 0.35 and%s\t\tif NumInSetAlive "2" < %d goto ReinforceCitizenAlien%s'
