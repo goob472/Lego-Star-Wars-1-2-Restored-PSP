@@ -1,7 +1,7 @@
 """Add the Cantina-island bridge's loading zone to the hub (area 176, levels\\map\\map).
 
 usage: python add_bridge.py <map.psc> <map.ter> <map.txt> <out dir> [--x X] [--z Z] [--len L] [--width W] [--yaw DEG]
-                                [--fence H] [--door-at U]
+                                [--fence H] [--door-at U] [--walls "x0,z0,x1,z1,h,ix,iz;..."]
   writes <out>/map.psc, map.ter, map.txt (inputs untouched).
 
 What it adds (positions are a PROPOSAL until the owner confirms: default = east tip of the island, x~68 z~0, heading +x):
@@ -64,7 +64,7 @@ def wall_quad(a, b, height, inward):
     return q
 
 
-def deck_group(F, length, width, step=1.0, fence=0.0):
+def deck_group(F, length, width, step=1.0, fence=0.0, walls=()):
     qs = []; n = max(1, int(math.ceil(length / step))); h = width / 2
     for i in range(n):
         u0, u1 = length * i / n, length * (i + 1) / n
@@ -77,13 +77,18 @@ def deck_group(F, length, width, step=1.0, fence=0.0):
             qs.append(wall_quad(F(u0, h), F(u1, h), fence, mid))
             qs.append(wall_quad(F(u0, -h), F(u1, -h), fence, mid))
         qs.append(wall_quad(F(length, h), F(length, -h), fence, mid))
+    # extra walls (x0, z0, x1, z1, height, side x, side z): e.g. the fences at the island edge beside the bridge
+    for x0, z0, x1, z1, wh, ix, iz in walls:
+        y0 = F(0, 0)[1]
+        qs.append(wall_quad((x0, y0, z0), (x1, y0, z1), wh, (ix, y0, iz)))
     pts = [F(u, v) for u in (0, length) for v in (-h, h)]
+    for x0, z0, x1, z1, *_ in walls: pts += [(x0, 0.0, z0), (x1, 0.0, z1)]
     node = struct.pack('<hh4f', 0, len(qs), min(p[0] for p in pts), max(p[0] for p in pts),
                        min(p[2] for p in pts), max(p[2] for p in pts)) + b''.join(qs)
     return [node]
 
 
-def add_ter(ter, F, length, width, host=None, fence=0.0):
+def add_ter(ter, F, length, width, host=None, fence=0.0, walls=()):
     """Add the deck as one more node of an existing STATIC terrain group (default: the static group whose bounds
     are nearest the deck = the island tip, group 203 in the hub).
 
@@ -99,7 +104,7 @@ def add_ter(ter, F, length, width, host=None, fence=0.0):
     gidx = [i for i, e in enumerate(ents) if struct.unpack_from('<h', e, 0x14)[0] in (0, 1)]
     if len(gidx) != len(groups) or gidx != list(range(len(groups))):
         raise SystemExit('ter: directory does not map 1:1 onto the %d groups' % len(groups))
-    deck = deck_group(F, length, width, fence=fence)[0]
+    deck = deck_group(F, length, width, fence=fence, walls=walls)[0]
     _, _, x0, x1, z0, z1 = struct.unpack_from('<hh4f', deck)
     if host is None:
         best = None
@@ -206,8 +211,11 @@ def main():
     L, W = opt('--len', 1.88), opt('--width', 0.56)     # Endor A walkway bridge_01 laid flat (the owner's pick)
     fence = opt('--fence', 0.0)                         # wall height along both sides and the far end (0: none)
     door_at = opt('--door-at', None) if '--door-at' in sys.argv else None   # distance of the door along the deck
+    # --walls "x0,z0,x1,z1,height,ix,iz;...": walls from (x0,z0) to (x1,z1), facing the point (ix,iz)
+    walls = [tuple(float(v) for v in w.split(',')) for w in sys.argv[sys.argv.index('--walls') + 1].split(';')
+             if w.strip()] if '--walls' in sys.argv else []
     os.makedirs(out, exist_ok=True)
-    open(os.path.join(out, 'map.ter'), 'wb').write(add_ter(open(ter, 'rb').read(), F, L, W, fence=fence))
+    open(os.path.join(out, 'map.ter'), 'wb').write(add_ter(open(ter, 'rb').read(), F, L, W, fence=fence, walls=walls))
     open(os.path.join(out, 'map.psc'), 'wb').write(add_psc(open(psc, 'rb').read(), F, L, W, door_at))
     open(os.path.join(out, 'map.txt'), 'wb').write(add_txt(open(txt, 'rb').read()))
     print('bridge: deck %.2f x %.2f from (%.2f, %.2f) yaw %.0f -> %s' % (L, W, opt('--x', 67.75), opt('--z', -1.65), opt('--yaw', 0.0), out))

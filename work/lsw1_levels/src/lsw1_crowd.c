@@ -504,7 +504,7 @@ void lsw1_crowd_opponent(u32 *regs)
  * it is placed once per visit to the outside area, on an idle script (hubpark.scp) so that it stays parked. */
 int lsw1_char_id(const char *name);
 #define HUB_AREA      0xb0
-static const float hub_speeder_pos[3] = { 66.40f, 0.02f, 0.20f };   /* beside the bridge's near end, on the island */
+static const float hub_speeder_pos[3] = { 66.20f, 0.02f, 0.10f };   /* on the island, in front of the bridge's front-left fence */
 #define HUB_SPEEDER_YAW 0x4000u
 static NOINL int hub_speeder_id(void) { return lsw1_char_id("speeder_land"); }
 void lsw1_hub_speeder_load(void)

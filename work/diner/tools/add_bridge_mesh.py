@@ -85,7 +85,7 @@ def chunk_map(b):
 class Src:
     """bridge_01 of an Endor-like scene: parts (material idx, mesh block bytes, origin offset), matrix, textures."""
 
-    def __init__(self, b):
+    def __init__(self, b, name=b'bridge_01'):
         cm = chunk_map(b); self.b = b; self.cm = cm
         dp, ds = cm['DISP']; d = self.d = b[dp:dp + ds]
         np_ = cm['NTBL'][0]
@@ -95,8 +95,8 @@ class Src:
             r = sp + i * 0xd0; q = rp(d, r + 0xb4)
             if q is not None:
                 qa = dp + q; nm = b[qa:b.index(0, qa)]       # name lives in NTBL (other chunk): use file offsets
-                if nm == b'bridge_01': sel = (i, r)
-        if sel is None: raise SystemExit('bridge_01 special not found in source')
+                if nm == name: sel = (i, r)
+        if sel is None: raise SystemExit('%s special not found in source' % name.decode())
         self.spec_index, r = sel
         self.m_inst = struct.unpack_from('<16f', d, r)
         self.bmin = struct.unpack_from('<3f', d, r + 0x80); self.bmax = struct.unpack_from('<3f', d, r + 0x90)
@@ -137,9 +137,8 @@ class Src:
         order = []
         for p in self.parts:
             m = bytearray(b[mp + 16 + p['mat'] * MAT: mp + 16 + (p['mat'] + 1) * MAT])
-            t = struct.unpack_from('<i', m, 0x2a8)[0]
-            assert t >= 0
-            if t not in order: order.append(t)
+            t = struct.unpack_from('<i', m, 0x2a8)[0]          # -1: untextured (vertex colours only)
+            if t >= 0 and t not in order: order.append(t)
             self.mats.append((m, t))
         self.tex_order = order
         self.tex_raw = []
