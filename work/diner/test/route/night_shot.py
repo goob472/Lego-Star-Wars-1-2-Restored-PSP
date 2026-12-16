@@ -90,7 +90,7 @@ try:
     if os.environ.get('UNLOCK_ALL'):                  # every character unlocked before Mos Eisley loads: LSW2's two
         for k in range(16): f.write_u32(0x36ec00 + 4 * k, 0xffffffff)          # bitfields 0x36ec00/20 and LSW1's own
         for k in range(16): f.write(syms['lsw1_save_unl'] + k, b'\xff')       # (lsw1_save.c)
-    door = splines.find(os.path.join(ROOT, 'work/diner/build/bridge5/map.psc'), 'door_bridge')
+    door = splines.find(os.path.join(ROOT, 'work/diner/build/bridge7/map_final.psc'), 'door_bridge')
     dx = door[0][0]; dz = (door[0][2] + door[2][2]) / 2
     route.shot = lambda f, name: None
     nl = 0xffffffff                                   # walk east over the door: try each stick direction from x - 0.4

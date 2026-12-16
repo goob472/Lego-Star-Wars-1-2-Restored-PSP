@@ -136,6 +136,61 @@ def add_ter(ter, F, length, width, host=None, fence=0.0, walls=()):
     return bytes(out)
 
 
+def extend_outline(ter, x0, x1, za, zb, margin=0.02):
+    """Hub island outline (the first MARK block of the .ter: u32 0x12345678, u32 n, n points x,y,z: a closed loop
+    players cannot leave).  The y slots hold bounding boxes, one per run of 16 points (xmin, xmax, zmin, zmax in the
+    y of the run's first four points), and 2^31 at the start of a short last run.  The stock loop crosses the bridge
+    at x 69.44, so players stopped there, short of a door further out (owner 2026-12-15).
+    The loop edge crossing the deck's side lines z = za and z = zb (just outside the side walls) is pushed out to the
+    deck's far end x1: its two ends move to (x1, za) and (x1, zb).  Same point count and block size; the boxes of the
+    runs holding the moved points are recomputed (the stock boxes are checked against the same rule first)."""
+    hdr, groups, tail = terfix.parse(ter)
+    d = hdr * 2; n = struct.unpack_from('<h', ter, d)[0]
+    pos = 4; sz = None
+    for i in range(n):
+        sz = struct.unpack_from('<I', ter, d + i * 0x34 + 4)[0] * 2
+        if struct.unpack_from('<h', ter, d + i * 0x34 + 0x14)[0] == 2: break
+        pos += sz
+    assert struct.unpack_from('<I', ter, pos)[0] == 0x12345678
+    cnt = struct.unpack_from('<I', ter, pos + 4)[0]; assert 8 + 12 * cnt == sz
+    P = [list(struct.unpack_from('<3f', ter, pos + 8 + 12 * j)) for j in range(cnt)]
+    def boxes(P):
+        out = []
+        for c in range(0, cnt, 16):
+            run = P[c:c + 16]
+            if len(run) >= 4:
+                xs = [p[0] for p in run]; zs = [p[2] for p in run]
+                out.append((c, (min(xs), max(xs), min(zs), max(zs))))
+        return out
+    for c, bx in boxes(P):                                   # the convention, on the stock data
+        assert all(abs(P[c + k][1] - bx[k]) < 1e-3 for k in range(4)), 'outline: run %d box is not %s' % (c, bx)
+    za, zb = za + margin, zb - margin                       # za > zb
+    def cross(z):
+        best = None
+        for j in range(cnt - 1):
+            (ax, az), (bx_, bz) = (P[j][0], P[j][2]), (P[j + 1][0], P[j + 1][2])
+            if (az - z) * (bz - z) > 0 or az == bz: continue
+            x = ax + (bx_ - ax) * (z - az) / (bz - az)
+            if x0 - 3 <= x <= x1 and (best is None or abs(x - x0) < abs(best[1] - x0)): best = (j, x)
+        assert best, 'outline: no edge crosses z=%.2f near x=%.2f' % (z, x0)
+        return best
+    (ja, xa), (jb, xb) = cross(za), cross(zb)
+    assert abs(ja - jb) == 1, 'outline: the side lines cross edges %d and %d, not two neighbours' % (ja, jb)
+    j = max(ja, jb)                                         # edge j..j+1 lies between the side lines: move its ends
+    zs_new = (za, zb) if ja < jb else (zb, za)
+    old = [(P[j][0], P[j][2]), (P[j + 1][0], P[j + 1][2])]
+    assert 0 < j and j + 1 < cnt - 1
+    P[j][0], P[j][2] = x1 + margin, zs_new[0]
+    P[j + 1][0], P[j + 1][2] = x1 + margin, zs_new[1]
+    for c, bx in boxes(P):
+        for k in range(4): P[c + k][1] = bx[k]
+    blk = struct.pack('<II', 0x12345678, cnt) + b''.join(struct.pack('<3f', *p) for p in P)
+    assert len(blk) == sz
+    print('  island outline: points %d, %d (%.2f, %.2f) (%.2f, %.2f) -> (%.2f, %.2f) (%.2f, %.2f)'
+          % (j, j + 1, old[0][0], old[0][1], old[1][0], old[1][1], P[j][0], P[j][2], P[j + 1][0], P[j + 1][2]))
+    return ter[:pos] + blk + ter[pos + sz:]
+
+
 def add_psc(psc, F, length, width, door_at=None):
     c, end = nu20.chunks(psc); ch = {t: (p, s) for t, p, s in c}
     np_, ns = ch['NTBL']; nlen = struct.unpack_from('<I', psc, np_ + 8)[0]
@@ -215,7 +270,9 @@ def main():
     walls = [tuple(float(v) for v in w.split(',')) for w in sys.argv[sys.argv.index('--walls') + 1].split(';')
              if w.strip()] if '--walls' in sys.argv else []
     os.makedirs(out, exist_ok=True)
-    open(os.path.join(out, 'map.ter'), 'wb').write(add_ter(open(ter, 'rb').read(), F, L, W, fence=fence, walls=walls))
+    tb = add_ter(open(ter, 'rb').read(), F, L, W, fence=fence, walls=walls)
+    if opt('--yaw', 0.0) == 0: tb = extend_outline(tb, F(0, 0)[0], F(L, 0)[0], F(0, W / 2)[2], F(0, -W / 2)[2])
+    open(os.path.join(out, 'map.ter'), 'wb').write(tb)
     open(os.path.join(out, 'map.psc'), 'wb').write(add_psc(open(psc, 'rb').read(), F, L, W, door_at))
     open(os.path.join(out, 'map.txt'), 'wb').write(add_txt(open(txt, 'rb').read()))
     print('bridge: deck %.2f x %.2f from (%.2f, %.2f) yaw %.0f -> %s' % (L, W, opt('--x', 67.75), opt('--z', -1.65), opt('--yaw', 0.0), out))

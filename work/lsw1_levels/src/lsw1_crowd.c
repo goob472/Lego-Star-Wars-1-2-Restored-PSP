@@ -516,16 +516,34 @@ void lsw1_hub_speeder_load(void)
     a.i[0] = (u32)list; a.i[1] = 0; a.i[2] = (u32)&GAME_pool_cur; a.i[3] = GAME_pool_end; a.i[4] = 1;
     bh_call((void *)GAMEW_load_models, &a, &r);
 }
-struct hub_sp { u8 *area; u32 frames; u8 *who; };
+struct hub_sp { u8 *area; u32 frames; u8 *who; s32 rode; float hold[3]; };
 static struct hub_sp hub_sp_st;
 static NOINL struct hub_sp *hub_sp_self(void) { return &hub_sp_st; }
 void lsw1_hub_speeder_frame(u8 *area, int quiet)
 {
     struct hub_sp *h = hub_sp_self(); int id, i; u8 *c;
     if (!area || *(volatile s32 *)(area + 0x11c) != HUB_AREA || !quiet || bh_on()) { h->area = 0; h->who = 0; return; }
-    if (area != h->area) { h->area = area; h->frames = 0; h->who = 0; }
-    if (h->who || ++h->frames != 30) return;                  /* once, half a second into the visit */
+    if (area != h->area) { h->area = area; h->frames = 0; h->who = 0; h->rode = 0; }
+    if (h->who) {                                             /* parked: pinned where it stands while nobody rides it */
+        static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };   /* its position words (as fr_mode.c's hangar arrival) */
+        u8 *v = h->who; int k;
+        if (!(CH_FLAGS(v) & 1) || CH_ID(v) != hub_speeder_id()) { h->who = 0; return; }
+        if (CH_PLAYER(v) != -1 || (CH_FLAGS(v) & 0x80)) { h->rode = 1; return; }      /* a player has it */
+        if (h->rode) {                                        /* left by a player: parked where they left it */
+            h->rode = 0; for (k = 0; k < 3; k++) h->hold[k] = *(volatile float *)(v + 0x6c + 4 * k);
+        }
+        for (k = 0; k < 4; k++) {
+            volatile float *q = (volatile float *)(v + off[k]);
+            q[0] = h->hold[0]; q[1] = h->hold[1]; q[2] = h->hold[2];
+        }
+        return;
+    }
+    if (++h->frames != 30) return;                            /* once, half a second into the visit */
     if ((id = hub_speeder_id()) < 0 || !loaded(id)) return;
-    for (i = 0; i < GAMEW_nchars; i++) if ((c = chr(i)) != 0 && CH_ID(c) == id) { h->who = c; return; }   /* one already */
-    h->who = l1_spawn_ai((u32)id, hub_speeder_pos, HUB_SPEEDER_YAW, "hubpark", 0, 1);   /* idle (work/hubmod): "default" drives it about */
+    for (i = 0; i < GAMEW_nchars; i++) if ((c = chr(i)) != 0 && CH_ID(c) == id) {   /* one already */
+        h->who = c; h->rode = 1; return;
+    }
+    h->who = l1_spawn_ai((u32)id, hub_speeder_pos, HUB_SPEEDER_YAW, "hubpark", 0, 1);   /* idle (work/hubmod) */
+    h->rode = 0; h->hold[0] = hub_speeder_pos[0]; h->hold[1] = hub_speeder_pos[1]; h->hold[2] = hub_speeder_pos[2];
+    /* (a vehicle with no rider still drives itself about, script or not: hence the pin above) */
 }
