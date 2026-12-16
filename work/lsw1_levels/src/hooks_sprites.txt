@@ -6,10 +6,10 @@
 # 0x137e4 (special objects, 0x33600), so the table is set before any use inside it.
 wrap 0x00014280 l1spr_scene_pre,-                 # 0x140c0: jal 0x33104 (delay slot a0 = fp = scene): sprite mesh table, frame count
 wrap 0x0003322c l1spr_static_pre,-                # 0x33104: jal 0x3f590 (a0 = matrix copy pb+8 / pb+0x40, a2 = pb+0x80): static blocks
-wrap 0x00013b00 l1spr_dyn_pre,l1spr_dyn_post      # 0x137e4 special objects: jal 0x33600(list, matrix, mat, mesh), t0 = 0
-wrap 0x000147e4 l1spr_dyn_pre,l1spr_dyn_post      # 0x14458: jal 0x33600, t0 = 0
-wrap 0x000151c8 l1spr_dyn_pre,l1spr_dyn_post      # 0x14b58: jal 0x33600, t0 = previous list (PRE clears it for a billboard mesh)
-wrap 0x00015384 l1spr_dyn_pre,l1spr_dyn_post      # 0x14b58: jal 0x33600, t0 = previous list
-wrap 0x0003e6d0 l1spr_dyn_pre,l1spr_dyn_post      # 0x3e51c: jal 0x33600 (a3 = 0: clipped replacement of a normal mesh, ignored)
-wrap 0x0003f494 l1spr_dynclip_pre,l1spr_dyn_post  # 0x3ed4c dynamic path (from 0x14b58 via 0x33ff4): a3 = 0, mesh in s2
-wrap 0x00040ef4 l1spr_dyn_pre,l1spr_dyn_post      # 0x40cfc: jal 0x33600 (a3 = 0: ignored)
+wrap 0x00013b00 l1spr_dyn_pre,l1spr_dyn_post@word:l1spr_n      # 0x137e4 special objects: jal 0x33600(list, matrix, mat, mesh), t0 = 0
+wrap 0x000147e4 l1spr_dyn_pre,l1spr_dyn_post@word:l1spr_n      # 0x14458: jal 0x33600, t0 = 0
+wrap 0x000151c8 l1spr_dyn_pre,l1spr_dyn_post@word:l1spr_n      # 0x14b58: jal 0x33600, t0 = previous list (PRE clears it for a billboard mesh)
+wrap 0x00015384 l1spr_dyn_pre,l1spr_dyn_post@word:l1spr_n      # 0x14b58: jal 0x33600, t0 = previous list
+wrap 0x0003e6d0 l1spr_dyn_pre,l1spr_dyn_post@word:l1spr_n      # 0x3e51c: jal 0x33600 (a3 = 0: clipped replacement of a normal mesh, ignored)
+wrap 0x0003f494 l1spr_dynclip_pre,l1spr_dyn_post@word:l1spr_n  # 0x3ed4c dynamic path (from 0x14b58 via 0x33ff4): a3 = 0, mesh in s2
+wrap 0x00040ef4 l1spr_dyn_pre,l1spr_dyn_post@word:l1spr_n      # 0x40cfc: jal 0x33600 (a3 = 0: ignored)

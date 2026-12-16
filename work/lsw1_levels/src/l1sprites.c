@@ -331,6 +331,7 @@ static u32 l1s_nrec, l1s_ninst;
 u32 l1spr_n;                                 /* entries of l1spr_tab (not static: read by the memory test) */
 static u8 *l1s_lo, *l1s_hi;
 struct { u8 *mesh; l1spr_ent *e; u32 *d; } l1spr_tab[L1SPR_MAXMESH];
+static u16 l1s_ord[L1SPR_MAXMESH];             /* indices of l1spr_tab by mesh (l1s_scan) */
 
 static void l1s_scan(u8 *sc)
 {
@@ -362,6 +363,12 @@ static void l1s_scan(u8 *sc)
             l1spr_n++;
         }
     }
+    /* l1s_ord: the table's indices sorted by mesh, stable (equal meshes keep table order), for l1s_find */
+    for (ii = 0; ii < l1spr_n; ii++) {
+        u32 k = ii; u8 *ms = l1spr_tab[ii].mesh;
+        while (k && l1spr_tab[l1s_ord[k - 1]].mesh > ms) { l1s_ord[k] = l1s_ord[k - 1]; k--; }
+        l1s_ord[k] = (u16)ii;
+    }
     l1spr_stat[4] = l1spr_n; l1spr_stat[10]++;
 }
 
@@ -381,10 +388,11 @@ static s32 l1s_hit;
 
 static s32 l1s_find(const u8 *mesh)
 {
-    u32 i;
+    u32 lo = 0, hi = l1spr_n, i;
     if (!mesh || mesh < l1s_lo || mesh > l1s_hi) return -1;
-    for (i = 0; i < l1spr_n; i++) if (l1spr_tab[i].mesh == mesh) return l1spr_tab[i].d[0] == L1SPR_MAGIC ? (s32)i : -1;
-    return -1;
+    while (lo < hi) { u32 mid = (lo + hi) >> 1; if (l1spr_tab[l1s_ord[mid]].mesh < mesh) lo = mid + 1; else hi = mid; }
+    if (lo == l1spr_n || l1spr_tab[i = l1s_ord[lo]].mesh != mesh) return -1;
+    return l1spr_tab[i].d[0] == L1SPR_MAGIC ? (s32)i : -1;      /* the first entry of that mesh in table order, as before */
 }
 
 static void l1s_dyn_arm(u32 *regs, const u8 *mesh)
