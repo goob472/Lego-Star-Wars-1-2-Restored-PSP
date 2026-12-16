@@ -74,7 +74,8 @@ Files made from game data are created by the build and are never committed. One 
 
 ## 4. Run it
 
-Open `OUTDIR` in PPSSPP (1.20.4 was used for testing). For a real PSP (PSP-2000, 3000 or Go with extra memory
+Open `OUTDIR` in PPSSPP 2.0 or newer (used for testing; with 1.20.4's hardware renderers on the Mac some characters
+flicker, see the README). For a real PSP (PSP-2000, 3000 or Go with extra memory
 enabled; the PSP-1000 is not supported) build with `--iso` and copy the ISO to `ms0:/ISO`. A run on a real PSP has
 not been tested yet.
 For ad hoc co-op in PPSSPP, both players need a build from the same commit.

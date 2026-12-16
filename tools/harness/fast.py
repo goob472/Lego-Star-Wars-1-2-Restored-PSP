@@ -36,13 +36,14 @@ CMD_SAVE_STATE, CMD_LOAD_STATE, CMD_SLOT0 = 40034, 40035, 45000
 UNTHROTTLE_POS = (0.432, 0.928)   # invisible on-screen fast-forward button, fraction of client size
 
 MAC = sys.platform == "darwin"
-# macOS: the windowless PPSSPP 1.20.4 built from source with tools/ppsspp/ppsspp_1.20.4_lsw.patch (--memstick, --strict-mem, debugger pause race).
+# macOS: the windowless PPSSPP 2.0 built from source with tools/ppsspp/ppsspp_2.0_lsw.patch (savestate.* requests, --strict-mem, ...).
+# (A 1.20.4 build from tools/ppsspp/ppsspp_1.20.4_lsw.patch still works: PPSSPP_HEADLESS / PPSSPP_SDL; headless_v2 tells them apart.)
 # It runs unthrottled, starts with the CPU stopped (resumed in launch) and has no window, menu or screenshot.
-MAC_EXE = os.environ.get("PPSSPP_HEADLESS") or os.path.expanduser("~/dev/ppsspp-1.20.4/build/PPSSPPHeadless")
+MAC_EXE = os.environ.get("PPSSPP_HEADLESS") or os.path.expanduser("~/dev/ppsspp-2.0/build/PPSSPPHeadless")
 MAC_MS = os.path.join(ROOT, "work", "testgame", "_memstick")     # one memory stick per port (git-ignored folder)
 # PPSSPP_WINDOW=1: the windowed PPSSPPSDL (the renderer players use: Vulkan on Metal), normal speed, with a private HOME so
 # its settings and saves (HOME/.config/ppsspp) are the test's own; settings from PPSSPP_INI (default build/test/pmac.ini).
-MAC_SDL = os.environ.get("PPSSPP_SDL") or os.path.expanduser("~/dev/ppsspp-1.20.4/build/PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL")
+MAC_SDL = os.environ.get("PPSSPP_SDL") or os.path.expanduser("~/dev/ppsspp-2.0/build/PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL")
 if MAC:
     _user32 = _gdi32 = None
 else:

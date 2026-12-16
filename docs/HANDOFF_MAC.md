@@ -63,7 +63,7 @@ copies by hand. The repository never holds game data.
 |---|---|
 | Python 3.14.7 (Windows: `tools/venv`) | Python 3.14 **with tkinter**; `pip install numpy==2.5.5 pillow==13.0.0 websocket-client==1.9.2 capstone==5.0.9 pyinstaller==6.22.3` |
 | Zig 0.17.1 (compiles our PSP code) | the `aarch64-macos` download of exactly **0.17.1**, unpacked as `tools/zig-aarch64-macos-0.17.1`. `inject.py`, `pc_run_all.py` and `full_build.py` already look there |
-| PPSSPP 1.20.4 | built from source at tag `v1.20.4` (section 4), so that results stay comparable |
+| PPSSPP 1.20.4 | PPSSPP 2.0, built from source at tag `v2.0` with `tools/ppsspp/ppsspp_2.0_lsw.patch`: `PPSSPPHeadless` for the tests, `PPSSPPSDL` (windowed) for play tests and `PPSSPP_WINDOW=1` tests (since 2026-12-16; the 1.20.4 build, section 4, is retired) |
 | FFmpeg | not needed: `tools/mac/vag2wav.c` replaces it |
 | `atracdenc.exe` | `sh tools/mac/build_tools.sh build_setup/mac/bin` |
 | Xcode | only the command line tools: `xcode-select --install` |
