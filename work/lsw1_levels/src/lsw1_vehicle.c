@@ -1529,9 +1529,20 @@ void l1v_heart_made(u32 *regs)
 
 /* An explosion near a ship in Gunship: the ship stops, bursts into sparks and loses one hit point; everywhere else it would be gone at once.
  * LSW1 0x23e888; here the pre of jal 0x137694 (by whom, who, hit points -1 = all, flags) in the blast 0x1ddce0 */
+int fr_on(void);
+int bh_on(void);
 void l1v_blast_pre(u32 *regs)
 {
     u8 *c = (u8 *)regs[5];
+    /* The Cantina (area 0xb0) and the free-roam spaceport (20..24): an explosion that hits one of the crowd is no player's
+     * hit (owner 2026-12-15). With a player as "by whom", the damage (0x137c70: area 0xb0 and a player attacker) or
+     * fr_mode.c FR10 there gives the victim "TakenHitFromPlayer", and the crowd within range starts a brawl: the stud
+     * fountain of a 100% save, bursting by the players outside the Cantina, kept setting it off. Without an attacker
+     * it is a hazard's hit ("TakenHit"), as a falling crate's. A player's own blows and shots still start a brawl. */
+    if (c && GAME_cur_area && *(volatile s8 *)(c + 0x290) == -1 && regs[4] && (*(volatile u32 *)((u8 *)regs[4] + 0x20c) & 0x80)) {
+        s32 idx = *(volatile s32 *)(GAME_cur_area + 0x11c);
+        if (idx == 0xb0 || (idx >= 20 && idx <= 24 && fr_on() && !bh_on())) regs[4] = 0;
+    }
     if ((s32)regs[6] != -1 || !c || l1v_heart_level() != 2 || *(volatile s8 *)(c + 0x290) != -1) return;
     HPF(c, 0x78) = 0.0f; HPF(c, 0x80) = 0.0f; regs[6] = 1;
     GAMEL1V_particle(*(u8 *volatile *)(GAME_cur_area + 0x13c), 0x3c, (const float *)(c + 0x90));   /* BeamHit: LSW1 0x40 */
