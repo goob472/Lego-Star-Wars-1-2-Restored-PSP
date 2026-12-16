@@ -143,6 +143,31 @@ try:
     note('Mos Eisley %s (FR)' % tag.upper(), ok and area(f) == AREA and 'MosEisley_FR' in apath, area=area(f), path=apath, pos=pos(f))
     if os.environ.get('STAND'):                       # measure standing here (x,z) instead of at the arrival
         sx_, sz_ = (float(v) for v in os.environ['STAND'].split(',')); f.teleport(sx_, pos(f)[1] + 0.05, sz_, hold=0.5); f.wait_frames(60)
+    if os.environ.get('CROWD_TAG'):                   # unlocked LSW1 / LSW2 characters in the crowd, and tagging one
+        BASE = {'moseisleycitizen', 'cantinaaliens', 'jawa', 'sandtrooper', 'barman', 'cantinaband', None}
+        if AREA == 23: f.teleport(121.0, -0.486, -18.9, hold=0.4)   # the hangar (its own crowd group)
+        mine = {}
+        for k in range(20):
+            f.wait_frames(60)
+            for p in census():
+                if p[0] not in BASE and p[0] and any(n and n.lower().startswith('frcrowd') for n in p[1][:2]):
+                    mine[p[0]] = p
+        lsw1 = sorted(k_ for k_, p in mine.items() if p[5] >= 240); lsw2 = sorted(k_ for k_, p in mine.items() if p[5] < 240)
+        note('unlocked characters in the crowd', bool(mine), loaded=f.read_u32(syms0['lsw1_fr_crowd_loaded']), lsw1=lsw1, lsw2=lsw2)
+        pl = f.read_u32(0x2498dc); id0 = struct.unpack('<h', f.read(pl + 0xf22, 2))[0]; got = None
+        for p in census():                            # the ones here now, each tried once
+            if p[0] in BASE or not any(n and n.lower().startswith('frcrowd') for n in p[1][:2]): continue
+            for dx, dz in ((0.4, 0), (-0.4, 0), (0, 0.4), (0, -0.4)):   # from each side: the target must be in front
+                x, y, z = struct.unpack('<3f', f.read(p[4] + 0x6c, 12))
+                f.teleport(x + dx, y + 0.05, z + dz, hold=0.1); f.wait_frames(2)
+                f.press('triangle'); f.wait_frames(45)
+                pl = f.read_u32(0x2498dc); idn = struct.unpack('<h', f.read(pl + 0xf22, 2))[0]
+                if idn != id0: break
+            print(json.dumps({'tag flag': hex(f.read_u32(p[4] + 0x20c) & 0x1000)}), flush=True)
+            print(json.dumps({'try': p[0], 'id': p[5], 'now': idn}), flush=True)
+            if idn != id0: got = (p[0], idn); break
+        note('tag a crowd member', got is not None, was=id0, now=got)
+        raise SystemExit
     if os.environ.get('DINER_BACK'):                  # Diner -> its pause entry "Mos Eisley Cantina": the hub's own start
         f.write_u32(NEXT_LEVEL, 59); ok = wait_area(f, 59, 150); f.wait_frames(300)
         note('Diner', ok and area(f) == 59, area=area(f))

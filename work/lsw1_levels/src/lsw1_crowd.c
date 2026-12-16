@@ -306,9 +306,14 @@ int l1a2_call_dexter_c(u8 *cr, char **argv, int argc, int first, u8 *inst)      
 /* hook 0x001873b8 (tag button pressed, 0x1871dc), displaced `ori a3,zero,0xb0 ; lw a2,0x11c(a2)`; a2 = area struct.
  * The engine looks for anybody near (0x17dee0) only in its hub, area 0xb0, elsewhere for a party member. LSW1 0x28f120
  * does the same for its own hub, the Diner (area 123), so the Diner reads as 0xb0 here. Dexter and WA-7 stay out
- * through their scripts' "no tag" bit (char +0xdcc & 0x200000). */
+ * through their scripts' "no tag" bit (char +0xdcc & 0x200000). The free-roam spaceport (2026-12-16) reads as the hub
+ * too: its crowd is the Cantina's, so the players tag anybody near there, as in the Cantina. */
 static const s32 hub_area = 0xb0;
-void lsw1_crowd_tag(u32 *regs) { if (W.on) regs[6] = (u32)&hub_area - 0x11c; }
+void lsw1_crowd_tag(u32 *regs)
+{
+    s32 idx = regs[6] ? *(volatile s32 *)(regs[6] + 0x11c) : -1;
+    if (W.on || (idx >= 20 && idx <= 24 && fr_on() && !bh_on())) regs[6] = (u32)&hub_area - 0x11c;
+}
 
 /* ------------------------------------------------------------------------------------------------ hits (issues #43, #63) */
 /* LSW1's damage function (0x25bcc0) has no side rules: a hit always counts, and between two characters no player drives it
