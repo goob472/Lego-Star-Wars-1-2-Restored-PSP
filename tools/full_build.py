@@ -70,6 +70,7 @@ CODE = ['LSW1-PSP/tools', 'work/diner/tools', 'work/diner/src', 'work/diner/buil
         'work/hd_tex/tools', 'work/hubmod/levels/map/map/ai/hubpark.scp']
 CODE_FILES = ['tools/inject.py', 'tools/ttdat.py', 'tools/sfo.py', 'tools/pspelf.py', 'tools/apply_msfix.py',
               'tools/apply_power.py', 'tools/allegrex_check.py', 'tools/mipsdis.py', 'tools/build_pspdat.py',
+              'tools/harness/splines.py',   # make_night_area.py (area C's end of area D's door back)
               'work/lsw1_levels/build/chars_lsw1.json']   # stable LSW1 character ids (gen_chars writes it once; never regenerate)
 DINER_MUSIC = ['dexinside', 'dexinside_ambience', 'dexoutside', 'dexoutside_ambience']
 
