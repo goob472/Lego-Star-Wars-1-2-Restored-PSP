@@ -121,6 +121,16 @@ try:
         f.stick(0, 0)
         note('walk', nl != 0xffffffff, stick=(sx, sy), pos=pos(f), next=nl)
         if nl != 0xffffffff: break
+    if os.environ.get('BRIDGE_LOAD'):                 # the bridge's load: the track playing (0x242d06; 0 = Titles) and
+        t0 = time.time(); k = 0                         # the screen's colour, until Mos Eisley A has run a while
+        while time.time() - t0 < 25:
+            tr = struct.unpack('<h', f.read(0x242d06, 2))[0]
+            pth = os.path.join(out, 'bridge_load_%02d.png' % k); capture(f.pid, pth)
+            im = Image.open(pth); w_, h_ = im.size; px = list(im.crop((w_ // 4, h_ // 4, 3 * w_ // 4, 3 * h_ // 4)).resize((32, 18)).getdata())
+            rgb = [round(sum(p_[i] for p_ in px) / len(px), 1) for i in range(3)]
+            print(json.dumps({'t': round(time.time() - t0, 2), 'track': tr, 'area': area(f), 'rgb': rgb}), flush=True)
+            k += 1; f.wait_frames(10)
+        raise SystemExit
     ok = wait_area(f, MOS_A, 150)
     AREA = int(os.environ.get('AREA', MOS_A))
     if ok and AREA != MOS_A:
@@ -148,8 +158,10 @@ try:
             while time.time() - t < 3 and nl == 0xffffffff: f.wait_frames(4); nl = f.read_u32(NEXT_LEVEL)
             f.stick(0, 0); p_ = pos(f)
             note('to area C, stick %s' % ((sx, sy),), nl == 22, next=nl, pos=p_)
-            if nl != 0xffffffff:
-                ok = wait_area(f, 22, 150); note('area C after the hangar exit', ok and area(f) == 22, area=area(f), pos=pos(f))
+            if nl != 0xffffffff:                     # arrives where D's own door to C does (C's door_d_to_c points 5..8)
+                ok = wait_area(f, 22, 150); f.wait_frames(30); p_ = pos(f)
+                note('area C after the hangar exit, at the door from D', ok and area(f) == 22 and -5.6 < p_[0] < -4.7 and 0.4 < p_[2] < 0.9,
+                     area=area(f), pos=p_)
                 raise SystemExit
         raise SystemExit
     if os.environ.get('FALCON_IN8'):                 # from the hangar floor outside the Falcon: each stick direction for 3 s
@@ -194,6 +206,37 @@ try:
                 dd = ((p[2] - 121.45) ** 2 + (p[3] + 14.0) ** 2) ** 0.5
                 if dd < 1.5: seen.setdefault((p[0], p[1][1] if len(p[1]) > 1 else None), []).append((k * 2, p[2], p[3]))
         note('characters within 1.5 of the Falcon door in 30 s', not seen, near=[(str(k), v[:4], len(v)) for k, v in seen.items()])
+        raise SystemExit
+    if os.environ.get('HANGAR_STATES'):             # area D: who is in the hangar and what state each is in
+        def pstates():
+            base = f.read_u32(0x25c558); out = []
+            for i in range(2):
+                c = base + i * 0xf68; st = f.read_u32(c + 0x2b8 + 8)
+                out.append(cstr(f.read_u32(st + 0x18)) if 0x08800000 <= st < 0x0c000000 else None)
+            return out
+        f.teleport(114.6, -0.486, -15.5, hold=0.4)
+        seen = {}
+        for k in range(12):
+            f.wait_frames(60)
+            for p in census():
+                if p[2] < 105: continue
+                key = (p[0], tuple(n for n in p[1][:3]))
+                seen.setdefault(key, []).append((p[2], p[3]))
+            base = f.read_u32(0x25c558)
+            fx = [[f.read_u32(base + i * 0xf68 + 0x378), hex(f.read_u32(base + i * 0xf68 + 0x368)),
+                   round(struct.unpack('<f', f.read(base + i * 0xf68 + 0x36c, 4))[0], 2)] for i in range(2)]
+            tg = []
+            for i in range(2):
+                e = f.read_u32(base + i * 0xf68 + 0x368)
+                if 0x08800000 <= e < 0x0c000000:
+                    cid = struct.unpack('<h', f.read(e + 0xf22, 2))[0]
+                    tg.append(cstr(f.read_u32(syms['lsw1_chars_table'] + cid * 0x48 + 0xc)) if 0 <= cid < 400 else cid)
+            mu = [struct.unpack('<i', f.read(a_, 4))[0] for a_ in (0x25e214, 0x25e218, 0x25c9e4, 0x25d7a4)]
+            print(json.dumps({'t': k, 'party': pstates(), 'fight': fx, 'targets': tg, 'music is/want/other/pair': mu,
+                              'pos': pos(f)}), flush=True)
+            if k == 4: f.teleport(120.0, -0.486, -16.5, hold=0.4)
+            if k == 8: f.teleport(121.0, -0.486, -18.9, hold=0.4)
+        for k_, v in sorted(seen.items(), key=str): print(json.dumps({'who': k_, 'n': len(v), 'at': v[-1]}), flush=True)
         raise SystemExit
     if os.environ.get('HANGAR_RESPAWN'):             # area D: the hangar's crowd (frcrowd2) comes back after the
         def crowd(scr):                              # player knocks it out, while the player is in the hangar

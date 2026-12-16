@@ -86,7 +86,9 @@ DRESS = {
         talk='Walk', spawn=None,
         crowd=8, troopers=2,
         start=[('cantinaaliens', 3), ('MosEisleyCitizen', 2), ('jawa', 1)],
-        creatures=[]),
+        creatures=[],
+        # area D's way back from the hangar (door_exit_c) arrives where D's own door to C does (2026-12-16)
+        arrival_door=dict(name='door_exit_c', level='MosEisley_c', like='door_d_to_c')),
     # the Falcon's street and hangar (reached from C straight into the hangar, fr_mode.c FR11). Without the spy's
     # chase and the hangar fight (its scripts are enemy scripts); the big gate in the street still opens when a
     # player reaches it, as the free-roam copy already had it (state OpenGate)
@@ -272,9 +274,19 @@ def add_exit_door(psc, txt, door):
     (1_way: LSW2 fires one when the player goes from the plane normal's negative side to its positive side, BOOT
     0x12debc; this order has the normal toward -x). The .txt entry follows the area's own door to the same level, so
     an arrival from that level still uses the original door's arrival points."""
+    x, z, y, h = door['x'], door['z'], door['y'], door['half']
+    lo, hi = y - 0.02, y + 1.2
+    plane = [(x, lo, z - h), (x, hi, z - h), (x, hi, z + h), (x, lo, z + h)]
+    arrive = [(x + 1.0, y, z - 0.25), (x + 1.0, y, z + 0.25), (x + 1.5, y, z - 0.25), (x + 1.5, y, z + 0.25)]   # hangar side
+    return add_door_spline(psc, txt, door, plane + arrive, 'door_d_to_c')
+
+
+def add_door_spline(psc, txt, door, pts, after, flags=0xc):
+    """Append a door spline (4 plane points, 4 arrival points) to the .psc and its door entry to the .txt, after the
+    entry of spline `after`."""
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import add_bridge, nu20
-    name = door['name'].encode(); x, z, y, h = door['x'], door['z'], door['y'], door['half']
+    name = door['name'].encode()
     c, _ = nu20.chunks(psc); ch = {t: (p, s) for t, p, s in c}
     np_, ns = ch['NTBL']; nlen = struct.unpack_from('<I', psc, np_ + 8)[0]
     if b'\0' + name + b'\0' in b'\0' + psc[np_ + 12:np_ + 12 + nlen]: raise SystemExit('psc already has %s' % door['name'])
@@ -282,21 +294,32 @@ def add_exit_door(psc, txt, door):
     b = bytearray(psc); b[np_ + 12 + nlen:np_ + 12 + nlen + len(name) + 1] = name + b'\0'
     struct.pack_into('<I', b, np_ + 8, nlen + len(name) + 1)
     sp, _ = ch['SST0']; cnt, dsz = struct.unpack_from('<II', b, sp + 8)
-    lo, hi = y - 0.02, y + 1.2
-    plane = [(x, lo, z - h), (x, hi, z - h), (x, hi, z + h), (x, lo, z + h)]
-    arrive = [(x + 1.0, y, z - 0.25), (x + 1.0, y, z + 0.25), (x + 1.5, y, z - 0.25), (x + 1.5, y, z + 0.25)]   # hangar side
-    rec = struct.pack('<HHI', 8, 0xc, nlen) + b''.join(struct.pack('<3f', *q) for q in plane + arrive)
+    rec = struct.pack('<HHI', len(pts), flags, nlen) + b''.join(struct.pack('<3f', *q) for q in pts)
     body = bytes(b[sp + 16:sp + 16 + dsz]) + rec
     size = 16 + len(body); size += (-size) % 16
     sst = b'SST0' + struct.pack('<III', size, cnt + 1, len(body)) + body; sst += bytes(size - len(sst))
     out = add_bridge.fix_disp_cross(nu20.replace_chunk(bytes(b), 'SST0', sst), ch['DISP'][0])
     nl = '\r\n' if '\r\n' in txt else '\n'
-    after = 'spline="door_d_to_c"'
+    after = 'spline="%s"' % after
     k = txt.index(after); k = txt.index('door_end', k) + len('door_end')
     txt = txt[:k] + '%sdoor_start%s\tspline="%s"%s\tlevel="%s"%s\t1_way%sdoor_end' % (
         nl, nl, door['name'], nl, door['level'], nl, nl) + txt[k:]
-    print('  door %s -> %s at x %.2f, z %.2f..%.2f' % (door['name'], door['level'], x, z - h, z + h))
+    print('  door %s -> %s, plane %s' % (door['name'], door['level'], [tuple(round(v, 2) for v in q) for q in pts[:4]]))
     return out, txt
+
+
+def add_arrival_door(psc, txt, door):
+    """The far end of another area's added door (2026-12-16: area C's end of area D's door_exit_c). The game sets the
+    players down at the arrival points of the spline with the same name as the door they came through; without one
+    they start at the area's start. A copy of door['like'] (that area's own door from the same place: the same
+    arrival points), its plane sunk 50 below the floor so it never fires."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'tools', 'harness'))
+    import splines
+    like = [(n, fl, p) for n, fl, p in splines.splines(psc) if n == door['like']]
+    if len(like) != 1: raise SystemExit('psc: %s found %d times' % (door['like'], len(like)))
+    _, fl, pts = like[0]
+    pts = [(x, y - 50.0, z) for x, y, z in pts[:4]] + list(pts[4:])
+    return add_door_spline(psc, txt, door, pts, door['like'], fl)
 
 
 def sub1(t, old, new, what):
@@ -523,12 +546,14 @@ def main():
                 b = nl_.join([b'//%s: free roam (make_night_area.py): idle, none of its story spawns' % rel.encode(),
                               b'state Base {', b'\tConditions {', b'\t}', b'\tActions {', b'\t}', b'}', b''])
                 print('  %s: idle' % rel)
-            if dress and dress.get('exit_door') and rel in (name + '.psc', name + '.txt'): pend[rel] = (dst, b); continue
+            if dress and (dress.get('exit_door') or dress.get('arrival_door')) and rel in (name + '.psc', name + '.txt'):
+                pend[rel] = (dst, b); continue
             open(dst, 'wb').write(b)
             pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
     if pend:                                         # the exit door: in the .psc (spline) and the .txt (door entry)
         (pd, pb), (td, tb) = pend[name + '.psc'], pend[name + '.txt']
-        pb, t_ = add_exit_door(pb, tb.decode('latin-1'), dress['exit_door'])
+        pb, t_ = (add_exit_door(pb, tb.decode('latin-1'), dress['exit_door']) if dress.get('exit_door') else
+                  add_arrival_door(pb, tb.decode('latin-1'), dress['arrival_door']))
         for rel, (dst, b) in ((name + '.psc', (pd, pb)), (name + '.txt', (td, t_.encode('latin-1')))):
             open(dst, 'wb').write(b); pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
     if dress:                                        # the Cantina crowd's scripts
