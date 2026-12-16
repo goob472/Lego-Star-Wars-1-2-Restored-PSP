@@ -88,6 +88,7 @@ DRESS = {
         tint=(0.62, 0.62, 0.80), light_tint=(0.70, 0.70, 0.88),
         lamps='auto', lamp_groups=('MISSIONTALK', 'PATROL', 'HANGAR', 'OUTOFWAY'),
         talk='MissionTalk', spawn=None,
+        music='qui_moscant2',     # the whole area (street and hangar) plays area C's track (2026-12-16)
         crowd=8, troopers=2,
         start=[('MosEisleyCitizen', 3), ('cantinaaliens', 2), ('jawa', 1)],
         keep_states=['OpenGate'],
@@ -228,6 +229,33 @@ def night_txt(t, music=None):
     s = s.rstrip() + nl + ''.join('\t%s=%s%s' % (k, v, nl) for k, v in FOG.items())
     print('  txt: night sky gradient, fog %s' % FOG)
     return t[:a] + s + t[e:]
+
+
+MINIKIT = 4     # .cns pickup type of a minikit canister (A 3, B 3, C 1, D 2: the counts the areas' own headers give)
+
+
+def no_minikits(b):
+    """.cns (pickups: u32 1, u32 n, n x {u8 type, f32 x y z, s16 id (-1, or the id an obstacle reveals), u8 flags}):
+    the minikit canisters out (2026-12-16: free roam's spaceport is not the chapter, whose minikits the save keeps)"""
+    v, n = struct.unpack_from('<2I', b, 0)
+    if v != 1 or 8 + 16 * n != len(b): raise SystemExit('cns: not version 1 with 16-byte records')
+    keep = [b[8 + 16 * i:24 + 16 * i] for i in range(n) if b[8 + 16 * i] != MINIKIT]
+    print('  cns: %d minikit(s) out, %d pickups left' % (n - len(keep), len(keep)))
+    return struct.pack('<2I', 1, len(keep)) + b''.join(keep)
+
+
+def no_minikit_cuts(t):
+    """the obstacles that reveal a minikit (hack=32+pickup id) play a camera cut onto it: no cut (nothing to show)"""
+    nl = '\r\n' if '\r\n' in t else '\n'; out = []; n = 0
+    for blk in re.split(r'(?=obstacle_start)', t):
+        m = re.search(r'(?m)^\s*hack=(\d+)', blk)
+        if blk.startswith('obstacle_start') and m and 32 < int(m.group(1)) < 64:
+            e = blk.index('obstacle_end')
+            head = re.sub(r'(?m)^[ \t]*(camera_spline|cam_start_time|cam_end_time|cam_blend_in_time|cam_blend_out_time|hack)=[^\r\n]*\r?\n', '', blk[:e])
+            blk = head + blk[e:]; n += 1
+        out.append(blk)
+    if n: print('  txt: %d minikit reveal cut(s) out' % n)
+    return ''.join(out)
 
 
 def sub1(t, old, new, what):
@@ -442,7 +470,10 @@ def main():
             elif dress and rel == 'ai/script.txt': b = fr_script_txt(b.decode('latin-1'), dress).encode('latin-1')
             elif dress and rel == 'ai/%s.ai2' % name: b = night_ai2(b, dress)
             elif rel == name + '.rtl': b = night_rtl(b)
-            elif rel == name + '.txt': b = night_txt(b.decode('latin-1'), dress and dress.get('music')).encode('latin-1')
+            elif rel == name + '.txt':
+                t_ = night_txt(b.decode('latin-1'), dress and dress.get('music'))
+                b = (no_minikit_cuts(t_) if dress else t_).encode('latin-1')
+            elif dress and rel == name + '.cns': b = no_minikits(b)
             open(dst, 'wb').write(b)
             pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
     if dress:                                        # the Cantina crowd's scripts
