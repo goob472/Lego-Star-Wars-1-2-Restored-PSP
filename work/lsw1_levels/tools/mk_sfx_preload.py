@@ -20,6 +20,10 @@ ELF = os.path.join(ROOT, 'work', 'lsw1_SLUS_210.83.elf')
 if not os.path.exists(ELF): ELF = os.path.join(ROOT, 'LSW1-PSP', 'work', 'lsw1_SLUS_210.83.elf')
 MAN = os.path.join(ROOT, 'work', 'lsw1_levels', 'build', 'manifest.json')
 OUT = os.path.join(HERE, '..', 'src', 'l1_sfx_preload_tab.h')
+# LSW1 areas that are not in the manifest but have a place in the port: LSW1's hub map_e (area 0x7b) is Dexter's Diner,
+# LSW2's area 59 (fr_mode.c / lsw1_flow.c). Its list holds the shop's sounds and WA-7's (#87: the shop's purchase
+# sound was silent, as no list asked for it while the Diner loaded).
+PORT_AREAS = {0x7b: dict(id=59, name='DexterDiner')}
 
 
 def elf_strings():
@@ -105,7 +109,9 @@ def main():
         for k, ns in r['level'].items():
             if lv.get(k) == a['level']: add(a, ns)
         add(a, r['area'].get(a['lsw1_index'], []))
+    for k, a in PORT_AREAS.items(): add(a, r['area'].get(k, []))
     for k in sorted(r['area']):
+        if k in PORT_AREAS: continue
         if k not in a_by: unmapped.append((k, r['area'][k]))
         elif a_by[k]['kind'] == 'status': unmapped.append((k, r['area'][k]))
     if '--print' in sys.argv:
