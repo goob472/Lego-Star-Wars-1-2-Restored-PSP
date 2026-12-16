@@ -89,6 +89,8 @@ DRESS = {
         lamps='auto', lamp_groups=('MISSIONTALK', 'PATROL', 'HANGAR', 'OUTOFWAY'),
         talk='MissionTalk', spawn=None,
         music='qui_moscant2',     # the whole area (street and hangar) plays area C's track (2026-12-16)
+        # a way back to area C at the hangar's entrance (2026-12-16); a short name: 15 bytes free in D's name table
+        exit_door=dict(name='door_exit_c', level='MosEisley_c', x=113.25, z=-15.54, y=-0.486, half=1.0),
         crowd=8, troopers=2,
         start=[('MosEisleyCitizen', 3), ('cantinaaliens', 2), ('jawa', 1)],
         keep_states=['OpenGate'],
@@ -256,6 +258,39 @@ def no_minikit_cuts(t):
         out.append(blk)
     if n: print('  txt: %d minikit reveal cut(s) out' % n)
     return ''.join(out)
+
+
+def add_exit_door(psc, txt, door):
+    """A door of its own (2026-12-16: a way from the Falcon's hangar back to area C at the hangar's entrance).
+    door: name, level, x, z, y (floor), half (half width along z), the plane across x; it fires walking toward -x
+    (1_way: LSW2 fires one when the player goes from the plane normal's negative side to its positive side, BOOT
+    0x12debc; this order has the normal toward -x). The .txt entry follows the area's own door to the same level, so
+    an arrival from that level still uses the original door's arrival points."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import add_bridge, nu20
+    name = door['name'].encode(); x, z, y, h = door['x'], door['z'], door['y'], door['half']
+    c, _ = nu20.chunks(psc); ch = {t: (p, s) for t, p, s in c}
+    np_, ns = ch['NTBL']; nlen = struct.unpack_from('<I', psc, np_ + 8)[0]
+    if b'\0' + name + b'\0' in b'\0' + psc[np_ + 12:np_ + 12 + nlen]: raise SystemExit('psc already has %s' % door['name'])
+    if 12 + nlen + len(name) + 1 > ns: raise SystemExit('NTBL padding too small for %s' % door['name'])
+    b = bytearray(psc); b[np_ + 12 + nlen:np_ + 12 + nlen + len(name) + 1] = name + b'\0'
+    struct.pack_into('<I', b, np_ + 8, nlen + len(name) + 1)
+    sp, _ = ch['SST0']; cnt, dsz = struct.unpack_from('<II', b, sp + 8)
+    lo, hi = y - 0.02, y + 1.2
+    plane = [(x, lo, z - h), (x, hi, z - h), (x, hi, z + h), (x, lo, z + h)]
+    arrive = [(x + 1.0, y, z - 0.25), (x + 1.0, y, z + 0.25), (x + 1.5, y, z - 0.25), (x + 1.5, y, z + 0.25)]   # hangar side
+    rec = struct.pack('<HHI', 8, 0xc, nlen) + b''.join(struct.pack('<3f', *q) for q in plane + arrive)
+    body = bytes(b[sp + 16:sp + 16 + dsz]) + rec
+    size = 16 + len(body); size += (-size) % 16
+    sst = b'SST0' + struct.pack('<III', size, cnt + 1, len(body)) + body; sst += bytes(size - len(sst))
+    out = add_bridge.fix_disp_cross(nu20.replace_chunk(bytes(b), 'SST0', sst), ch['DISP'][0])
+    nl = '\r\n' if '\r\n' in txt else '\n'
+    after = 'spline="door_d_to_c"'
+    k = txt.index(after); k = txt.index('door_end', k) + len('door_end')
+    txt = txt[:k] + '%sdoor_start%s\tspline="%s"%s\tlevel="%s"%s\t1_way%sdoor_end' % (
+        nl, nl, door['name'], nl, door['level'], nl, nl) + txt[k:]
+    print('  door %s -> %s at x %.2f, z %.2f..%.2f' % (door['name'], door['level'], x, z - h, z + h))
+    return out, txt
 
 
 def sub1(t, old, new, what):
@@ -452,7 +487,7 @@ def main():
     src, out = a
     name = os.path.basename(os.path.normpath(src)).lower()
     arch = 'levels/%s/%s' % (level_dir, name)
-    pairs = []
+    pairs = []; pend = {}
     dress = DRESS.get(name)
     global NIGHT_TINT, LIGHT_TINT
     if dress and 'tint' in dress: NIGHT_TINT, LIGHT_TINT = dress['tint'], dress['light_tint']
@@ -474,8 +509,14 @@ def main():
                 t_ = night_txt(b.decode('latin-1'), dress and dress.get('music'))
                 b = (no_minikit_cuts(t_) if dress else t_).encode('latin-1')
             elif dress and rel == name + '.cns': b = no_minikits(b)
+            if dress and dress.get('exit_door') and rel in (name + '.psc', name + '.txt'): pend[rel] = (dst, b); continue
             open(dst, 'wb').write(b)
             pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
+    if pend:                                         # the exit door: in the .psc (spline) and the .txt (door entry)
+        (pd, pb), (td, tb) = pend[name + '.psc'], pend[name + '.txt']
+        pb, t_ = add_exit_door(pb, tb.decode('latin-1'), dress['exit_door'])
+        for rel, (dst, b) in ((name + '.psc', (pd, pb)), (name + '.txt', (td, t_.encode('latin-1')))):
+            open(dst, 'wb').write(b); pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
     if dress:                                        # the Cantina crowd's scripts
         hub = hub or os.path.join(src, '..', '..', '..', 'map', 'map', 'ai')
         for n in (CROWD,) + CROWD_COMBAT + ((CROWD2,) if 'room2' in dress else ()):

@@ -132,6 +132,17 @@ try:
     note('Mos Eisley %s (FR)' % tag.upper(), ok and area(f) == AREA and 'MosEisley_FR' in apath, area=area(f), path=apath, pos=pos(f))
     if os.environ.get('STAND'):                       # measure standing here (x,z) instead of at the arrival
         sx_, sz_ = (float(v) for v in os.environ['STAND'].split(',')); f.teleport(sx_, pos(f)[1] + 0.05, sz_, hold=0.5); f.wait_frames(60)
+    if os.environ.get('EXIT_C'):                     # area D: the hangar's way back to area C (door_exit_c, x 113.25)
+        for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (0.7, -0.7), (-0.7, 0.7), (-0.7, -0.7)):
+            f.teleport(114.6, -0.486, -15.5, hold=0.4); f.wait_frames(20)
+            f.stick(sx, sy); t = time.time(); nl = 0xffffffff
+            while time.time() - t < 3 and nl == 0xffffffff: f.wait_frames(4); nl = f.read_u32(NEXT_LEVEL)
+            f.stick(0, 0); p_ = pos(f)
+            note('to area C, stick %s' % ((sx, sy),), nl == 22, next=nl, pos=p_)
+            if nl != 0xffffffff:
+                ok = wait_area(f, 22, 150); note('area C after the hangar exit', ok and area(f) == 22, area=area(f), pos=pos(f))
+                raise SystemExit
+        raise SystemExit
     if os.environ.get('FALCON_IN8'):                 # from the hangar floor outside the Falcon: each stick direction for 3 s
         for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (0.7, -0.7), (-0.7, 0.7), (-0.7, -0.7)):
             f.teleport(122.9, -0.486, -14.6, hold=0.4); f.wait_frames(20)
