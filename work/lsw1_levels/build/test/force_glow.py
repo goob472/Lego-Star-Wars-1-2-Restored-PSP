@@ -12,7 +12,7 @@ group rule, and checks every group: the parts it counts must be the parts LSW1 c
 glow is from the middle of LSW1's parts, with and without the parts LSW1 leaves out.
 PASS: in every area, every such group counts exactly LSW1's parts.
 FIX=0 sets bit 0x1 again on the parts the fix cleared (in memory, the old conversion): those groups then fail.
-AREAS=201,199 limits the areas (ids); SKIP=270 (default) leaves out Cruiser A, which crashes on a direct load (#54);
+AREAS=201,199 limits the areas (ids); SKIP=270,... leaves out areas (none by default: Cruiser A's crash, #54, is gone);
 SKIP_OK=244 (default): the only area where a group may have nothing to place (Kamino C empties its Force list after
 loading); a skip anywhere else fails.
 usage: python force_glow.py"""
@@ -42,7 +42,7 @@ for p in sorted(glob.glob(os.path.join(C.ROOT, 'LSW1-PSP', 'work', 'lsw1', 'leve
         out = {e['name'][:19].decode('latin-1').lower() for e in es if not any(e['hit'])}
         if inn and out: want.setdefault(aid, {})[k] = (inn, out)
 if os.environ.get('AREAS'): want = {a: v for a, v in want.items() if a in {int(x) for x in os.environ['AREAS'].split(',')}}
-SKIP = {int(x) for x in os.environ.get('SKIP', '270').split(',') if x}   # 270 Cruiser A: crashes on a direct load (#54)
+SKIP = {int(x) for x in os.environ.get('SKIP', '').split(',') if x}
 want = {a: v for a, v in want.items() if a not in SKIP}
 SKIP_OK = {int(x) for x in os.environ.get('SKIP_OK', '244').split(',') if x}   # 244 Kamino C empties its Force list right after loading
 print('areas with groups LSW1 counts only in part:', len(want), 'groups:', sum(len(v) for v in want.values()), flush=True)
