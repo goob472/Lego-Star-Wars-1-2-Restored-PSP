@@ -231,7 +231,7 @@ static void fr_open_terminal_doors(u8 *area)
 
 /* Runs on the first obstacle update of the area (the first game frame, still behind the load fade), so the player
  * never sees the scanner (owner 2026-12-09: "destroyed from the start"). */
-/* Area B (owner 2026-12-15): its two scrap barricades across the street (blow-ups only an AT-ST shot breaks,
+/* Area B (2026-12-15): its two scrap barricades across the street (blow-ups only an AT-ST shot breaks,
  * junk_01 .. junk_04, two halves each) go the same way, so they are gone from the first frame: no debris, no studs. */
 static void fr_gone_specials(u8 *area, const char *const *names, s32 n)
 {
@@ -262,7 +262,7 @@ static void fr_scanner_destroy(u8 *area)
 #define FR_DOORS_FRAMES 40          /* the doors: this many frames after the area start (area A: 151 obstacles) */
 static u8 *volatile fr_doors_area;
 static volatile s32 fr_doors_wait;
-/* FR11 (owner 2026-12-15): the way out of the Cantina (area C, door_c_to_d) leads straight into the Falcon's hangar:
+/* FR11 (2026-12-15): the way out of the Cantina (area C, door_c_to_d) leads straight into the Falcon's hangar:
  * area D's long hallway (x 52..95) is skipped. When D starts right after C, the players are put at the hangar's
  * entrance (D's own locators ENDTEST and OUTOFWAY_1) from the area's first frame, behind the load fade, for
  * FR_HANGAR_FRAMES frames, so the door's walk-in does not take them back. All four position copies are written
@@ -443,7 +443,7 @@ void fr_studinit_post(u32 *regs)
     fr_take_cantina_studs();
 }
 
-/* FR9 (owner 2026-12-15): no tips in the free-roam spaceport (areas A-E), e.g. "Walk up to friendly characters and
+/* FR9 (2026-12-15): no tips in the free-roam spaceport (areas A-E), e.g. "Walk up to friendly characters and
  * press [TAG] ..." (text 602) or "Approach piles of LEGO and hold [SPECIAL] to build" (604). Every tip goes through
  * hint_set 0x140bac(text id, force) (34 callers: the engine's own checks and the scripts' SetHint); for a negative id
  * it returns at once through 0x140d10, which also clears the tip on screen (gp-0x616c = 0). So while FR is on in Mos
@@ -461,7 +461,7 @@ void fr_hint_hook(u32 *regs)                 /* hook 0x00140bac */
     if (fr_in_spaceport(GAME_cur_area)) regs[W_A0] = 0xffffffffu;
 }
 
-/* FR10: the Cantina's brawl in the free-roam spaceport (owner request 2026-12-15: the crowd there, sandtroopers too,
+/* FR10: the Cantina's brawl in the free-roam spaceport (2026-12-15: the crowd there, sandtroopers too,
  * behaves as the Cantina's; its script is the Cantina crowd's, make_night_area.py). The damage function 0x137694
  * has two Cantina-only rules, and the free-roam spaceport areas get both:
  *  - the side rules (0x1379bc..0x137be0) let a blow land on a neutral character when the area "behaves as" the

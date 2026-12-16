@@ -347,7 +347,7 @@ void lsw1_crowd_hit_sides(u32 *regs)
 }
 
 /* ------------------------------------------------------------------------------------------------ FR spaceport */
-/* Free roam's Mos Eisley (owner 2026-12-15): the player's unlocked characters, LSW2's and LSW1's, join the crowd of
+/* Free roam's Mos Eisley (2026-12-15): the player's unlocked characters, LSW2's and LSW1's, join the crowd of
  * every area, on the Cantina crowd's script (frcrowd / frcrowd2, make_night_area.py). As in the Diner: a random set of
  * them is loaded with the level (lsw1_fr_crowd_load, from lsw1_d3.c), and they are placed here, one at a time at one
  * of the area's crowd places out of the players' way, up to FR_CAP per place group. (Not through the scripts'
@@ -482,7 +482,7 @@ void lsw1_fr_crowd_frame(u8 *area)
  * hub: it reads the area's +0x11c (0x1aca68) and in area 0xb0 a target with +0x290 != -1 is never hostile (0x1aca8c).
  * In the Diner that read now sees 0xb0: t0 is a stand-in area block with +0x11c = 0xb0 and the real area's +0x264
  * (the side table, the only other read of t0: 0x1aca9c), as the tag search does (lsw1_crowd_tag).
- * The free-roam spaceport (owner 2026-12-15) gets the same: its crowd is the Cantina's, and its "baddie" members
+ * The free-roam spaceport (2026-12-15) gets the same: its crowd is the Cantina's, and its "baddie" members
  * (sandtroopers, the player's unlocked villains, droids) must not turn on the players there either.
  * Site: hook 0x1aca64 (`ori t1,zero,0xb0 ; lw t2,0x11c(t0)`; t0 = the area, loaded at 0x1aca60). */
 static u32 opp_area[0x264 / 4 + 1];
@@ -499,7 +499,7 @@ void lsw1_crowd_opponent(u32 *regs)
 }
 
 /* ------------------------------------------------------------------------------------------------ hub speeder */
-/* Owner 2026-12-15: a landspeeder parked on the Cantina island beside the bridge to the free-roam spaceport. The hub
+/* 2026-12-15: a landspeeder parked on the Cantina island beside the bridge to the free-roam spaceport. The hub
  * has no character list of its own, so its model is loaded with the hub (lsw1_hub_speeder_load, from lsw1_d3.c), and
  * it is placed once per visit to the outside area, on an idle script (hubpark.scp) so that it stays parked. */
 int lsw1_char_id(const char *name);

@@ -70,7 +70,7 @@ def deck_group(F, length, width, step=1.0, fence=0.0, walls=()):
         u0, u1 = length * i / n, length * (i + 1) / n
         # same vertex order as the island's flat quads: (far,+v) (near,+v) (far,-v) (near,-v)
         qs.append(quad(F(u1, h), F(u0, h), F(u1, -h), F(u0, -h)))
-    if fence > 0:       # walls along both sides and across the far end, so nobody walks off the deck (owner 2026-12-15)
+    if fence > 0:       # walls along both sides and across the far end, so nobody walks off the deck (2026-12-15)
         mid = F(length / 2, 0)
         for i in range(n):
             u0, u1 = length * i / n, length * (i + 1) / n
@@ -140,7 +140,7 @@ def extend_outline(ter, x0, x1, za, zb, margin=0.02):
     """Hub island outline (the first MARK block of the .ter: u32 0x12345678, u32 n, n points x,y,z: a closed loop
     players cannot leave).  The y slots hold bounding boxes, one per run of 16 points (xmin, xmax, zmin, zmax in the
     y of the run's first four points), and 2^31 at the start of a short last run.  The stock loop crosses the bridge
-    at x 69.44, so players stopped there, short of a door further out (owner 2026-12-15).
+    at x 69.44, so players stopped there, short of a door further out (2026-12-15).
     The loop edge crossing the deck's side lines z = za and z = zb (just outside the side walls) is pushed out to the
     deck's far end x1: its two ends move to (x1, za) and (x1, zb).  Same point count and block size; the boxes of the
     runs holding the moved points are recomputed (the stock boxes are checked against the same rule first)."""

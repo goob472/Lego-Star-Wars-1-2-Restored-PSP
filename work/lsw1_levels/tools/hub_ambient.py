@@ -41,7 +41,7 @@ def edit_party(t):
              'party.scp JabbasRoom_GetIdleLocator')
     t = sub1(t, r'(state JabbasRoom_GetExitLocator \{.*?GetLocatorFromGroup )"name=JabRoomSpawn"', lambda m: m.group(1) + '"name=MainRoomSpawn"',
              'party.scp JabbasRoom_GetExitLocator')
-    # owner 2026-12-15: the crowd keeps the peace until a player starts a brawl. Its side was "default" (each
+    # 2026-12-15: the crowd keeps the peace until a player starts a brawl. Its side was "default" (each
     # character's own: the baddies among the player's unlocked characters fought the goodies, and droids, on their own);
     # "neutral" as in the free-roam spaceport's crowd (make_night_area.py). The brawl still sets "goodiebaddie".
     t = sub1(t, r'SetSide "default"', 'SetSide "neutral"', 'party.scp Restart SetSide')

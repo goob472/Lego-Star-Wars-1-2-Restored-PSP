@@ -17,7 +17,7 @@ Per-area dressing (DRESS, area A so far; areas are done one at a time):
   * lamps: warm light baked into the night colours around each (x, y, z, radius): lit doorways and plazas. Only the
     pieces drawn once are lit, at their place in the world (their world matrix); a piece drawn at several places
     shares one set of colours and stays unlit.
-  * crowd, the Cantina's (owner request 2026-12-15): ai/level.scp keeps the area's own start-up state (doors, locator
+  * crowd, the Cantina's (2026-12-15): ai/level.scp keeps the area's own start-up state (doors, locator
     groups) and is otherwise replaced: no enemies, only a crowd. Citizens, cantina aliens, jawas and sandtroopers all
     run the Cantina crowd's own script (levels/map/map/ai/party.scp, copied as ai/frcrowd.scp with MapCombat /
     MapJedi / MapNonJedi): they walk between the area's TALK locators and leave by a SPAWN one, and a hit from a
@@ -243,7 +243,7 @@ def fr_crowd_scp(party, talk='Talk', spawn='Spawn'):
     t = sub1(t, 'if Message "Area" == 0 goto MainRoom_GetExitLocator', 'if AlwaysTrue == 1 goto MainRoom_GetExitLocator', 'party.scp')
     t = sub1(t, 'SetSide "default"', 'SetSide "neutral"', 'party.scp')
     # the brawl takes in the crowd within BRAWL_RANGE of the one hit (the Cantina: 4, for its small room; the streets
-    # are wider and the crowd spread out, so more of it joins in: owner request 2026-12-15)
+    # are wider and the crowd spread out, so more of it joins in; 2026-12-15)
     t = sub1(t, 'SetStateArea "range=4"', 'SetStateArea "range=%g"' % BRAWL_RANGE, 'party.scp')
     t = sub1(t, 'SetOpponent "reset"%s\t\tCanOpenDoors' % nl, 'SetOpponent "reset"%s\t\tSetSide "neutral"%s\t\tCanOpenDoors' % (nl, nl),
              'party.scp Base')

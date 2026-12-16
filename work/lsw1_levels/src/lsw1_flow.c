@@ -263,7 +263,7 @@ static u8 hint_saved;
  * whole character update kept stud pickups - which it also runs - on the level's number: the meter came back).
  * lsw1_diner_hub = 0 turns it off (A/B). */
 volatile s32 lsw1_diner_hub = 1;
-/* The free-roam spaceport (Mos Eisley A-E while FR is on) too (owner request 2026-12-15): no True Jedi meter, studs
+/* The free-roam spaceport (Mos Eisley A-E while FR is on) too (2026-12-15): no True Jedi meter, studs
  * to the saved total as in the Cantina and the Diner. fr_mode.c's carry / bank of the level counter then has nothing
  * to add for these areas (the counter no longer moves there), so no stud is counted twice. */
 static int fr_spaceport_now(u8 *area)
