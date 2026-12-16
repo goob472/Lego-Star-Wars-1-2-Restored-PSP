@@ -56,6 +56,7 @@ try:
                  poll=0, desc="spawn", fast_after=0)
     f.wait_frames(200)
     note('new game -> hub', area(f) == HUB, area=area(f))
+    hub_start = pos(f)
     syms = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(ROOT, 'work/inject/out_lsw1_night/blob_symbols.txt')) if len(l.split()) == 2}
     def cstr(a, n=24):
         if not 0x08800000 <= a < 0x0c000000: return None
@@ -121,6 +122,16 @@ try:
         f.stick(0, 0)
         note('walk', nl != 0xffffffff, stick=(sx, sy), pos=pos(f), next=nl)
         if nl != 0xffffffff: break
+    if os.environ.get('BRIDGE_LOAD'):                 # the bridge's load: the track playing (0x242d06; 0 = Titles) and
+        t0 = time.time(); k = 0                         # the screen's colour, until Mos Eisley A has run a while
+        while time.time() - t0 < 25:
+            tr = struct.unpack('<h', f.read(0x242d06, 2))[0]
+            pth = os.path.join(out, 'bridge_load_%02d.png' % k); capture(f.pid, pth)
+            im = Image.open(pth); w_, h_ = im.size; px = list(im.crop((w_ // 4, h_ // 4, 3 * w_ // 4, 3 * h_ // 4)).resize((32, 18)).getdata())
+            rgb = [round(sum(p_[i] for p_ in px) / len(px), 1) for i in range(3)]
+            print(json.dumps({'t': round(time.time() - t0, 2), 'track': tr, 'area': area(f), 'rgb': rgb}), flush=True)
+            k += 1; f.wait_frames(10)
+        raise SystemExit
     ok = wait_area(f, MOS_A, 150)
     AREA = int(os.environ.get('AREA', MOS_A))
     if ok and AREA != MOS_A:
@@ -132,6 +143,160 @@ try:
     note('Mos Eisley %s (FR)' % tag.upper(), ok and area(f) == AREA and 'MosEisley_FR' in apath, area=area(f), path=apath, pos=pos(f))
     if os.environ.get('STAND'):                       # measure standing here (x,z) instead of at the arrival
         sx_, sz_ = (float(v) for v in os.environ['STAND'].split(',')); f.teleport(sx_, pos(f)[1] + 0.05, sz_, hold=0.5); f.wait_frames(60)
+    if os.environ.get('CROWD_TAG'):                   # unlocked LSW1 / LSW2 characters in the crowd, and tagging one
+        BASE = {'moseisleycitizen', 'cantinaaliens', 'jawa', 'sandtrooper', 'barman', 'cantinaband', None}
+        if AREA == 23: f.teleport(121.0, -0.486, -18.9, hold=0.4)   # the hangar (its own crowd group)
+        mine = {}
+        for k in range(20):
+            f.wait_frames(60)
+            for p in census():
+                if p[0] not in BASE and p[0] and any(n and n.lower().startswith('frcrowd') for n in p[1][:2]):
+                    mine[p[0]] = p
+        lsw1 = sorted(k_ for k_, p in mine.items() if p[5] >= 240); lsw2 = sorted(k_ for k_, p in mine.items() if p[5] < 240)
+        note('unlocked characters in the crowd', bool(mine), loaded=f.read_u32(syms0['lsw1_fr_crowd_loaded']), lsw1=lsw1, lsw2=lsw2)
+        pl = f.read_u32(0x2498dc); id0 = struct.unpack('<h', f.read(pl + 0xf22, 2))[0]; got = None
+        for p in census():                            # the ones here now, each tried once
+            if p[0] in BASE or not any(n and n.lower().startswith('frcrowd') for n in p[1][:2]): continue
+            for dx, dz in ((0.4, 0), (-0.4, 0), (0, 0.4), (0, -0.4)):   # from each side: the target must be in front
+                x, y, z = struct.unpack('<3f', f.read(p[4] + 0x6c, 12))
+                f.teleport(x + dx, y + 0.05, z + dz, hold=0.1); f.wait_frames(2)
+                f.press('triangle'); f.wait_frames(45)
+                pl = f.read_u32(0x2498dc); idn = struct.unpack('<h', f.read(pl + 0xf22, 2))[0]
+                if idn != id0: break
+            print(json.dumps({'tag flag': hex(f.read_u32(p[4] + 0x20c) & 0x1000)}), flush=True)
+            print(json.dumps({'try': p[0], 'id': p[5], 'now': idn}), flush=True)
+            if idn != id0: got = (p[0], idn); break
+        note('tag a crowd member', got is not None, was=id0, now=got)
+        raise SystemExit
+    if os.environ.get('DINER_BACK'):                  # Diner -> its pause entry "Mos Eisley Cantina": the hub's own start
+        f.write_u32(NEXT_LEVEL, 59); ok = wait_area(f, 59, 150); f.wait_frames(300)
+        note('Diner', ok and area(f) == 59, area=area(f))
+        f.write_u32(NEXT_LEVEL, HUB); ok = wait_area(f, HUB, 150); f.wait_frames(120); p_ = pos(f)
+        near = abs(p_[0] - hub_start[0]) < 1.5 and abs(p_[2] - hub_start[2]) < 1.5
+        note('Cantina from the Diner, at the hub start', ok and area(f) == HUB and near, pos=p_, hub_start=hub_start,
+             prev_level=struct.unpack('<i', f.read(0x25debc, 4))[0])
+        raise SystemExit
+    if os.environ.get('NO_RATS'):                    # area B: no womp rats (they fought the players: the action track)
+        rats = 0; kinds = set()
+        f.teleport(28.5, 0.01, 0.5, hold=0.4)       # by the cantina-side gate, where the sentry droids stood
+        for k in range(10):
+            f.wait_frames(120)
+            for p in census():
+                kinds.add(p[0]); rats += bool(p[0] and ('womp' in p[0].lower() or 'sentry' in p[0].lower()))
+        note('no womp rats or sentry droids in 20 s', rats == 0, rats=rats, kinds=sorted(k for k in kinds if k))
+        raise SystemExit
+    if os.environ.get('EXIT_C'):                     # area D: the hangar's way back to area C (door_exit_c, x 113.25)
+        for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (0.7, -0.7), (-0.7, 0.7), (-0.7, -0.7)):
+            f.teleport(114.6, -0.486, -15.5, hold=0.4); f.wait_frames(20)
+            f.stick(sx, sy); t = time.time(); nl = 0xffffffff
+            while time.time() - t < 3 and nl == 0xffffffff: f.wait_frames(4); nl = f.read_u32(NEXT_LEVEL)
+            f.stick(0, 0); p_ = pos(f)
+            note('to area C, stick %s' % ((sx, sy),), nl == 22, next=nl, pos=p_)
+            if nl != 0xffffffff:                     # arrives where D's own door to C does (C's door_d_to_c points 5..8)
+                ok = wait_area(f, 22, 150); f.wait_frames(30); p_ = pos(f)
+                note('area C after the hangar exit, at the door from D', ok and area(f) == 22 and -5.6 < p_[0] < -4.7 and 0.4 < p_[2] < 0.9,
+                     area=area(f), pos=p_)
+                raise SystemExit
+        raise SystemExit
+    if os.environ.get('FALCON_IN8'):                 # from the hangar floor outside the Falcon: each stick direction for 3 s
+        for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (0.7, -0.7), (-0.7, 0.7), (-0.7, -0.7)):
+            f.teleport(122.9, -0.486, -14.6, hold=0.4); f.wait_frames(20)
+            f.stick(sx, sy); t = time.time(); nl = 0xffffffff; path = []
+            while time.time() - t < 3 and nl == 0xffffffff: f.wait_frames(6); nl = f.read_u32(NEXT_LEVEL); path.append(pos(f))
+            f.stick(0, 0)
+            note('from outside, stick %s' % ((sx, sy),), nl != 0xffffffff, next=nl,
+                 path=[(round(q[0], 2), round(q[2], 2)) for q in path[::4]] + [(round(path[-1][0], 2), round(path[-1][2], 2))])
+            if nl != 0xffffffff: raise SystemExit
+        raise SystemExit
+    if os.environ.get('FALCON_WALK'):                # out of the Falcon through door_finish_in (the macOS session's route.py walk)
+        # FALCON_WALK=in: from the hangar floor outside into the ship (as a player comes); else out of the ship
+        sx0, sz0, tx, tz = {'in': (122.9, -14.6, 120.863, -13.682),         # FALCON_WALK=hangar: from the hangar floor
+                            'hangar': (119.6, -13.75, 121.39, -13.8)}.get(os.environ['FALCON_WALK'], (120.863, -13.682, 121.74, -14.08))
+        f.wait_frames(60); f.teleport(sx0, -0.486, sz0, hold=0.4); f.wait_frames(60); best = None
+        for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (0.7, -0.7), (-0.7, 0.7), (-0.7, -0.7)):
+            f.teleport(sx0, -0.486, sz0, hold=0.2); f.wait_frames(10)
+            x0, _, z0 = pos(f); f.stick(sx, sy); f.wait_frames(6); f.stick(0, 0); f.wait_frames(4); x1, _, z1 = pos(f)
+            gain = ((tx - x0) ** 2 + (tz - z0) ** 2) ** 0.5 - ((tx - x1) ** 2 + (tz - z1) ** 2) ** 0.5
+            if best is None or gain > best[0]: best = (gain, sx, sy)
+        f.teleport(sx0, -0.486, sz0, hold=0.3); f.wait_frames(10)
+        f.stick(best[1], best[2]); t = time.time(); nl = 0xffffffff
+        while time.time() - t < 5 and nl == 0xffffffff: f.wait_frames(4); nl = f.read_u32(NEXT_LEVEL)
+        f.stick(0, 0); px, py, pz = pos(f)
+        base, n = f.read_u32(0x25c558), f.read_u32(0x25de9c); near = []
+        for i in range(n):
+            cc = base + i * 0xf68
+            if not f.read_u32(cc + 0x20c) & 1: continue
+            x, y, z = struct.unpack('<3f', f.read(cc + 0x6c, 12))
+            if ((x - px) ** 2 + (z - pz) ** 2) ** 0.5 < 1.2:
+                near.append((i, struct.unpack('<h', f.read(cc + 0xf22, 2))[0], struct.unpack('<b', f.read(cc + 0x290, 1))[0], round(x, 2), round(y, 2), round(z, 2)))
+        note('out of the Falcon through its door', nl != 0xffffffff, stick=best[1:], pos=(px, py, pz), next=nl, near=near)
+        raise SystemExit
+    if os.environ.get('RAMP_WATCH'):                 # who stands at the Falcon's door (door_finish_in, x 121.2..121.4, z -14)
+        f.teleport(117.0, 0.3, -14.5, hold=0.5)
+        seen = {}
+        for k in range(15):
+            f.wait_frames(120)
+            for p in census():
+                dd = ((p[2] - 121.45) ** 2 + (p[3] + 14.0) ** 2) ** 0.5
+                if dd < 1.5: seen.setdefault((p[0], p[1][1] if len(p[1]) > 1 else None), []).append((k * 2, p[2], p[3]))
+        note('characters within 1.5 of the Falcon door in 30 s', not seen, near=[(str(k), v[:4], len(v)) for k, v in seen.items()])
+        raise SystemExit
+    if os.environ.get('HANGAR_STATES'):             # area D: who is in the hangar and what state each is in
+        def pstates():
+            base = f.read_u32(0x25c558); out = []
+            for i in range(2):
+                c = base + i * 0xf68; st = f.read_u32(c + 0x2b8 + 8)
+                out.append(cstr(f.read_u32(st + 0x18)) if 0x08800000 <= st < 0x0c000000 else None)
+            return out
+        f.teleport(114.6, -0.486, -15.5, hold=0.4)
+        seen = {}
+        for k in range(12):
+            f.wait_frames(60)
+            for p in census():
+                if p[2] < 105: continue
+                key = (p[0], tuple(n for n in p[1][:3]))
+                seen.setdefault(key, []).append((p[2], p[3]))
+            base = f.read_u32(0x25c558)
+            fx = [[f.read_u32(base + i * 0xf68 + 0x378), hex(f.read_u32(base + i * 0xf68 + 0x368)),
+                   round(struct.unpack('<f', f.read(base + i * 0xf68 + 0x36c, 4))[0], 2)] for i in range(2)]
+            tg = []
+            for i in range(2):
+                e = f.read_u32(base + i * 0xf68 + 0x368)
+                if 0x08800000 <= e < 0x0c000000:
+                    cid = struct.unpack('<h', f.read(e + 0xf22, 2))[0]
+                    tg.append(cstr(f.read_u32(syms['lsw1_chars_table'] + cid * 0x48 + 0xc)) if 0 <= cid < 400 else cid)
+            mu = [struct.unpack('<i', f.read(a_, 4))[0] for a_ in (0x25e214, 0x25e218, 0x25c9e4, 0x25d7a4)]
+            print(json.dumps({'t': k, 'party': pstates(), 'fight': fx, 'targets': tg, 'music is/want/other/pair': mu,
+                              'pos': pos(f)}), flush=True)
+            if k == 4: f.teleport(120.0, -0.486, -16.5, hold=0.4)
+            if k == 8: f.teleport(121.0, -0.486, -18.9, hold=0.4)
+        for k_, v in sorted(seen.items(), key=str): print(json.dumps({'who': k_, 'n': len(v), 'at': v[-1]}), flush=True)
+        raise SystemExit
+    if os.environ.get('HANGAR_RESPAWN'):             # area D: the hangar's crowd (frcrowd2) comes back after the
+        def crowd(scr):                              # player knocks it out, while the player is in the hangar
+            return [p for p in census() if any(n and n.lower().startswith(scr + '@') for n in p[1][:2])]
+        def hp(c): return f.read(c + 0xf35, 1)[0]                        # hit points (lsw1_cmds2.c C_HP)
+        def xyz(c): return struct.unpack('<3f', f.read(c + 0x6c, 12))
+        f.teleport(121.0, 0.3, -18.9, hold=0.5); f.wait_frames(240)
+        h0 = [p for p in crowd('frcrowd2') if hp(p[4]) > 0]
+        note('hangar crowd with the player in the hangar', len(h0) >= 2, hangar=[(p[0], p[2], p[3]) for p in h0], player=pos(f))
+        knocked = 0
+        for p in h0:                                 # walk into each one and attack (Square) until it falls
+            c = p[4]
+            for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if hp(c) == 0 or not f.read_u32(c + 0x20c) & 1: break
+                x, y, z = xyz(c); f.teleport(x - 0.35 * sx, y + 0.05, z + 0.35 * sy, hold=0.2)
+                f.stick(sx * 0.3, -sy * 0.3); f.wait_frames(3); f.stick(0, 0)
+                for _ in range(4): f.press('square', frames=4, gap=10)
+            knocked += hp(c) == 0 or not f.read_u32(c + 0x20c) & 1
+        note('hangar crowd knocked out by the player', knocked >= 1, knocked=knocked, of=len(h0))
+        f.teleport(121.0, 0.3, -18.9, hold=0.5)
+        for t in (3, 6, 10, 15, 20):
+            f.wait_frames(180 if t <= 6 else 240 if t == 10 else 300)
+            back = [p for p in crowd('frcrowd2') if hp(p[4]) > 0]
+            note('hangar crowd %d s later' % t, len(back) >= 1, alive=len(back), who=[(p[0], p[2], p[3]) for p in back], player=pos(f))
+        capture(f.pid, os.path.join(out, 'hangar_respawn.png'))
+        raise SystemExit
     pool = [f.read_u32(a) for a in (0x25c0a4, 0x25c0a8, 0x25bf74)]
     note('level pool', True, free_kb=(pool[1] - pool[0]) // 1024, size_kb=pool[2] // 1024)
     f.wait_frames(120)

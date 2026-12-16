@@ -70,7 +70,13 @@ DRESS = {
         # (no parked landspeeder on the used lot: its jawa buys any landspeeder that enters, the one driven in from
         # area A included, which is the game's own feature; a parked one would be sold as soon as it was boarded)
         creatures=[],
-        no_splines=['bonus_zone_1']),     # the used lot's Double Score Zone (the game finds it by this name)
+        no_splines=['bonus_zone_1'],      # the used lot's Double Score Zone (the game finds it by this name)
+        # 2026-12-16: area A's music, and no womp rats: level3.scp kept three alive in the alley (set 4, RatSpawn)
+        # and they attacked, so the game played the action track (audio/music.txt quiactpair)
+        music='qui_mos_a', idle_scripts=['level3'],
+        # 2026-12-16: its three placed sentry droids (script "Chatting", which B does not have, so the game's default:
+        # they shoot at the players by the cantina-side gate, so the action track played there every time) are removed
+        drop=['sentrydroid_1', 'sentrydroid_2', 'sentrydroid_3']),
     # the Cantina itself (input: make_fr_data.py's copy, without the midtro): indoors, so a lighter night (the
     # doorway shows the night sky) with warm pools at the tables; its only locators are WALK, no way in or out, so
     # the crowd wanders between them and never leaves (top-ups appear out of view, as in its own script)
@@ -80,7 +86,9 @@ DRESS = {
         talk='Walk', spawn=None,
         crowd=8, troopers=2,
         start=[('cantinaaliens', 3), ('MosEisleyCitizen', 2), ('jawa', 1)],
-        creatures=[]),
+        creatures=[],
+        # area D's way back from the hangar (door_exit_c) arrives where D's own door to C does (2026-12-16)
+        arrival_door=dict(name='door_exit_c', level='MosEisley_c', like='door_d_to_c')),
     # the Falcon's street and hangar (reached from C straight into the hangar, fr_mode.c FR11). Without the spy's
     # chase and the hangar fight (its scripts are enemy scripts); the big gate in the street still opens when a
     # player reaches it, as the free-roam copy already had it (state OpenGate)
@@ -88,11 +96,14 @@ DRESS = {
         tint=(0.62, 0.62, 0.80), light_tint=(0.70, 0.70, 0.88),
         lamps='auto', lamp_groups=('MISSIONTALK', 'PATROL', 'HANGAR', 'OUTOFWAY'),
         talk='MissionTalk', spawn=None,
+        music='qui_moscant2',     # the whole area (street and hangar) plays area C's track (2026-12-16)
+        # a way back to area C at the hangar's entrance (2026-12-16); a short name: 15 bytes free in D's name table
+        exit_door=dict(name='door_exit_c', level='MosEisley_c', x=113.25, z=-15.54, y=-0.486, half=1.0),
         crowd=8, troopers=2,
         start=[('MosEisleyCitizen', 3), ('cantinaaliens', 2), ('jawa', 1)],
         keep_states=['OpenGate'],
         # the hangar, where the players arrive from C: a crowd of its own that stays there (its floor's spawn points)
-        room2=dict(talk='HSpawnRight', crowd=3, start=[('MosEisleyCitizen', 1), ('cantinaaliens', 1)]),
+        room2=dict(talk='HSpawnRight', trigger='Hangar', crowd=3, start=[('MosEisleyCitizen', 1), ('cantinaaliens', 1)]),
         update_extra=['if IsVisible "big_gate_pop3" == 1 and', 'if EitherPlayerInTriggerArea "SpyCut" == 1 goto OpenGate',
                       'if IsVisible "big_gate_pop3" == 1 and', 'if EitherPlayerInTriggerArea "SpyCut2" == 1 goto OpenGate'],
         creatures=[]),
@@ -211,7 +222,12 @@ def night_rtl(b):
     return bytes(d)
 
 
-def night_txt(t):
+def night_txt(t, music=None):
+    """music: one track for the whole area (music= and music_other=, e.g. area D's street and hangar)"""
+    if music:
+        t, k = re.subn(r'(?m)^(music(?:_other)?)="[^"]*"', r'\g<1>="%s"' % music, t)
+        if k < 1: raise SystemExit('txt: no music line')
+        print('  txt: music %s (%d line%s)' % (music, k, 's' if k > 1 else ''))
     a = t.index('settings_start'); e = t.index('settings_end', a); s = t[a:e]
     for key, v in SKY.items():
         s, k = re.subn(r'(?m)^(\s*)%s=\S+' % key, r'\g<1>%s=%d' % (key, v), s)
@@ -223,6 +239,87 @@ def night_txt(t):
     s = s.rstrip() + nl + ''.join('\t%s=%s%s' % (k, v, nl) for k, v in FOG.items())
     print('  txt: night sky gradient, fog %s' % FOG)
     return t[:a] + s + t[e:]
+
+
+MINIKIT = 4     # .cns pickup type of a minikit canister (A 3, B 3, C 1, D 2: the counts the areas' own headers give)
+
+
+def no_minikits(b):
+    """.cns (pickups: u32 1, u32 n, n x {u8 type, f32 x y z, s16 id (-1, or the id an obstacle reveals), u8 flags}):
+    the minikit canisters out (2026-12-16: free roam's spaceport is not the chapter, whose minikits the save keeps)"""
+    v, n = struct.unpack_from('<2I', b, 0)
+    if v != 1 or 8 + 16 * n != len(b): raise SystemExit('cns: not version 1 with 16-byte records')
+    keep = [b[8 + 16 * i:24 + 16 * i] for i in range(n) if b[8 + 16 * i] != MINIKIT]
+    print('  cns: %d minikit(s) out, %d pickups left' % (n - len(keep), len(keep)))
+    return struct.pack('<2I', 1, len(keep)) + b''.join(keep)
+
+
+def no_minikit_cuts(t):
+    """the obstacles that reveal a minikit (hack=32+pickup id) play a camera cut onto it: no cut (nothing to show)"""
+    nl = '\r\n' if '\r\n' in t else '\n'; out = []; n = 0
+    for blk in re.split(r'(?=obstacle_start)', t):
+        m = re.search(r'(?m)^\s*hack=(\d+)', blk)
+        if blk.startswith('obstacle_start') and m and 32 < int(m.group(1)) < 64:
+            e = blk.index('obstacle_end')
+            head = re.sub(r'(?m)^[ \t]*(camera_spline|cam_start_time|cam_end_time|cam_blend_in_time|cam_blend_out_time|hack)=[^\r\n]*\r?\n', '', blk[:e])
+            blk = head + blk[e:]; n += 1
+        out.append(blk)
+    if n: print('  txt: %d minikit reveal cut(s) out' % n)
+    return ''.join(out)
+
+
+def add_exit_door(psc, txt, door):
+    """A door of its own (2026-12-16: a way from the Falcon's hangar back to area C at the hangar's entrance).
+    door: name, level, x, z, y (floor), half (half width along z), the plane across x; it fires walking toward -x
+    (1_way: LSW2 fires one when the player goes from the plane normal's negative side to its positive side, BOOT
+    0x12debc; this order has the normal toward -x). The .txt entry follows the area's own door to the same level, so
+    an arrival from that level still uses the original door's arrival points."""
+    x, z, y, h = door['x'], door['z'], door['y'], door['half']
+    lo, hi = y - 0.02, y + 1.2
+    plane = [(x, lo, z - h), (x, hi, z - h), (x, hi, z + h), (x, lo, z + h)]
+    arrive = [(x + 1.0, y, z - 0.25), (x + 1.0, y, z + 0.25), (x + 1.5, y, z - 0.25), (x + 1.5, y, z + 0.25)]   # hangar side
+    return add_door_spline(psc, txt, door, plane + arrive, 'door_d_to_c')
+
+
+def add_door_spline(psc, txt, door, pts, after, flags=0xc):
+    """Append a door spline (4 plane points, 4 arrival points) to the .psc and its door entry to the .txt, after the
+    entry of spline `after`."""
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import add_bridge, nu20
+    name = door['name'].encode()
+    c, _ = nu20.chunks(psc); ch = {t: (p, s) for t, p, s in c}
+    np_, ns = ch['NTBL']; nlen = struct.unpack_from('<I', psc, np_ + 8)[0]
+    if b'\0' + name + b'\0' in b'\0' + psc[np_ + 12:np_ + 12 + nlen]: raise SystemExit('psc already has %s' % door['name'])
+    if 12 + nlen + len(name) + 1 > ns: raise SystemExit('NTBL padding too small for %s' % door['name'])
+    b = bytearray(psc); b[np_ + 12 + nlen:np_ + 12 + nlen + len(name) + 1] = name + b'\0'
+    struct.pack_into('<I', b, np_ + 8, nlen + len(name) + 1)
+    sp, _ = ch['SST0']; cnt, dsz = struct.unpack_from('<II', b, sp + 8)
+    rec = struct.pack('<HHI', len(pts), flags, nlen) + b''.join(struct.pack('<3f', *q) for q in pts)
+    body = bytes(b[sp + 16:sp + 16 + dsz]) + rec
+    size = 16 + len(body); size += (-size) % 16
+    sst = b'SST0' + struct.pack('<III', size, cnt + 1, len(body)) + body; sst += bytes(size - len(sst))
+    out = add_bridge.fix_disp_cross(nu20.replace_chunk(bytes(b), 'SST0', sst), ch['DISP'][0])
+    nl = '\r\n' if '\r\n' in txt else '\n'
+    after = 'spline="%s"' % after
+    k = txt.index(after); k = txt.index('door_end', k) + len('door_end')
+    txt = txt[:k] + '%sdoor_start%s\tspline="%s"%s\tlevel="%s"%s\t1_way%sdoor_end' % (
+        nl, nl, door['name'], nl, door['level'], nl, nl) + txt[k:]
+    print('  door %s -> %s, plane %s' % (door['name'], door['level'], [tuple(round(v, 2) for v in q) for q in pts[:4]]))
+    return out, txt
+
+
+def add_arrival_door(psc, txt, door):
+    """The far end of another area's added door (2026-12-16: area C's end of area D's door_exit_c). The game sets the
+    players down at the arrival points of the spline with the same name as the door they came through; without one
+    they start at the area's start. A copy of door['like'] (that area's own door from the same place: the same
+    arrival points), its plane sunk 50 below the floor so it never fires."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'tools', 'harness'))
+    import splines
+    like = [(n, fl, p) for n, fl, p in splines.splines(psc) if n == door['like']]
+    if len(like) != 1: raise SystemExit('psc: %s found %d times' % (door['like'], len(like)))
+    _, fl, pts = like[0]
+    pts = [(x, y - 50.0, z) for x, y, z in pts[:4]] + list(pts[4:])
+    return add_door_spline(psc, txt, door, pts, door['like'], fl)
 
 
 def sub1(t, old, new, what):
@@ -278,6 +375,9 @@ def fr_level_scp(t, dress):
     groups = [g for g in (talk, spawn, r2 and r2['talk']) if g]
     adds = ''.join('\t\tAddLocatorGroup "name=%s"%s' % (g, nl) for g in dict.fromkeys(groups)
                    if ('addlocatorgroup "name=%s"' % g.lower()) not in base.lower())
+    if r2:
+        assert base.count('if AlwaysTrue == 1 goto Update') == 1
+        base = base.replace('if AlwaysTrue == 1 goto Update', 'if AlwaysTrue == 1 goto Start')
     if adds:
         i = base.index('Actions', base.index('state Base')); i = base.index('{', i) + 1
         i = base.index(nl, i) + len(nl)
@@ -295,11 +395,29 @@ def fr_level_scp(t, dress):
                  + ''.join(cc(TROOPER, 3) for _ in range(dress['troopers']))
                  + (''.join(cc2(ty, 5, ' "groupsize=1"') for ty, n in r2['start'] for _ in range(n)) if r2 else '')
                  + '\t\tSetState "Update"' + nl)
-    out += state('Update', '', ''.join('\t\t%s%s' % (c, nl) for c in dress.get('update_extra', ()))
-                 + '\t\tif NumInSetAlive "3" < %d goto ReinforceTrooper%s' % (dress['troopers'], nl)
-                 + '\t\tif Random < 0.35 and%s\t\tif NumInSetAlive "2" < %d goto ReinforceCitizenAlien%s'
-                 '\t\tif NumInSetAlive "2" < %d goto ReinforceCitizen%s' % (nl, dress['crowd'], nl, dress['crowd'], nl)
-                 + ('\t\tif NumInSetAlive "5" < %d goto ReinforceRoom2%s' % (r2['crowd'], nl) if r2 else ''))
+    if not r2:
+        out += state('Update', '', ''.join('\t\t%s%s' % (c, nl) for c in dress.get('update_extra', ()))
+                     + '\t\tif NumInSetAlive "3" < %d goto ReinforceTrooper%s' % (dress['troopers'], nl)
+                     + '\t\tif Random < 0.35 and%s\t\tif NumInSetAlive "2" < %d goto ReinforceCitizenAlien%s'
+                     '\t\tif NumInSetAlive "2" < %d goto ReinforceCitizen%s' % (nl, dress['crowd'], nl, dress['crowd'], nl))
+    else:
+        # A second room (area D's hangar with the Falcon; 2026-12-16: its crowd respawns properly). As the
+        # Cantina's main room (map level1.scp Update_MainRoom): one at a time, a timer of 1..3 s between them
+        # (ResetTimer on entering Update), so the street (set 2, out of view only) can no longer starve the hangar
+        # (set 5): the hangar first while a player is in it (trigger "Hangar"), at its own spawn points and without
+        # "off_screen" (in the hangar those are all in view: nobody came back), else the two take turns.
+        T = '\t\tif Timer > 0 and' + nl
+        out += state('Update', '\t\tResetTimer "mintime=-3" "maxtime=-1"' + nl,
+                     ''.join('\t\t%s%s' % (c, nl) for c in dress.get('update_extra', ()))
+                     + T + '\t\tif EitherPlayerInTriggerArea "%s" == 1 and%s' % (r2['trigger'], nl)
+                     + '\t\tif Random < 0.4 and%s\t\tif NumInSetAlive "5" < %d goto ReinforceRoom2NearAlien%s' % (nl, r2['crowd'], nl)
+                     + T + '\t\tif EitherPlayerInTriggerArea "%s" == 1 and%s' % (r2['trigger'], nl)
+                     + '\t\tif NumInSetAlive "5" < %d goto ReinforceRoom2Near%s' % (r2['crowd'], nl)
+                     + T + '\t\tif NumInSetAlive "3" < %d goto ReinforceTrooper%s' % (dress['troopers'], nl)
+                     + T + '\t\tif Random < 0.5 and%s\t\tif NumInSetAlive "5" < %d goto ReinforceRoom2%s' % (nl, r2['crowd'], nl)
+                     + T + '\t\tif Random < 0.35 and%s\t\tif NumInSetAlive "2" < %d goto ReinforceCitizenAlien%s' % (nl, dress['crowd'], nl)
+                     + T + '\t\tif NumInSetAlive "2" < %d goto ReinforceCitizen%s' % (dress['crowd'], nl)
+                     + T + '\t\tif NumInSetAlive "5" < %d goto ReinforceRoom2%s' % (r2['crowd'], nl))
     for name, ty, st in (('ReinforceCitizen', 'MosEisleyCitizen', 2), ('ReinforceCitizenAlien', 'cantinaaliens', 2),
                          ('ReinforceTrooper', TROOPER, 3)):
         # like the Cantina's top-up (Spawn_MainRoom): one at a time, at an entrance, out of view
@@ -309,6 +427,8 @@ def fr_level_scp(t, dress):
     # through CreateCreatures, whose type list is bytes)
     if r2:
         out += state('ReinforceRoom2', cc2('MosEisleyCitizen', 5, ' "groupsize=1" "off_screen"') + '\t\tSetState "Update"' + nl)
+        out += state('ReinforceRoom2Near', cc2('MosEisleyCitizen', 5, ' "groupsize=1"') + '\t\tSetState "Update"' + nl)
+        out += state('ReinforceRoom2NearAlien', cc2('cantinaaliens', 5, ' "groupsize=1"') + '\t\tSetState "Update"' + nl)
     for k in dress.get('keep_states', ()):
         i = t.index(nl + 'state ' + k); j = t.find(nl + 'state ', i + 1)
         out += t[i:j if j > 0 else len(t)].rstrip() + nl
@@ -369,8 +489,11 @@ def night_ai2(d, dress):
             d[j + 16:j + 32] = CROWD.encode().ljust(16, b'\0'); k += 1
     d = bytes(d); end = recs[-1] + ai2_size(d, recs[-1])
     # placed enemies are removed (a script missing from script.txt falls back to "default" before FR3 sees its name)
-    gone = [ai2_name(d, j) for j in recs if ai2_name(d, j + 16).lower() in ENEMY_SCRIPTS]
-    keep = [j for j in recs if ai2_name(d, j + 16).lower() not in ENEMY_SCRIPTS]
+    drop = lambda j: ai2_name(d, j + 16).lower() in ENEMY_SCRIPTS or ai2_name(d, j) in dress.get('drop', ())
+    gone = [ai2_name(d, j) for j in recs if drop(j)]
+    keep = [j for j in recs if not drop(j)]
+    for n in dress.get('drop', ()):
+        if n not in gone: raise SystemExit('ai2: %s to drop not found' % n)
     locs = ai2_locators(d); add = b''.join(d[j:j + ai2_size(d, j)] for j in keep)
     for name, tpl, char, x, z, yaw in dress['creatures']:
         t = [j for j in recs if ai2_name(d, j) == tpl]
@@ -396,7 +519,7 @@ def main():
     src, out = a
     name = os.path.basename(os.path.normpath(src)).lower()
     arch = 'levels/%s/%s' % (level_dir, name)
-    pairs = []
+    pairs = []; pend = {}
     dress = DRESS.get(name)
     global NIGHT_TINT, LIGHT_TINT
     if dress and 'tint' in dress: NIGHT_TINT, LIGHT_TINT = dress['tint'], dress['light_tint']
@@ -414,9 +537,25 @@ def main():
             elif dress and rel == 'ai/script.txt': b = fr_script_txt(b.decode('latin-1'), dress).encode('latin-1')
             elif dress and rel == 'ai/%s.ai2' % name: b = night_ai2(b, dress)
             elif rel == name + '.rtl': b = night_rtl(b)
-            elif rel == name + '.txt': b = night_txt(b.decode('latin-1')).encode('latin-1')
+            elif rel == name + '.txt':
+                t_ = night_txt(b.decode('latin-1'), dress and dress.get('music'))
+                b = (no_minikit_cuts(t_) if dress else t_).encode('latin-1')
+            elif dress and rel == name + '.cns': b = no_minikits(b)
+            elif dress and rel in ['ai/%s.scp' % n for n in dress.get('idle_scripts', ())]:
+                nl_ = b'\r\n' if b'\r\n' in b else b'\n'
+                b = nl_.join([b'//%s: free roam (make_night_area.py): idle, none of its story spawns' % rel.encode(),
+                              b'state Base {', b'\tConditions {', b'\t}', b'\tActions {', b'\t}', b'}', b''])
+                print('  %s: idle' % rel)
+            if dress and (dress.get('exit_door') or dress.get('arrival_door')) and rel in (name + '.psc', name + '.txt'):
+                pend[rel] = (dst, b); continue
             open(dst, 'wb').write(b)
             pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
+    if pend:                                         # the exit door: in the .psc (spline) and the .txt (door entry)
+        (pd, pb), (td, tb) = pend[name + '.psc'], pend[name + '.txt']
+        pb, t_ = (add_exit_door(pb, tb.decode('latin-1'), dress['exit_door']) if dress.get('exit_door') else
+                  add_arrival_door(pb, tb.decode('latin-1'), dress['arrival_door']))
+        for rel, (dst, b) in ((name + '.psc', (pd, pb)), (name + '.txt', (td, t_.encode('latin-1')))):
+            open(dst, 'wb').write(b); pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
     if dress:                                        # the Cantina crowd's scripts
         hub = hub or os.path.join(src, '..', '..', '..', 'map', 'map', 'ai')
         for n in (CROWD,) + CROWD_COMBAT + ((CROWD2,) if 'room2' in dress else ()):

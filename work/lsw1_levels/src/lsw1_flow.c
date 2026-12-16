@@ -321,7 +321,9 @@ volatile s32 lsw1_crawl_hub = 1;
  * back there (hook 0x12e508; the next read of 0x25debc is at 0x12e55c). The one way from 0x12e4d8 that skips 0x12e508
  * (0x25c060 set and the area left 0xc2 / 0xc4: to the crawl path) is left alone. #21 needs a previous level other
  * than 28 and #42 needs 28, so one load is never both; either value is put back at whichever of 0x12e508 / 0x12e860
- * comes first, and a value left over from a pass that reached neither is put back at the next test. */
+ * comes first, and a value left over from a pass that reached neither is put back at the next test. The hub bridge
+ * into free-roam Mos Eisley A (fr_mode.c's door_bridge: FR on, next area 20) takes the same plain load (2026-12-16:
+ * it showed the loading screen, a yellow-washed starfield, with the title theme). */
 extern volatile s32 GAME_hub_busy_a;           /* 0x0025c060 gp-0x6808, tested at 0x12e4d8 (game_syms_all.txt)  */
 static s32 crawl_prev = -2;                    /* the real previous level while the test reads 28 / -2; -2 = none */
 static void crawl_restore(void) { if (crawl_prev != -2) { GAMEP_prev_level = crawl_prev; crawl_prev = -2; } }
@@ -336,7 +338,7 @@ void lsw1_crawl_test_hook(u32 *regs)           /* hook 0x0012e4c8, displaced `lw
         crawl_prev = GAMEP_prev_level; GAMEP_prev_level = LEVEL_HUB;     /* #21 -> beql to the crawl path 0x12e798 */
         return;
     }
-    if (GAME_next_level == AREA_DINER && GAMEP_prev_level == LEVEL_HUB &&
+    if ((GAME_next_level == AREA_DINER || (GAME_next_level == 20 && fr_on())) && GAMEP_prev_level == LEVEL_HUB &&
         !(GAME_hub_busy_a && (GAMEA2_prev_area_id == 0xc2 || GAMEA2_prev_area_id == 0xc4))) {
         crawl_prev = GAMEP_prev_level; GAMEP_prev_level = -2;            /* #42 -> on to 0x12e508 */
     }
@@ -652,11 +654,17 @@ void lsw1_area_start_hook(u32 *regs)
 int lsw1_diner_is_now(void) { return GAME_cur_area && diner_now(GAME_cur_area); }
 
 /* ---------------------------------------------------------------- F3 Diner set-up */
-/* hook 0x0012dbe4, displaced `lw a0,0x120(s6) ; ori a1,zero,0x1c` (hub spawn test; every path of 0x12d9c0 passes) */
+/* hook 0x0012dbe4, displaced `lw a0,0x120(s6) ; ori a1,zero,0x1c` (hub spawn test; every path of 0x12d9c0 passes)
+ * The Cantina from the Diner (its pause entry "Mos Eisley Cantina", 2026-12-16): the hub starts the player at the door
+ * of the previous level 0x25debc (0x12dbf4 -> 0x1188c8), or at its own start when that is the hub. Under FR the
+ * Diner is loaded under Mos Eisley's level (fr_mode.c), so the player came back in front of Mos Eisley's door; the
+ * Diner is the Cantina's own place (as before FR, when it was loaded under the hub level): the hub's own start. */
 void lsw1_diner_setup_hook(u32 *regs)
 {
     u8 *area = (u8 *)regs[R_S6];
     const lsw1_level_info *row;
+    if (*(volatile s32 *)(area + 0x120) == LEVEL_HUB && GAMEA2_prev_area_id == AREA_DINER && !bh_on())
+        GAMEP_prev_level = LEVEL_HUB;
     if (!diner_now(area)) return;
     lsw1_info_start(area); lsw1_kits_start(area);               /* locks and lights of the doors */
     row = row_of(ret_level);

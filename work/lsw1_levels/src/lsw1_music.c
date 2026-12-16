@@ -147,11 +147,24 @@ static int rule(int id)
     }
     return 0;
 }
+/* Free-roam Mos Eisley D (2026-12-16): LSW2's rule for area 23 (0x15d348) turns the action track on by where the player
+ * is in the hangar, for the story's shootout there. In free roam the hangar is peaceful and plays area C's track, so
+ * there the action track plays only for a real fight, by the rule every area uses (0x15d26c, fights() above). */
+int fr_on(void), bh_on(void);
+static int fr_mos_d(void)
+{
+    u8 *a = GAME_cur_area;
+    return a && *(volatile s32 *)(a + 0x11c) == 23 && fr_on() && !bh_on();
+}
 void lsw1_music_rule(u32 *regs)
 {
     int id = area();
     points(id != 0);
     if (id) regs[2] = rule(id);
+    else if (fr_mos_d()) {
+        if (GAMEMU_other != -1) GAMEMU_want = fights(GAMEL1_players[0]) || fights(GAMEL1_players[1]);
+        regs[2] = 1;
+    }
 }
 void lsw1_music_cut(u32 *regs)
 {
