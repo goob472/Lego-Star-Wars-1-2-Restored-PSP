@@ -17,3 +17,6 @@ GAMEFR_obstacle_play   0x00188408   # obstacle gizmo play (zero, gizmo, play, ze
 GAMEFR_special_find 0x001a2704
 GAMEFR_consume 0x001a4a68
 GAMEFR_blowup 0x001a3538
+GAMEFR_set_state  0x000cbc24   # AI state change (ai, state name) -> found (lsw1_crowd.c GAMEW_set_state)
+GAMEFR_str_hit_player 0x00230f54   # "TakenHitFromPlayer" (damage 0x137694, Cantina only)
+GAMEFR_str_hit   0x00230f68   # "TakenHit" (damage 0x137694, elsewhere)

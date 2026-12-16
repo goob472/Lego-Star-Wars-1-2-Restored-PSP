@@ -13,14 +13,25 @@ What changes (the real Mos Eisley level is untouched: fr_mode.c points the area 
   * <name>.txt settings block: background gradient (backr/g/b_top, _bottom, _x) set to a night sky, and the
     commented-out fog lines replaced by a dark blue distance fog.
 Per-area dressing (DRESS, area A so far; areas are done one at a time):
-  * lamps: warm light baked into the night colours of the world geometry (meshes wider than 3 units, or small ones
-    lying away from the origin; instanced props, stored around the origin, are left alone) around each (x, y, z, radius): lit doorways and plazas.
-  * crowd: ai/level.scp spawns more citizen groups at the start (citizens, cantina aliens, jawas over the area's
-    TALK locators) and keeps up to `crowd` of them alive, now and then an alien instead of a citizen.
-  * the creatures' models must be residents of the level while FR is on: fr_mode.c FR7 adds them (the FR level
-    .txt in the archive is never read: FR keeps Mos Eisley's own level file).
+  * lamps: warm light baked into the night colours around each (x, y, z, radius): lit doorways and plazas. Only the
+    pieces drawn once are lit, at their place in the world (their world matrix); a piece drawn at several places
+    shares one set of colours and stays unlit.
+  * crowd, the Cantina's (owner request 2026-12-15): ai/level.scp keeps the area's own start-up state (doors, locator
+    groups) and is otherwise replaced: no enemies, only a crowd. Citizens, cantina aliens, jawas and sandtroopers all
+    run the Cantina crowd's own script (levels/map/map/ai/party.scp, copied as ai/frcrowd.scp with MapCombat /
+    MapJedi / MapNonJedi): they walk between the area's TALK locators and leave by a SPAWN one, and a hit from a
+    player starts a brawl around the one hit (TakenHitFromPlayer -> EnterBrawl), as in the Cantina. Set 2 keeps
+    `crowd` of the others alive (now and then an alien instead of a citizen), set 3 `troopers` sandtroopers.
+    The changes to the Cantina script: the main bar's locator groups become TALK / SPAWN, and the crowd is made
+    neutral (SetSide "neutral" where the Cantina has "default"; in the Cantina that is already neutral, a
+    sandtrooper's default side is the enemy's). The creatures placed in the .ai2 with an enemy script are removed,
+    those with the citizen script get the crowd script; enemies spawned by the level scripts left as they are
+    (area B's AT-ST pilot, the mission mode's troopers) are stopped by fr_mode.c FR3 (fr_spawn_gate).
   * creatures: extra .ai2 creature records (parked vehicles, droids) copied from a template record of the area,
-    with a new name, position, yaw and the nav node of the nearest locator.
+    with a new name, position, yaw and the nav node of the nearest locator. Their models must be loaded with the
+    level (FR keeps Mos Eisley's own level file, so the FR level .txt in the archive is never read).
+  * lamps='auto': one lamp on each TALK / SPAWN locator (where people gather and come in), none closer than 3 units
+    to another.
 """
 import os, re, shutil, struct, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'LSW1-PSP', 'tools'))
@@ -40,23 +51,66 @@ DRESS = {
         lamps=[(-6.14, 0.0, -0.89, 2.4), (-3.96, 0.0, -3.71, 2.2), (5.19, 0.0, -12.93, 2.4), (3.6, 0.0, -15.3, 2.6),
                (3.0, 0.0, -11.1, 2.2), (-2.9, 0.0, -0.4, 2.2), (0.4, 0.0, -8.2, 2.6), (-0.4, 0.0, -12.2, 2.2),
                (6.9, 0.0, -15.9, 2.4)],
-        # measured at 60 fps (night_shot.py): 10 kept alive and the creatures below. 16 alive, or 11 with 5 more
-        # creatures, or 12 with 4, drop the area to 30 fps; so does one dewback.
-        crowd=10,
-        start=[('MosEisleyCitizen', 4), ('cantinaaliens', 2), ('jawa', 1)],
+        # 16 people alive, or 11 with 5 more creatures, drop the area to 30 fps; so does one dewback, or a
+        # podracer with a second extra vehicle (vehicles cost more per frame than people).
+        crowd=8, troopers=2,
+        start=[('MosEisleyCitizen', 3), ('cantinaaliens', 2), ('jawa', 1)],
         # name, template record, character, x, z, yaw (u16 angle)
-        # vehicles cost more per frame than people: with 10 alive, the original landspeeder and ONE more vehicle
-        # (a podracer, Sebulba's pod or the flash speeder: each measured alone) hold 60 fps, two more drop to 30
-        # (49 fps even with 6 alive). Model: lsw1_d3.c d3_night_vehicles (id 250).
-        creatures=[('FR_Pod_1', 'Speeder_La_1', 'AnakinsPod', -1.12, -9.06, 0x2000),
-                   ('FR_Gonk_4', 'GonkDroid_1', 'GonkDroid', 1.57, -4.0, 0x0000)]),
+        creatures=[('FR_Gonk_4', 'GonkDroid_1', 'GonkDroid', 1.57, -4.0, 0x0000)]),
+    'moseisley_b': dict(
+        lamps='auto',
+        crowd=8, troopers=2,
+        start=[('MosEisleyCitizen', 3), ('cantinaaliens', 2), ('jawa', 1)],
+        creatures=[]),
 }
+TROOPER = 'SandTrooper'
+CROWD = 'frcrowd'
+BRAWL_RANGE = 10                                             # units around the one hit (the Cantina's is 4)
+CROWD_COMBAT = ('MapCombat', 'MapJedi', 'MapNonJedi')        # scripts the Cantina crowd's brawl refers to (Source=Local)
+ENEMY_SCRIPTS = {'storm', 'stormreinforce', 'stormgate', 'stormthief', 'takeover', 'atsttrooper', 'missiontrooper',
+                 'spy', 'hangarattack', 'patrol', 'spawnattack', 'thief'}   # = fr_mode.c fr_enemy_scripts
+
+
+COL_BITS = {4: (5, 6, 5, 0), 5: (5, 5, 5, 1), 6: (4, 4, 4, 4), 7: (8, 8, 8, 8)}   # GE colour formats: R, G, B, A bits
+
+
+def col_rgb(col, cf):
+    """GE vertex colour -> 0..255 R, G, B"""
+    out = []; sh = 0
+    for bits in COL_BITS[cf][:3]:
+        v = col >> sh & ((1 << bits) - 1); out.append(v * 255 // ((1 << bits) - 1)); sh += bits
+    return tuple(out)
+
+
+def col_pack(col, cf, *rgb):
+    """R, G, B (0..255) into the GE colour `col` (its alpha kept)"""
+    out = 0; sh = 0
+    for bits, v in zip(COL_BITS[cf][:3], rgb):
+        out |= (v * ((1 << bits) - 1) + 127) // 255 << sh; sh += bits
+    return out | (col & ~((1 << sh) - 1) & (0xffffffff if cf == 7 else 0xffff))
+
+
+POS_SCALE = {'b': 128.0, 'h': 32768.0, 'f': 1.0}            # GE positions: s8 / s16 are normalised
+
+
+def mesh_matrices(d):
+    """mesh origin -> [world matrix (12 floats: X, Y, Z axes, translation) of each place it is drawn]"""
+    def f24(x): return struct.unpack('<f', struct.pack('<I', (x & 0xffffff) << 8))[0]
+    out = {}; cur = None
+    for r in disp.records(d):
+        if r['type'] == 0x83 and r['tgt']:
+            cur = None
+            for k in range(8):
+                if struct.unpack_from('<I', d, r['tgt'] + 4 * k)[0] >> 24 == 0x3a:          # WORLDMATRIXNUMBER, 12 x DATA
+                    cur = [f24(struct.unpack_from('<I', d, r['tgt'] + 4 * (k + 1 + i))[0]) for i in range(12)]; break
+        elif r['type'] == 0x82: out.setdefault(r['tgt'], []).append(cur); cur = None
+    return out
 
 
 def night_psc(b, lamps=()):
     c, _ = chunks(b); cm = {t: (p, s) for t, p, s in c}
     dp, ds = cm['DISP']; d = bytearray(b[dp:dp + ds])
-    done = set(); nv = 0; nl = 0; mesh_world = {}
+    done = set(); nv = 0; nl = 0; mesh_world = {}; mats = mesh_matrices(bytes(d))
     for m in disp.mesh_origins(bytes(d)):
         j = m + 4; vt = None; va = None
         while True:
@@ -68,36 +122,32 @@ def night_psc(b, lamps=()):
                 if vt is None or va is None: raise SystemExit('PRIM before VTYPE/VADDR in mesh %#x' % m)
                 if vt >> 11 & 3: raise SystemExit('indexed draw in mesh %#x (not handled)' % m)
                 size, F = disp.vlayout(vt)
-                world = mesh_world.get(m)
-                if world is None:
-                    try:
-                        pts = [v[:3] for _, vs in disp.decode_mesh(bytes(d), m)['strips'] for v in vs]
-                        # world space: wide (> 3 units), or small but lying away from the origin (ground tiles,
-                        # decals); instanced props are stored around the origin (a tile left unlit showed as a
-                        # dark square inside a lamp's pool)
-                        ext = max(max(q[0] for q in pts) - min(q[0] for q in pts), max(q[2] for q in pts) - min(q[2] for q in pts))
-                        cx = (max(q[0] for q in pts) + min(q[0] for q in pts)) / 2; cz = (max(q[2] for q in pts) + min(q[2] for q in pts)) / 2
-                        world = bool(pts) and (ext > 3 or (cx * cx + cz * cz) ** 0.5 > 2 * ext + 1)
-                    except Exception: world = False
-                    mesh_world[m] = world
+                if m not in mesh_world:
+                    # lamps light the pieces drawn once (world matrix: render list record 0x83 before the mesh's
+                    # 0x82); a piece drawn at several places shares its colours, so it is left unlit
+                    w = mats.get(m, ())
+                    mesh_world[m] = w[0] if len(w) == 1 else None
+                M = mesh_world[m]
                 if 'c' in F:
                     off, fmt, _ = F['c']
-                    if fmt != 'I': raise SystemExit('vertex colour format %#x in mesh %#x (only 8888 handled)' % (vt, m))
+                    cf = (vt >> 2) & 7
                     for k in range(n):
                         p = va + k * size + off
                         if p in done: continue
-                        done.add(p); col = struct.unpack_from('<I', d, p)[0]
-                        day = (col & 0xff, col >> 8 & 0xff, col >> 16 & 0xff)
+                        done.add(p); col = struct.unpack_from('<' + fmt, d, p)[0]
+                        day = col_rgb(col, cf)
                         lit = 0.0
-                        if world and lamps and 'p' in F and F['p'][1] == 'f':
-                            x, y, z = struct.unpack_from('<3f', d, va + k * size + F['p'][0])
+                        if M and lamps and 'p' in F:
+                            po, pf, _ = F['p']
+                            q3 = [v / POS_SCALE[pf] for v in struct.unpack_from('<3' + pf, d, va + k * size + po)]
+                            x, y, z = (q3[0] * M[i] + q3[1] * M[3 + i] + q3[2] * M[6 + i] + M[9 + i] for i in range(3))
                             for lx, ly, lz, lr in lamps:
                                 q = ((x - lx) ** 2 + ((y - ly) * 0.6) ** 2 + (z - lz) ** 2) ** 0.5
                                 if q < lr: lit = max(lit, (1 - q / lr) ** 2)
                             nl += lit > 0
                         r, g, bl = (min(255, int(c * t + c * w * LAMP_GAIN * lit))
                                     for c, t, w in zip(day, NIGHT_TINT, WARM))
-                        struct.pack_into('<I', d, p, (col & 0xff000000) | bl << 16 | g << 8 | r); nv += 1
+                        struct.pack_into('<' + fmt, d, p, col_pack(col, cf, r, g, bl)); nv += 1
                 va += n * size
             elif cmd == 0x0b: break
     print('  psc: %d vertex colours tinted, %d lit by %d lamps' % (nv, nl, len(lamps)))
@@ -128,61 +178,140 @@ def night_txt(t):
     return t[:a] + s + t[e:]
 
 
-def night_level_scp(t, dress):
+def sub1(t, old, new, what):
+    if t.count(old) != 1: raise SystemExit('%s: %r found %d times' % (what, old, t.count(old)))
+    return t.replace(old, new)
+
+
+def fr_crowd_scp(party):
+    """The Cantina crowd's script (levels/map/map/ai/party.scp) for a free-roam Mos Eisley area."""
+    nl = '\r\n' if '\r\n' in party else '\n'
+    t = party
+    t = sub1(t, 'GetLocatorFromGroup "name=MainBar" "random"', 'GetLocatorFromGroup "name=Talk" "random"', 'party.scp')
+    t = sub1(t, 'GetLocatorFromGroup "name=MainRoomSpawn"', 'GetLocatorFromGroup "name=Spawn"', 'party.scp')
+    # the Cantina picks the room by its "Area" message; a free-roam area has one room, played as the main bar
+    t = sub1(t, 'if Message "Area" == 0 goto MainRoom_GetIdleLocator', 'if AlwaysTrue == 1 goto MainRoom_GetIdleLocator', 'party.scp')
+    t = sub1(t, 'if Message "Area" == 0 goto MainRoom_GetExitLocator', 'if AlwaysTrue == 1 goto MainRoom_GetExitLocator', 'party.scp')
+    t = sub1(t, 'SetSide "default"', 'SetSide "neutral"', 'party.scp')
+    # the brawl takes in the crowd within BRAWL_RANGE of the one hit (the Cantina: 4, for its small room; the streets
+    # are wider and the crowd spread out, so more of it joins in: owner request 2026-12-15)
+    t = sub1(t, 'SetStateArea "range=4"', 'SetStateArea "range=%g"' % BRAWL_RANGE, 'party.scp')
+    t = sub1(t, 'SetOpponent "reset"%s\t\tCanOpenDoors' % nl, 'SetOpponent "reset"%s\t\tSetSide "neutral"%s\t\tCanOpenDoors' % (nl, nl),
+             'party.scp Base')
+    head = ("// Free-roam Mos Eisley crowd (make_night_area.py): the Cantina crowd's script (map\\ai\\party.scp) with the"
+            " main bar's%s// locator groups as Talk / Spawn and the side neutral (a sandtrooper's default side is the"
+            " enemy's).%s" % (nl, nl))
+    return head + t
+
+
+def fr_script_txt(t):
+    """+ the crowd's scripts. The enemy scripts stay listed: a creature whose script is not listed gets "default"
+    before fr_mode.c FR3 (fr_spawn_gate) sees the name, so an enemy spawned by an untouched level script (area B's
+    level2 ATSTtrooper) would be built instead of stopped."""
     nl = '\r\n' if '\r\n' in t else '\n'
-    line = ('\t\tCreateCreatures "mingroupsize=1" "maxgroupsize=2" "locator_group=Talk" "type=%s" "script=citizen"'
-            ' "addtoset=2"' + nl)
-    a = t.index('state Start'); e = t.index('SetState "Update"', a)
-    body = t[a:e]
-    k0 = len(re.findall(r'type=MosEisleyCitizen', body))
-    body = re.sub(r'[ \t]*CreateCreatures "mingroupsize=1"[^\n]*type=MosEisleyCitizen[^\n]*\n', '', body)
-    i = body.index('CreateCreatures "locator=Storm_Patrol_0"'); i = body.rindex(nl, 0, i) + len(nl)
-    body = body[:i] + ''.join(line % ty for ty, n in dress['start'] for _ in range(n)) + nl + body[i:]
-    t = t[:a] + body + t[e:]
-    old = 'if NumInSetAlive "2" < 8 goto ReinforceCitizen'
-    if t.count(old) != 1: raise SystemExit('level.scp: citizen reinforce line not found')
-    t = t.replace(old, 'if Random < 0.35 and%s\t\tif NumInSetAlive "2" < %d goto ReinforceCitizenAlien%s'
-                  '\t\tif NumInSetAlive "2" < %d goto ReinforceCitizen' % (nl, dress['crowd'], nl, dress['crowd']))
-    print('  level.scp: start %d -> %d citizen groups %s, keep %d alive'
-          % (k0, sum(n for _, n in dress['start']), dress['start'], dress['crowd']))
-    return t
+    keep = t.split(nl)
+    while keep and not keep[-1].strip(): keep.pop()
+    have = {l.split()[0].lower() for l in keep if l.split()}
+    add = [n for n in (CROWD,) + CROWD_COMBAT if n.lower() not in have]
+    print('  script.txt: + %s' % add)
+    return nl.join(keep + add) + nl
 
 
-AI2_CREATURE = 0xa5
+def fr_level_scp(t, dress):
+    """Keep the area's start-up state (Base: doors, locator groups); replace the rest by the free-roam crowd."""
+    nl = '\r\n' if '\r\n' in t else '\n'
+    a = t.index('state Base'); e = t.index(nl + 'state ', a)
+    base = t[:e].rstrip() + nl
+    def cc(ty, st, ex=''):
+        return '\t\tCreateCreatures %s"locator_group=Talk" "type=%s" "script=%s" "addtoset=%d"%s%s' % (
+            '"mingroupsize=1" "maxgroupsize=2" ' if st == 2 and not ex else '', ty, CROWD, st, ex, nl)
+    def state(name, body, cond=''):
+        return '%sstate %s {%s\tConditions {%s%s\t}%s\tActions {%s%s\t}%s}%s' % (nl, name, nl, nl, cond, nl, nl, body, nl, nl)
+    out = base + nl + ("//Free roam (make_night_area.py): no enemies, a crowd with the Cantina crowd's script%s"
+                       "//Set 2 : citizens, aliens, jawas    Set 3 : sandtroopers%s" % (nl, nl))
+    out += state('Start', ''.join(cc(ty, 2) for ty, n in dress['start'] for _ in range(n))
+                 + ''.join(cc(TROOPER, 3) for _ in range(dress['troopers'])) + '\t\tSetState "Update"' + nl)
+    out += state('Update', '', '\t\tif NumInSetAlive "3" < %d goto ReinforceTrooper%s'
+                 '\t\tif Random < 0.35 and%s\t\tif NumInSetAlive "2" < %d goto ReinforceCitizenAlien%s'
+                 '\t\tif NumInSetAlive "2" < %d goto ReinforceCitizen%s'
+                 % (dress['troopers'], nl, nl, dress['crowd'], nl, dress['crowd'], nl))
+    for name, ty, st in (('ReinforceCitizen', 'MosEisleyCitizen', 2), ('ReinforceCitizenAlien', 'cantinaaliens', 2),
+                         ('ReinforceTrooper', TROOPER, 3)):
+        # like the Cantina's top-up (Spawn_MainRoom): one at a time, at an entrance, out of view
+        line = cc(ty, st, ' "groupsize=1" "off_screen" "nearest_player"').replace('"locator_group=Talk"', '"locator_group=Spawn"')
+        out += state(name, line + '\t\tSetState "Update"' + nl)
+    if 'goto MissionMode' in base: out += state('MissionMode', '')
+    print('  level.scp: start %s + %d %s, keep %d + %d alive, no enemies'
+          % (dress['start'], dress['troopers'], TROOPER, dress['crowd'], dress['troopers']))
+    return out
+
+
+AI2_CREATURE = 0xa5                       # + 16 per trigger name (u8 count at +0x84)
+
+
+def ai2_size(d, j): return AI2_CREATURE + 16 * d[j + 0x84]
+
+
+def ai2_name(d, j):
+    nm = d[j:j + 16].split(b'\0')[0]
+    return nm.decode() if len(nm) > 1 and all(32 < c < 127 for c in nm) and d[j + len(nm)] == 0 else None
+
+
+def ai2_creatures(d):
+    """(start of the creature list, [record offsets]): {name, script, char, ..}[n] after a u32 count."""
+    for j in range(4, len(d) - AI2_CREATURE):
+        if not (ai2_name(d, j) and ai2_name(d, j + 16) and ai2_name(d, j + 32)): continue
+        n = struct.unpack_from('<I', d, j - 4)[0]
+        if not 0 < n < 200: continue
+        recs, k = [], j
+        for _ in range(n):
+            if k + AI2_CREATURE > len(d) or not (ai2_name(d, k) and ai2_name(d, k + 16)): break
+            recs.append(k); k += ai2_size(d, k)
+        if len(recs) == n: return j, recs
+    raise SystemExit('ai2: creature list not found')
 
 
 def ai2_locators(d):
     """name -> (x, y, z, nav node): LSW2 locator records {name[16], pos[3], yaw u16, u16, node u16, ..} of 0x2e."""
     out = {}
-    for m in re.finditer(rb'(?:TALK|SPAWN|WOMPRAT|STORM_\w+|PARK_LOC|EXIT_BASE)[_0-9A-Z]*\x00', d):
+    for m in re.finditer(rb'(?<![A-Z0-9_])(?:TALK|SPAWN|WOMPRAT|STORM_\w+|PARK_LOC|EXIT_BASE)[_0-9A-Z]*\x00', d):
         i = m.start()
         out[d[i:i + 16].split(b'\0')[0].decode()] = struct.unpack_from('<3f', d, i + 16) + (struct.unpack_from('<H', d, i + 32)[0],)
     return out
 
 
+def auto_lamps(d):
+    lamps = []
+    for name, (x, y, z, _) in sorted(ai2_locators(d).items()):
+        if not (name.startswith('TALK') or name.startswith('SPAWN')): continue
+        if not all(abs(v) < 500 for v in (x, y, z)) or (abs(x) < 0.01 and abs(z) < 0.01): continue   # a name inside other data
+        if all((x - a) ** 2 + (z - c) ** 2 >= 9 for a, _, c, _ in lamps): lamps.append((x, y, z, 2.4))
+    return lamps
+
+
 def night_ai2(d, dress):
-    if not dress['creatures']: return d
-    locs = ai2_locators(d)
-    for name in set(c[1] for c in dress['creatures']):
-        i = d.find(name.encode() + b'\0')
-        if i < 0 or d.find(name.encode() + b'\0', i + 1) >= 0: raise SystemExit('ai2: template %s not found once' % name)
-    def is_rec(j):
-        nm = d[j:j + 16].split(b'\0')[0]
-        return j >= 4 and len(nm) > 1 and all(32 < c < 127 for c in nm)
-    i = d.find(dress['creatures'][0][1].encode() + b'\0')
-    while is_rec(i - AI2_CREATURE): i -= AI2_CREATURE
-    start = i; n = struct.unpack_from('<I', d, start - 4)[0]; end = start + n * AI2_CREATURE
-    if not all(is_rec(start + k * AI2_CREATURE) for k in range(n)) or is_rec(end): raise SystemExit('ai2: creature list not found')
-    recs = b''
+    start, recs = ai2_creatures(d)
+    d = bytearray(d); k = 0
+    for j in recs:                                   # placed citizens join the crowd
+        if ai2_name(d, j + 16).lower() == 'citizen':
+            d[j + 16:j + 32] = CROWD.encode().ljust(16, b'\0'); k += 1
+    d = bytes(d); end = recs[-1] + ai2_size(d, recs[-1])
+    # placed enemies are removed (a script missing from script.txt falls back to "default" before FR3 sees its name)
+    gone = [ai2_name(d, j) for j in recs if ai2_name(d, j + 16).lower() in ENEMY_SCRIPTS]
+    keep = [j for j in recs if ai2_name(d, j + 16).lower() not in ENEMY_SCRIPTS]
+    locs = ai2_locators(d); add = b''.join(d[j:j + ai2_size(d, j)] for j in keep)
     for name, tpl, char, x, z, yaw in dress['creatures']:
-        t = d.find(tpl.encode() + b'\0'); r = bytearray(d[t:t + AI2_CREATURE])
+        t = [j for j in recs if ai2_name(d, j) == tpl]
+        if len(t) != 1: raise SystemExit('ai2: template %s found %d times' % (tpl, len(t)))
+        r = bytearray(d[t[0]:t[0] + ai2_size(d, t[0])])
         best = min(locs.items(), key=lambda kv: (kv[1][0] - x) ** 2 + (kv[1][2] - z) ** 2)
         r[0:16] = name.encode().ljust(16, b'\0'); r[32:48] = char.encode().ljust(16, b'\0')
         struct.pack_into('<3f', r, 0x40, x, best[1][1], z)
         struct.pack_into('<H', r, 0x4c, yaw); struct.pack_into('<H', r, 0x4c + 0x17, best[1][3])
-        recs += bytes(r)
-    print('  ai2: %d creatures + %s' % (n, ', '.join(c[0] for c in dress['creatures'])))
-    return d[:start - 4] + struct.pack('<I', n + len(dress['creatures'])) + d[start:end] + recs + d[end:]
+        add += bytes(r)
+    print('  ai2: %d creatures, %d citizens -> %s, - %s, + %s' % (len(recs), k, CROWD, ', '.join(gone) or 'none',
+                                                              ', '.join(c[0] for c in dress['creatures']) or 'none'))
+    return d[:start - 4] + struct.pack('<I', len(keep) + len(dress['creatures'])) + add + d[end:]
 
 
 def main():
@@ -194,19 +323,31 @@ def main():
     name = os.path.basename(os.path.normpath(src)).lower()
     arch = 'levels/%s/%s' % (level_dir, name)
     pairs = []
+    dress = DRESS.get(name)
+    lamps = dress['lamps'] if dress else ()
+    if lamps == 'auto':
+        lamps = auto_lamps(open(os.path.join(src, 'ai', name + '.ai2'), 'rb').read())
+        print('  lamps (auto): %s' % [(round(x, 2), round(z, 2)) for x, _, z, _ in lamps])
     for root, _, files in os.walk(src):
         for f in sorted(files):
             rel = os.path.relpath(os.path.join(root, f), src).replace('\\', '/').lower()
             dst = os.path.join(out, arch, rel); os.makedirs(os.path.dirname(dst), exist_ok=True)
             b = open(os.path.join(root, f), 'rb').read()
-            dress = DRESS.get(name)
-            if rel == name + '.psc': b = night_psc(b, dress['lamps'] if dress else ())
-            elif dress and rel == 'ai/level.scp': b = night_level_scp(b.decode('latin-1'), dress).encode('latin-1')
+            if rel == name + '.psc': b = night_psc(b, lamps)
+            elif dress and rel == 'ai/level.scp': b = fr_level_scp(b.decode('latin-1'), dress).encode('latin-1')
+            elif dress and rel == 'ai/script.txt': b = fr_script_txt(b.decode('latin-1')).encode('latin-1')
             elif dress and rel == 'ai/%s.ai2' % name: b = night_ai2(b, dress)
             elif rel == name + '.rtl': b = night_rtl(b)
             elif rel == name + '.txt': b = night_txt(b.decode('latin-1')).encode('latin-1')
             open(dst, 'wb').write(b)
             pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
+    if dress:                                        # the Cantina crowd's scripts
+        hub = os.path.join(src, '..', '..', '..', 'map', 'map', 'ai')
+        for n in (CROWD,) + CROWD_COMBAT:
+            rel = 'ai/%s.scp' % n.lower(); dst = os.path.join(out, arch, rel)
+            b = open(os.path.join(hub, ('party' if n == CROWD else n.lower()) + '.scp'), 'rb').read()
+            if n == CROWD: b = fr_crowd_scp(b.decode('latin-1')).encode('latin-1')
+            open(dst, 'wb').write(b); pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
     p = os.path.join(out, 'pairs_night_%s.txt' % name)
     open(p, 'w').write('\n'.join(pairs) + '\n')
     print('%d files -> %s (%s)' % (len(pairs), os.path.join(out, arch), p))

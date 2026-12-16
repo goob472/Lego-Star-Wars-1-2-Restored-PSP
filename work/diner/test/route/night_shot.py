@@ -1,7 +1,10 @@
 r"""Night Mos Eisley A (make_night_area.py): New Game -> Cantina -> walkway door -> Mos Eisley A (FR), then
   * data checks: area 20's path is the FR copy, level pool free space, frame rate over 10 s (normal speed);
   * window captures of the emulator window from the OS (not the emulator's own screenshot) at a few spots.
-usage: python night_shot.py <game folder> <out dir>"""
+usage: python night_shot.py <game folder> <out dir>
+  AREA=21: then on to that FR area (the game's next-area global, as route.py does for area D), checks and captures there.
+  The census lists the people of the area: character type, AI script and the script's current state (their AI block
+  holds pointers to both names), so the crowd's scripts and the absence of enemy scripts are checked from memory."""
 import ctypes, ctypes.wintypes as W, json, os, struct, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 import route                                         # its helpers; main() only runs as a script
@@ -53,6 +56,34 @@ try:
                  poll=0, desc="spawn", fast_after=0)
     f.wait_frames(200)
     note('new game -> hub', area(f) == HUB, area=area(f))
+    syms = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(ROOT, 'work/inject/out_lsw1_night/blob_symbols.txt')) if len(l.split()) == 2}
+    def cstr(a, n=24):
+        if not 0x08800000 <= a < 0x0c000000: return None
+        b = f.read(a, n).split(bytes(1))[0]
+        return b.decode() if 2 <= len(b) < n and all(32 < c < 127 for c in b) else None
+    def scr_name(a):
+        """a script's name: the first name the script record holds (inline or by pointer)"""
+        if not 0x08800000 <= a < 0x0c000000: return None
+        for o in range(0, 0x40, 4):
+            t = cstr(a + o) or cstr(f.read_u32(a + o))
+            if t: return '%s@%x' % (t, o)
+        return hex(a)
+    def census():
+        """AI characters in use: (type, [names the AI block points at: script, state, ...], x, z)"""
+        base, n = f.read_u32(0x25c558), f.read_u32(0x25de9c); out = []
+        for i in range(min(n, 64)):
+            c = base + i * 0xf68; blk = f.read(c, 0xf68)
+            if not struct.unpack_from('<I', blk, 0x20c)[0] & 1 or struct.unpack_from('<b', blk, 0x290)[0] != -1: continue
+            cid = struct.unpack_from('<h', blk, 0xf22)[0]
+            ty = cstr(f.read_u32(syms['lsw1_chars_table'] + cid * 0x48 + 0xc)) if 0 <= cid < 400 else None
+            ai = c + 0x2b8                            # AI block: +4 script, +8 current state (state +0x18 name; 0xcbc24)
+            scr, st = struct.unpack_from('<II', blk, 0x2b8 + 4)
+            names = [scr_name(scr), cstr(f.read_u32(st + 0x18)) if 0x08800000 <= st < 0x0c000000 else None]
+            if os.environ.get('AIDUMP'): names.append(' '.join('%x' % w for w in struct.unpack_from('<12I', blk, 0x2b8)))
+            names.insert(0, scr_name(struct.unpack_from('<I', blk, 0x2b8)[0]))   # +0: the script running now (a referenced one)
+            out.append((ty, names, round(struct.unpack_from('<f', blk, 0x6c)[0], 1), round(struct.unpack_from('<f', blk, 0x74)[0], 1), c))
+        return out
+    if os.environ.get('HUB_CENSUS'): note('hub census', True, people=census()); raise SystemExit
     door = splines.find(os.path.join(ROOT, 'work/diner/build/bridge5/map.psc'), 'door_bridge')
     dx = door[0][0]; dz = (door[0][2] + door[2][2]) / 2
     route.shot = lambda f, name: None
@@ -65,10 +96,14 @@ try:
         note('walk', nl != 0xffffffff, stick=(sx, sy), pos=pos(f), next=nl)
         if nl != 0xffffffff: break
     ok = wait_area(f, MOS_A, 150)
-    syms = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(ROOT, 'work/inject/out_lsw1_night/blob_symbols.txt')) if len(l.split()) == 2}
+    AREA = int(os.environ.get('AREA', MOS_A))
+    if ok and AREA != MOS_A:
+        f.wait_frames(300); f.write_u32(NEXT_LEVEL, AREA); ok = wait_area(f, AREA, 150)
+    syms0 = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(ROOT, 'work/inject/out_lsw1_night/blob_symbols.txt')) if len(l.split()) == 2}
     tab = syms['lsw1_area_table'] + 8                 # the LSW1 build's area table (GAME_area_table = lsw1_area_table + 8)
-    ap = f.read_u32(tab + 20 * 0x80); apath = f.read(ap, 48).split(bytes(1))[0].decode('latin-1')
-    note('Mos Eisley A (FR)', ok and 'MosEisley_FR' in apath, area=area(f), path=apath, pos=pos(f))
+    ap = f.read_u32(tab + AREA * 0x80); apath = f.read(ap, 48).split(bytes(1))[0].decode('latin-1')
+    tag = 'abcde'[AREA - MOS_A]
+    note('Mos Eisley %s (FR)' % tag.upper(), ok and area(f) == AREA and 'MosEisley_FR' in apath, area=area(f), path=apath, pos=pos(f))
     pool = [f.read_u32(a) for a in (0x25c0a4, 0x25c0a8, 0x25bf74)]
     note('level pool', True, free_kb=(pool[1] - pool[0]) // 1024, size_kb=pool[2] // 1024)
     f.wait_frames(120)
@@ -82,7 +117,64 @@ try:
     if 'lsw1_nv_skipped' in syms:                      # parked-vehicle updates skipped / run (lsw1_d3.c), after the 20 s
         note('parked vehicle updates', True, skipped=f.read_u32(syms['lsw1_nv_skipped']), run=f.read_u32(syms['lsw1_nv_run']))
     note('frame time (20 s, standing)', True, avg_fps=round(len(dts) / sum(dts), 1), worst_fps=round(1 / max(dts), 1))
-    capture(f.pid, os.path.join(out, 'night_a_1_arrival.png'))
+    cen = census()
+    note('census', True, people=[p[:4] for p in cen])
+    note('no enemy scripts, crowd on the Cantina script', not [p for p in cen if p[1][1] and p[1][1].split('@')[0].lower() in
+         ('storm', 'stormreinforce', 'stormgate', 'stormthief', 'takeover', 'atsttrooper', 'missiontrooper', 'spy',
+          'hangarattack', 'patrol', 'spawnattack', 'thief')] and all(p[1][1] and p[1][1].startswith('frcrowd') for p in cen
+         if p[0] in ('moseisleycitizen', 'cantinaaliens', 'sandtrooper')) and any(p[0] == 'sandtrooper' for p in cen))
+    if os.environ.get('BRAWL'):                       # hit a sandtrooper of the crowd: the Cantina's brawl must start
+        import math
+        tr = [p for p in cen if p[0] == 'sandtrooper'][0][4]
+        BRAWL_STATES = ('TakenHitFromPlayer', 'FightBack', 'EnterBrawl', 'GeneralEnterBrawl', 'NeutralEnterBrawl', 'Brawl', 'Restart')
+        def tpos(): return f.read_f32(tr + 0x6c), f.read_f32(tr + 0x70), f.read_f32(tr + 0x74)
+        # one real blow (player 1's sword swing, hit kind 0x4c) through the engine's damage call: lsw1_flow.c test hook
+        ar = f.read_u32(0x25c4a0)
+        note('area behaves as the Cantina (+0x12ec)', f.read_u32(ar + 0x12ec) == 176, area=f.read_u32(ar + 0x11c), acts_as=f.read_u32(ar + 0x12ec))
+        p1 = f.read_u32(0x2498dc); f.write_u32(syms['lsw1_test_hit_kind'], 0x4c)
+        def blow(victim):
+            """one blow of player 1 on victim; for 4 s: the damage calls (attacker -> victim) and the state changes asked
+            for (0x137694 entry, 0xcbc24 entry: AI block - 0x2b8 = the character)"""
+            ev = []
+            f.pausing = True
+            for b in (0x137694, 0xcbc24): f.call('cpu.breakpoint.add', address=b + 0x08804000, enabled=True)
+            time.sleep(0.3); f.write_u32(syms['lsw1_test_hit_by'], p1); f.write_u32(syms['lsw1_test_hit'], victim)
+            t1 = time.time(); f.ws.settimeout(0.5)
+            while time.time() - t1 < 4 and len(ev) < 80:
+                try: m = json.loads(f.ws.recv())
+                except Exception: continue
+                if m.get('event') != 'cpu.stepping': continue
+                r = f.call('cpu.getAllRegs'); g = dict(zip(r['categories'][0]['registerNames'], r['categories'][0]['uintValues']))
+                if m['pc'] - 0x08804000 == 0xcbc24: ev.append(('state', g['a0'] - 0x2b8, cstr(g['a1'], 32)))
+                else: ev.append(('hit', g['a0'], g['a1']))
+                f._send('cpu.resume', {})
+            for b in (0x137694, 0xcbc24): f.call('cpu.breakpoint.remove', address=b + 0x08804000)
+            time.sleep(0.2); f._send('cpu.resume', {}); f.ws.settimeout(10); f.pausing = False
+            return ev
+        # the Cantina's brawl takes in the crowd within 4 units of the one hit (SetStateArea "range=4"): hit the
+        # sandtrooper with most crowd around it (another sandtrooper's reaction is still checked as the first one's)
+        def near(c):
+            cx, cz = f.read_f32(c + 0x6c), f.read_f32(c + 0x74)
+            return sum(1 for q in census() if q[1][1] and q[1][1].startswith('frcrowd') and q[4] != c
+                       and (q[2] - cx) ** 2 + (q[3] - cz) ** 2 < 3.5 ** 2)
+        for _ in range(20):
+            cen = census(); trs = [p[4] for p in cen if p[0] == 'sandtrooper']
+            tr = max(trs, key=near); n_near = near(tr)
+            if n_near: break
+            f.wait_frames(60)
+        x, y, z = tpos(); f.teleport(x + 0.6, y + 0.05, z, hold=0.3); f.wait_frames(20)
+        ev = blow(tr)
+        reacted = ('state', tr, 'TakenHitFromPlayer') in ev
+        crowd_blows = [(a, v) for k, a, v in ev if k == 'hit' and a not in (p1, 0)]
+        f.wait_frames(15); capture(f.pid, os.path.join(out, 'night_%s_brawl.png' % tag))
+        names = {p[4]: p[0] for p in cen}; names[p1] = 'player 1'
+        note('hit sandtrooper -> Cantina brawl', reacted and len(crowd_blows) > 0, crowd_near=n_near, trooper_state=[s_ for k, c_, s_ in ev if k == 'state' and c_ == tr],
+             crowd_blows=[(names.get(a, '%x' % a), names.get(v, '%x' % v)) for a, v in crowd_blows][:12])
+        f.wait_frames(60 * 20)                         # brawl over (Timer -15..-10 s): back to walking about
+        after = census()
+        note('after the brawl: crowd back to walking about, nobody fighting the player', not [p for p in after if p[1][2] in BRAWL_STATES],
+             states=sorted(set((p[0], p[1][2]) for p in after if p[1][1] and p[1][1].startswith('frcrowd'))))
+    capture(f.pid, os.path.join(out, 'night_%s_1_arrival.png' % tag))
     if os.environ.get('PROFILE'):                      # statistical profile: pause, read pc/ra, resume (PROFILE samples)
         smp = []; f.pausing = True
         for _ in range(int(os.environ['PROFILE'])):
@@ -110,14 +202,16 @@ try:
     shots = []
     for k, (sx, sy) in enumerate(((0, 1), (1, 0), (0, -1))):
         f.stick(sx, sy); pump(2.5); f.stick(0, 0); pump(0.7); shots.append(k)
-    f.call('cpu.breakpoint.remove', address=bp); f.ws.settimeout(10); f._send('cpu.resume', {}); f.pausing = False
+    f.call('cpu.breakpoint.remove', address=bp); pump(0.5)          # a hit already queued: resume it
+    f.ws.settimeout(10); f._send('cpu.resume', {}); f.pausing = False
     h = f.read_u32(0x25c6fc)
     note('tips asked for while walking, none shown', not (0x08800000 <= h < 0x0a000000), asked=sorted(set(seen)),
          calls=len(seen), tip_now=int.from_bytes(f.read(h, 2), "little") if 0x08800000 <= h < 0x0a000000 else None)
     for k, (sx, sy) in enumerate(((0, 1), (1, 0), (0, -1))):
         f.stick(sx, sy); time.sleep(2.5); f.stick(0, 0); f.wait_frames(40)
-        capture(f.pid, os.path.join(out, 'night_a_%d.png' % (k + 2)))
+        capture(f.pid, os.path.join(out, 'night_%s_%d.png' % (tag, k + 2)))
     note('captures', True, out=out)
+except SystemExit: pass
 except Exception as e:
     note('error', False, err=repr(e)[:300])
 finally:
