@@ -70,7 +70,10 @@ DRESS = {
         # (no parked landspeeder on the used lot: its jawa buys any landspeeder that enters, the one driven in from
         # area A included, which is the game's own feature; a parked one would be sold as soon as it was boarded)
         creatures=[],
-        no_splines=['bonus_zone_1']),     # the used lot's Double Score Zone (the game finds it by this name)
+        no_splines=['bonus_zone_1'],      # the used lot's Double Score Zone (the game finds it by this name)
+        # 2026-12-16: area A's music, and no womp rats: level3.scp kept three alive in the alley (set 4, RatSpawn)
+        # and they attacked, so the game played the action track (audio/music.txt quiactpair)
+        music='qui_mos_a', idle_scripts=['level3']),
     # the Cantina itself (input: make_fr_data.py's copy, without the midtro): indoors, so a lighter night (the
     # doorway shows the night sky) with warm pools at the tables; its only locators are WALK, no way in or out, so
     # the crowd wanders between them and never leaves (top-ups appear out of view, as in its own script)
@@ -509,6 +512,11 @@ def main():
                 t_ = night_txt(b.decode('latin-1'), dress and dress.get('music'))
                 b = (no_minikit_cuts(t_) if dress else t_).encode('latin-1')
             elif dress and rel == name + '.cns': b = no_minikits(b)
+            elif dress and rel in ['ai/%s.scp' % n for n in dress.get('idle_scripts', ())]:
+                nl_ = b'\r\n' if b'\r\n' in b else b'\n'
+                b = nl_.join([b'//%s: free roam (make_night_area.py): idle, none of its story spawns' % rel.encode(),
+                              b'state Base {', b'\tConditions {', b'\t}', b'\tActions {', b'\t}', b'}', b''])
+                print('  %s: idle' % rel)
             if dress and dress.get('exit_door') and rel in (name + '.psc', name + '.txt'): pend[rel] = (dst, b); continue
             open(dst, 'wb').write(b)
             pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))

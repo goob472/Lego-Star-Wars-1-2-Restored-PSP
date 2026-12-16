@@ -132,6 +132,14 @@ try:
     note('Mos Eisley %s (FR)' % tag.upper(), ok and area(f) == AREA and 'MosEisley_FR' in apath, area=area(f), path=apath, pos=pos(f))
     if os.environ.get('STAND'):                       # measure standing here (x,z) instead of at the arrival
         sx_, sz_ = (float(v) for v in os.environ['STAND'].split(',')); f.teleport(sx_, pos(f)[1] + 0.05, sz_, hold=0.5); f.wait_frames(60)
+    if os.environ.get('NO_RATS'):                    # area B: no womp rats (they fought the players: the action track)
+        rats = 0; kinds = set()
+        for k in range(10):
+            f.wait_frames(120)
+            for p in census():
+                kinds.add(p[0]); rats += bool(p[0] and 'womp' in p[0].lower())
+        note('no womp rats in 20 s', rats == 0, rats=rats, kinds=sorted(k for k in kinds if k))
+        raise SystemExit
     if os.environ.get('EXIT_C'):                     # area D: the hangar's way back to area C (door_exit_c, x 113.25)
         for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (0.7, -0.7), (-0.7, 0.7), (-0.7, -0.7)):
             f.teleport(114.6, -0.486, -15.5, hold=0.4); f.wait_frames(20)
