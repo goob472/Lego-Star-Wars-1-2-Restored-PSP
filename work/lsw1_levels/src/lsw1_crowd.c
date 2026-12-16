@@ -507,9 +507,11 @@ int lsw1_char_id(const char *name);
 static const float hub_speeder_pos[3] = { 66.20f, 0.02f, 0.10f };   /* on the island, in front of the bridge's front-left fence */
 #define HUB_SPEEDER_YAW 0x4000u
 static NOINL int hub_speeder_id(void) { return lsw1_char_id("speeder_land"); }
+extern u32 bh_randommap_never;                 /* bh_sitters.c: the hub crowd's picker re-rolls this id */
 void lsw1_hub_speeder_load(void)
 {
     static s16 list[4]; bh_args a = BH_ARGS0; bh_ret r; int id = hub_speeder_id();
+    if (id >= 0) bh_randommap_never = (u32)id;     /* ours, parked: never one of the crowd */
     if (id < 0 || loaded(id) || GAME_pool_end - GAME_pool_cur < 0x40000u) return;
     list[0] = (s16)id; list[1] = 1; list[2] = -1; list[3] = 0;
     GAMEW_models_add = 1;
@@ -540,7 +542,7 @@ void lsw1_hub_speeder_frame(u8 *area, int quiet)
     }
     if (++h->frames != 30) return;                            /* once, half a second into the visit */
     if ((id = hub_speeder_id()) < 0 || !loaded(id)) return;
-    for (i = 0; i < GAMEW_nchars; i++) if ((c = chr(i)) != 0 && CH_ID(c) == id) {   /* one already */
+    for (i = 0; i < GAMEW_nchars; i++) if ((c = chr(i)) != 0 && CH_ID(c) == id) {   /* one already: a player's */
         h->who = c; h->rode = 1; return;
     }
     h->who = l1_spawn_ai((u32)id, hub_speeder_pos, HUB_SPEEDER_YAW, "hubpark", 0, 1);   /* idle (work/hubmod) */

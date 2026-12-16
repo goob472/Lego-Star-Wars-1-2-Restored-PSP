@@ -87,6 +87,26 @@ try:
         for k in range(int(os.environ.get('HUB_CENSUS'))):
             note('hub census', True, people=[(p[0], p[1][2], p[2], p[3]) for p in census()]); f.wait_frames(600)
         raise SystemExit
+    if os.environ.get('HUB_LOOK'):                   # the bridge, its fences and the parked speeder: captures, and
+        def speeder():                               # the speeder's place over time from memory
+            sp = [p for p in census() if p[0] and 'speeder' in p[0].lower()]
+            return (sp[0][2], sp[0][3]) if sp else None
+        f.wait_frames(300); s0 = speeder(); note('hub speeder', s0 is not None, pos=s0)
+        for k, (x, z, sx, sy) in enumerate(((65.4, -1.65, 0, -1), (65.6, -0.2, 0, -1), (66.0, 0.9, 0, -1))):
+            f.teleport(x, 0.05, z, hold=0.4); f.wait_frames(20)
+            f.stick(sx, sy); f.wait_frames(4); f.stick(0, 0); f.wait_frames(60)
+            capture(f.pid, os.path.join(out, 'hub_look_%d.png' % k))
+        f.wait_frames(600); s1 = speeder()
+        moved = None if not (s0 and s1) else round(((s1[0] - s0[0]) ** 2 + (s1[1] - s0[1]) ** 2) ** 0.5, 3)
+        note('hub speeder still parked after 10 s and players beside it', moved is not None and moved < 0.05, pos=s1, moved=moved)
+        f.teleport(67.0, 0.05, -1.65, hold=0.4); f.wait_frames(20); f.stick(0, -1)
+        half = False; nl = 0xffffffff; t = time.time()
+        while time.time() - t < 6 and nl == 0xffffffff:
+            f.wait_frames(2); nl = f.read_u32(NEXT_LEVEL); x = pos(f)[0]
+            if not half and x > 69.0: half = True; capture(f.pid, os.path.join(out, 'hub_look_bridge.png'))
+        f.stick(0, 0)
+        note('door halfway along the bridge', nl != 0xffffffff, pos=pos(f), next=nl)
+        raise SystemExit
     if os.environ.get('UNLOCK_ALL'):                  # every character unlocked before Mos Eisley loads: LSW2's two
         for k in range(16): f.write_u32(0x36ec00 + 4 * k, 0xffffffff)          # bitfields 0x36ec00/20 and LSW1's own
         for k in range(16): f.write(syms['lsw1_save_unl'] + k, b'\xff')       # (lsw1_save.c)
