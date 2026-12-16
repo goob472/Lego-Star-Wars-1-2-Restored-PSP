@@ -231,20 +231,27 @@ static void fr_open_terminal_doors(u8 *area)
 
 /* Runs on the first obstacle update of the area (the first game frame, still behind the load fade), so the player
  * never sees the scanner (owner 2026-12-09: "destroyed from the start"). */
-static void fr_scanner_destroy(u8 *area)
+/* Area B (owner 2026-12-15): its two scrap barricades across the street (blow-ups only an AT-ST shot breaks,
+ * junk_02 / junk_04) go the same way, so they are gone from the first frame: no debris, no studs. */
+static void fr_gone_specials(u8 *area, const char *const *names, s32 n)
 {
     s32 k;
-    fr_scanner_off = 0;
-    if (*(volatile s32 *)(area + 0x11c) == AREA_MOS_C) {
-        static const char *const spark[4] = { "spark1", "spark2", "spark3", "spark4" };
-        for (k = 0; k < 4; k++) {
-            u8 *sp = GAMEFR_special_find(area, spark[k], 0);
-            if (!sp || (*(volatile u16 *)(sp + 0x20) & 0x100)) continue;
-            GAMEFR_blowup(sp, 0, 0);                                /* the blow-up a finished Force move ends in (0x1d5fd0), without debris */
-            if (!(*(volatile u16 *)(sp + 0x20) & 0x100)) GAMEFR_consume(sp);
-            fr_scanner_off++;
-        }
+    for (k = 0; k < n; k++) {
+        u8 *sp = GAMEFR_special_find(area, names[k], 0);
+        if (!sp || (*(volatile u16 *)(sp + 0x20) & 0x100)) continue;
+        GAMEFR_blowup(sp, 0, 0);                                    /* the blow-up a finished Force move ends in (0x1d5fd0), without debris */
+        if (!(*(volatile u16 *)(sp + 0x20) & 0x100)) GAMEFR_consume(sp);
+        fr_scanner_off++;
     }
+}
+static void fr_scanner_destroy(u8 *area)
+{
+    static const char *const spark[4] = { "spark1", "spark2", "spark3", "spark4" };
+    static const char *const junk[2] = { "junk_02", "junk_04" };
+    s32 idx = *(volatile s32 *)(area + 0x11c);
+    fr_scanner_off = 0;
+    if (idx == AREA_MOS_C) fr_gone_specials(area, spark, 4);
+    if (idx == AREA_MOS_B) fr_gone_specials(area, junk, 2);
 }
 
 /* The area start (and the level script's first frames) set the locks again after FR2 runs, so the doors are opened

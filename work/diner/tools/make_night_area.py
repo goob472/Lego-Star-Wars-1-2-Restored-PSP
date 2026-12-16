@@ -31,7 +31,9 @@ Per-area dressing (DRESS, area A so far; areas are done one at a time):
   * creatures: extra .ai2 creature records (parked vehicles, droids) copied from a template record of the area,
     with a new name, position, yaw and the nav node of the nearest locator. Their models must be loaded with the
     level (FR keeps Mos Eisley's own level file, so the FR level .txt in the archive is never read).
-  * blowups: blow-ups destroyed as the area starts (script TriggerBlowUp "name=x", engine 0x1c5b30): barricades.
+  * blowups: blow-ups destroyed as the area starts (script TriggerBlowUp "name=x", engine 0x1c5b30; they break
+    apart visibly, debris and studs: area B's barricades are removed by fr_mode.c instead).
+  * no_splines: splines renamed in the .psc so the game no longer finds them (bonus_zone_N: a Double Score Zone).
   * lamps='auto': one lamp on each TALK / SPAWN locator (where people gather and come in), none closer than 3 units
     to another.
 """
@@ -61,11 +63,14 @@ DRESS = {
         creatures=[('FR_Gonk_4', 'GonkDroid_1', 'GonkDroid', 1.57, -4.0, 0x0000)]),
     'moseisley_b': dict(
         lamps='auto',
-        # the two scrap barricades across the street (blow-ups only an AT-ST shot can break, moseisley_b.txt): gone
-        blowups=['junk_02', 'junk_04'],
+        # (its two scrap barricades: removed by fr_mode.c from the first frame, no debris; blowups= here showed them
+        # breaking apart for a few seconds)
         crowd=8, troopers=2,
         start=[('MosEisleyCitizen', 3), ('cantinaaliens', 2), ('jawa', 1)],
-        creatures=[]),
+        # a landspeeder for sale on the used-speeder lot by the sign (USED_CAR, where the lot's jawa puts a speeder
+        # it buys); B has no landspeeder record, so the dewback's (a rideable creature) is the template
+        creatures=[('FR_Speeder_B', 'dewback_1', 'Speeder_Land', 6.99, -24.53, 0x4000)],
+        no_splines=['bonus_zone_1']),     # the used lot's Double Score Zone (the game finds it by this name)
     # the Cantina itself (input: make_fr_data.py's copy, without the midtro): indoors, so a lighter night (the
     # doorway shows the night sky) with warm pools at the tables; its only locators are WALK, no way in or out, so
     # the crowd wanders between them and never leaves (top-ups appear out of view, as in its own script)
@@ -166,6 +171,16 @@ def night_psc(b, lamps=()):
             elif cmd == 0x0b: break
     print('  psc: %d vertex colours tinted, %d lit by %d lamps' % (nv, nl, len(lamps)))
     return b[:dp] + bytes(d) + b[dp + ds:]
+
+
+def no_splines(b, names):
+    """rename splines (same length, 'X' for their 7th letter) in the name table: the game looks them up by name"""
+    for n in names:
+        old = n.encode() + b'\0'
+        if b.count(old) != 1: raise SystemExit('psc: spline %s found %d times' % (n, b.count(old)))
+        new = n[:6] + 'X' + n[7:]
+        b = b.replace(old, new.encode() + b'\0'); print('  psc: spline %s -> %s' % (n, new))
+    return b
 
 
 def night_rtl(b):
@@ -355,7 +370,7 @@ def main():
             rel = os.path.relpath(os.path.join(root, f), src).replace('\\', '/').lower()
             dst = os.path.join(out, arch, rel); os.makedirs(os.path.dirname(dst), exist_ok=True)
             b = open(os.path.join(root, f), 'rb').read()
-            if rel == name + '.psc': b = night_psc(b, lamps)
+            if rel == name + '.psc': b = no_splines(night_psc(b, lamps), dress.get('no_splines', ()) if dress else ())
             elif dress and rel == 'ai/level.scp': b = fr_level_scp(b.decode('latin-1'), dress).encode('latin-1')
             elif dress and rel == 'ai/script.txt': b = fr_script_txt(b.decode('latin-1')).encode('latin-1')
             elif dress and rel == 'ai/%s.ai2' % name: b = night_ai2(b, dress)

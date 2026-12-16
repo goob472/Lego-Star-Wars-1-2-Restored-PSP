@@ -104,6 +104,8 @@ try:
     ap = f.read_u32(tab + AREA * 0x80); apath = f.read(ap, 48).split(bytes(1))[0].decode('latin-1')
     tag = 'abcde'[AREA - MOS_A]
     note('Mos Eisley %s (FR)' % tag.upper(), ok and area(f) == AREA and 'MosEisley_FR' in apath, area=area(f), path=apath, pos=pos(f))
+    if os.environ.get('STAND'):                       # measure standing here (x,z) instead of at the arrival
+        sx_, sz_ = (float(v) for v in os.environ['STAND'].split(',')); f.teleport(sx_, pos(f)[1] + 0.05, sz_, hold=0.5); f.wait_frames(60)
     pool = [f.read_u32(a) for a in (0x25c0a4, 0x25c0a8, 0x25bf74)]
     note('level pool', True, free_kb=(pool[1] - pool[0]) // 1024, size_kb=pool[2] // 1024)
     f.wait_frames(120)
