@@ -556,7 +556,8 @@ def main():
         put_file('cut/lsw1/%s.cut' % c, src + '.cut')
         t = open(src + '.txt', 'rb').read().decode('latin-1') if os.path.exists(src + '.txt') else ''
         CR, LF = chr(13), chr(10)
-        lines = [l for l in t.replace(CR, '').split(LF) if not re.match(r'\s*(actor=|fpsec=|draw_world)', l, re.I)]
+        # fpsec= stays: the PSP reads it too (0x19effc -> record +0x50, default 30.0 at 0x19f504); a 24 fps cut played at 30 (#95)
+        lines = [l for l in t.replace(CR, '').split(LF) if not re.match(r'\s*(actor=|draw_world)', l, re.I)]
         if c in level_intro: lines.insert(0, 'level_intro')
         track, hold = CUT_AUDIO.get(c, (None, False))
         if hold: lines.append('holdaudio')               # the next chained cut keeps this cut's audio playing

@@ -342,6 +342,7 @@ def main():
                             d = t1.encode('latin-1'); print('  %s.txt: door level="map" -> "%s"' % (an, sn))
                             report.setdefault('door_map_status', {})[a['name']] = sn
                     d = obstacle_words(d.decode('latin-1')).encode('latin-1')
+                    d = obstacle_cut_names(d.decode('latin-1'), cuts_table, an).encode('latin-1')
                     d = psp_nearclip(d)
                     if gsc:
                         d2 = gen_disp.obstacle_fix(d.decode('latin-1'), gsc).encode('latin-1')
@@ -409,7 +410,8 @@ def main():
         if not os.path.exists(src + '.cut'): print('  missing cut', c); continue
         put_file('cut/lsw1/%s.cut' % c, src + '.cut')
         t = open(src + '.txt', 'rb').read().decode('latin-1') if os.path.exists(src + '.txt') else ''
-        lines = [ln for ln in t.replace(CR, '').split(LF) if not re.match(r'\s*(actor=|fpsec=|draw_world)', ln, re.I)]
+        # fpsec= stays: the PSP reads it too (0x19effc -> record +0x50, default 30.0 at 0x19f504); a 24 fps cut played at 30 (#95)
+        lines = [ln for ln in t.replace(CR, '').split(LF) if not re.match(r'\s*(actor=|draw_world)', ln, re.I)]
         if c in level_intro: lines.insert(0, 'level_intro')
         if c.lower() in in_game: lines.append('in_game'); report.setdefault('cut_in_game', []).append(c)
         track, hold = I.CUT_AUDIO.get(c, (None, False))
@@ -554,6 +556,31 @@ def haze(rtl, txt):
     e = bytearray(FOG_LEN); struct.pack_into('<2f4B', e, 0, near, far, *col)
     struct.pack_into('<I', e, 0x14, 1); struct.pack_into('<4f', e, 0x1c, 100000.0, 0.0, 0.0, 0.0)
     return rtl[:at] + bytes(e) + rtl[at + FOG_LEN:]
+
+
+def obstacle_cut_names(t, table, an):
+    """An obstacle's cut_scene="..." is the first cut of LSW1's table (0x36a0d0, 0x40 a record) whose name contains it, in any
+    case (LSW1 0x29dc5c: 0x106930 is a case-insensitive substring search). The PSP does not read cut_scene= in obstacles (only in
+    doors, 0x198c60): the port's area code plays these cuts (Gungan_A's rescue: lsw1_area_ep1.c, #95). The full name written here
+    is the one that code and the scripts use (Gungan_A: "ep1_invasionofnaboo_gungana_outro" -> ..._outro1)."""
+    names = [e['name'].split('\\')[-1] for e in table or []]
+    def one(m):
+        w = m.group(2); lw = w.lower()
+        if not names or any(n.lower() == lw for n in names): return m.group(0)
+        hit = next((n for n in names if lw in n.lower()), None)
+        if hit is None: return m.group(0)
+        print('  %s.txt: obstacle cut_scene "%s" -> "%s" (LSW1 substring match)' % (an, w, hit.lower()))
+        return m.group(1) + hit.lower() + m.group(3)
+    t = re.sub(r'(?i)(\bcut_scene\s*=\s*")([^"]*)(")', one, t)
+    # the area code finds the gadget by name (0x187a1c compares the obstacle's name=): one without a name gets its first obj
+    def named(m):
+        blk = m.group(0); live = re.sub(r'//[^\r\n]*', '', blk)
+        if not re.search(r'(?i)\bcut_scene\s*=', live) or re.search(r'(?im)^\s*name\s*=', live): return blk
+        o = re.search(r'(?im)^([ \t]*)obj\s*=\s*"([^"]+)"', live)
+        if not o: return blk
+        print('  %s.txt: cut gadget obj "%s" gets name="%s"' % (an, o.group(2), o.group(2)))
+        return re.sub(r'(?i)(obstacle_start[^\r\n]*\r?\n)', lambda k: k.group(1) + o.group(1) + 'name="%s"' % o.group(2) + '\r\n', blk, count=1)
+    return re.sub(r'(?is)obstacle_start.*?obstacle_end', named, t)
 
 
 def obstacle_words(t):
