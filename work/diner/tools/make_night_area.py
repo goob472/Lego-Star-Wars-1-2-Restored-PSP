@@ -81,13 +81,30 @@ DRESS = {
         crowd=8, troopers=2,
         start=[('cantinaaliens', 3), ('MosEisleyCitizen', 2), ('jawa', 1)],
         creatures=[]),
+    # the Falcon's street and hangar (reached from C straight into the hangar, fr_mode.c FR11). Without the spy's
+    # chase and the hangar fight (its scripts are enemy scripts); the big gate in the street still opens when a
+    # player reaches it, as the free-roam copy already had it (state OpenGate)
+    'moseisley_d': dict(
+        tint=(0.62, 0.62, 0.80), light_tint=(0.70, 0.70, 0.88),
+        lamps='auto', lamp_groups=('MISSIONTALK', 'PATROL', 'HANGAR', 'OUTOFWAY'),
+        talk='MissionTalk', spawn=None,
+        crowd=8, troopers=2,
+        start=[('MosEisleyCitizen', 3), ('cantinaaliens', 2), ('jawa', 1)],
+        keep_states=['OpenGate'],
+        # the hangar, where the players arrive from C: a crowd of its own that stays there (its floor's spawn points)
+        room2=dict(talk='HSpawnRight', crowd=3, map=2, start=[('MosEisleyCitizen', 1), ('cantinaaliens', 1)]),
+        update_extra=['if IsVisible "big_gate_pop3" == 1 and', 'if EitherPlayerInTriggerArea "SpyCut" == 1 goto OpenGate',
+                      'if IsVisible "big_gate_pop3" == 1 and', 'if EitherPlayerInTriggerArea "SpyCut2" == 1 goto OpenGate'],
+        creatures=[]),
 }
+MAP_CROWD = 3        # the player's unlocked characters in the crowd (type=RandomMap, streamed in by bh_crowd.c)
+CROWD2 = 'frcrowd2'  # the crowd script of a second room (room2: its own locator group)
 TROOPER = 'SandTrooper'
 CROWD = 'frcrowd'
 BRAWL_RANGE = 10                                             # units around the one hit (the Cantina's is 4)
 CROWD_COMBAT = ('MapCombat', 'MapJedi', 'MapNonJedi')        # scripts the Cantina crowd's brawl refers to (Source=Local)
 ENEMY_SCRIPTS = {'storm', 'stormreinforce', 'stormgate', 'stormthief', 'takeover', 'atsttrooper', 'missiontrooper',
-                 'spy', 'hangarattack', 'patrol', 'spawnattack', 'thief'}   # = fr_mode.c fr_enemy_scripts
+                 'spy', 'hangarattack', 'patrol', 'spawnattack', 'thief', 'sniper'}   # = fr_mode.c fr_enemy_scripts
 
 
 COL_BITS = {4: (5, 6, 5, 0), 5: (5, 5, 5, 1), 6: (4, 4, 4, 4), 7: (8, 8, 8, 8)}   # GE colour formats: R, G, B, A bits
@@ -199,6 +216,8 @@ def night_txt(t):
     a = t.index('settings_start'); e = t.index('settings_end', a); s = t[a:e]
     for key, v in SKY.items():
         s, k = re.subn(r'(?m)^(\s*)%s=\S+' % key, r'\g<1>%s=%d' % (key, v), s)
+        if k == 0:      # area D: commented out (//backr_x=0): set it
+            s, k = re.subn(r'(?m)^(\s*)//\s*%s=\S+' % key, r'\g<1>%s=%d' % (key, v), s)
         if k != 1: raise SystemExit('txt: %s: %d matches' % (key, k))
     s = re.sub(r'(?m)^//\s*fog\w*=\S*\r?\n', '', s)
     nl = '\r\n' if '\r\n' in t else '\n'
@@ -235,7 +254,7 @@ def fr_crowd_scp(party, talk='Talk', spawn='Spawn'):
     return head + t
 
 
-def fr_script_txt(t):
+def fr_script_txt(t, dress=None):
     """+ the crowd's scripts. The enemy scripts stay listed: a creature whose script is not listed gets "default"
     before fr_mode.c FR3 (fr_spawn_gate) sees the name, so an enemy spawned by an untouched level script (area B's
     level2 ATSTtrooper) would be built instead of stopped."""
@@ -243,7 +262,7 @@ def fr_script_txt(t):
     keep = t.split(nl)
     while keep and not keep[-1].strip(): keep.pop()
     have = {l.split()[0].lower() for l in keep if l.split()}
-    add = [n for n in (CROWD,) + CROWD_COMBAT if n.lower() not in have]
+    add = [n for n in (CROWD,) + CROWD_COMBAT + ((CROWD2,) if dress and 'room2' in dress else ()) if n.lower() not in have]
     print('  script.txt: + %s' % add)
     return nl.join(keep + add) + nl
 
@@ -254,25 +273,53 @@ def fr_level_scp(t, dress):
     a = t.index('state Base'); e = t.index(nl + 'state ', a)
     base = t[:e].rstrip() + nl
     talk, spawn = dress.get('talk', 'Talk'), dress.get('spawn', 'Spawn')
-    def cc(ty, st, ex=''):
+    r2 = dress.get('room2')
+    # the crowd's locator groups, where the area's own start-up does not add them (area D: MissionTalk, HSpawnRight).
+    # In Base, which every start runs (in free play Base goes straight to Update, past Start)
+    groups = [g for g in (talk, spawn, r2 and r2['talk']) if g]
+    adds = ''.join('\t\tAddLocatorGroup "name=%s"%s' % (g, nl) for g in dict.fromkeys(groups)
+                   if ('addlocatorgroup "name=%s"' % g.lower()) not in base.lower())
+    if adds:
+        i = base.index('Actions', base.index('state Base')); i = base.index('{', i) + 1
+        i = base.index(nl, i) + len(nl)
+        base = base[:i] + adds + base[i:]
+    def cc(ty, st, ex='', grp=None, scr=CROWD):
         return '\t\tCreateCreatures %s"locator_group=%s" "type=%s" "script=%s" "addtoset=%d"%s%s' % (
-            '"mingroupsize=1" "maxgroupsize=2" ' if st == 2 and not ex else '', talk, ty, CROWD, st, ex, nl)
+            '"mingroupsize=1" "maxgroupsize=2" ' if st == 2 and not ex else '', grp or talk, ty, scr, st, ex, nl)
+    def cc2(ty, st, ex=''): return cc(ty, st, ex, r2['talk'], CROWD2)
     def state(name, body, cond=''):
         return '%sstate %s {%s\tConditions {%s%s\t}%s\tActions {%s%s\t}%s}%s' % (nl, name, nl, nl, cond, nl, nl, body, nl, nl)
     out = base + nl + ("//Free roam (make_night_area.py): no enemies, a crowd with the Cantina crowd's script%s"
-                       "//Set 2 : citizens, aliens, jawas    Set 3 : sandtroopers%s" % (nl, nl))
+                       "//Set 2 : citizens, aliens, jawas    Set 3 : sandtroopers    Set 4 : the player's characters%s" % (nl, nl))
     out += state('Start', ''.join('\t\tTriggerBlowUp "name=%s"%s' % (b, nl) for b in dress.get('blowups', ()))
                  + ''.join(cc(ty, 2) for ty, n in dress['start'] for _ in range(n))
-                 + ''.join(cc(TROOPER, 3) for _ in range(dress['troopers'])) + '\t\tSetState "Update"' + nl)
-    out += state('Update', '', '\t\tif NumInSetAlive "3" < %d goto ReinforceTrooper%s'
-                 '\t\tif Random < 0.35 and%s\t\tif NumInSetAlive "2" < %d goto ReinforceCitizenAlien%s'
-                 '\t\tif NumInSetAlive "2" < %d goto ReinforceCitizen%s'
-                 % (dress['troopers'], nl, nl, dress['crowd'], nl, dress['crowd'], nl))
+                 + ''.join(cc(TROOPER, 3) for _ in range(dress['troopers']))
+                 + (''.join(cc2(ty, 5, ' "groupsize=1"') for ty, n in r2['start'] for _ in range(n)) if r2 else '')
+                 + '\t\tSetState "Update"' + nl)
+    out += state('Update', '', ''.join('\t\t%s%s' % (c, nl) for c in dress.get('update_extra', ()))
+                 + '\t\tif NumInSetAlive "3" < %d goto ReinforceTrooper%s' % (dress['troopers'], nl)
+                 # the player's characters: on some frames only, as with none loaded yet the line creates nobody and
+                 # the states below would never get their turn (Update takes the first condition that holds)
+                 + '\t\tif Random < 0.3 and%s\t\tif NumInSetAlive "4" < %d goto ReinforceMap%s' % (nl, MAP_CROWD, nl)
+                 + ('\t\tif Random < 0.3 and%s\t\tif NumInSetAlive "6" < %d goto ReinforceMap2%s' % (nl, r2['map'], nl) if r2 else '')
+                 + '\t\tif Random < 0.35 and%s\t\tif NumInSetAlive "2" < %d goto ReinforceCitizenAlien%s'
+                 '\t\tif NumInSetAlive "2" < %d goto ReinforceCitizen%s' % (nl, dress['crowd'], nl, dress['crowd'], nl)
+                 + ('\t\tif NumInSetAlive "5" < %d goto ReinforceRoom2%s' % (r2['crowd'], nl) if r2 else ''))
     for name, ty, st in (('ReinforceCitizen', 'MosEisleyCitizen', 2), ('ReinforceCitizenAlien', 'cantinaaliens', 2),
                          ('ReinforceTrooper', TROOPER, 3)):
         # like the Cantina's top-up (Spawn_MainRoom): one at a time, at an entrance, out of view
         line = cc(ty, st, ' "groupsize=1" "off_screen" "nearest_player"').replace('"locator_group=%s"' % talk, '"locator_group=%s"' % (spawn or talk))
         out += state(name, line + '\t\tSetState "Update"' + nl)
+    # the player's unlocked characters, as in the Cantina (type=RandomMap: fr_mode.c lets the spaceport use it and
+    # picks among the unlocked ones loaded); with none loaded yet the line creates nobody
+    out += state('ReinforceMap', cc('RandomMap', 4, ' "groupsize=1" "off_screen" "nearest_player"')
+                 + '\t\tSetState "Update"' + nl)
+    if r2:
+        out += state('ReinforceRoom2', cc2('MosEisleyCitizen', 5, ' "groupsize=1" "off_screen"') + '\t\tSetState "Update"' + nl)
+        out += state('ReinforceMap2', cc2('RandomMap', 6, ' "groupsize=1" "off_screen"') + '\t\tSetState "Update"' + nl)
+    for k in dress.get('keep_states', ()):
+        i = t.index(nl + 'state ' + k); j = t.find(nl + 'state ', i + 1)
+        out += t[i:j if j > 0 else len(t)].rstrip() + nl
     if 'goto MissionMode' in base: out += state('MissionMode', '')
     print('  level.scp: start %s + %d %s, keep %d + %d alive, no enemies'
           % (dress['start'], dress['troopers'], TROOPER, dress['crowd'], dress['troopers']))
@@ -307,7 +354,7 @@ def ai2_creatures(d):
 def ai2_locators(d):
     """name -> (x, y, z, nav node): LSW2 locator records {name[16], pos[3], yaw u16, u16, node u16, ..} of 0x2e."""
     out = {}
-    for m in re.finditer(rb'(?<![A-Z0-9_])(?:TALK|SPAWN|WALK|WOMPRAT|STORM_\w+|PARK_LOC|EXIT_BASE)[_0-9A-Z]*\x00', d, re.I):
+    for m in re.finditer(rb'(?<![A-Z0-9_])(?:TALK|SPAWN|WALK|WOMPRAT|STORM_\w+|PARK_LOC|EXIT_BASE|MISSIONTALK|PATROL|HANGAR|OUTOFWAY)[_0-9A-Z]*\x00', d, re.I):
         i = m.start()
         out[d[i:i + 16].split(b'\0')[0].decode().upper()] = struct.unpack_from('<3f', d, i + 16) + (struct.unpack_from('<H', d, i + 32)[0],)
     return out
@@ -372,7 +419,7 @@ def main():
             b = open(os.path.join(root, f), 'rb').read()
             if rel == name + '.psc': b = no_splines(night_psc(b, lamps), dress.get('no_splines', ()) if dress else ())
             elif dress and rel == 'ai/level.scp': b = fr_level_scp(b.decode('latin-1'), dress).encode('latin-1')
-            elif dress and rel == 'ai/script.txt': b = fr_script_txt(b.decode('latin-1')).encode('latin-1')
+            elif dress and rel == 'ai/script.txt': b = fr_script_txt(b.decode('latin-1'), dress).encode('latin-1')
             elif dress and rel == 'ai/%s.ai2' % name: b = night_ai2(b, dress)
             elif rel == name + '.rtl': b = night_rtl(b)
             elif rel == name + '.txt': b = night_txt(b.decode('latin-1')).encode('latin-1')
@@ -380,10 +427,11 @@ def main():
             pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
     if dress:                                        # the Cantina crowd's scripts
         hub = hub or os.path.join(src, '..', '..', '..', 'map', 'map', 'ai')
-        for n in (CROWD,) + CROWD_COMBAT:
+        for n in (CROWD,) + CROWD_COMBAT + ((CROWD2,) if 'room2' in dress else ()):
             rel = 'ai/%s.scp' % n.lower(); dst = os.path.join(out, arch, rel)
-            b = open(os.path.join(hub, ('party' if n == CROWD else n.lower()) + '.scp'), 'rb').read()
+            b = open(os.path.join(hub, ('party' if n in (CROWD, CROWD2) else n.lower()) + '.scp'), 'rb').read()
             if n == CROWD: b = fr_crowd_scp(b.decode('latin-1'), dress.get('talk', 'Talk'), dress.get('spawn', 'Spawn')).encode('latin-1')
+            if n == CROWD2: b = fr_crowd_scp(b.decode('latin-1'), dress['room2']['talk'], None).encode('latin-1')
             open(dst, 'wb').write(b); pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
     p = os.path.join(out, 'pairs_night_%s.txt' % name)
     open(p, 'w').write('\n'.join(pairs) + '\n')

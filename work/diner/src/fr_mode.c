@@ -310,10 +310,66 @@ void fr_obstacle_tick(u32 *regs)
 extern volatile u32 GAMEFR_hint_cur;          /* FR9, below */
 /* FR2: hook 0x0012d9c4, entry of the area-start function 0x0012d9c0(area); a0 = area struct
  * (+0x11c area index). Leaving the FR set of areas (Mos Eisley A..E, Diner) ends FR mode. */
+/* FR12 (owner 2026-12-15): the player's unlocked characters in the spaceport crowd, as in the Cantina.
+ * The crowd scripts (make_night_area.py) create type=RandomMap creatures; CreateCreatures (0x1cc8b0) only accepts
+ * that type in the Cantina (0x1ccebc: area +0x11c == 0xb0), so fr_randommap_area makes that one read see the
+ * Cantina's number in the spaceport, and the pick (bh_sitters.c, after the stock picker 0x1523e0) is ours: a loaded
+ * character the player has unlocked, a person (not a vehicle; char flag 0x2000 clear, not weirdo1/2), not on screen
+ * already. lsw1_flow.c streams them in (bh_crowd_tick_fr) as the Cantina does. */
+extern s32 (*volatile bh_randommap_fr)(void);
+extern u8  GAME_char_table[];               /* 0x00245414 stride 0x48, +4 flags        */
+extern u8  GAME_char_runtime[];             /* 0x003708dc stride 0x11c, s16 model slot */
+extern u8 *volatile GAME_model_table_ptr;   /* 0x0024a480 entries 0x10, +2 type (4 = vehicle) */
+extern u32 GAME_char_is_loaded(int id);     /* 0x000e1a54 (id) -> record or 0          */
+int GAME_char_unlocked(int id);             /* 0x000ff7a0                              */
+extern volatile u32 GAME_rand_state;        /* 0x0025c2d8 (read only)                  */
+#define FR_CHARS      (*(u8 *volatile *)0x0025c558)   /* character array (stride 0xf68), +0x20c bit 0 in use, +0xf22 id */
+#define FR_CHARS_N    (*(volatile s32 *)0x0025de9c)
+static volatile s32 fr_hub_number = 0xb0;
+static int fr_spaceport(void)
+{
+    s32 idx;
+    if (!fr_active || bh_on() || !GAME_cur_area) return 0;
+    idx = *(volatile s32 *)(GAME_cur_area + 0x11c);
+    return idx >= AREA_MOS_A && idx <= AREA_MOS_E;
+}
+void fr_randommap_area(u32 *regs)   /* hook 0x1ccec0: displaced `sw s1,0x1a0(sp) ; lw a0,0x11c(a0)`, a0 = area */
+{
+    if (fr_spaceport()) regs[W_A0] = (u32)&fr_hub_number - 0x11c;
+}
+static s32 fr_randommap_pick(void)
+{
+    static u8 cand[0xf0];
+    static u32 st;
+    u8 used[0xf0];
+    const u8 *mt = GAME_model_table_ptr;
+    u8 *c = FR_CHARS;
+    s32 i, n = 0, cnt = FR_CHARS_N;
+    if (!fr_spaceport()) return -1;
+    for (i = 0; i < 0xf0; i++) used[i] = 0;
+    for (i = 0; c && i < cnt && i < 64; i++, c += 0xf68) {
+        s16 id = *(volatile s16 *)(c + 0xf22);
+        if ((*(volatile u32 *)(c + 0x20c) & 1) && id >= 0 && id < 0xf0) used[id] = 1;
+    }
+    for (i = 0; i < 0xf0; i++) {
+        s16 slot;
+        if (used[i] || (u32)(i - 0xa2) < 2u) continue;                          /* weirdo1 / Weirdo2 */
+        if (*(volatile u32 *)(GAME_char_table + 4u + (u32)i * 0x48u) & 0x2000u) continue;
+        slot = *(volatile s16 *)(GAME_char_runtime + (u32)i * 0x11cu);
+        if (slot == -1 || !mt || mt[(u32)(s32)slot * 0x10u + 2u] == 4) continue;
+        if (!GAME_char_is_loaded(i) || !GAME_char_unlocked(i)) continue;
+        cand[n++] = (u8)i;
+    }
+    if (!n) return 0xff;                                                        /* none: no creature this time */
+    st = ((st ^ GAME_rand_state) * 0x24cdu + 1u) & 0xffffu;
+    return cand[st % (u32)n];
+}
+
 void fr_area_hook(u32 *regs)
 {
     u8 *area = (u8 *)regs[W_A0];
     s32 idx;
+    bh_randommap_fr = fr_randommap_pick;
     if (!fr_active || !area) return;
     idx = *(volatile s32 *)(area + 0x11c);
     if ((idx >= AREA_MOS_A && idx <= AREA_MOS_E) || idx == AREA_DINER) {
@@ -336,7 +392,7 @@ void fr_area_hook(u32 *regs)
  * sandtroopers of the free-roam crowd use the crowd script (frcrowd, make_night_area.py), so they are built. */
 static const char *const fr_enemy_scripts[] = {
     "storm", "stormreinforce", "stormgate", "stormthief", "takeover",
-    "atsttrooper", "missiontrooper", "spy", "hangarattack", "patrol", "spawnattack", "thief", 0
+    "atsttrooper", "missiontrooper", "spy", "hangarattack", "patrol", "spawnattack", "thief", "sniper", 0
 };
 void fr_spawn_gate(u32 *regs)
 {

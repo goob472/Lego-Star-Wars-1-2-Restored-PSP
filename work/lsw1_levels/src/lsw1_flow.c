@@ -273,8 +273,10 @@ static int fr_spaceport_now(u8 *area)
 }
 static u8 *hub_area; static s32 hub_real = -1;
 static u8 *realnum_area; static s32 realnum_depth;
+void bh_crowd_tick_fr(void);   /* bh_crowd.c: stream the player's unlocked characters in (FR12, fr_mode.c) */
 static void lsw1_hubnum_frame(u8 *area)
 {
+    if (area && fr_spaceport_now(area) && GAME_next_level == -1) bh_crowd_tick_fr();
     if (!lsw1_diner_hub || !area || !(diner_now(area) || fr_spaceport_now(area)) || GAME_next_level != -1) return;
     if (*(volatile s32 *)(area + 0x120) != LEVEL_HUB) {
         hub_real = *(volatile s32 *)(area + 0x120); hub_area = area;

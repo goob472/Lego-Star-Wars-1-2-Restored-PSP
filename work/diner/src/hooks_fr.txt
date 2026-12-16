@@ -7,3 +7,4 @@ hook 0x0019d65c fr_residents_hook   # FR7 level txt parser 0019d1f8 after the ch
 hook 0x00140bac fr_hint_hook    # FR9 hint_set 0x140bac(text id, force) entry, displaced `addiu sp,sp,-0x20 ; move a3,a1`: no tips in the FR spaceport (id -1 -> 0x140d10 clears the tip)
 wrap 0x0012fb78 -,fr_studinit_post   # FR8 area start: after the player stud counter init 00101098, FR's first area takes the Cantina studs
 wrap 0x00137ccc fr_takenhit_pre,fr_takenhit_post   # FR10 damage 0x137694: jal 0xcbc24(victim AI s7, "TakenHit"); s4 = attacker: a player's hit in the FR spaceport -> "TakenHitFromPlayer" (the Cantina's rule)
+hook 0x001ccec0 fr_randommap_area   # FR12 CreateCreatures type=RandomMap area check 0x1ccebc: displaced `sw s1,0x1a0(sp) ; lw a0,0x11c(a0)`; a0 = area -> the Cantina number in the FR spaceport

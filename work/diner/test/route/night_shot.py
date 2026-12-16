@@ -97,6 +97,8 @@ try:
         if nl != 0xffffffff: break
     ok = wait_area(f, MOS_A, 150)
     AREA = int(os.environ.get('AREA', MOS_A))
+    if os.environ.get('UNLOCK_ALL'):                  # every character unlocked (the save's two bitfields 0x36ec00/20)
+        for k in range(16): f.write_u32(0x36ec00 + 4 * k, 0xffffffff)
     if ok and AREA != MOS_A:
         f.wait_frames(300); f.write_u32(NEXT_LEVEL, AREA); ok = wait_area(f, AREA, 150)
     syms0 = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(ROOT, 'work/inject/out_lsw1_night/blob_symbols.txt')) if len(l.split()) == 2}
@@ -121,9 +123,14 @@ try:
     note('frame time (20 s, standing)', True, avg_fps=round(len(dts) / sum(dts), 1), worst_fps=round(1 / max(dts), 1))
     cen = census()
     note('census', True, people=[p[:4] for p in cen])
+    if os.environ.get('UNLOCK_ALL'):                  # the player's characters in the crowd (type=RandomMap, frcrowd)
+        loc = ('moseisleycitizen', 'cantinaaliens', 'sandtrooper', 'jawa', 'gonkdroid', 'naffdroid1', 'dewback', 'atst',
+               'moscannon', 'sentrydroid', 'speeder_land', 'barman', 'cantinaband')
+        mine = [p[0] for p in cen if p[1][1] and p[1][1].startswith('frcrowd') and p[0].lower() not in loc]
+        note('unlocked characters in the crowd', len(mine) >= 2, chars=mine)
     note('no enemy scripts, crowd on the Cantina script', not [p for p in cen if p[1][1] and p[1][1].split('@')[0].lower() in
          ('storm', 'stormreinforce', 'stormgate', 'stormthief', 'takeover', 'atsttrooper', 'missiontrooper', 'spy',
-          'hangarattack', 'patrol', 'spawnattack', 'thief')] and all(p[1][1] and p[1][1].startswith('frcrowd') for p in cen
+          'hangarattack', 'patrol', 'spawnattack', 'thief', 'sniper')] and all(p[1][1] and p[1][1].startswith('frcrowd') for p in cen
          if p[0] in ('moseisleycitizen', 'cantinaaliens', 'sandtrooper')) and any(p[0] == 'sandtrooper' for p in cen))
     if os.environ.get('BRAWL'):                       # hit a sandtrooper of the crowd: the Cantina's brawl must start
         import math
