@@ -1036,8 +1036,8 @@ Negotiations (area 199) played no music; sound effects were fine.
   hardware renderers do not give the two passes the same depth, so the chrome drops out in patches each frame.
 - **Not a port fault:** TT's own C-3PO flickers the same way in LSW2's own levels, and with PPSSPP's software renderer
   (SoftwareRenderer = True) neither flickers. Both hardware renderers show it: Vulkan and OpenGL (checked 2026-12-15).
-  Only seen on the Mac so far (2026-12-16): PPSSPP's hardware renderers on Windows draw both passes without it; Linux
-  is not tested yet, and PPSSPP 2.0's windowed build on the Mac is to be checked. 35 character models use such a second pass (30 LSW2 ones: c3po,
+  Only seen with PPSSPP 1.20.4 on the Mac (2026-12-16): PPSSPP's hardware renderers on Windows draw both passes without it,
+  and so does PPSSPP 2.0 (windowed, Vulkan, 1x) on the Mac; Linux is not tested yet. Play-test the Mac with PPSSPP 2.0. 35 character models use such a second pass (30 LSW2 ones: c3po,
   darthvader, chewbacca, dexter, the X-wing ...; 5 converted LSW1 ones).
 - **Decision:** kept as TT shipped it (the PSP draws both passes identically). Turning the pass off (aa77c96, setting
   the links to -1) stopped the flicker but would also remove the shine on a real PSP; reverted. Play-testing on
