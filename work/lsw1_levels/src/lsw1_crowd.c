@@ -501,7 +501,7 @@ void lsw1_crowd_opponent(u32 *regs)
 /* ------------------------------------------------------------------------------------------------ hub speeder */
 /* Owner 2026-12-15: a landspeeder parked on the Cantina island beside the bridge to the free-roam spaceport. The hub
  * has no character list of its own, so its model is loaded with the hub (lsw1_hub_speeder_load, from lsw1_d3.c), and
- * it is placed once per visit to the outside area, as Mos Eisley places its own (an .ai2 creature, script "default"). */
+ * it is placed once per visit to the outside area, on an idle script (hubpark.scp) so that it stays parked. */
 int lsw1_char_id(const char *name);
 #define HUB_AREA      0xb0
 static const float hub_speeder_pos[3] = { 66.40f, 0.02f, 0.20f };   /* beside the bridge's near end, on the island */
@@ -527,5 +527,5 @@ void lsw1_hub_speeder_frame(u8 *area, int quiet)
     if (h->who || ++h->frames != 30) return;                  /* once, half a second into the visit */
     if ((id = hub_speeder_id()) < 0 || !loaded(id)) return;
     for (i = 0; i < GAMEW_nchars; i++) if ((c = chr(i)) != 0 && CH_ID(c) == id) { h->who = c; return; }   /* one already */
-    h->who = l1_spawn_ai((u32)id, hub_speeder_pos, HUB_SPEEDER_YAW, "default", 0, 1);
+    h->who = l1_spawn_ai((u32)id, hub_speeder_pos, HUB_SPEEDER_YAW, "hubpark", 0, 1);   /* idle (work/hubmod): "default" drives it about */
 }
