@@ -132,6 +132,31 @@ try:
     note('Mos Eisley %s (FR)' % tag.upper(), ok and area(f) == AREA and 'MosEisley_FR' in apath, area=area(f), path=apath, pos=pos(f))
     if os.environ.get('STAND'):                       # measure standing here (x,z) instead of at the arrival
         sx_, sz_ = (float(v) for v in os.environ['STAND'].split(',')); f.teleport(sx_, pos(f)[1] + 0.05, sz_, hold=0.5); f.wait_frames(60)
+    if os.environ.get('HANGAR_RESPAWN'):             # area D: the hangar's crowd (frcrowd2) comes back after the
+        def crowd(scr):                              # player knocks it out, while the player is in the hangar
+            return [p for p in census() if any(n and n.lower().startswith(scr + '@') for n in p[1][:2])]
+        def hp(c): return f.read(c + 0xf35, 1)[0]                        # hit points (lsw1_cmds2.c C_HP)
+        def xyz(c): return struct.unpack('<3f', f.read(c + 0x6c, 12))
+        f.teleport(121.0, 0.3, -18.9, hold=0.5); f.wait_frames(240)
+        h0 = [p for p in crowd('frcrowd2') if hp(p[4]) > 0]
+        note('hangar crowd with the player in the hangar', len(h0) >= 2, hangar=[(p[0], p[2], p[3]) for p in h0], player=pos(f))
+        knocked = 0
+        for p in h0:                                 # walk into each one and attack (Square) until it falls
+            c = p[4]
+            for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if hp(c) == 0 or not f.read_u32(c + 0x20c) & 1: break
+                x, y, z = xyz(c); f.teleport(x - 0.35 * sx, y + 0.05, z + 0.35 * sy, hold=0.2)
+                f.stick(sx * 0.3, -sy * 0.3); f.wait_frames(3); f.stick(0, 0)
+                for _ in range(4): f.press('square', frames=4, gap=10)
+            knocked += hp(c) == 0 or not f.read_u32(c + 0x20c) & 1
+        note('hangar crowd knocked out by the player', knocked >= 1, knocked=knocked, of=len(h0))
+        f.teleport(121.0, 0.3, -18.9, hold=0.5)
+        for t in (3, 6, 10, 15, 20):
+            f.wait_frames(180 if t <= 6 else 240 if t == 10 else 300)
+            back = [p for p in crowd('frcrowd2') if hp(p[4]) > 0]
+            note('hangar crowd %d s later' % t, len(back) >= 1, alive=len(back), who=[(p[0], p[2], p[3]) for p in back], player=pos(f))
+        capture(f.pid, os.path.join(out, 'hangar_respawn.png'))
+        raise SystemExit
     pool = [f.read_u32(a) for a in (0x25c0a4, 0x25c0a8, 0x25bf74)]
     note('level pool', True, free_kb=(pool[1] - pool[0]) // 1024, size_kb=pool[2] // 1024)
     f.wait_frames(120)

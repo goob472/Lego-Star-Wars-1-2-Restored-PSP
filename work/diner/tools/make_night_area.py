@@ -92,7 +92,7 @@ DRESS = {
         start=[('MosEisleyCitizen', 3), ('cantinaaliens', 2), ('jawa', 1)],
         keep_states=['OpenGate'],
         # the hangar, where the players arrive from C: a crowd of its own that stays there (its floor's spawn points)
-        room2=dict(talk='HSpawnRight', crowd=3, start=[('MosEisleyCitizen', 1), ('cantinaaliens', 1)]),
+        room2=dict(talk='HSpawnRight', trigger='Hangar', crowd=3, start=[('MosEisleyCitizen', 1), ('cantinaaliens', 1)]),
         update_extra=['if IsVisible "big_gate_pop3" == 1 and', 'if EitherPlayerInTriggerArea "SpyCut" == 1 goto OpenGate',
                       'if IsVisible "big_gate_pop3" == 1 and', 'if EitherPlayerInTriggerArea "SpyCut2" == 1 goto OpenGate'],
         creatures=[]),
@@ -211,7 +211,12 @@ def night_rtl(b):
     return bytes(d)
 
 
-def night_txt(t):
+def night_txt(t, music=None):
+    """music: one track for the whole area (music= and music_other=, e.g. area D's street and hangar)"""
+    if music:
+        t, k = re.subn(r'(?m)^(music(?:_other)?)="[^"]*"', r'\g<1>="%s"' % music, t)
+        if k < 1: raise SystemExit('txt: no music line')
+        print('  txt: music %s (%d line%s)' % (music, k, 's' if k > 1 else ''))
     a = t.index('settings_start'); e = t.index('settings_end', a); s = t[a:e]
     for key, v in SKY.items():
         s, k = re.subn(r'(?m)^(\s*)%s=\S+' % key, r'\g<1>%s=%d' % (key, v), s)
@@ -278,6 +283,9 @@ def fr_level_scp(t, dress):
     groups = [g for g in (talk, spawn, r2 and r2['talk']) if g]
     adds = ''.join('\t\tAddLocatorGroup "name=%s"%s' % (g, nl) for g in dict.fromkeys(groups)
                    if ('addlocatorgroup "name=%s"' % g.lower()) not in base.lower())
+    if r2:
+        assert base.count('if AlwaysTrue == 1 goto Update') == 1
+        base = base.replace('if AlwaysTrue == 1 goto Update', 'if AlwaysTrue == 1 goto Start')
     if adds:
         i = base.index('Actions', base.index('state Base')); i = base.index('{', i) + 1
         i = base.index(nl, i) + len(nl)
@@ -295,11 +303,29 @@ def fr_level_scp(t, dress):
                  + ''.join(cc(TROOPER, 3) for _ in range(dress['troopers']))
                  + (''.join(cc2(ty, 5, ' "groupsize=1"') for ty, n in r2['start'] for _ in range(n)) if r2 else '')
                  + '\t\tSetState "Update"' + nl)
-    out += state('Update', '', ''.join('\t\t%s%s' % (c, nl) for c in dress.get('update_extra', ()))
-                 + '\t\tif NumInSetAlive "3" < %d goto ReinforceTrooper%s' % (dress['troopers'], nl)
-                 + '\t\tif Random < 0.35 and%s\t\tif NumInSetAlive "2" < %d goto ReinforceCitizenAlien%s'
-                 '\t\tif NumInSetAlive "2" < %d goto ReinforceCitizen%s' % (nl, dress['crowd'], nl, dress['crowd'], nl)
-                 + ('\t\tif NumInSetAlive "5" < %d goto ReinforceRoom2%s' % (r2['crowd'], nl) if r2 else ''))
+    if not r2:
+        out += state('Update', '', ''.join('\t\t%s%s' % (c, nl) for c in dress.get('update_extra', ()))
+                     + '\t\tif NumInSetAlive "3" < %d goto ReinforceTrooper%s' % (dress['troopers'], nl)
+                     + '\t\tif Random < 0.35 and%s\t\tif NumInSetAlive "2" < %d goto ReinforceCitizenAlien%s'
+                     '\t\tif NumInSetAlive "2" < %d goto ReinforceCitizen%s' % (nl, dress['crowd'], nl, dress['crowd'], nl))
+    else:
+        # A second room (area D's hangar with the Falcon; 2026-12-16: its crowd respawns properly). As the
+        # Cantina's main room (map level1.scp Update_MainRoom): one at a time, a timer of 1..3 s between them
+        # (ResetTimer on entering Update), so the street (set 2, out of view only) can no longer starve the hangar
+        # (set 5): the hangar first while a player is in it (trigger "Hangar"), at its own spawn points and without
+        # "off_screen" (in the hangar those are all in view: nobody came back), else the two take turns.
+        T = '\t\tif Timer > 0 and' + nl
+        out += state('Update', '\t\tResetTimer "mintime=-3" "maxtime=-1"' + nl,
+                     ''.join('\t\t%s%s' % (c, nl) for c in dress.get('update_extra', ()))
+                     + T + '\t\tif EitherPlayerInTriggerArea "%s" == 1 and%s' % (r2['trigger'], nl)
+                     + '\t\tif Random < 0.4 and%s\t\tif NumInSetAlive "5" < %d goto ReinforceRoom2NearAlien%s' % (nl, r2['crowd'], nl)
+                     + T + '\t\tif EitherPlayerInTriggerArea "%s" == 1 and%s' % (r2['trigger'], nl)
+                     + '\t\tif NumInSetAlive "5" < %d goto ReinforceRoom2Near%s' % (r2['crowd'], nl)
+                     + T + '\t\tif NumInSetAlive "3" < %d goto ReinforceTrooper%s' % (dress['troopers'], nl)
+                     + T + '\t\tif Random < 0.5 and%s\t\tif NumInSetAlive "5" < %d goto ReinforceRoom2%s' % (nl, r2['crowd'], nl)
+                     + T + '\t\tif Random < 0.35 and%s\t\tif NumInSetAlive "2" < %d goto ReinforceCitizenAlien%s' % (nl, dress['crowd'], nl)
+                     + T + '\t\tif NumInSetAlive "2" < %d goto ReinforceCitizen%s' % (dress['crowd'], nl)
+                     + T + '\t\tif NumInSetAlive "5" < %d goto ReinforceRoom2%s' % (r2['crowd'], nl))
     for name, ty, st in (('ReinforceCitizen', 'MosEisleyCitizen', 2), ('ReinforceCitizenAlien', 'cantinaaliens', 2),
                          ('ReinforceTrooper', TROOPER, 3)):
         # like the Cantina's top-up (Spawn_MainRoom): one at a time, at an entrance, out of view
@@ -309,6 +335,8 @@ def fr_level_scp(t, dress):
     # through CreateCreatures, whose type list is bytes)
     if r2:
         out += state('ReinforceRoom2', cc2('MosEisleyCitizen', 5, ' "groupsize=1" "off_screen"') + '\t\tSetState "Update"' + nl)
+        out += state('ReinforceRoom2Near', cc2('MosEisleyCitizen', 5, ' "groupsize=1"') + '\t\tSetState "Update"' + nl)
+        out += state('ReinforceRoom2NearAlien', cc2('cantinaaliens', 5, ' "groupsize=1"') + '\t\tSetState "Update"' + nl)
     for k in dress.get('keep_states', ()):
         i = t.index(nl + 'state ' + k); j = t.find(nl + 'state ', i + 1)
         out += t[i:j if j > 0 else len(t)].rstrip() + nl
@@ -414,7 +442,7 @@ def main():
             elif dress and rel == 'ai/script.txt': b = fr_script_txt(b.decode('latin-1'), dress).encode('latin-1')
             elif dress and rel == 'ai/%s.ai2' % name: b = night_ai2(b, dress)
             elif rel == name + '.rtl': b = night_rtl(b)
-            elif rel == name + '.txt': b = night_txt(b.decode('latin-1')).encode('latin-1')
+            elif rel == name + '.txt': b = night_txt(b.decode('latin-1'), dress and dress.get('music')).encode('latin-1')
             open(dst, 'wb').write(b)
             pairs.append('%s/%s=%s' % (arch, rel, os.path.abspath(dst)))
     if dress:                                        # the Cantina crowd's scripts
