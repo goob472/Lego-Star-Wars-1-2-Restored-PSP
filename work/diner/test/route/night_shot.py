@@ -144,7 +144,7 @@ try:
         raise SystemExit
     if os.environ.get('FALCON_WALK'):                # out of the Falcon through door_finish_in (the macOS session's route.py walk)
         # FALCON_WALK=in: from the hangar floor outside into the ship (as a player comes); else out of the ship
-        sx0, sz0, tx, tz = {'in': (122.9, -14.6, 120.863, -13.682),         # FALCON_WALK=hangar: the owner's way in
+        sx0, sz0, tx, tz = {'in': (122.9, -14.6, 120.863, -13.682),         # FALCON_WALK=hangar: from the hangar floor
                             'hangar': (119.6, -13.75, 121.39, -13.8)}.get(os.environ['FALCON_WALK'], (120.863, -13.682, 121.74, -14.08))
         f.wait_frames(60); f.teleport(sx0, -0.486, sz0, hold=0.4); f.wait_frames(60); best = None
         for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1), (0.7, 0.7), (0.7, -0.7), (-0.7, 0.7), (-0.7, -0.7)):
