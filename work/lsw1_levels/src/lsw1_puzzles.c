@@ -632,7 +632,15 @@ int l1p_gizmo_type(u8 *g)      /* LSW1 gizmo +0x22 (0x29c978): 1 door, 2 gadget,
  * BS_WAIT frames gets the request a finished Force object gives its obstacle (+0x70 |= 0x4000, PSP 0x1eb1a8 / 0x1a5cd8),
  * which the chain update 0x18ddd0 takes (0x18dea8) to move the chain on. A record that is not found never counts as
  * done (the step stays as before). Gizmos and records are bound once per area (area, id, gizmo list and the gizmo and record
- * counts; l1_bind in lsw1_cmds.c keys the same way), and l1p_level_reset clears the binding on every area start. */
+ * counts; l1_bind in lsw1_cmds.c keys the same way), and l1p_level_reset clears the binding on every area start.
+ * An auto_start row (autostart = 1) was already started by the engine when its chain reached it (0x18c158), so it is not
+ * played again. The PSP ends a step whose parts have no animation only once all of those parts are hidden (0x1e86a8 at
+ * 0x18df58: a shown part without an animation counts as not done); LSW1 ends it once the step's animations are over and
+ * the blowups of its objects are done (0x291b40: other static parts do not count). Gungan_C's gate_exp step (chain 2,3)
+ * keeps rock1-3, log_2 and the arches shown, so it never ended and the log (2,4) never fell. Such a row gets the end
+ * request once all of its records are used and no animation of the step has been playing for BS_WAIT frames
+ * (state 1 / 3 from 0x1e8b84 = playing; state 0 with animated parts = not played yet, as LSW1 0x291b40 waits for an
+ * animation at its start: the level-0x1f auto_start delay at 0x18c158 may hold the play back). */
 #define BS_MAXROWS 256                 /* gen_blowsteps.py checks the table fits */
 #define BS_MAXREC  1024
 #define BS_WAIT    4                   /* frames after the play for an animated step to leave state 0 (the
@@ -640,9 +648,82 @@ int l1p_gizmo_type(u8 *g)      /* LSW1 gizmo +0x22 (0x29c978): 1 door, 2 gadget,
 #define BS_DONE    255
 static u8 *bs_gz; static s32 bs_id = -1, bs_ngz, bs_nrec;
 volatile u32 l1p_bs_plays;           /* steps played by this code (test hook: check_mtt.py) */
-static u8 *bs_g[BS_MAXROWS], bs_st[BS_MAXROWS];      /* per row: step gizmo; 0 idle, 1..BS_WAIT frames since play, BS_DONE */
+volatile u32 l1p_bs_ends;            /* end requests for auto_start rows and plain static steps (not counted above) */
+static u8 *bs_g[BS_MAXROWS], bs_st[BS_MAXROWS];      /* per row: step gizmo; 0 idle, 1..BS_WAIT frames since play
+                                                      * (auto_start rows: since the row became ready), BS_DONE */
 static u16 bs_r0[BS_MAXROWS], bs_nr[BS_MAXROWS];     /* per row: its records in bs_rec */
 static u8 *bs_rec[BS_MAXREC];                         /* 0 = not found: the row never plays */
+/* Part group of a gizmo (+0x20): count u8 +0xf, 28-byte parts at +0x14; part +8 = object, +0xc = animation. */
+#define GZ_GRP(g)      (*(u8 *volatile *)((g) + 0x20))
+#define GRP_N(p)       (*(volatile u8 *)((p) + 0xf))
+#define GRP_PART(p, k) (*(u8 *volatile *)((p) + 0x14) + 28 * (k))
+static int gz_animated(u8 *g)                         /* 1 if any part of the step has an animation */
+{
+    u8 *p = GZ_GRP(g); int k;
+    if (!p) return 0;
+    for (k = 0; k < GRP_N(p); k++) if (*(u8 *volatile *)(GRP_PART(p, k) + 0xc)) return 1;
+    return 0;
+}
+/* Plain static steps (LSW1 0x291c70 -> 0x291b40). LSW1 ends the current step of a chain once its animations are over and
+ * the Force objects among its parts are done: 0x291b40 matches each part without an animation against the live Force
+ * objects (level +0x574, the PSP's area +0x7f8 list, 0xc8 apart) and waits only while a matching one lacks +0x20 & 0x100;
+ * other static parts do not count. So a step of static stand-ins ends at once (Retake_F's table8 makes way for
+ * table8_blow, the Force blow-up; Jedi_B's pillar3_01ba for pillar3_01b) and a Force step ends when its objects are done
+ * (L1Dooku_C's thrown projectile_02 -> projectile_02_re). The PSP keeps such a step until every part is hidden (0x1e86a8,
+ * #97), so the next object never came. Every step with parts, none animated, and a next step (+0x8a, else +0x89 + 1)
+ * that is not a table row above gets the end request once current, shown (+0x8b bit 0 clear) and its Force objects done
+ * (a Force object's +0xc handle holds the scene object at +0x14, the part's +8). A last step is left alone: LSW1 changes
+ * nothing when there is no next step (0x291d4c). */
+#define SS_MAX   256
+#define SS_LINKS 1024
+static u8 *ss_g[SS_MAX], ss_st[SS_MAX], ss_linked[SS_MAX];  /* step gizmo; frames ready / BS_DONE; links 1 built, 2 no room */
+static u16 ss_l0[SS_MAX], ss_nl[SS_MAX]; static u8 *ss_lnk[SS_LINKS]; static int ss_n, ss_nlnk;
+static void ss_bind(u8 *a)
+{
+    u8 *volatile *gl = *(u8 *volatile *volatile *)(a + 0x250); s32 n = *(volatile s32 *)(a + 0x1cc); int k, j, i;
+    ss_n = 0; ss_nlnk = 0;
+    for (k = 0; gl && k < n && ss_n < SS_MAX; k++) {
+        u8 *g = gl[k], *p; s8 ch, nx; int has = 0;
+        if (!g || (ch = *(volatile s8 *)(g + 0x88)) == -1 || !(p = GZ_GRP(g)) || !GRP_N(p)) continue;
+        for (i = 0; i < l1p_nblowsteps && i < BS_MAXROWS; i++) if (bs_g[i] == g) break;
+        if (i < l1p_nblowsteps && i < BS_MAXROWS) continue;                    /* a table row: handled there */
+        nx = *(volatile s8 *)(g + 0x8a);
+        if (nx == -1) nx = *(volatile s8 *)(g + 0x89) + 1;
+        for (j = 0; j < n && !has; j++)
+            has = gl[j] && *(volatile s8 *)(gl[j] + 0x88) == ch && *(volatile s8 *)(gl[j] + 0x89) == nx;
+        if (!has) continue;                                                    /* last step */
+        ss_g[ss_n] = g; ss_st[ss_n] = 0; ss_linked[ss_n] = 0; ss_nl[ss_n] = 0; ss_n++;
+    }
+}
+static int ss_link(u8 *a, int c)                      /* the step's Force objects (once); 0 if the pool is full */
+{
+    u8 *p = GZ_GRP(ss_g[c]), *fl = *(u8 *volatile *)(a + 0x7f8); s32 nf = *(volatile s32 *)(a + 0x7fc); int k, f;
+    ss_l0[c] = ss_nlnk; ss_nl[c] = 0; ss_linked[c] = 1;
+    for (k = 0; p && fl && k < GRP_N(p); k++) {
+        u8 *ob = *(u8 *volatile *)(GRP_PART(p, k) + 8);
+        if (!ob) continue;
+        for (f = 0; f < nf; f++) if (*(u8 *volatile *)(fl + 0xc8 * f + 0x14) == ob) {
+            if (ss_nlnk >= SS_LINKS) return 0;
+            ss_lnk[ss_nlnk++] = fl + 0xc8 * f; ss_nl[c]++;
+        }
+    }
+    return 1;
+}
+static void ss_frame(u8 *a)
+{
+    int c, k;
+    for (c = 0; c < ss_n; c++) {
+        u8 *g = ss_g[c]; int ok = 1;
+        if (*(volatile u8 *)(a + 0x1d0 + *(volatile s8 *)(g + 0x88)) != *(volatile u8 *)(g + 0x89)) { ss_st[c] = 0; continue; }
+        if (ss_st[c] == BS_DONE) continue;
+        if ((*(volatile u8 *)(g + 0x8b) & 1) || gz_animated(g)) { ss_st[c] = 0; continue; }  /* hidden / animated: engine's */
+        if (ss_linked[c] == 2) continue;                                       /* no room for its links: as before */
+        if (!ss_linked[c] && !ss_link(a, c)) { ss_linked[c] = 2; continue; }
+        for (k = 0; k < ss_nl[c] && ok; k++) ok = (SP_FLAGS(ss_lnk[ss_l0[c] + k]) & 0x100) != 0;
+        if (!ok) ss_st[c] = 0;
+        else if (++ss_st[c] > BS_WAIT) { *(volatile u32 *)(g + 0x70) |= 0x4000; ss_st[c] = BS_DONE; l1p_bs_ends++; }
+    }
+}
 static void bs_bind(u8 *a, s32 id)
 {
     u8 *volatile *gl = *(u8 *volatile *volatile *)(a + 0x250); s32 n = *(volatile s32 *)(a + 0x1cc); int i, k, nr = 0;
@@ -676,18 +757,25 @@ void l1p_blowsteps_frame(void)
     ngz = *(volatile s32 *)(a + 0x1cc); nrec = *(volatile s32 *)(a + 0x7fc);
     if (!gz || nrec <= 0) return;                                             /* gizmos / records not loaded yet */
     if (a != bs_area || id != bs_id || gz != bs_gz || ngz != bs_ngz || nrec != bs_nrec) {
-        bs_area = a; bs_id = id; bs_gz = gz; bs_ngz = ngz; bs_nrec = nrec; bs_bind(a, id);
+        bs_area = a; bs_id = id; bs_gz = gz; bs_ngz = ngz; bs_nrec = nrec; bs_bind(a, id); ss_bind(a);
     }
     for (i = 0; i < l1p_nblowsteps && i < BS_MAXROWS; i++) {
         const l1p_blowstep *b = &l1p_blowsteps[i];
         if (!(g = bs_g[i])) continue;
         if (*(volatile u8 *)(a + 0x1d0 + b->chain) != b->step) { bs_st[i] = 0; continue; }
         if (bs_st[i] == BS_DONE) continue;
+        if (b->autostart) {                                                    /* started by the engine: end it */
+            s32 st = G_STATE(g);                                               /* 0 with animations: not played yet */
+            if (!bs_used(i) || st == 1 || st == 3 || (st == 0 && gz_animated(g))) bs_st[i] = 0;
+            else if (++bs_st[i] > BS_WAIT) { *(volatile u32 *)(g + 0x70) |= 0x4000; bs_st[i] = BS_DONE; l1p_bs_ends++; }
+            continue;
+        }
         if (bs_st[i] == 0) {                                                   /* waiting for its objects */
             if (G_STATE(g) == 0 && bs_used(i)) { GAMEL1_obstacle_play(0, g, 1, 0); bs_st[i] = 1; l1p_bs_plays++; }
         } else if (G_STATE(g) != 0) bs_st[i] = BS_DONE;                        /* animated: the engine ends it */
         else if (++bs_st[i] > BS_WAIT) { *(volatile u32 *)(g + 0x70) |= 0x4000; bs_st[i] = BS_DONE; }
     }
+    ss_frame(a);
 }
 void l1p_complete_gizmo(u8 *g, u8 *chr)
 {

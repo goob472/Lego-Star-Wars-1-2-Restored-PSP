@@ -7,7 +7,7 @@ void l1p_complete_gizmo(u8 *g, u8 *chr);                     /* LSW1 0x292bf0 */
 typedef struct { s32 area, type; const char *name; } l1p_gztype;
 extern const l1p_gztype l1p_gizmo_types[];                    /* lsw1_gizmo_types.c (generated) */
 int l1p_gizmo_type(u8 *g);                                     /* LSW1 gizmo +0x22: 1 door, 2 gadget, 0 other */
-typedef struct { s16 area; u8 chain, step; const char *objs; } l1p_blowstep;   /* PSP chain / step (gizmo +0x88 / +0x89), "a\0b\0" */
+typedef struct { s16 area; u8 chain, step; const char *objs; u8 autostart; } l1p_blowstep;   /* PSP chain / step (gizmo +0x88 / +0x89), "a\0b\0", 1 = auto_start step */
 extern const l1p_blowstep l1p_blowsteps[];                    /* gen/lsw1_blowsteps.c (gen_blowsteps.py) */
 extern const int l1p_nblowsteps;
 void l1p_blowsteps_frame(void);                                /* finishes type-25/26-only chain steps when they come up */
