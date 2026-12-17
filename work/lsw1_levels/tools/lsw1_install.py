@@ -323,7 +323,7 @@ def main():
                     d2 = haze(d, rd('txt'))
                     if d2 != d: print('  %s.rtl: +distance haze' % an); d = d2
                 if ext == 'cns': d, np = cnsfile.convert(d); report.setdefault('pickups', {})[a['name']] = np   # LSW2 ignores .cns other than v1
-                if ext == 'for': d, _ = forcefile.convert(d)       # LSW2 rejects .for newer than v6
+                if ext == 'for': d, _ = forcefile.convert(d, an)   # LSW2 rejects .for newer than v6
                 if ext == 'anm':
                     d = I.anm_filter(d, gsc, an, ptl_aug)
                     if d is None: continue
@@ -375,6 +375,7 @@ def main():
                     if b == an + '.ai2': b = rn + '.ai2'
                     d = open(f, 'rb').read()
                     if b.endswith(('.scp', '.txt')): d = script_words(hrepl(fix_scp(d) if b.endswith('.scp') else fix(d)))
+                    d = scp_patch(an, b, d)
                     put('%s/ai/%s' % (rdir, b), d); have.add(b)
                 for f in sorted(glob.glob(p['chap'] + '/ai/*')):      # chapter-level scripts as fallback
                     b = os.path.basename(f).lower()
@@ -620,6 +621,25 @@ def lsw1_idle_time(m):
     w = words[0]
     if re.fullmatch(rb'[-+]?0*\.?0*', w) and w.strip(b'+-.'): w = b'0.01'
     return m.group(1) + b'Idle "%s"' % w
+
+
+# Per-area script edits, (LSW1 area name, file) -> [(regex, replacement)], each regex must match exactly once.
+# maul_a, from TT's own PSP port of this fight (LSW2's maul_a/ai, #117):
+#  - mauldroid.scp Base jumps to a state Attack the script does not have; TT's goes to Approach.
+#  - darthmaul.scp Base: TT turns the PSP's time-based character update off for Maul (UseTimeBasedUpdate, a PSP command
+#    LSW1 does not have). TT's other edit there (EndLoopingAnimation -> SetObstacleRepeating) is not needed: the port
+#    has LSW1's EndLoopingAnimation (lsw1_cmds2.c l1a2_end_looping).
+SCP_PATCH = {
+    ('maul_a', 'mauldroid.scp'): [(rb'(if PreviousResult == 0 goto )Attack\b', rb'\1Approach')],
+    ('maul_a', 'darthmaul.scp'): [(rb'(state Base \{\s*Conditions \{\s*\}\s*Actions \{(\r?\n))', rb'\1\t\tUseTimeBasedUpdate "FALSE"\2')],
+}
+
+
+def scp_patch(area, name, d):
+    for rx, rep in SCP_PATCH.get((area, name), ()):
+        d, n = re.subn(rx, rep, d)
+        if n != 1: raise SystemExit('script patch %s/%s: %d matches for %r' % (area, name, n, rx))
+    return d
 
 
 def script_words(d):

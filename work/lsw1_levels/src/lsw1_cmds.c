@@ -48,7 +48,8 @@ static float l1_atof(const char *s)
 }
 
 /* ---------------- door triggers (= LSW1 config parse 0x2a75d0 + update 0x294650) ---------------- */
-typedef struct l1_dt { const l1_dt_def *def; u8 *door, *pad[DT_MAXPAD], *force[2]; u8 done; float resv[DT_MAXPAD]; } l1_dt;
+typedef struct l1_dt { const l1_dt_def *def; u8 *door, *pad[DT_MAXPAD], *force[2]; u8 done, latched, m_door, m_pad[DT_MAXPAD];
+                       float resv[DT_MAXPAD]; } l1_dt;   /* m_*: play modes (+0x76) before the latch */
 #define L1_MAX_DT 8
 static l1_dt g_dt[L1_MAX_DT]; static int g_ndt;
 /* accessors keep the array address in one lui/addiu pair (inject.py's relocation probe cannot follow a hoisted lui
@@ -85,6 +86,35 @@ static l1_dt *dt_by_door(const char *door)
     if (door) for (i = 0; i < g_ndt; i++) if (GAMEL1_stricmp(dt_at(i)->def->door, door) == 0) return dt_at(i);
     return 0;
 }
+/* LSW1 counts a pad only while somebody is in contact with it (+0x18 & 0x80, set by the contact scan 0x294118 for a
+ * character that may open doors, +0x1038 & 1). The PSP pad's state also moves when another obstacle animates the same
+ * piece: Maul_D's pad2 (the button platform the droidekas ride up on, OpenDoor "pad2" in StartDroidekas) carries
+ * pad_gate1 / pad_gate2, the pieces of mini_pad_1 / mini_pad_2, and both pads read pressed with nobody on them; the
+ * far_path trigger fired. So a pressed pad also needs a live character that may open doors (+0xf04 & 1, the PSP scan's
+ * own test 0x18bc98; see l1_door_rights), activated (+0x20c & 0x1000, 0x18bc6c), on it: within 0.4 (xz) and 1.0 (height)
+ * of its first piece (GAMEL1_gizmo_pos, which follows the animation: Maul_D's pads ride up on button_plat_2), or within
+ * the pad's range + 0.1 of the point the engine's own press measures (0x18bc44: char +0x1ac to gizmo +0x10, the centre of
+ * its pieces' box, against +0x40 = range squared; Negotiations_C's pod buttons have range 0.4). */
+static float pin_sqrt(float v);
+extern u8 *volatile GAMEL1S_chars; extern volatile s32 GAMEL1S_nchars;
+static int pad_contact(u8 *p)
+{
+    u8 *arr = GAMEL1S_chars; s32 n = GAMEL1S_nchars, i; float pp[3], *pc = (float *)(p + 0x10), r;
+    if (!p || !arr) return 0;
+    if (n > 64) n = 64;
+    GAMEL1_gizmo_pos(p, pp);
+    r = *(volatile float *)(p + 0x40); r = (r > 0.0f ? pin_sqrt(r) : 0.0f) + 0.1f;
+    for (i = 0; i < n; i++) {
+        u8 *c = arr + i * 0xf68; float *q = (float *)(c + 0x6c), *e = (float *)(c + 0x1ac), dx, dy, dz;
+        u32 live = *(volatile u32 *)(c + 0x20c);
+        if (!(live & 1) || !(live & 0x1000) || *(volatile s8 *)(c + 0x29b) || !(*(volatile u32 *)(c + 0xf04) & 1)) continue;
+        dx = q[0] - pp[0]; dy = q[1] - pp[1]; dz = q[2] - pp[2];
+        if (dx * dx + dz * dz < 0.4f * 0.4f && dy > -1.0f && dy < 1.0f) return 1;
+        dx = e[0] - pc[0]; dy = e[1] - pc[1]; dz = e[2] - pc[2];
+        if (dx * dx + dy * dy + dz * dz < r * r) return 1;
+    }
+    return 0;
+}
 static void dt_frame(float dt)
 {
     int i, k, n;
@@ -97,15 +127,26 @@ static void dt_frame(float dt)
         for (k = 0; k < d->npads; k++) { t->resv[k] -= dt; if (t->resv[k] < 0.0f) t->resv[k] = 0.0f; }
         if (t->done) continue;
         if (GAME_freeplay && d->fp_count > 0 && d->fp_count < need) need = d->fp_count;
-        for (n = 0, k = 0; k < d->npads; k++) if (GZ_PRESSED(t->pad[k])) n++;
+        for (n = 0, k = 0; k < d->npads; k++) if (GZ_PRESSED(t->pad[k]) && pad_contact(t->pad[k])) n++;
         if (n < need) continue;
         for (k = 0; k < d->nforce; k++) if (t->force[k] && !L1_SPECIAL_DONE(t->force[k])) break;
         if (k < d->nforce) continue;
         GAMEL1_gizmo_unlock(0, t->door);
+        /* LSW1 0x294650 latches a finished trigger: door and pads get +0x18 |= 0x20 (0x2947f4, 0x294850), and the obstacle
+         * update 0x293fc8 returns early for 0x20, so they stay open / down for the rest of the area. The PSP's play
+         * (0x188408) only starts the animation; its door update closes an open door again unless its play mode +0x76 is 0
+         * (play_once: parser 0x189ec8, update 0x18bb78). Maul_D's far_path (no play_once) rose and sank again, the trigger
+         * stayed done, and the level could not go on (Maul's Flee waits on DoorOpened "far_path"). */
+        if (!d->no_finish) {
+            t->latched = 1; t->m_door = *(volatile u8 *)(t->door + 0x76); *(volatile u8 *)(t->door + 0x76) = 0;
+        }
         GAMEL1_obstacle_play(0, t->door, 1, 0);
         if (!d->no_finish) {
             t->done = 1;
-            for (k = 0; k < d->npads; k++) if (t->pad[k]) GAMEL1_obstacle_play(0, t->pad[k], 1, 0);
+            for (k = 0; k < d->npads; k++) if (t->pad[k]) {
+                t->m_pad[k] = *(volatile u8 *)(t->pad[k] + 0x76); *(volatile u8 *)(t->pad[k] + 0x76) = 0;
+                GAMEL1_obstacle_play(0, t->pad[k], 1, 0);
+            }
         }
     }
 }
@@ -136,7 +177,7 @@ static int on_pad(u8 *p, u8 *ch)
     return dx * dx + dz * dz < 0.4f * 0.4f;
 }
 /* as lsw1_look.c */
-static __attribute__((noinline)) float pin_sqrt(float v) { float r; __asm__("sqrt.s %0, %1" : "=f"(r) : "f"(v)); return r; }
+__attribute__((noinline)) static float pin_sqrt(float v) { float r; __asm__("sqrt.s %0, %1" : "=f"(r) : "f"(v)); return r; }
 #define PAD_TAKEN(p, me) (GZ_PRESSED(p) && !on_pad((p), (me)))
 /* a player character (other than this AI) within 0.4 of the pad, whatever the pad's state: P1 placed on a pad that was still
  * coming up (Retake_E) left it unpressed for a few frames; an AI 0.4 away took it for its own, was snapped onto it and knocked
@@ -160,8 +201,10 @@ static int dt_on(const l1_dt *t, u8 *pc)
     for (k = 0; k < t->def->npads; k++) if (on_pad(t->pad[k], pc)) return 1;
     return 0;
 }
-float l1c_player_on_dt_c(l1_dt *t, u8 *cr) { (void)cr; return dt_on(t, GAMEL1_pchar[0]) ? 1.0f : 0.0f; }
-float l1c_either_on_dt_c(l1_dt *t, u8 *cr) { (void)cr; return (dt_on(t, GAMEL1_pchar[0]) || dt_on(t, GAMEL1_pchar[1])) ? 1.0f : 0.0f; }
+/* LSW1 0x2c7f80 reads the pad's contact (+0xa0), which the contact scan no longer fills once the trigger has finished (pads
+ * latched, 0x293fc8): 0 from then on, so a partner waiting in GoToPad goes back to its base state */
+float l1c_player_on_dt_c(l1_dt *t, u8 *cr) { (void)cr; return (t && !t->done && dt_on(t, GAMEL1_pchar[0])) ? 1.0f : 0.0f; }
+float l1c_either_on_dt_c(l1_dt *t, u8 *cr) { (void)cr; return (t && !t->done && (dt_on(t, GAMEL1_pchar[0]) || dt_on(t, GAMEL1_pchar[1]))) ? 1.0f : 0.0f; }
 
 /* ---------------- actions ---------------- */
 int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4a0 */
@@ -277,6 +320,12 @@ int l1a_reset_dt_c(u8 *cr, char **argv, int argc, int first)      /* LSW1 0x2c8f
         l1_dt *t = dt_by_door(argv[++i]);
         if (!t) continue;
         t->done = 0;
+        /* LSW1 0x2963b8 clears the latch (+0x18 &= ~0x20) on the door and the pads: their play modes back (Negotiations_C
+         * gate_door is reset by droideka.scp, then pressed again with both pads) */
+        if (t->latched) {
+            t->latched = 0; *(volatile u8 *)(t->door + 0x76) = t->m_door;
+            for (k = 0; k < t->def->npads; k++) if (t->pad[k]) *(volatile u8 *)(t->pad[k] + 0x76) = t->m_pad[k];
+        }
         GAMEL1_gizmo_lock(0, t->door); GAMEL1_gizmo_close(0, t->door);
         for (k = 0; k < t->def->npads; k++) if (t->pad[k]) GAMEL1_gizmo_close(0, t->pad[k]);
     }
@@ -289,6 +338,33 @@ int l1a_set_door_fin_c(u8 *cr, char **argv, int argc, int first)  /* LSW1 0x2ccc
     for (i = 0; i < argc; i++) { if (GAMEL1_stricmp(argv[i], "FALSE") == 0) on = 0; else door = argv[i]; }
     if (door && (t = dt_by_door(door)) != 0) t->done = (u8)on;
     return 1;
+}
+
+/* ---------------- who opens doors (LSW1 can_open_doors) ----------------
+ * LSW1's obstacle contact scan (0x294118) counts a character only with +0x1038 & 1, which LSW1 sets at creation for
+ * character types whose .txt has can_open_doors (type flag 0x400, keyword handler 0x2ab118; 0x22998c, 0x2bcf08), for the
+ * party (0x2295bc, the AI partner too) and by the script's CanOpenDoors. The PSP's scan (0x18bc98, the bit's only reader)
+ * tests +0xf04 & 1, which its creature setup sets for every creature (0xfac54; again at 0x1b4738 for spawns): in LSW1
+ * levels enemies opened doors and pressed pads they cannot in LSW1. Maul_D: the two droidekas rise on the button platform
+ * onto mini_pad_1 / mini_pad_2 and fired the far_path trigger before the players got there. Hooked right after those two
+ * stores, so it is cleared at creation as LSW1 sets it there; the party setup sets it again afterwards (0x1012e8) and a
+ * later CanOpenDoors (0x1c42f8) wins. LSW1 types with can_open_doors: darthmaul, pkdroid, RebelScum (LSW2 ids 56, 95, 8,
+ * and their LSW1 copies 337, 330, 357), Kamino, LamaSu, TaunWe (269, 289, 290) - ids from chars_lsw1.json, stable. */
+extern int lsw1_flow_ctx(void);
+static int opens_doors(s32 id)
+{
+    static const s16 ok[] = { 56, 95, 8, 337, 330, 357, 269, 289, 290 };
+    int i;
+    for (i = 0; i < (int)(sizeof ok / sizeof ok[0]); i++) if (ok[i] == id) return 1;
+    return 0;
+}
+void l1_door_rights(u32 *regs)   /* hooks 0xfac58 / 0x1b473c, right after sw a0,0xf04(s0); s0 = the new creature */
+{
+    u8 *c = (u8 *)regs[16];
+    if (!c || lsw1_flow_ctx() < 0) return;
+    if (*(volatile s8 *)(c + 0x290) != -1) return;          /* a party slot (0x1012c8) */
+    if (opens_doors(*(volatile s16 *)(c + 0xf22))) return;
+    *(volatile u32 *)(c + 0xf04) &= ~1u;
 }
 
 /* test hook (inert unless a memory-only test writes a char pointer here): kill it exactly like the Kill action */

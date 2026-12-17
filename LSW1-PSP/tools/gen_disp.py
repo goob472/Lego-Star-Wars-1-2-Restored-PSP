@@ -1615,6 +1615,34 @@ def door_loop_fix(pb, ia_, gb, gsc_path, animated):
     return done
 
 
+# IABL play flags (+0x50) set per scene and piece name, where LSW1's own value keeps a piece from ever playing on the PSP.
+# maul_a right_droid_rack_b: LSW1 stores 0x10 (its mirror twin left_droid_rack_b has 5). The PSP advances an IABL anim
+# only while +0x50 bit 0 is set (update ~0x31868), and showing the chain step does not set it: after the handle was
+# pulled the hatch opened but the rack never slid out, and the two droids on it never left their script's Base state
+# (rightdrawer.scp waits for AnimationFinished "right_droid_rack_b").
+# TT's own PSP Maul_A scene stores 5 for this record (#117).
+IABL_PLAY = {'maul_a': {b'right_droid_rack_b': 5}}
+
+
+def iabl_play_override(pb, ia_, gb, gsc_path, animated):
+    """Apply IABL_PLAY to the scene's IABL records. pb: bytearray, ia_: its IABL chunk offset. -> ['name old->new', ...]"""
+    want = IABL_PLAY.get(os.path.splitext(os.path.basename(gsc_path))[0].lower())
+    if not want: return []
+    c = {t: (p, s) for t, p, s in chunks(gb)[0]}
+    np_ = c['NTBL'][0]; sp = c['SPEC'][0]; ns = struct.unpack_from('<I', gb, sp + 8)[0]
+    rank = {inst: k for k, inst in enumerate(animated)}
+    nrec = struct.unpack_from('<I', pb, ia_ + 8)[0]
+    done = []
+    for i in range(ns):
+        inst, no = struct.unpack_from('<II', gb, sp + 16 + i * 80 + 64)
+        nm = gb[np_ + 0xc + no:gb.index(b'\x00', np_ + 0xc + no)].lower()
+        if nm not in want or inst not in rank or rank[inst] >= nrec: continue
+        o = ia_ + 16 + 96 * rank[inst] + 0x50; old = struct.unpack_from('<I', pb, o)[0]
+        if old != want[nm]:
+            struct.pack_into('<I', pb, o, want[nm]); done.append('%s %#x->%#x' % (nm.decode(), old, want[nm]))
+    return done
+
+
 def obstacle_names(gsc_path):
     """Lower-case names of the objects the area's obstacles animate (obj= lines of obstacle_start blocks in the
     .txt next to the .gsc, names repaired by obstacle_fix), for anim_plan: e.g. Negotiations A's first door
@@ -1740,6 +1768,8 @@ def build_scene(gsc_path, template_psc, out_path):
             if fx: print('  obstacle anims set to play:', b' '.join(sorted(fx)).decode())
             fx = door_loop_fix(pb, ia_, gb, gsc_path, animated)
             if fx: print('  door anims: loop / 0x10 cleared:', ' '.join(fx))
+            fx = iabl_play_override(pb, ia_, gb, gsc_path, animated)
+            if fx: print('  anim play flags overridden:', ' '.join(fx))
             struct.pack_into('<I', pb, ia_ + 12, 1); pb = bytes(pb)
     # LSW1 scene animations: the PSP loader still reads the PS2 ALIB chunk (BOOT 0x2ff8c, same anim table as ALA3)
     if 'ALIB' in gc and 'IABL' in gc and os.environ.get('GEN_NO_ALIB') != '1':

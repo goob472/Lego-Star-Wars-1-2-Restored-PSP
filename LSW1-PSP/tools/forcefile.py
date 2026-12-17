@@ -41,11 +41,11 @@ def read_lsw1(d):
         e['type'] = r.i(); e['group'] = r.i()
         e['c'] = (r.f(), r.f()) if v >= 2 else (0.0, 0.0)
         e['f3'] = (0.0, 0.4, 0.0); e['studs'] = 0; e['b11'] = 0
-        e['eject'] = False; e['dir'] = (0.0, 1.0, 0.0); e['speed'] = 3.0; e['fd'] = 1.0; e['hit'] = (0, 0, 0, 0)
+        e['eject'] = False; e['dir'] = (0.0, 1.0, 0.0); e['speed'] = 100.0; e['fd'] = 1.0; e['reach'] = 3.0; e['hit'] = (0, 0, 0, 0)
         if v >= 3:
             b5 = [r.b() for _ in range(5)]; e['eject'] = bool(b5[1])   # b5[1]: LSW1 static +20 bit 0x2, meaning unknown; not a flight or blow-up (#26)
             e['f3'] = (r.f(), r.f(), r.f()); e['studs'] = r.i(); r.b()
-        if v >= 4: r.f()
+        if v >= 4: e['reach'] = r.f()   # Force reach, static +44 (0x2b805c-0x2b80cc), default 3.0: live +100 = its square
         if v >= 5: e['hit'] = tuple(r.b() for _ in range(4))   # Force / melee / shot / thrown (static +52, 0x2b5df0)
         if v >= 6: r.b()
         if v >= 7: r.b(); r.b()
@@ -53,7 +53,7 @@ def read_lsw1(d):
         if v >= 0xf: r.b(); r.b()
         if v >= 0x10: r.b(); r.b()
         if v >= 0xa: e['dir'] = (r.f(), r.f(), r.f())
-        if v >= 0xb: e['speed'] = r.f()
+        if v >= 0xb: e['speed'] = r.f()   # static +48 (0x2b847c), default 100.0: LSW1's reach for type 26 (chooser 0x27f4f0), not mapped
         if v >= 0xc: e['b11'] = r.b()
         if v >= 0xd: e['fd'] = r.f()     # build piles: 1.0 normal; 0.0 = starts built, blown apart by the Force
         if v >= 0x11: r.f()
@@ -93,8 +93,31 @@ def mixed_parts(recs):
     return {id(e) for es in g.values() if any(x['hit'][0] or x['hit'][3] for x in es) for e in es if not any(e['hit'])}
 
 
-def convert(d):
-    """LSW1 .for bytes -> LSW2 v6 bytes. Files already at version <= 6 are returned unchanged."""
+# Flag bytes set per area and record (LSW1 area name -> {name: {byte: value}}), after the generic mapping below.
+# maul_a engine_1b / engine_2b: darthmaul.scp picks them up with UseForce "throwable" "name=engine_1b" / "engine_2b".
+# LSW2 throws only records with flag bytes 3 and 5 (static bits 0x8 / 0x20, the thrown-projectile pair of TYPES[0]):
+# without them UseForce still picks the part but grabs it as an ordinary Force object, which holds the user in place
+# (character update 0x171d6c skips movement while the Force target lacks either bit). LSW1 marks
+# them with its fourth hit byte, which LSW1 also sets on many dark-side objects no script throws (Rescue flower tubs,
+# Jedi_B dark platforms, Dooku_C crane_top), so it is not mapped in general. TT's own PSP Maul_A sets 3 and 5 on exactly
+# these two records. Without them Maul kept jumping back to his throw spot and the fight stopped (#117).
+FLAG_SET = {'maul_a': {b'engine_1b': {3: 1, 5: 1}, b'engine_2b': {3: 1, 5: 1}}}
+# Force reach. LSW1's chooser (0x27f4f0-0x27f548) lets a player Force an object while the 3D distance from the player to
+# the object is under its reach: live +100 = square of static +44 (the v4 float, clamped 0.25..100 at 0x2af25c), or
+# static +48 squared (the v0xb float) for type 26. The PSP's chooser (0x172080-0x1720dc) tests live +104 = square of
+# static +36 (setup 0x1a1cdc), or static +40 squared for type mask 0x2000 (= LSW1 type 26). The two measure to different
+# points on the object (LSW1 +188, built from the bounds at 0x2af1e8; the PSP +108, LSW1's +104), so LSW1's small reaches
+# (0.3-1.0 on torches, handles, lids that must be Forced) could leave an object out of reach on the PSP. Both floats used
+# to be 3.0 / 10.0 on every record, which lost LSW1's longer reaches: Maul_A's bridge pile (4.8-5.3) could not be built
+# from across its gap (#117). So +36 = max(LSW1 reach, 3.0): only reaches longer than the old 3.0 are taken from LSW1
+# (Maul_A bridge_d / mid, Retake_B form_a*, Kamino_C turrets, Factory_B mini_tube, ...). +40 keeps 10.0 (TT's value for
+# LSW1's 100 default). FLOAT_SET: TT's own hand-tuned value where it matters for a level we convert.
+FLOAT_SET = {'maul_a': {b'bridge_d2': (6.0732421875, 8.9453125)}}
+
+
+def convert(d, area=None):
+    """LSW1 .for bytes -> LSW2 v6 bytes. Files already at version <= 6 are returned unchanged.
+    area: the LSW1 area name, for the FLAG_SET / FLOAT_SET overrides."""
     if len(d) < 8 or struct.unpack_from('<I', d, 0)[0] <= 6: return d, 0
     allr = read_lsw1(d)
     smash = {id(e) for m, es in smash_groups(allr).values() for e in [m] + es}
@@ -131,6 +154,7 @@ def convert(d):
         # flag byte 7 -> static+0xc bit 0x80, read only by AddForcePickups: set = random coin types
         # (GetRandomCoinType, many small studs, like the PS2), clear = greedy largest-first (fewest stud objects)
         bits[7] = 0
+        for k, v in FLAG_SET.get((area or '').lower(), {}).get(e['name'].lower(), {}).items(): bits[k] = v
         group = -1
         if mask == 0x0001: group = (e['group'] if e['group'] >= 0 else 0) + 8   # LSW2 build groups start at 8
         elif mask == 0x0040: group = max(e['group'], 0)
@@ -147,7 +171,9 @@ def convert(d):
         # just dropped), so (0, 1, 0) stays there (#26). TT's conversions mostly keep (0, 1, 0) or point near LSW1's.
         dx, dy, dz = e['dir']; ln = (dx * dx + dy * dy + dz * dz) ** .5
         dx, dy, dz = (dx / ln, dy / ln, dz / ln) if ln > 1e-6 and e['speed'] > 0.0 else (0.0, 1.0, 0.0)
-        out += struct.pack('<7fBfB', 3.0, 10.0, 1.0, dx, dy, dz, 0.0, 0, 0.0, 1)
+        f0, f1 = min(max(e['reach'], 3.0), 100.0), 10.0
+        f0, f1 = FLOAT_SET.get((area or '').lower(), {}).get(e['name'].lower(), (f0, f1))
+        out += struct.pack('<7fBfB', f0, f1, 1.0, dx, dy, dz, 0.0, 0, 0.0, 1)
     return bytes(out), len(recs)
 
 

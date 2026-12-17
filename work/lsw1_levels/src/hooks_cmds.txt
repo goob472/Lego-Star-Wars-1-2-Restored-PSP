@@ -1,3 +1,6 @@
 # LSW1 script commands the LSW2 PSP engine dropped (lsw1_cmds.c): extended condition / action tables
 wrap 0x001ae3c8 l1cmd_conds_pre,-   # jal 0xc9278 (register condition table; delay slot a0 = 0x255694) -> a0 = extended copy
 wrap 0x001ae3bc l1cmd_acts_pre,-    # jal 0xc9270 (register action table; a0 = 0x255cf4) -> a0 = extended copy
+# who opens doors and presses pads in LSW1 levels (lsw1_cmds.c l1_door_rights: LSW1 can_open_doors)
+hook 0x000fac58 l1_door_rights      # lw a0,-0x69a0(gp) ; lh a1,78(s1)   (after sw a0,0xf04(s0) at 0xfac54)
+hook 0x001b473c l1_door_rights      # lw a0,-0x69a0(gp) ; lw a0,32(a0)  (after sw a0,0xf04(s0) at 0x1b4738)
