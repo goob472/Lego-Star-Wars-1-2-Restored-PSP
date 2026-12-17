@@ -8,11 +8,13 @@
 #include "bh.h"
 #include "bh_abi.h"
 typedef struct { u8 *obs; s16 open, open1, close, anim; u8 door, small, panel, state, going, live, all, held, word, was; } obsfx;
-enum { W_RELOCK = 1, W_NOCAM = 2, W_COMPLETE = 4, W_SURFACE = 8, W_GROUND = 16, W_NORMAL = 32 };
+enum { W_RELOCK = 1, W_NOCAM = 2, W_COMPLETE = 4, W_SURFACE = 8, W_GROUND = 16, W_NORMAL = 32, W_DROIDTRIG = 64 };
 enum { NONE = -1, MUTE = -2, MAXOBS = 256 };
 static obsfx tab[MAXOBS]; static int ntab, fresh;
+static void droidtrig(u8 *obs) __attribute__((noinline));
 
 extern volatile u32 GAME_players[8];                     /* 0x002498dc */
+extern int  GAMEO_triggers_done(u8 *obs);              /* 0x1886c8: every ,trigger object's Force record +0x20 & 0x101 */
 extern int  GAMEO_sfx_id(const char *name);             /* 0x9bf08 */
 extern void GAMEO_sfx_play(int id, float *pos);         /* 0x9c96c */
 extern int  GAMEO_sfx_loops(int id);                    /* 0x9c9cc */
@@ -142,6 +144,19 @@ void lsw1_obsfx_start(u8 *area)
      * back up the moment they were down, never held for door_close_delay, and the twelve were never down together for the
      * doortrigger (lsw1_cmds.c). LSW1 doors drop the PSP bit (set by the parser after the obstacle wrap, so cleared here). */
     for (i = 0; i < n; i++) if (tab[i].door) *(volatile u32 *)(tab[i].obs + 0x70) &= ~0x10u;
+    /* #107 droid doors with a Force-built ,trigger object (Kamino_E R4_door_10, Kamino_F r4_door1, Factory_B r2_door_06). The
+     * PSP parser (0x18ab5c..0x18ac70) ranks the trigger group (+0x1c, start mode +0x77 = 5) above the lock_spline (+0x34,
+     * mode 6), and mode 5 (0x18c510..0x18c5c4) opens the door as soon as the triggers are done, lock or not; the droid
+     * panel (0x169dec) only offers mode-6 doors. In LSW1 the triggers never open a door: they only make its panel usable
+     * (panel finder 0x285b10, trigger gate 0x285c48..0x285c7c), and the droid then unlocks and opens it (0x285df8). LSW1
+     * areas: these doors run as panel doors (mode 6), held at 0 (nothing starts it) while locked and a trigger is not done. */
+    if (*(volatile s32 *)(area + 0x11c) >= 197)
+        for (i = 0; i < n; i++) {
+            u8 *o = tab[i].obs, *grp = *(u8 *volatile *)(o + 0x1c);
+            if (tab[i].door && *(u8 *volatile *)(o + 0x34) && grp && *(volatile u8 *)(grp + 0xf) > 0) {
+                tab[i].word |= W_DROIDTRIG; droidtrig(o);
+            }
+        }
     for (i = 0; i < n; i++) {
         u8 *line = *(u8 *volatile *)(tab[i].obs + 0x34); const float *at; float best = 0.04f, d;
         if (!tab[i].door || !(*(volatile u32 *)(tab[i].obs + 0x70) & 0xc) || !line) continue;
@@ -259,6 +274,13 @@ static void words(obsfx *e)
     }
     if ((e->word & W_NORMAL) && !locked) { *(volatile u8 *)(obs + 0x77) = 3; *(volatile u8 *)(obs + 0x76) = 1; }   /* unlocked: opens by range, shuts again */
     if (e->word & W_COMPLETE) { if (state && !e->was) complete(obs); e->was = state != 0; }
+    if (e->word & W_DROIDTRIG) droidtrig(obs);         /* #107 (lsw1_obsfx_start) */
+}
+/* #107: a droid door with a Force-built ,trigger runs as a panel door (mode 6), held at 0 (nothing starts it) while locked
+ * and a trigger is not done */
+static void droidtrig(u8 *obs)
+{
+    *(volatile u8 *)(obs + 0x77) = (!(*(volatile u8 *)(obs + 0x8b) & 2) || GAMEO_triggers_done(obs)) ? 6 : 0;
 }
 /* 0x18bbc8, LSW2's doors open for the camera too (LSW1: not with no_camera_trigger) */
 int lsw1_obs_nocam(u8 *obs)
