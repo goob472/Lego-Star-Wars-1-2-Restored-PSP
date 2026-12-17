@@ -10,14 +10,14 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 | ✅ Complete | Played start to finish; no blocking issues |
 | 🟡 In progress | Being played; issues may be open |
 | ❌ Blocked | Can't be finished; see the notes and the linked issues |
-| (blank) | Not played yet |
+| Not played yet, or blank | Not played yet |
 
 ## Episode I: The Phantom Menace
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Negotiations | Negotiations_A, B, C | ✅ Complete | | goob472 | 14 fixed issues ([list](#episode-i-chapter-1-negotiations)). Open, not blocking: [#85](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/85) (TC-14 on the D-pad), [#41](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/41) (power droids and studs, low) |
-| 2 | Invasion of Naboo | Gungan_A, B, C, E | ✅ Complete | | goob472 | 5 fixed issues ([list](#episode-i-chapter-2-invasion-of-naboo)) |
+| 1 | Negotiations | Negotiations_A, B, C | ✅ Complete | Not played yet | goob472 | 14 fixed issues ([list](#episode-i-chapter-1-negotiations)). Open, not blocking: [#85](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/85) (TC-14 on the D-pad), [#41](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/41) (power droids and studs, low) |
+| 2 | Invasion of Naboo | Gungan_A, B, C, E | ✅ Complete | Not played yet | goob472 | 5 fixed issues ([list](#episode-i-chapter-2-invasion-of-naboo)) |
 | 3 | Escape from Naboo | Rescue_A, B, C, E | | | | |
 | 4 | Mos Espa Podrace | PodRace_B, C, A | | | | |
 | 5 | Retake Theed Palace | Retake_A, B, D, E, F, G | | | | |
