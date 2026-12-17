@@ -4,3 +4,4 @@ replace 0x000ff7a0 lsw1_char_usable     # usable (1..4) or 0; ids >= 242 -> lsw1
 replace 0x000ff964 lsw1_char_unlock     # unlock: LSW2 bits/list for < 242, lsw1_char_set_unlocked/bought for >= 242
 word 0x0024a480 lsw1_grid               # grid record pointer -> 126 LSW2 records + LSW1 records (type 4)
 wrap 0x001dfc24 lsw1_shop_buy_pre,lsw1_shop_buy_post   # purchase pay/mark call 0x1df78c: no LSW2 shop bit in Dexter's shop
+wrap 0x000f8d04 -,lsw1_jjmask_post      # AI link mask 0xf8968 (char +0x48c): Jar Jar may take DBLJUMP links in LSW1 areas, as LSW1 0x227a60 (#96)

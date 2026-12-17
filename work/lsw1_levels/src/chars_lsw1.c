@@ -291,3 +291,23 @@ void lsw1_shop_buy_post(u32 *regs)
     (void)regs;
     if (buy_item) { buy_item[0x4a] = 0; buy_item = 0; }
 }
+
+/* AI link mask (char +0x48c, built by 0xf8968 from the definition's base word +0x40 and its flags; the route planner
+ * 0xd6a40 takes a nav link only if link flags & mask). LSW1 (0x227a60) starts from its definition's +0x5c, which is 0x23
+ * for jarjarbinks (JUMP | DBLJUMP | JARJARJUMP); LSW2's record the port uses for him (id 0xb6) has base 0x1, so his AI
+ * never took DBLJUMP links: Gungan_B mosaic_a -> mosaic_b, his way to the JumpPrompt locator, stopped at the gap (#96).
+ * In LSW1 areas he gets DBLJUMP back. The PSP planner has no JARJARJUMP (0x20) link type, so that bit is left out.
+ * wrap 0xf8d04 (jal 0xf8968 in the character set-up 0xf8cd0; s0 = the character). */
+extern u8 *volatile GAME_cur_area;
+void lsw1_jjmask_post(u32 *regs)
+{
+    u8 *c = (u8 *)regs[16], *d, *a = GAME_cur_area;
+    const char *n;
+    if (!c || !a || *(volatile s32 *)(a + 0x11c) < 197) return;
+    d = *(u8 *volatile *)(c + 0x64);
+    if (!d || !(n = *(const char *volatile *)(d + 8))) return;
+    {   static const char jj[] = "jarjarbinks"; int i;
+        for (i = 0; jj[i]; i++) if ((n[i] | 0x20) != jj[i]) return;
+        if (n[i]) return; }
+    *(volatile u32 *)(c + 0x48c) |= 0x2;
+}

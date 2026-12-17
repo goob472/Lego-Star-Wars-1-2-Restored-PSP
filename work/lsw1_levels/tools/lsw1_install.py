@@ -625,10 +625,15 @@ def lsw1_idle_time(m):
 def script_words(d):
     """CycleCharacter: LSW1 really looks for the misspelt "Catagory=" (0x2c44d8), LSW2 for "Category" (0x1c2324).
     LSW1's condition IAm (0x2c6c50 / 0x2c6c80) is not registered on the PSP: the port adds it as L1IAm (lsw1_cmds2.c)
-    and LSW1's scripts use that name, so LSW2's own scripts keep the PSP's behaviour. Idle lines: lsw1_idle_time."""
+    and LSW1's scripts use that name, so LSW2's own scripts keep the PSP's behaviour. Idle lines: lsw1_idle_time.
+    ForceComplete -> ForceFinished (the PSP's name for LSW1's test)."""
     d = re.sub(rb'(?im)^([ \t]*)Idle\b([^\r\n]*//[^\r\n]*)', lsw1_idle_time, d)
     d = re.sub(rb'(?i)\bCatagory\s*=', b'Category=', d)
     d = re.sub(rb'(?<![A-Za-z0-9_])StuckTime(?![A-Za-z0-9_])', b'L1StuckTime', d)    # not registered on the PSP (lsw1_cmds2.c)
+    # LSW1's ForceComplete (0x2c7538) tests the object's +0x20 bit 0x1: the PSP's ForceFinished (0x1b6ba8, same resolver
+    # 0x1b6b58). The PSP's ForceComplete (0x1b6b78) tests 0x100 instead, which the LSW1 objects need not set: Gungan_B
+    # jarjarbinks.scp never left Base for JumpPrompt after the mosaic was built, so Jar Jar did not go to the jump spot (#96).
+    d = re.sub(rb'(?<![A-Za-z0-9_])ForceComplete(?![A-Za-z0-9_])', b'ForceFinished', d)
     return re.sub(rb'(?i)\bIAm(?=\s*")', b'L1IAm', d)
 
 
