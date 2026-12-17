@@ -229,7 +229,8 @@ def text_ids(n, text_file):
 def build(elf, boot, mapf, text_file):
     E = Elf(elf)
     lvl, are, cht, eps = lsw1_tables(E)
-    A = [dict(index=i, path=E.cstr(E.w(v)[0]), name=E.cstr(E.w(v + 4)[0])) for i, v in enumerate(are)]
+    A = [dict(index=i, path=E.cstr(E.w(v)[0]), name=E.cstr(E.w(v + 4)[0]), party=E.u8list(v + 0x2c)[:8])
+         for i, v in enumerate(are)]          # +0x2c: the area's own party (LSW1 char indices, 0xff end)
     C = [E.cstr(E.w(v + 8)[0]) for v in cht]
     L = []
     for i, v in enumerate(lvl):
@@ -269,7 +270,8 @@ def build(elf, boot, mapf, text_file):
             areas.append(dict(id=nid, name=name, lsw1_name=a['name'].lower(), level=lid[l['index']], path=p,
                               files_dir='levels' + BS + p.lower(), flags=area_flags(a['name']),
                               terlist=TPL_TERLIST, platforms=TPL_PLATFORMS, kind=kind(a['name']),
-                              src_dir='levels' + BS + a['path'].lower(), lsw1_index=ai))
+                              src_dir='levels' + BS + a['path'].lower(), lsw1_index=ai,
+                              lsw1_party=[C[c] for c in a['party'] if c < len(C)]))
             nid += 1
     if problems: sys.exit('area cap exceeded: ' + '; '.join(problems))
     lownames = [a['name'].lower() for a in areas]

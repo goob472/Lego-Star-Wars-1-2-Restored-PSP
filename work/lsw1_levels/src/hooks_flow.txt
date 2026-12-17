@@ -84,3 +84,4 @@ wrap 0x00014228 lsw1_scenesnap_pre,lsw1_scenesnap_post   # scene draw 0x140c0 sn
 wrap 0x00015078 lsw1_static_lights_pre,-   # static lists 0x14b58 -> 0x367d4(ctx, global set): LSW1 areas take the scene snapshot instead (lsw1_flow.c)
 wrap 0x0004092c lsw1_object_lights_pre,-   # primitive begin 0x40828 -> 0x367d4(ctx, global set), first branch: the same (#20, lsw1_flow.c)
 wrap 0x00040964 lsw1_object_lights_pre,-   # primitive begin 0x40828, second branch: its 0x26cc0 caller drew the Diner door signs' lit faces with the HUD's RGB set (#20 / #29)
+hook 0x00101214 lsw1_party_list_hook        # party spawn 0x1010xx, before the loop 0x101220 reads the u16 list at s1 `lui a0,0x4e6e ; ori a0,a0,0x6b28`: drop the level party members LSW1 does not spawn in this area (#103)

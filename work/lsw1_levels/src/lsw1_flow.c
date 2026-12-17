@@ -408,6 +408,29 @@ void lsw1_crawl_cont_hook(u32 *regs)           /* hook 0x0012fe9c, displaced `sl
     u8 *area = (u8 *)regs[18];
     if (area && *(volatile s32 *)(area + 0x11c) == AREA_DINER) GAME_crawl_cont = 0;
 }
+/* #103 The area's own party. LSW1 spawns in an area only the characters its area record lists (+0x2c, 0xff end): Kamino's
+ * chapter party is Obi-Wan, R4-P17 and the Jedi Starfighter (for its minikit area), but Kamino_A..F list Obi-Wan and R4-P17.
+ * LSW2 spawns the level's whole "player" list in every area (0x101220: u16 list at s1, -1 end, 8 at most), so the starfighter
+ * came along as a party member and floated off (air_gravity 0). lsw1_area_party_drop (gen_lsw1_tables.py) names, per area,
+ * the level party members LSW1 leaves out; the loop gets a copy of its list without them. Players 1 and 2 (the first two
+ * entries: the story pair, or Free Play's choice) always stay. hook 0x101214, before the loop's first read (s1 = the list). */
+static s16 party_copy[9];
+void lsw1_party_list_hook(u32 *regs)           /* hook 0x00101214, displaced `lui a0,0x4e6e ; ori a0,a0,0x6b28` */
+{
+    const s16 *t = lsw1_area_party_drop, *src = (const s16 *)regs[17];
+    u8 *ar = GAME_cur_area; s32 area; int i, k, n = 0, drop;     /* the area the loop spawns into (0x1010e4: gp-0x63c8) */
+    if (!src || !ar) return;
+    area = *(volatile s32 *)(ar + 0x11c);
+    while (*t >= 0 && *t != area) t += 2 + t[1];
+    if (*t < 0) return;
+    for (i = 0; i < 8 && src[i] != -1; i++) {
+        drop = 0;
+        if (i >= 2) for (k = 0; k < t[1]; k++) if (src[i] == t[2 + k]) drop = 1;
+        if (!drop) party_copy[n++] = src[i];
+    }
+    party_copy[n] = -1;
+    regs[17] = (u32)party_copy;
+}
 void lsw1_pd_load_join(u32 *regs)              /* hook 0x0012e508, displaced `sll a1,a0,0x7 ; sll a0,a0,0x4` */
 {
     (void)regs;
