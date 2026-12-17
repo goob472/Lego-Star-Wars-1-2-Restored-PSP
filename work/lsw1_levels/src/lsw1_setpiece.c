@@ -1635,3 +1635,15 @@ float l1s_cam_dist(const float *cam, const float *giz, float *out)   /* 0x18bbc8
 {
     return lsw1_obs_nocam((u8 *)giz - 0x10) ? 100000000.0f : l1s_prox_dist(cam, giz, out);
 }
+/* A blow-up's `obj="...",obstacle_trigger` entry (hit blow-ups): LSW1 0x2b5df0 lets it be shot once its gadget has STARTED
+ * (type 2, +0x23 != 0); the PSP test 0x188118 wants a gadget (kind +0x76 == 2) FINISHED (state +0x24 == 2). Rescue_E's dome
+ * gadgets nipple_1..3 stay at state 1 once open, so its six roof_light blow-ups could never be shot out. LSW1 areas take
+ * LSW1's rule for gadgets (state 1/3 = playing, 2 = finished); doors and the rest keep the PSP test.
+ * hooks_setpiece.txt: jal 0x1aacac (the blow-up hit check, a0 = the linked gizmo). */
+s32 l1s_blowup_gate(u8 *g)
+{
+    u8 *a = GAME_cur_area;
+    if (g && a && *(volatile s32 *)(a + 0x11c) >= 197 && *(volatile u8 *)(g + 0x76) == 2)
+        return *(volatile s32 *)(g + 0x24) != 0;
+    return GAMEL1_obstacle_done(g);                        /* 0x188118, lsw1_area.h */
+}
