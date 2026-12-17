@@ -1583,6 +1583,38 @@ def obstacle_play_fix(pb, ia_, gb, gsc_path, animated):
     return fixed
 
 
+def door_loop_fix(pb, ia_, gb, gsc_path, animated):
+    """LSW1's obstacle reset (0x292280, loop 0x2922e8-0x292378) clears IABL +0x50 bits 0x8 (loop) and 0x10 on every obj=
+    piece of a type=door obstacle that is not ,trigger / ,anim_trigger, before the door first moves. The PSP's (0x18b094 ->
+    0x1e8848) clears only 0x1 and 0x4, so such a door kept its loop: opened, its animation wrapped round for ever (open,
+    shut, open: Factory_A door_1 and Factory_B door_01, #119), and the PSP's state checks skip 0x8 / 0x10 pieces
+    (0x1e8b84, 0x1e86a8), so it never counted as open. Clear them here as LSW1 does at reset.
+    pb: bytearray, ia_: its IABL chunk offset. -> ['name old->new', ...]"""
+    import re
+    tp = os.path.splitext(gsc_path)[0] + '.txt'
+    if not gsc_path or not os.path.exists(tp): return []
+    t = obstacle_fix(open(tp, 'rb').read().decode('latin-1'), gb)
+    want = set()
+    for b in re.findall(r'(?is)obstacle_start(.*?)obstacle_end', t):
+        if not re.search(r'(?im)^[ \t]*type[ \t]*=[ \t]*door\b', b): continue
+        for nm, opt in re.findall(r'(?im)^[ \t]*obj="([^"]+)"[ \t]*(,[ \t]*\w+)?', b):
+            if not re.search(r'(?i)trigger', opt or ''): want.add(nm.lower().encode('latin-1'))
+    if not want: return []
+    c = {t_: (p, s_) for t_, p, s_ in chunks(gb)[0]}
+    np_ = c['NTBL'][0]; sp = c['SPEC'][0]; ns = struct.unpack_from('<I', gb, sp + 8)[0]
+    rank = {inst: k for k, inst in enumerate(animated)}
+    nrec = struct.unpack_from('<I', pb, ia_ + 8)[0]
+    done = []; seen = set()
+    for i in range(ns):
+        inst, no = struct.unpack_from('<II', gb, sp + 16 + i * 80 + 64)
+        nm = gb[np_ + 0xc + no:gb.index(b'\x00', np_ + 0xc + no)].lower()
+        if nm not in want or inst not in rank or rank[inst] >= nrec or rank[inst] in seen: continue
+        seen.add(rank[inst]); o = ia_ + 16 + 96 * rank[inst] + 0x50; old = struct.unpack_from('<I', pb, o)[0]
+        if old & 0x18:
+            struct.pack_into('<I', pb, o, old & ~0x18); done.append('%s %#x->%#x' % (nm.decode(), old, old & ~0x18))
+    return done
+
+
 def obstacle_names(gsc_path):
     """Lower-case names of the objects the area's obstacles animate (obj= lines of obstacle_start blocks in the
     .txt next to the .gsc, names repaired by obstacle_fix), for anim_plan: e.g. Negotiations A's first door
@@ -1706,6 +1738,8 @@ def build_scene(gsc_path, template_psc, out_path):
                 struct.pack_into('<I', pb, o, (i2s.get(animated[k], 0) << 16) | (struct.unpack_from('<I', pb, o)[0] & 0xffff))
             fx = obstacle_play_fix(pb, ia_, gb, gsc_path, animated)
             if fx: print('  obstacle anims set to play:', b' '.join(sorted(fx)).decode())
+            fx = door_loop_fix(pb, ia_, gb, gsc_path, animated)
+            if fx: print('  door anims: loop / 0x10 cleared:', ' '.join(fx))
             struct.pack_into('<I', pb, ia_ + 12, 1); pb = bytes(pb)
     # LSW1 scene animations: the PSP loader still reads the PS2 ALIB chunk (BOOT 0x2ff8c, same anim table as ALA3)
     if 'ALIB' in gc and 'IABL' in gc and os.environ.get('GEN_NO_ALIB') != '1':
