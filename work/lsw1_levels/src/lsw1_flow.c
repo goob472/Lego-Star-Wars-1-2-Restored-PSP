@@ -417,17 +417,27 @@ void lsw1_crawl_cont_hook(u32 *regs)           /* hook 0x0012fe9c, displaced `sl
 static s16 party_copy[9];
 void lsw1_party_list_hook(u32 *regs)           /* hook 0x00101214, displaced `lui a0,0x4e6e ; ori a0,a0,0x6b28` */
 {
-    const s16 *t = lsw1_area_party_drop, *src = (const s16 *)regs[17];
+    const s16 *t = lsw1_area_party_drop, *t2 = lsw1_area_party_add, *src = (const s16 *)regs[17];
     u8 *ar = GAME_cur_area; s32 area; int i, k, n = 0, drop;     /* the area the loop spawns into (0x1010e4: gp-0x63c8) */
     if (!src || !ar) return;
     area = *(volatile s32 *)(ar + 0x11c);
     while (*t >= 0 && *t != area) t += 2 + t[1];
-    if (*t < 0) return;
+    while (*t2 >= 0 && *t2 != area) t2 += 2 + t2[1];
+    /* #126: LSW1 spawns the area's own party (area record +0x2c), so in story its members the level party lacks are party
+     * members too: in a party slot (0x2498dc[8], +0x290), which the 1P tag (0x1871dc -> 0x17dd50 = LSW1 0x28f120) scans
+     * for candidates. Jedi_B's prisoners (Padme, Anakin, Obi-Wan; lsw1_jedib.c finds them there, as LSW1 0x248974) had
+     * been plain creatures, so a rescued Padme could not be tagged. Free play keeps the player's chosen party. */
+    if (*t < 0 && (*t2 < 0 || GAME_freeplay)) return;
     for (i = 0; i < 8 && src[i] != -1; i++) {
         drop = 0;
-        if (i >= 2) for (k = 0; k < t[1]; k++) if (src[i] == t[2 + k]) drop = 1;
+        if (i >= 2 && *t >= 0) for (k = 0; k < t[1]; k++) if (src[i] == t[2 + k]) drop = 1;
         if (!drop) party_copy[n++] = src[i];
     }
+    if (*t2 >= 0 && !GAME_freeplay)
+        for (k = 0; k < t2[1] && n < 8; k++) {
+            for (i = 0; i < n; i++) if (party_copy[i] == t2[2 + k]) break;
+            if (i == n) party_copy[n++] = t2[2 + k];
+        }
     party_copy[n] = -1;
     regs[17] = (u32)party_copy;
 }

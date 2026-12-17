@@ -91,7 +91,21 @@ def main(only):
                 tl = open(txt, 'rb').read().decode('latin-1')
                 layers = [l.strip() for l in tl.splitlines() if l.strip().lower().startswith('layers_')]
                 import char_lod_txt   # LSW1's own LOD distances (the template's txt would give LSW2's)
-                tdata = ('txt_file="%s"\r\n\r\n' % parts[2][:-4] + '\r\n'.join(layers + char_lod_txt.psp_lines(tl)) + '\r\n').encode('latin-1')
+                own_l = layers + char_lod_txt.psp_lines(tl)
+                # the engine follows one txt_file only: a template that is itself 'txt_file=<other> + lines' (LSW2's ShaakTi.txt
+                # is txt_file="kiadimundi") left the character on the default box, 0.5 above the floor (#124: Jedi_B's generic
+                # Jedi bob). Follow the chain as lsw1_chars_install.py does for the copies (#83).
+                tfile, extra = parts[2][:-4], []
+                for _ in range(4):
+                    ent = reg.get(tfile.lower())
+                    if not ent: break
+                    rl = [l.strip() for l in ent['data'].decode('latin-1').splitlines() if l.strip()]
+                    nx = [l.split('"')[1] for l in rl if l.lower().startswith('txt_file="')]
+                    if not nx or nx[0].lower() not in reg: break
+                    have = {l.split('=')[0].lower() for l in own_l + extra if '=' in l}
+                    extra = [l for l in rl if not l.lower().startswith('txt_file="') and l.split('=')[0].lower() not in have] + extra
+                    tfile = reg[nx[0].lower()]['name'].split(BS)[-1][:-4]
+                tdata = ('txt_file="%s"\r\n\r\n' % tfile + '\r\n'.join(extra + own_l) + '\r\n').encode('latin-1')
                 put(arcdir + '/' + name.lower() + '.phg', b); put(arcdir + '/' + name.lower() + '.txt', tdata)
                 tf = TTDat_raw(arcdir + '/' + tname + '.fpk')
                 if tf: put(arcdir + '/' + name.lower() + '.fpk', tf)

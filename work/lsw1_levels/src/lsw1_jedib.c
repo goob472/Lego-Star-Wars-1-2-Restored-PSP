@@ -24,6 +24,7 @@ extern char GAMEL1H_ground_y[], GAMEL1H_roty[], GAMEL1H_special_pos[], GAMEL1H_n
 extern volatile float GAMEL1H_plane_a[6], GAMEL1H_plane_b[6];     /* point[3], inward normal[3] */
 extern volatile u32 GAMEL1H_rng_state;
 extern u8 *volatile GAMEL1_pchar[2];                              /* controlled chars (LSW1 0x35f4f0/f4) */
+extern u8 *volatile GAMEL1S_players8[8];                          /* 0x2498dc = LSW1 0x35f4d0[8] party slots */
 void *memset(void *, int, unsigned);
 
 /* ---- PSP character fields (LSW1 offset) ---- */
@@ -546,19 +547,33 @@ void l1j_frame(u8 *area)
                     float *pp = jb_spos(jb_ph[i][k]);
                     if (pp) jb_resc[i] = l1_spawn_ai(l1_type_id(jb_rname[i]), pp, 0, "FreePlay_Rescuee", 0, 0);
                 }
-            } else {                                /* story (port, verified): party.scp's chars at JUMP1..3 */
-                char nm[6] = { 'J', 'U', 'M', 'P', (char)('1' + i), 0 };
-                u8 *loc = l1_locator(nm);
-                if (loc) jb_resc[i] = l1_spawn_ai(l1_type_id(jb_rname[i]), L1_LOC_POS(loc), 0, "party", 0, 1);
+            } else {                                /* story: the party member of that type (LSW1 0x248974 scans 0x35f4d0[8]); */
+                int id = l1_type_id(jb_rname[i]);   /* lsw1_party_list_hook makes the prisoners party members (#126) */
+                for (k = 0; k < 8; k++) {
+                    u8 *c = GAMEL1S_players8[k];
+                    if (c && (C_FL20C(c) & 1) && C_TYPE(c) == id) { jb_resc[i] = c; break; }
+                }
             }
             if (!jb_resc[i]) continue;
         }
         if (L1_VAR(jb_v_res[i]) == 1.0f)
             for (k = 0; k < 4; k++) if (jb_shown(jb_ph[i][k])) {
-                float *pp = jb_spos(jb_ph[i][k]); u8 *c = jb_resc[i];
+                float *pp = jb_spos(jb_ph[i][k]); u8 *c = jb_resc[i], *b = (u8 *)c; float h; int j;
                 if (!pp) continue;
                 C_POS(c)[0] = pp[0] + jb_roff[i][0]; C_POS(c)[1] = pp[1] + jb_roff[i][1]; C_POS(c)[2] = pp[2] + jb_roff[i][2];
                 C_YAW(c) = jb_ryaw[i];
+                /* #125: LSW1 (0x2495a8) writes +0x68 only and its physics leaves the prisoner be. The PSP's pushes the pinned
+                 * prisoner out of the pillar piece every ~0.5 s (+0x90 thrown 2.6 away at ~100/s, measured), and CameraCut
+                 * FollowTgt follows +0x90 (0x1ced94), read after this area frame: the rescue shots shook. The physics copies
+                 * are pinned as well: +0x90 = pin + half height (0x134004..0x134098), +0x9c / +0xa8 the previous-frame copies
+                 * (0x1021bc), velocity +0x84..+0x8c zero. */
+                h = (*(volatile float *)(b + 0xec0) + *(volatile float *)(b + 0xec4)) * *(volatile float *)(b + 0xb8) * 0.5f;
+                for (j = 0; j < 3; j++) {
+                    float v = C_POS(c)[j] + (j == 1 ? h : 0.0f);
+                    ((volatile float *)(b + 0x9c))[j] = C_POS(c)[j];
+                    ((volatile float *)(b + 0x90))[j] = v; ((volatile float *)(b + 0xa8))[j] = v;
+                    ((volatile float *)(b + 0x84))[j] = 0.0f;
+                }
             }
     }
     /* players the generic droids ignore */

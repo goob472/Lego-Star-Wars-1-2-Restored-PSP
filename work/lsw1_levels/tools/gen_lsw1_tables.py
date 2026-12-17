@@ -188,23 +188,32 @@ def main(boot, out):
     if os.path.exists(cj):
         for x in json.load(open(cj))['chars']: cid[x['name'].lower()] = x['id']
     lv_by = {l['id']: l for l in M['levels']}
-    drop_rows = []
+    drop_rows = []; add_rows = []
     for a in areas:
         if a.get('kind') != 'play' or 'lsw1_party' not in a: continue
         l = lv_by.get(a['level'])
         if not l: continue
         own = {n.lower() for n in a['lsw1_party']}
+        lp = {n.lower() for n in l.get('party', [])}
         drop = [n for n in l.get('party', [])[2:] if n.lower() not in own]
-        if not drop: continue
-        ids = []
-        for n in drop:
-            if n.lower() not in cid: sys.exit('gen_lsw1_tables: party member %s of %s has no character id' % (n, a['name']))
-            ids.append(cid[n.lower()])
-        drop_rows.append('  %d, %d, %s,   /* %s: %s */' % (a['id'], len(ids), ', '.join(map(str, ids)), a['name'], ', '.join(drop)))
+        add = [n for n in a['lsw1_party'] if n.lower() not in lp]   # #126: the area's own party members the level lacks
+        for nm_, lst, rows in (('drop', drop, drop_rows), ('add', add, add_rows)):
+            if not lst: continue
+            ids = []
+            for n in lst:
+                if n.lower() not in cid: sys.exit('gen_lsw1_tables: party member %s of %s has no character id' % (n, a['name']))
+                ids.append(cid[n.lower()])
+            rows.append('  %d, %d, %s,   /* %s: %s */' % (a['id'], len(ids), ', '.join(map(str, ids)), a['name'], ', '.join(lst)))
     c.append('')
     c.append('/* #103 per area: {area id, n, n PSP character ids} the level party has but LSW1 does not spawn there; -1 end */')
     c.append('const short lsw1_area_party_drop[] = {')
     c += drop_rows
+    c.append('  -1')
+    c.append('};')
+    c.append('/* #126 per area: {area id, n, n PSP character ids} of the area\'s own LSW1 party the level party lacks (LSW1 makes')
+    c.append('   them party members: Jedi_B\'s prisoners, Kashyyyk\'s Wookie, the bonus levels\' C3PO); -1 end */')
+    c.append('const short lsw1_area_party_add[] = {')
+    c += add_rows
     c.append('  -1')
     c.append('};')
 
@@ -221,6 +230,7 @@ def main(boot, out):
          'extern const lsw1_level_info lsw1_levels[];   /* LSW1 chapters incl. native 29-31 rows, in LSW1 order */',
          'extern const int lsw1_levels_count;',
          'extern const short lsw1_area_party_drop[];   /* {area, n, ids...}..., -1: party members LSW1 does not spawn there (#103) */',
+         'extern const short lsw1_area_party_add[];    /* {area, n, ids...}..., -1: area party members the level lacks (#126) */',
          'extern unsigned char lsw1_save_levels[][12];  /* A2: 12-byte LSW2-format record per level >= 32 */',
          '#ifndef LSW1_GEN_TABLES_C',
          'extern unsigned char lsw1_area_table[];   /* LSW1_AREA_TOTAL x 0x80 (record start; path word at +8) */',
