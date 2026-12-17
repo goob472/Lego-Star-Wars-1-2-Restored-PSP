@@ -27,7 +27,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | 🟡 In progress | Not played yet | goob472 | Open: [#103](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/103) (starfighter follows the player), [#104](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/104) (abrupt camera changes), [#105](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/105) (floor buttons can't all be pressed) |
+| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | 🟡 In progress | Not played yet | goob472 | 1 fixed issue ([list](#episode-ii-chapter-1-discovery-on-kamino)). Open: [#104](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/104) (abrupt camera changes), [#105](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/105) (floor buttons can't all be pressed) |
 | 2 | Factory Fight | Factory_A, B, D, E, F, G | | | | |
 | 3 | Jedi Battle | Jedi_B | | | | |
 | 4 | Gunship Cavalry | Gunship_A, B | | | | |
@@ -84,3 +84,7 @@ Only issues about the chapter's own levels (areas, characters, objects, cutscene
 - [#40](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/40) Escape from Naboo: blaster shots do not hit the shooting target, so the chapter cannot be finished (high priority)
 - [#99](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/99) Escape from Naboo (Rescue_E): a glare keeps sweeping across the dome windows with the camera still
 - [#100](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/100) Escape from Naboo (Rescue_E): the roof lights around the domes can never be shot out
+
+### Episode II, chapter 1: Discovery on Kamino
+
+- [#103](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/103) Discovery on Kamino: Obi-Wan's Jedi starfighter follows the player like a party member
