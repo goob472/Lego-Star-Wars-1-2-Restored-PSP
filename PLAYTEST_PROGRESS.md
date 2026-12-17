@@ -38,7 +38,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Battle over Coruscant | Dogfight_A | 🟡 In progress | Not played yet | goob472 | Open: [#127](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/127) (no option to reverse up/down), [#128](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/128) (ship name shows as "?"), [#131](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/131) (death cutscene missing geometry), [#132](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/132) (minikits can't be collected) |
+| 1 | Battle over Coruscant | Dogfight_A | 🟡 In progress | Not played yet | goob472 | Open: [#127](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/127) (no option to reverse up/down), [#128](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/128) (ship name shows as "?"), [#131](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/131) (death cutscene missing geometry), [#132](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/132) (minikits can't be collected), [#133](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/133) (ship controls wrong and can't fire) |
 | 2 | Chancellor in Peril | Cruiser_A, B, C, D, E, F, G | | | | |
 | 3 | General Grievous | Grievous_A | | | | |
 | 4 | Defense of Kashyyyk | Kashyyyk_A, B, C, D | | | | |
