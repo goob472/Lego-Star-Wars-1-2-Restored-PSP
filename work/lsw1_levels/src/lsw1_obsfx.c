@@ -8,13 +8,15 @@
 #include "bh.h"
 #include "bh_abi.h"
 typedef struct { u8 *obs; s16 open, open1, close, anim; u8 door, small, panel, state, going, live, all, held, word, was; } obsfx;
-enum { W_RELOCK = 1, W_NOCAM = 2, W_COMPLETE = 4, W_SURFACE = 8, W_GROUND = 16, W_NORMAL = 32, W_DROIDTRIG = 64 };
+enum { W_RELOCK = 1, W_NOCAM = 2, W_COMPLETE = 4, W_SURFACE = 8, W_GROUND = 16, W_NORMAL = 32, W_DROIDTRIG = 64, W_ONCE = 128 };
 enum { NONE = -1, MUTE = -2, MAXOBS = 256 };
 static obsfx tab[MAXOBS]; static int ntab, fresh;
 static void droidtrig(u8 *obs) __attribute__((noinline));
+static void once(obsfx *e) __attribute__((noinline));
 
 extern volatile u32 GAME_players[8];                     /* 0x002498dc */
 extern int  GAMEO_triggers_done(u8 *obs);              /* 0x1886c8: every ,trigger object's Force record +0x20 & 0x101 */
+extern u8   GAMEO_cam_shot[];                        /* 0x10640c: camera spline shot (spline, 1, 0; start, end, blend-in, blend-out) */
 extern int  GAMEO_sfx_id(const char *name);             /* 0x9bf08 */
 extern void GAMEO_sfx_play(int id, float *pos);         /* 0x9c96c */
 extern int  GAMEO_sfx_loops(int id);                    /* 0x9c9cc */
@@ -157,6 +159,19 @@ void lsw1_obsfx_start(u8 *area)
                 tab[i].word |= W_DROIDTRIG; droidtrig(o);
             }
         }
+    /* #104 a gadget with only ,trigger objects (Kamino_A walkwaycam: trigger legolight01_timera, camera_spline doorcam1). LSW1
+     * plays a gadget once when its triggers are done and marks it played (0x294ffc); its camera shot runs whatever the object
+     * count (0x292cc8: snap 0x292d1c when start and blend-in are 0, shot 0x235a78 at 0x292dc4). The PSP starts it from mode 5
+     * at state 0 (0x18c510): 0x188408 plays its own group (+0x20), here none, so the state never leaves 0 and it starts again
+     * every frame; each start snaps the camera (0x188180 -> 0x10681c at 0x18820c), so every camera blend in the area was cut,
+     * and the shot itself never runs (0x188218 returns on a null +0x20 before 0x10640c). LSW1 areas: on the first frame its
+     * triggers are done such a gadget is held at mode 0 and its shot is started here (as 0x1882a8..0x1882bc). */
+    if (*(volatile s32 *)(area + 0x11c) >= 197)
+        for (i = 0; i < n; i++) {
+            u8 *o = tab[i].obs, *grp = *(u8 *volatile *)(o + 0x1c);
+            if (!tab[i].door && !(tab[i].word & (W_RELOCK | W_COMPLETE)) && !*(u8 *volatile *)(o + 0x20) && grp
+                && *(volatile u8 *)(grp + 0xf) > 0) { tab[i].word |= W_ONCE; tab[i].was = 0; }
+        }
     for (i = 0; i < n; i++) {
         u8 *line = *(u8 *volatile *)(tab[i].obs + 0x34); const float *at; float best = 0.04f, d;
         if (!tab[i].door || !(*(volatile u32 *)(tab[i].obs + 0x70) & 0xc) || !line) continue;
@@ -275,6 +290,21 @@ static void words(obsfx *e)
     if ((e->word & W_NORMAL) && !locked) { *(volatile u8 *)(obs + 0x77) = 3; *(volatile u8 *)(obs + 0x76) = 1; }   /* unlocked: opens by range, shuts again */
     if (e->word & W_COMPLETE) { if (state && !e->was) complete(obs); e->was = state != 0; }
     if (e->word & W_DROIDTRIG) droidtrig(obs);         /* #107 (lsw1_obsfx_start) */
+    if (e->word & W_ONCE) once(e);                     /* #104 (lsw1_obsfx_start) */
+}
+/* #104: first frame its triggers are done: held at mode 0 (LSW1's played) and its camera shot started, as 0x188180 does it
+ * for a gadget with objects: 0x10640c(spline +0x30, 1, 0; start +0x44, end +0x48, blend-in +0x4c, blend-out +0x50). A start
+ * by the gizmo update earlier in this frame (0xf55c8, before 0xf56e0) only snapped the camera, which the shot does anyway. */
+static void once(obsfx *e)
+{
+    u8 *o = e->obs; bh_args a = BH_ARGS0; bh_ret r;
+    if (e->was || !GAMEO_triggers_done(o)) return;
+    e->was = 1; *(volatile u8 *)(o + 0x77) = 0;
+    if (!*(u8 *volatile *)(o + 0x30)) return;
+    a.i[0] = *(volatile u32 *)(o + 0x30); a.i[1] = 1; a.i[2] = 0;
+    a.f[0] = *(volatile float *)(o + 0x44); a.f[1] = *(volatile float *)(o + 0x48);
+    a.f[2] = *(volatile float *)(o + 0x4c); a.f[3] = *(volatile float *)(o + 0x50);
+    bh_call((void *)GAMEO_cam_shot, &a, &r);
 }
 /* #107: a droid door with a Force-built ,trigger runs as a panel door (mode 6), held at 0 (nothing starts it) while locked
  * and a trigger is not done */

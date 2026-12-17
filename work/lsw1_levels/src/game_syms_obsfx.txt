@@ -9,3 +9,4 @@ GAMEO_same              0x00016818
 GAMEO_area              0x0025c4a0
 GAMEO_p1                0x0025c0fc   # player 1 active character (A_PLAYER in tools/harness/fast.py)
 GAMEO_triggers_done     0x001886c8   # (obs): 1 when every object of the ,trigger group (+0x1c) has its Force record (+0x18 -> +0x28) +0x20 & 0x101
+GAMEO_cam_shot          0x0010640c   # (spline, a1, a2; f12 start, f13 end, f14 blend-in, f15 blend-out): camera spline shot, as 0x188180 starts it at 0x1882bc
