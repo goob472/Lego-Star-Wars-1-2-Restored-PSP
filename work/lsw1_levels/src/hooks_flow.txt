@@ -73,6 +73,7 @@ wrap 0x0012ff88 lsw1_surfaces_area,-      # area start 0x12f958, near its end: L
 wrap 0x000f53d8 lsw1_realnum_pre,lsw1_realnum_post   # door detection 0x1a0860: the Diner's own level number (the rest of the frame: the hub's, lsw1_flow.c)
 wrap 0x0013b648 lsw1_realnum_pre,lsw1_realnum_post   # door triggers 0x12debc (-> 0x125d3c) in the character update: the Diner's own number (stud pickups stay on the hub's)
 hook 0x0012e4c8 lsw1_crawl_test_hook        # level start 0x12e338, crawl test `lw a0,-0x49ac(gp) ; ori a1,zero,0x1c`: leaving the Diner for an LSW1 chapter reads 28, the hub (#21); the hub -> Diner load reads -2 (#42)
+hook 0x0012fe9c lsw1_crawl_cont_hook        # area start, after the hub's flag clears 0x12fe58..0x12fe94 `sll a1,a0,0x5 ; addu a0,a0,a1`: the Diner clears the crawl's continue flag too (#102)
 wrap 0x0012e860 lsw1_crawl_path_pre,-       # crawl path 0x12e798, first call jal 0x214f0: the real previous level again (the loader reads it)
 hook 0x00158ee4 lsw1_crawl_title_ep         # crawl drawer 0x158e10 `ori s3,zero,0 ; ori s4,zero,0`: an LSW1 chapter's episode / chapter for its title lines (#65)
 hook 0x00158f94 lsw1_crawl_title_rec        # crawl drawer `addu t0,a3,t0 ; lh a3,0(t0)`: LSW1's episode texts as the episode record (#65)

@@ -396,6 +396,18 @@ void lsw1_crawl_title_rec(u32 *regs)           /* hook 0x00158f94, displaced `ad
     if (!crawl_ep_on) return;
     regs[7] = 0; regs[8] = (u32)crawl_ep;
 }
+/* #102 The crawl's episode lines after the Diner. The crawl drawer skips the episode's name and title (0x1591c4 -> 0x1592d8)
+ * while gp-0x477c is set and gp-0x6808 is 0: set when a level has loaded (0x12ed88), cleared by the area start when the area
+ * is the hub's (0x12fe58..0x12fe94: area +0x120 == 28), so a chapter played straight after another one shows only "Chapter N"
+ * and its name. LSW1 does the same (drawer 0x26c7b8..0x26c7c8, flag 0x54a6ec) and clears it in its hub, the Diner (area
+ * start 0x252ec0: level 21). The Diner is not level 28 here, so every LSW1 chapter entered from it lost its episode lines.
+ * hook 0x12fe9c (where the area start's three ways join, s2 = the area): the Diner clears the flag as the hub does. */
+extern volatile s32 GAME_crawl_cont;           /* 0x0025e0ec gp-0x477c (game_syms_flow.txt) */
+void lsw1_crawl_cont_hook(u32 *regs)           /* hook 0x0012fe9c, displaced `sll a1,a0,0x5 ; addu a0,a0,a1` */
+{
+    u8 *area = (u8 *)regs[18];
+    if (area && *(volatile s32 *)(area + 0x11c) == AREA_DINER) GAME_crawl_cont = 0;
+}
 void lsw1_pd_load_join(u32 *regs)              /* hook 0x0012e508, displaced `sll a1,a0,0x7 ; sll a0,a0,0x4` */
 {
     (void)regs;
