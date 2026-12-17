@@ -1,0 +1,3 @@
+# Force Sparkles option (lsw1_fsparkle_opt.c)
+GAMEFS_opt             0x0036e890   # u8 saved option block byte +12 (spare): 1 = Force object sparkles off (0 = on, old saves)
+GAMEFS_opt_edit        0x0036ef54   # u8 Options-menu edit copy of the above

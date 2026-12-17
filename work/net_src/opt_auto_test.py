@@ -4,6 +4,16 @@ Pass/fail from the option bytes (edit copy 0x36ef51 per press, live byte 0x36e88
 import os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools', 'harness'))
 from fast import Fast
+# Accept/Back is the menu's last row; other modules can add rows after Co-op Input Delay (net_delay.c opt_extra_*,
+# e.g. Force Sparkles in the LSW1 build), so walk down until the cursor (menu +0x34) is on the last index (+0x12).
+MENU_STACK = 0x34aac0                            # 0xe4 bytes per menu; the open menu is entry [menu depth]
+def to_last_row(f, wait=30):
+    m = MENU_STACK + f.menu_depth() * 0xe4
+    last = int.from_bytes(f.read(m + 0x12, 2), "little", signed=True)
+    for _ in range(8):
+        if f.read_u32(m + 0x34) == last: return
+        f.press("down", 6); f.wait_frames(wait)
+    if f.read_u32(m + 0x34) != last: raise SystemExit("FAIL: cursor did not reach the last Options row")
 f = Fast.attach(45001)
 for _ in range(30):
     f.wait_frames(60)
@@ -24,7 +34,7 @@ print("edit copy after each press:", seen, "expected", want, flush=True)
 for _ in range(2):
     if f.read(0x36ef51, 1)[0] == 1: break
     f.press("cross", 6); f.wait_frames(45)
-f.press("down", 6); f.wait_frames(45); f.press("cross", 6); f.wait_frames(60)    # Accept
+to_last_row(f, 45); f.press("cross", 6); f.wait_frames(60)    # Accept
 live = f.read(0x36e88d, 1)[0]
 print("live byte after Accept:", live, flush=True)
 print("RESULT", "PASS" if seen == want and live == 1 else "FAIL", flush=True)

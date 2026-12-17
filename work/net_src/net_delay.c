@@ -26,10 +26,11 @@
  * OPTION: "Co-op Input Delay: Off / 2 / 3 / 4 frames" in the title-screen Options menu (menu id 6), stored in the spare byte +9 of
  * the game's 13-byte saved option block (live 0x36e88d, edit copy 0x36ef51; old saves read 0 = Off).
  *  - net_opt_draw_pre  wrap 0x0010b730  before the menu's 2nd item (Accept/Back) is added, add our item, so the
- *                                       order is Music, Co-op Input Delay, Accept/Back.  The game's own 13-byte
+ *                                       order is Music, Co-op Input Delay, [opt_extra_* rows], Accept/Back.  The game's own 13-byte
  *                                       compare/commit/save already covers the byte.
- *  - net_opt_update    word 0x0024a724  menu 6 update: index 1 toggles our byte; index 2 runs the original
- *                                       Accept/Back handling (which expects index 1).
+ *  - net_opt_update    word 0x0024a724  menu 6 update: index 1 toggles our byte; indices 2.. are rows other modules
+ *                                       add (opt_extra_*, below); the last index runs the original Accept/Back
+ *                                       handling (which expects index 1).
  *  - net_lobby_name    jal 0x00206ab8   lobby ad-hoc group name: "STARWARS" with the option off (stock), "STARWDL2"
  *                                       with it on, so players with different settings never see each other's games.
  *  D is latched per session (at RESET Network / first use): On = NET_INPUT_DELAY frames, Off = 0 (stock timing).
@@ -369,6 +370,19 @@ void net_delay_reset(void *session)
 /* ---- Options menu item ------------------------------------------------------------------------------- */
 static char opt_label[48];
 
+/* Rows other modules add after ours, before Accept/Back (weak: builds without such a module have none).
+ * opt_extra_rows() = how many; opt_extra_draw() adds them with GAME_menu_add_item; opt_extra_select(menu, k) acts on
+ * row k (0-based) when it is chosen. opt_extra_accept() runs when Accept is chosen, just before the game commits the
+ * edit copy (a module compares its edit byte with the live one to see whether the player changed it); opt_extra_after_load()
+ * runs right after a save load, where net_after_load / net_load_copy re-apply our own choice (a module re-applies its own).
+ * LSW1 build: Force Sparkles (work/lsw1_levels/src/lsw1_fsparkle_opt.c). */
+int  opt_extra_rows(void) __attribute__((weak));
+void opt_extra_draw(void *menu, u32 alpha) __attribute__((weak));
+void opt_extra_select(void *menu, u32 row) __attribute__((weak));
+void opt_extra_accept(void) __attribute__((weak));
+void opt_extra_after_load(void) __attribute__((weak));
+static u32 extra_rows(void) { return opt_extra_rows ? (u32)opt_extra_rows() : 0; }
+
 void net_opt_draw_pre(u32 *regs)                 /* regs = the game's call c2e24(menu, "Accept"/"Back", alpha) */
 {
     char *p = GAME_strcpy(opt_label, "Co-op Input Delay: ");
@@ -392,6 +406,7 @@ void net_opt_draw_pre(u32 *regs)                 /* regs = the game's call c2e24
         opt_label[n] = 0;
     }
     GAME_menu_add_item((void *)regs[4], opt_label, regs[6]);
+    if (opt_extra_draw && extra_rows()) opt_extra_draw((void *)regs[4], regs[6]);
 }
 
 void net_opt_update(void *menu)
@@ -411,8 +426,16 @@ void net_opt_update(void *menu)
         }
         return;
     }
-    if (*idx == 2) {
-        *idx = 1; GAME_opt_update(menu); *idx = 2;
+    if (*idx >= 2 && *idx < 2 + extra_rows() && !back) {   /* another module's row */
+        u32 k = *idx;
+        *idx = 7; GAME_opt_update(menu); *idx = k;
+        if (sel && opt_extra_select) opt_extra_select(menu, k - 2);
+        return;
+    }
+    if (*idx == 2 + extra_rows()) {
+        u32 k = *idx;
+        if (sel && !back && opt_extra_accept) opt_extra_accept();   /* the original commits below (index 1, no Back) */
+        *idx = 1; GAME_opt_update(menu); *idx = k;
         if (sel && !back && opt_toggled) {           /* Accept committed the edit copy */
             opt_shadow = GAME_opt_coop_delay; opt_shadow_set = 1; opt_toggled = 0;
         }
@@ -450,11 +473,16 @@ void net_lobby_name(char *dst, const char *src)  /* replaces strcpy(session+0x6c
  * put an Options-menu choice made this boot back into the freshly loaded option block, so it applies now and is
  * stored by the next save. */
 extern void GAME_load_replay_chars(void);        /* 0x000ffa58 */
-void net_after_load(void) { GAME_load_replay_chars(); (void)opt_value(); }
+void net_after_load(void) { GAME_load_replay_chars(); (void)opt_value(); if (opt_extra_after_load) opt_extra_after_load(); }
 
 /* jal 0x000c6fc4 in the memory-stick load 0xc6cb8 (was jal memcpy(save block, staging, 0x408) after the checksum
  * check): same re-apply right after a normal save load. */
-void *net_load_copy(void *dst, const void *src, u32 n) { memcpy(dst, src, n); (void)opt_value(); return dst; }
+void *net_load_copy(void *dst, const void *src, u32 n)
+{
+    memcpy(dst, src, n); (void)opt_value();
+    if (opt_extra_after_load) opt_extra_after_load();
+    return dst;
+}
 
 /* used by net_smooth.c: the double-send and frame-time smoothing only run with the Co-op Input Delay setting on
  * (the setting is the same on both consoles, because each value has its own lobby). */

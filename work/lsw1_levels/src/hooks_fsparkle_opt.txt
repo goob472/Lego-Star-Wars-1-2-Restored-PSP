@@ -1,0 +1,2 @@
+# lsw1_fsparkle_opt.c: "Force Sparkles: On/Off" option (Options row via net_delay.c's opt_extra_*)
+wrap 0x001a7cb0 lsw1_fsparkle_spawn_pre,-   # sparkle pass 0x1a79b0: jal 0x6ceb0 (spawn one sparkle) -> skipped while the option is Off
