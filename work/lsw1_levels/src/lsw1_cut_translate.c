@@ -46,3 +46,27 @@ void l1cut_translate_pre(u32 *regs)
     *(volatile u32 *)(in + 0x88) |= 0x80;
     GAMEP_cut_centre(in, (float *)(in + 0x18));
 }
+
+/* #108 cut character animation length. A cut character that plays its own animation slot (control-track channels 7..10:
+ * slot, blend, speed, start frame) loops it in 0x19f848 (LSW1 0x2abcf8): time += dt*60*speed, then wraps at the
+ * animation's length read as the float at +0 (0x19ff54 current, 0x19fe1c blend target). LSW1's version-2 animations
+ * start with a float frame count; LSW2's ANI4/ANI5 start with the magic, read as 12.89 frames, so a 26-frame clone walk
+ * wrapped half-way (ep2_kamino_clonearmy; also ep1_failedneg_intro2a). LSW2's own cuts use no slots. LSW1 areas: the
+ * length the engine's own accessor 0x24838 gives (ANI4/ANI5: u16 +0xa + u16 +0xe frames). Hooks at 0x19fe20 / 0x19ff58
+ * (displaced `c.le.s f12,f13 ; nop`) set f13 before the compare and the wrap/clamp that use it. */
+static float l1cut_anim_frames(const u8 *a)
+{
+    u32 w = *(const u32 *)a;
+    if (w == 0x414e4934u || w == 0x414e4935u) return (float)*(const u16 *)(a + 0xa) + (float)*(const u16 *)(a + 0xe);
+    return *(const float *)a;
+}
+static void l1cut_set_len(u32 *regs, const u8 *a)
+{
+    union { float f; u32 u; } v;
+    u8 *area = GAME_cur_area;
+    if (!a || !area || *(volatile s32 *)(area + 0x11c) < L1_FIRST_AREA) return;
+    v.f = l1cut_anim_frames(a);
+    regs[34 + 13] = v.u;
+}
+void l1cut_animlen_next(u32 *regs) { l1cut_set_len(regs, (const u8 *)regs[17]); }   /* s1 (0x19fe1c) */
+void l1cut_animlen_cur(u32 *regs)  { l1cut_set_len(regs, (const u8 *)regs[21]); }   /* s5 (0x19ff54) */
