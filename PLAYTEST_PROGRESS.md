@@ -30,7 +30,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 |---|---|---|---|---|---|---|
 | 1 | Discovery on Kamino | Kamino_A, C, D, E, F | ✅ Complete | Not played yet | goob472 | 6 fixed issues and 1 other fix ([list](#episode-ii-chapter-1-discovery-on-kamino)). No open issues. |
 | 2 | Factory Fight | Factory_A, B, D, E, F, G | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-ii-chapter-2-factory-fight)). Open, not blocking: [#120](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/120) (cutscene ship textures), [#122](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/122) (wrong cutscene at an entrance) |
-| 3 | Jedi Battle | Jedi_B | ❌ Blocked | Not played yet | goob472 | Open: [#126](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/126) (Padmé can't be tagged, Jango Fett can't be beaten), [#124](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/124) (character floating in the arena), [#125](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/125) (shaking cutscenes, characters stuck on platforms), [#134](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/134) (arena camera loses the fighters, not blocking) |
+| 3 | Jedi Battle | Jedi_B | ✅ Complete | Not played yet | goob472 | 3 fixed issues ([list](#episode-ii-chapter-3-jedi-battle)). Open, not blocking: [#134](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/134) (arena camera loses the fighters) |
 | 4 | Gunship Cavalry | Gunship_A, B | | | | |
 | 5 | Count Dooku | L1Dooku_B, C | | | | |
 
@@ -107,3 +107,9 @@ Only issues about the chapter's own levels (areas, characters, objects, cutscene
 ### Episode II, chapter 2: Factory Fight
 
 - [#119](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/119) Factory Fight: the door between the first and second areas opens and closes extremely fast
+
+### Episode II, chapter 3: Jedi Battle
+
+- [#124](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/124) Jedi Battle (Jedi_B): a floating character appears in the battle arena
+- [#125](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/125) Jedi Battle cutscenes: the screen shakes and characters are stuck on the raised platforms
+- [#126](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/126) Jedi Battle: Padmé can't be tagged after being rescued, so Jango Fett can't be beaten (high priority)
