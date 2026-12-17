@@ -22,7 +22,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 | 3 | Escape from Naboo | Rescue_A, B, C, E | ✅ Complete | ✅ Complete | goob472 | 3 fixed issues ([list](#episode-i-chapter-3-escape-from-naboo)). Open, not blocking: [#98](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/98) (door panel glitched), [#101](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/101) (targets disappear instead of lighting up, low) |
 | 4 | Mos Espa Podrace | PodRace_B, C, A | ✅ Complete | — | goob472 | Open, not blocking: [#111](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/111) (camera position between lap parts, low) |
 | 5 | Retake Theed Palace | Retake_A, B, D, E, F, G | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-i-chapter-5-retake-theed-palace)). Open, not blocking: [#112](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/112) (opening cutscene textures overlap), [#113](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/113) (small character door, high priority), [#115](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/115) (archway lattice and buttons flicker or vanish), [#116](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/116) (AI party behaviour at the buttons) |
-| 6 | Darth Maul | L1Maul_A, B, D, E, F | ❌ Blocked | Not played yet | goob472 | Open: [#117](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/117) (droids stuck on their platform, boss fight can't continue), [#129](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/129) (Maul doesn't make a platform jump in L1Maul_B, not blocking) |
+| 6 | Darth Maul | L1Maul_A, B, D, E, F | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-i-chapter-6-darth-maul)). The Episode I ending cutscene played with no noticeable visual issues and the credits rolled properly. Open, not blocking: [#129](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/129) (Maul doesn't make a platform jump in L1Maul_B) |
 
 ## Episode II: Attack of the Clones
 
@@ -89,6 +89,10 @@ Only issues about the chapter's own levels (areas, characters, objects, cutscene
 ### Episode I, chapter 5: Retake Theed Palace
 
 - [#2](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/2) Retake Theed Palace: do all six party members cross the gap to the six-pad door?
+
+### Episode I, chapter 6: Darth Maul
+
+- [#117](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/117) Darth Maul (L1Maul_A): droids stay stuck on their platform, so the boss fight cannot continue
 
 ### Episode II, chapter 1: Discovery on Kamino
 
