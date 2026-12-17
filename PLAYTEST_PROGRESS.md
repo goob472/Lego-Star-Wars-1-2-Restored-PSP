@@ -27,7 +27,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | 🟡 In progress | Not played yet | goob472 | 6 fixed issues and 1 other fix ([list](#episode-ii-chapter-1-discovery-on-kamino)). No open issues. |
+| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | ✅ Complete | Not played yet | goob472 | 6 fixed issues and 1 other fix ([list](#episode-ii-chapter-1-discovery-on-kamino)). No open issues. |
 | 2 | Factory Fight | Factory_A, B, D, E, F, G | | | | |
 | 3 | Jedi Battle | Jedi_B | | | | |
 | 4 | Gunship Cavalry | Gunship_A, B | | | | |
