@@ -20,7 +20,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 | 1 | Negotiations | Negotiations_A, B, C | ✅ Complete | Not played yet | goob472 | 14 fixed issues ([list](#episode-i-chapter-1-negotiations)). Open, not blocking: [#85](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/85) (TC-14 on the D-pad), [#41](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/41) (power droids and studs, low) |
 | 2 | Invasion of Naboo | Gungan_A, B, C, E | ✅ Complete | Not played yet | goob472 | 5 fixed issues ([list](#episode-i-chapter-2-invasion-of-naboo)) |
 | 3 | Escape from Naboo | Rescue_A, B, C, E | ✅ Complete | ✅ Complete | goob472 | 3 fixed issues ([list](#episode-i-chapter-3-escape-from-naboo)). Open, not blocking: [#98](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/98) (door panel glitched), [#101](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/101) (targets disappear instead of lighting up, low) |
-| 4 | Mos Espa Podrace | PodRace_B, C, A | ✅ Complete | — | goob472 | |
+| 4 | Mos Espa Podrace | PodRace_B, C, A | ✅ Complete | — | goob472 | Open, not blocking: [#111](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/111) (camera position between lap parts, low) |
 | 5 | Retake Theed Palace | Retake_A, B, D, E, F, G | | | | |
 | 6 | Darth Maul | L1Maul_A, B, D, E, F | | | | |
 
