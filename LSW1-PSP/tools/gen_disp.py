@@ -1085,6 +1085,24 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     def rec(t, cmd, tgt=None, base=0):
         at = B.here(); B.b += bytes(8); recs.append((at, t, tgt, cmd, base)); return at
     nrec = 0
+    # GLOSSBLK (#99, see the matrix lists): instances drawing a gloss material get TT's long matrix block, whose GE loads
+    # a texture matrix. Not an instance that also has a static draw in a UV-matrix material (0x1af): that material loads
+    # its scroll matrix once per material block (BOOT 0x37f6c), and the texture matrix the instance's 0x83 call loaded
+    # would stay for its own draw and every later one in the block. The engine rewrites only one block per instance each
+    # frame (the list BOOT 0x340b4 builds from the instance's first record), so the instance cannot have a second, short
+    # block either. Such an instance keeps the short block (kamino_f 6, kamino_intro2 2).
+    gloss_kind = {}
+    def gloss_draw(dr):
+        M_ = mats[dr['mat']]
+        return bool(M_.get('env')) and M_.get('sp') in (0x81, 0x83)
+    if os.environ.get('GEN_GLOSSBLK', '1') == '1' and not gen.direct:
+        for dr in draws:
+            if gloss_draw(dr):
+                gloss_kind[dr['inst']] = gloss_kind.get(dr['inst'], 0) | (4 if mats[dr['mat']]['sp'] == 0x81 else 1)
+        for ii in gloss_kind:
+            if gloss_kind[ii] == 5: gloss_kind[ii] = 4      # one texture matrix per instance: the 0x81 one (LSW1's gloss)
+        for dr in draws:
+            if not dr['dyn'] and mats[dr['mat']].get('uvmtx'): gloss_kind.pop(dr['inst'], None)
     by_mat = {}
     for di, dr in enumerate(draws):
         if not dr['dyn']: by_mat.setdefault(dr['mat'], []).append(di)
@@ -1361,14 +1379,6 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     # l1gloss.c). With the short block (byte 1 = 0) nothing loads a texture matrix for the gloss draw: it used whatever
     # the GE held, the scrolling UV matrix of the last UV-animated material (Rescue_E's domes swept round and round).
     # GEN_GLOSSBLK=0 turns it off.
-    gloss_kind = {}
-    if os.environ.get('GEN_GLOSSBLK', '1') == '1' and not gen.direct:
-        for dr in draws:
-            M_ = mats[dr['mat']]
-            if M_.get('env') and M_.get('sp') in (0x81, 0x83):
-                gloss_kind[dr['inst']] = gloss_kind.get(dr['inst'], 0) | (4 if M_['sp'] == 0x81 else 1)
-        for ii in gloss_kind:
-            if gloss_kind[ii] == 5: gloss_kind[ii] = 4      # one texture matrix per instance: the 0x81 one (LSW1's gloss)
     n_gloss = 0
     for ii, ins in enumerate(insts):
         if ins['obj'] >= len(objs): continue
