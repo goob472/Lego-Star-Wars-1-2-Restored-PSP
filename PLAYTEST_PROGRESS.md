@@ -27,7 +27,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | | | | |
+| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | | | | Open: [#103](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/103) (starfighter follows the player) |
 | 2 | Factory Fight | Factory_A, B, D, E, F, G | | | | |
 | 3 | Jedi Battle | Jedi_B | | | | |
 | 4 | Gunship Cavalry | Gunship_A, B | | | | |
