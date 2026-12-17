@@ -30,7 +30,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 |---|---|---|---|---|---|---|
 | 1 | Discovery on Kamino | Kamino_A, C, D, E, F | ✅ Complete | Not played yet | goob472 | 6 fixed issues and 1 other fix ([list](#episode-ii-chapter-1-discovery-on-kamino)). No open issues. |
 | 2 | Factory Fight | Factory_A, B, D, E, F, G | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-ii-chapter-2-factory-fight)). Open, not blocking: [#120](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/120) (cutscene ship textures), [#122](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/122) (wrong cutscene at an entrance) |
-| 3 | Jedi Battle | Jedi_B | | | | |
+| 3 | Jedi Battle | Jedi_B | 🟡 In progress | Not played yet | goob472 | Open: [#124](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/124) (character floating in the arena) |
 | 4 | Gunship Cavalry | Gunship_A, B | | | | |
 | 5 | Count Dooku | L1Dooku_B, C | | | | |
 
