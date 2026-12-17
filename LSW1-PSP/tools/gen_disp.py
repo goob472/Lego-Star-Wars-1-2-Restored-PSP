@@ -269,7 +269,7 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
         # only for 0x2c9 (PS2 0x1c5) 0x81/0x83 (BOOT 0x37eec, TMAP 0xc0000201). PS2 0x1af is UV animation, not env mapping
         # (the first guess, which left the hub's lock discs black). On by default; GEN_ENV_NORMALS=0 turns it off.
         env = g[0x1c5] in (0x81, 0x83) and os.environ.get('GEN_ENV_NORMALS', '1') == '1'
-        mats.append(dict(tex=tex, group=grp, shadow=shadow, glass=glass, env=env, col=struct.unpack_from('<3f', g, 0x180),
+        mats.append(dict(tex=tex, group=grp, shadow=shadow, glass=glass, env=env, sp=g[0x1c5], col=struct.unpack_from('<3f', g, 0x180),
                          blend=g[0x16c] & 0xf,
                          # MATFIX: texture-matrix UVs (0x1af != 0, BOOT 0x37f2c) and GS alpha test NEVER/KEEP
                          uvmtx=g[0x1af] != 0,
@@ -1353,6 +1353,23 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     for pi, p in enumerate(parts):
         if p.get('sprite') and ('mesh', pi) in B.labels: spr_inst.setdefault(p['only_inst'], []).append(pi)
     # ---------------- matrix lists ----------------
+    # GLOSSBLK (#99): an instance that draws an environment-mapped material (0x2c9 0x81/0x83, the gloss overlays) needs
+    # TT's longer matrix block: header byte 1 = 4 (0x81) or 1 (0x83), two GE copies of 27 words (0x3a + 12 x 0x3b, then
+    # the texture matrix 0x40 + 12 x 0x41, RET) 0x6c apart from +8, 0xdeadbeef up to +0x100, the float matrix at +0x100
+    # (2157 such blocks in LSW2's scenes). Every frame the engine lists the blocks of the instances it draws (BOOT 0x340b4)
+    # and FUN_00033104 writes the texture matrix of those with byte 1 & 5 (0x3fad0, rewritten with LSW1's formula by
+    # l1gloss.c). With the short block (byte 1 = 0) nothing loads a texture matrix for the gloss draw: it used whatever
+    # the GE held, the scrolling UV matrix of the last UV-animated material (Rescue_E's domes swept round and round).
+    # GEN_GLOSSBLK=0 turns it off.
+    gloss_kind = {}
+    if os.environ.get('GEN_GLOSSBLK', '1') == '1' and not gen.direct:
+        for dr in draws:
+            M_ = mats[dr['mat']]
+            if M_.get('env') and M_.get('sp') in (0x81, 0x83):
+                gloss_kind[dr['inst']] = gloss_kind.get(dr['inst'], 0) | (4 if M_['sp'] == 0x81 else 1)
+        for ii in gloss_kind:
+            if gloss_kind[ii] == 5: gloss_kind[ii] = 4      # one texture matrix per instance: the 0x81 one (LSW1's gloss)
+    n_gloss = 0
     for ii, ins in enumerate(insts):
         if ins['obj'] >= len(objs): continue
         cen, half = norm[ins['obj']]
@@ -1369,12 +1386,24 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         li = ent_log[ii]
         if li in spr_inst: B.raw(bytes(0x20))   # SPRITES: ext slots A/B in front of the block (l1sprites.c)
         B.labels[('mtx', ii)] = B.here()
-        B.u32(0x10000000); B.u32(0x08000000)
-        for _ in range(2):
-            B.u32(0x3a000000)
-            for v in vals: B.u32(0x3b000000 | f24r(v))
-            B.u32(0x0b000000)
-        B.u32(0xdeadbeef); B.u32(0xdeadbeef)
+        gk = gloss_kind.get(ii, 0) if li not in spr_inst else 0
+        if gk:      # GLOSSBLK: TT's gloss layout (texture matrix slot = identity until the engine writes it)
+            n_gloss += 1; b0 = B.here()
+            B.u32(0x10000000 | gk << 8); B.u32(0x08000000)
+            for _ in range(2):
+                B.u32(0x3a000000)
+                for v in vals: B.u32(0x3b000000 | f24r(v))
+                B.u32(0x40000000)
+                for v in (1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0, 0, 0, 0): B.u32(0x41000000 | f24(v))
+                B.u32(0x0b000000)
+            while B.here() - b0 < 0x100: B.u32(0xdeadbeef)
+        else:
+            B.u32(0x10000000); B.u32(0x08000000)
+            for _ in range(2):
+                B.u32(0x3a000000)
+                for v in vals: B.u32(0x3b000000 | f24r(v))
+                B.u32(0x0b000000)
+            B.u32(0xdeadbeef); B.u32(0xdeadbeef)
         # full-precision copy (TT's LSW2 scenes keep full floats here; only the GE words are 24-bit)
         for r in range(3):
             for k in range(3): B.f32(W[r][k])
@@ -1384,6 +1413,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         if li in spr_inst:   # SPRITES: descriptor the per-frame hook (pending/sprites/l1sprites.c) finds at block +0xc0
             B.u32(SPRITE_MAGIC); B.ptr(('sprtab', li)); B.u32(len(spr_inst[li])); B.u32(ent_first.get(ins.get('spr_clone', -1), -1) + 1)   # entry index of the base instance (= its instance index without chains)
             B.raw(bytes(0x20))                  # ext slots A/B behind it (the hook uses the pair in pb+0x40's 16 MB)
+    if n_gloss: print('  gloss matrix blocks (texture matrix written every frame): %d instances' % n_gloss)
     for ii in sorted(erec):            # empty instances without an object: identity matrix block
         if ('mtx', ii) in B.labels: continue
         B.align(16); B.labels[('mtx', ii)] = B.here()
