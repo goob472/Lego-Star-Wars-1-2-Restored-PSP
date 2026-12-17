@@ -30,6 +30,35 @@ void lsw1_a246_frame(u8 *area)
 }
 void lsw1_a246_hud(void) { l1_boss_hud(&ke); }
 
+/* #106 door cut scenes. LSW1's door handler 0x250a88 plays a door's cut_scene= (door +0x84 cut id, parsed at 0x2a1154) when the
+ * door is crossed, once per level (0x54a4a0[cut]), before and instead of the area change / same-area warp. The PSP parses
+ * cut_scene= (0x198c60) and throws it away; its door crossing 0x125d3c asks only 0x125960, a hard-coded picker (Mos Eisley /
+ * Sarlacc pit). Kamino_E's door_bossout (cut_scene="ep2_jango_intro") therefore only moved the players onto the landing pad,
+ * the cut never played, the frame above never set JangoFight and Jango waited for good. jal 0x125d94 (hooks_setpiece.txt):
+ * when the picker has nothing, a same-area LSW1 door in this table hands its in-area cut record to the PSP's own door-cut
+ * path (0x125dc4: pending cut gp-0x5c08, respawn at the door, restart, the restart starts it at 0x115274). Story only, as
+ * the picker (free play: level.scp's FreePlayMiniCut). Once: not while the cut is playing (0x2) or after it finished (0x1000). */
+extern u8 *GAMEL1_door_cut_pick(u8 *door);                 /* 0x125960 */
+extern int GAMEL1_stricmp(const char *a, const char *b);
+static const struct { s16 area; const char *door, *cut; } l1_door_cuts[] = {
+    { 246, "door_bossout", "ep2_jango_intro" },             /* Kamino_E: Jango Fett's intro, then the fight */
+};
+u8 *lsw1_door_cut(u8 *door)
+{
+    u8 *rec = GAMEL1_door_cut_pick(door), *area = GAME_cur_area, *inst; s32 id; unsigned i;
+    if (rec || !door || !area || GAME_freeplay) return rec;
+    id = *(volatile s32 *)(area + 0x11c);
+    if (id < 197 || *(volatile s16 *)(door + 0x80) != id) return 0;
+    for (i = 0; i < sizeof l1_door_cuts / sizeof l1_door_cuts[0]; i++) {
+        if (l1_door_cuts[i].area != id || GAMEL1_stricmp((const char *)door, l1_door_cuts[i].door) != 0) continue;
+        rec = GAMEL1_cut_find(area, l1_door_cuts[i].cut);
+        inst = rec ? *(u8 *volatile *)(rec + 4) : 0;
+        if (!inst || (*(volatile u32 *)(inst + 0x88) & 0x1002)) return 0;
+        return rec;
+    }
+    return 0;
+}
+
 /* ---- Factory_G (259; LSW1 70): blowups prison1..4 all triggered -> story plays ep2_droidfactory_outro at once
  * (cut goes to factory_status), free play ends the level 2 s later. (0x255140 start, 0x247458 frame)
  * In lsw1_setpiece.c / lsw1_hud.c: AI_ObiWan pinned in his restraint with a +-30 deg sway, restraint loop sound. */

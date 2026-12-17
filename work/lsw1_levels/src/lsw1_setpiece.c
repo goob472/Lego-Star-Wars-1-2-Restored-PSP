@@ -802,6 +802,10 @@ extern u8 *volatile GAMEL1K_chars8[8];                  /* 0x2498dc = LSW1 0x35f
 #define KP_ACTIVE(p) (*(volatile u8 *)((p) + 0xfa))           /* LSW1 +0xe3 */
 #define KP_HIT(p)    (*(volatile s16 *)((p) + 0xf6))          /* LSW1 +0xe0 */
 #define KP_FX(p)     (*(volatile s16 *)((p) + 0xf8))          /* LSW1 +0xe6 (byte) */
+#define KP_POS(p)    ((volatile float *)((p) + 0x84))         /* position (+= velocity * dt, 0x1dcabc..0x1dcb00) */
+#define KP_TFLAGS(p) (*(volatile u32 *)((p) + 0xec))           /* type +0x4c copy: turret bolts 0, Slave I's KE2_FLAGS */
+#define KE2_HIT_R2   (2.0f * 2.0f)                             /* #106 hull radius around Slave I's origin (guns ~1.4 out; not measured) */
+extern void GAMEL1K_proj_kill(u8 *proj, int fx);           /* 0x1d9a8c: +0xfa = 0, type +0x38 callback when fx */
 #define KC_FL(c)     (*(volatile u32 *)((c) + 0x20c))         /* LSW1 +0x204 (upper word of +0x200) */
 #define KC_DEF(c)    (*(u8 *volatile *)((c) + 0x64))
 #define KC_OLDPOS(c) ((float *)((c) + 0x90))                  /* LSW1 +0x8c */
@@ -849,6 +853,7 @@ static float ke2_t, ke2_bob;            /* 0x550d0c, 0x550d10 */
 static s8 ke2_gunsel, ke2_st;           /* 0x550d14, 0x550d15 */
 static s16 ke2_coll;                    /* 0x550d16 Slave I collision index */
 static u8 ke2_pact[KP_N]; static s16 ke2_phit[KP_N];   /* projectile poll (BlastHit 0x246210 substitute) */
+static u8 ke2_rst[4];                   /* #106: door closing after ResetTurrets (LSW1 clears +0x18 0x1000 at once) */
 static u32 ke2_tgtbuf[0xa0 / 4];        /* char-shaped turret target: +0x90 pos, +0x78 velocity 0 */
 
 /* LSW1 sine table: table[(a >> 1) & 0x7fff] = sin(2pi * idx / 32768) -> angle a & 0xfffe */
@@ -919,7 +924,7 @@ static void ke2_reset_turrets(void)
     for (i = 0; i < 4; i++) {
         u8 *t = ke2_tur[i], *d = ke2_door[i];
         if (t) { KT_FL(t) = (u16)((KT_FL(t) & 0xff3f) | 1); KT_HP(t) = 10; }
-        if (d) { GAMEL1K_gizmo_close(0, d); GAMEL1K_gizmo_lock(0, d); }   /* 0x293998(0,d); d+0x18 = 0x18 (locked) */
+        if (d) { GAMEL1K_gizmo_close(0, d); GAMEL1K_gizmo_lock(0, d); ke2_rst[i] = 1; }   /* 0x293998(0,d); d+0x18 = 0x18 (locked) */
     }
 }
 
@@ -940,7 +945,17 @@ static void ke2_poll_hits(void)
     int i;
     for (i = 0; i < KP_N; i++) {
         u8 *p = KP_REC(i); u8 act = KP_ACTIVE(p); s16 hit = KP_HIT(p);
-        if (ke2_pact[i] && !act && ke2_phit[i] == ke2_coll && ke2_coll != -1) ke2_blasthit();
+        /* #106: the look-ahead ray (0x1dc8dc, every 0.2 s) sets +0xf6 up to 0.2 s before the bolt dies (+0xcc); when that
+         * falls inside one frame the previous poll still has the old id, so the current one counts too. */
+        if (ke2_pact[i] && !act && ke2_coll != -1 && (hit == ke2_coll || ke2_phit[i] == ke2_coll)) ke2_blasthit();
+        /* #106: whether the projectile ray sees Slave I's moved platform faces (face mask +0x61 in 0x5f240, instance
+         * position) is not settled in code, and a bolt it misses flies through the hull. So a live bolt that is not Slave I's
+         * own (+0xec type flags KE2_FLAGS) and is within KE2_HIT_R2 of it strikes it (LSW1: BlastHit 0x246210 for any bolt
+         * striking it) and dies there, as the engine kills it (0x1d9a8c(p, 1)). ke2_pos is last frame's (before ke2_slave1). */
+        else if (act && ke2_valid() && ke2_st != 0 && KP_TFLAGS(p) != KE2_FLAGS) {
+            float dx = KP_POS(p)[0] - ke2_pos[0], dy = KP_POS(p)[1] - ke2_pos[1], dz = KP_POS(p)[2] - ke2_pos[2];
+            if (dx * dx + dy * dy + dz * dz < KE2_HIT_R2) { ke2_blasthit(); GAMEL1K_proj_kill(p, 1); act = 0; hit = -1; }
+        }
         ke2_pact[i] = act; ke2_phit[i] = hit;
     }
 }
@@ -982,6 +997,7 @@ void l1s_246_init(u8 *area)
     ke2_pitch = ke2_yaw = ke2_orb_x = ke2_orb_y = 0; ke2_t = ke2_bob = 0.0f; ke2_gunsel = ke2_st = 0; ke2_coll = 0;
     for (i = 0; i < 4; i++) ke2_tur[i] = ke2_door[i] = 0;
     for (i = 0; i < KP_N; i++) { ke2_pact[i] = 0; ke2_phit[i] = -1; }
+    for (i = 0; i < 4; i++) ke2_rst[i] = 0;
     for (i = 0; i < 0xa0 / 4; i++) ke2_tgtbuf[i] = 0;
     ke2_find(area);
     ke2_find_turrets(area);
@@ -1146,7 +1162,10 @@ void l1s_246_frame(u8 *area)
         u8 *t = ke2_tur[i], *d = ke2_door[i];
         if (t && d) {
             u16 fl = KT_FL(t);
-            if ((fl & 0xc0) == 0 && (fl & 1) != 0 && KG_STATE(d) == 2) KT_FL(t) = (u16)(fl & 0xfffe);
+            /* #106: after ResetTurrets the closed door's +0x24 still reads 2 until the next gizmo update (0x18b1f4); LSW1's
+             * reset clears its 0x1000 at once, so the turret waits for the panel again: skip until the door has left state 2 */
+            if (ke2_rst[i]) { if (KG_STATE(d) != 2) ke2_rst[i] = 0; }
+            else if ((fl & 0xc0) == 0 && (fl & 1) != 0 && KG_STATE(d) == 2) KT_FL(t) = (u16)(fl & 0xfffe);
         }
     }
 }

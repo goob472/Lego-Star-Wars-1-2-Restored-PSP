@@ -7,3 +7,4 @@ jal  0x0018bebc l1s_prox_dist   # was jal 0xb274(gizmo+0x10, char+0x1ac, 0)  (ch
 jal  0x0018bf5c l1s_prox_dist   # was jal 0xb274(gizmo+0x10, rec+0x2c, 0)   (area+0x854 list)
 wrap 0x001ced7c -,lsw1_cut_target    # CameraCut 0x1ce5f8: jal 0x1b4f60(context, tgt_character)
 jal  0x001aacac l1s_blowup_gate  # blow-up hit check jal 0x188118(gizmo): LSW1 0x2b5df0 gadget rule (started is enough)
+jal  0x00125d94 lsw1_door_cut  # door crossing 0x125d3c: was jal 0x125960(door) (hard-coded door cuts): + LSW1 same-area door cut_scene= (#106 Kamino_E door_bossout)

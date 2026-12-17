@@ -102,3 +102,4 @@ GAMEL1S_cam_blend      0x0025de98   # s32 camera blend state, 0 at 0x107ac8 entr
 GAMEL1S_cut_snap       0x00046224   # (cut inst) end time to +0x90, +0x88 |= 0x1000, objects posed = LSW1 0x173450 (used by 0x1a0860 / 0x19ebc0)
 GAMEL1S_vdist          0x0000b274   # (a, b, out|0) -> f0 distance used by the proximity doors 0x18b1f4
 GAMEL1_obstacle_reset  0x00187e10   # (area, obstacle, name if obstacle 0, mode 0) = LSW1 0x292860(obstacle, name) (func_map_lsw1 0.9; PSP callers 0x11c058.. pass area, mode 0)
+GAMEL1K_proj_kill      0x001d9a8c   # (proj, fx): kill a projectile (+0xfa = 0; fx: its type +0x38 impact callback)
