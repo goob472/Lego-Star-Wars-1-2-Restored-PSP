@@ -27,7 +27,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | 🟡 In progress | Not played yet | goob472 | 4 fixed issues ([list](#episode-ii-chapter-1-discovery-on-kamino)). Open: [#106](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/106) (Jango boss fight doesn't trigger properly) |
+| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | 🟡 In progress | Not played yet | goob472 | 4 fixed issues ([list](#episode-ii-chapter-1-discovery-on-kamino)). Open: [#106](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/106) (Jango boss fight doesn't trigger properly), [#108](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/108) (clone marching animation glitchy) |
 | 2 | Factory Fight | Factory_A, B, D, E, F, G | | | | |
 | 3 | Jedi Battle | Jedi_B | | | | |
 | 4 | Gunship Cavalry | Gunship_A, B | | | | |
