@@ -27,7 +27,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | 🟡 In progress | Not played yet | goob472 | 5 fixed issues ([list](#episode-ii-chapter-1-discovery-on-kamino)). Open: [#108](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/108) (clone marching animation glitchy) |
+| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | 🟡 In progress | Not played yet | goob472 | 6 fixed issues and 1 other fix ([list](#episode-ii-chapter-1-discovery-on-kamino)). No open issues. |
 | 2 | Factory Fight | Factory_A, B, D, E, F, G | | | | |
 | 3 | Jedi Battle | Jedi_B | | | | |
 | 4 | Gunship Cavalry | Gunship_A, B | | | | |
@@ -92,3 +92,5 @@ Only issues about the chapter's own levels (areas, characters, objects, cutscene
 - [#105](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/105) Discovery on Kamino (Kamino_D): blue floor buttons don't trigger properly and two can't be pressed down
 - [#106](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/106) Discovery on Kamino (Kamino_E): the Jango Fett boss fight at the end of the level does not trigger properly
 - [#107](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/107) Discovery on Kamino: some droid panels are completed automatically by the droid after being built with the Force
+- [#108](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/108) Discovery on Kamino: clone marching animation in the mid-level cutscene looks glitchy
+- No issue filed: Taun We's door cutscene at Kamino_A door1in now plays (ed47f55)
