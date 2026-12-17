@@ -16,3 +16,16 @@ parts ship in LSW1 but do not work there, and which this port completes.
   pickup.
 - **Code:** `droid_collect()` in `work/lsw1_levels/src/lsw1_cmds2.c`. To go back to the original behaviour, remove its call in
   `l1a2_goto_collect_c()` and the "somebody else took it" line in `l1c2_located_c()`.
+
+## Force Sparkles option (all levels, title screen)
+
+- **In the original:** LSW2 draws a sparkle on Force objects. LSW1's PS2 game update has no call to that pass, so
+  LSW1 most likely had no sparkle (read from the code, not checked on a PS2). Neither game lets you turn it off.
+- **In this port:** an addition, not a restoration. The Options menu gets a "Force Sparkles: On/Off" row below Co-op
+  Input Delay. Off removes the sparkle in every level, LSW2's and LSW1's.
+- **Scope:** On by default. The setting is stored in a spare byte of the saved option block (old saves read On).
+  Back discards a change and Accept keeps it, like the other rows. Off skips only the sparkle spawn, so co-op consoles
+  with different settings stay in step.
+- **Code:** `work/lsw1_levels/src/lsw1_fsparkle_opt.c`, through the `opt_extra_*` rows in `work/net_src/net_delay.c`
+  (first proposed in PR #44). To remove it, delete `lsw1_fsparkle_opt.c`, `hooks_fsparkle_opt.txt` and
+  `game_syms_fsparkle_opt.txt`; with no extra rows the Options menu is as before.

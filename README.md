@@ -91,6 +91,8 @@ set pieces and level endings.
 - Optional HD texture variant built from the PS2 textures, for PSP models with extra memory
   ([work/hd_tex/README.md](work/hd_tex/README.md)).
 - Studs collected in free roam are banked on exit.
+- A "Force Sparkles: On/Off" row in the Options menu turns off the sparkle on Force objects in every level
+  ([RESTORED_FEATURES.md](RESTORED_FEATURES.md)).
 - A "Dexter's Diner" entry in the pause menu of the Cantina and of free roam Mos Eisley loads the Diner directly.
 - The build can also write the game as an ISO image for a PSP with custom firmware (`--iso`).
 
