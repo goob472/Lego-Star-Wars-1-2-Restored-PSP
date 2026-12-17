@@ -291,6 +291,8 @@ G12(lsw1_g14c14c, W_A0, R_S1)   /* addu a0,a0,s1 ; lbu a0,0x1a5(a0)             
 G12(lsw1_g14f5ac, W_A1, W_A2)   /* menu 0x10 init: addu a1,a1,a2 ; lbu a1,0x1a1(a1) (free play allowed) */
 G12(lsw1_g14f5fc, W_A1, W_A2)   /* addu a1,a1,a2 ; lbu a1,0x1a1(a1)                          */
 G12(lsw1_g14fb44, R_S3, W_A0)   /* addu s3,s3,a0 ; lbu a1,0x1a1(s3)                          */
+G12(lsw1_g153fa0, W_A3, W_T0)   /* menu 0x10 input, cursor down: addu s0,a3,t0 ; lbu s0,0x1a1(s0) (story done = Free Play
+                                 * offered); missed, so the cursor could not go down from Replay Story (#109) */
 G12(lsw1_g1d14cc, W_A0, W_A2)   /* pickups: addu a0,a0,a2 ; lbu a2,0x1a6(a0)                 */
 G12(lsw1_g1d1ddc, W_A0, R_S1)   /* addu a0,a0,s1 ; lbu a0,0x1a6(a0)                          */
 G12(lsw1_g1dee90, W_A0, W_A1)   /* addu a1,a0,a1 ; lbu a0,0x1a5(a1)                          */
