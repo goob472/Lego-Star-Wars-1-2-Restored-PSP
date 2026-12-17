@@ -27,7 +27,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | 🟡 In progress | Not played yet | goob472 | 2 fixed issues ([list](#episode-ii-chapter-1-discovery-on-kamino)). Open: [#104](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/104) (abrupt camera changes), [#106](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/106) (Jango boss fight doesn't trigger properly), [#107](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/107) (built droid panels complete on their own) |
+| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | 🟡 In progress | Not played yet | goob472 | 4 fixed issues ([list](#episode-ii-chapter-1-discovery-on-kamino)). Open: [#106](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/106) (Jango boss fight doesn't trigger properly) |
 | 2 | Factory Fight | Factory_A, B, D, E, F, G | | | | |
 | 3 | Jedi Battle | Jedi_B | | | | |
 | 4 | Gunship Cavalry | Gunship_A, B | | | | |
@@ -88,4 +88,6 @@ Only issues about the chapter's own levels (areas, characters, objects, cutscene
 ### Episode II, chapter 1: Discovery on Kamino
 
 - [#103](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/103) Discovery on Kamino: Obi-Wan's Jedi starfighter follows the player like a party member
+- [#104](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/104) Discovery on Kamino: camera cuts abruptly while following the Kaminoan walking to the holo-bridge
 - [#105](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/105) Discovery on Kamino (Kamino_D): blue floor buttons don't trigger properly and two can't be pressed down
+- [#107](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/107) Discovery on Kamino: some droid panels are completed automatically by the droid after being built with the Force
