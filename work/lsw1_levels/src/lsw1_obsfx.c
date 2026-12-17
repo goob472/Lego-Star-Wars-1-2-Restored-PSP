@@ -136,6 +136,12 @@ void lsw1_obsfx_start(u8 *area)
     }
     ntab = n; fresh = 1;
     rs_start(area, list, cnt);
+    /* #105 reset_anims on a door (Kamino_D's floor dots dot1/dot2, the only LSW1 doors with it): LSW1's door code (open 0x2935a8,
+     * close 0x293998, update 0x293e18) never reads the flag (+0x18 bit 0x10000), only gadgets do (0x294ffc, above). The PSP's
+     * (+0x70 bit 0x10) resets any gizmo as soon as it comes to rest (0x18b5f4: state 2 -> 0x187e10), so these two dots sprang
+     * back up the moment they were down, never held for door_close_delay, and the twelve were never down together for the
+     * doortrigger (lsw1_cmds.c). LSW1 doors drop the PSP bit (set by the parser after the obstacle wrap, so cleared here). */
+    for (i = 0; i < n; i++) if (tab[i].door) *(volatile u32 *)(tab[i].obs + 0x70) &= ~0x10u;
     for (i = 0; i < n; i++) {
         u8 *line = *(u8 *volatile *)(tab[i].obs + 0x34); const float *at; float best = 0.04f, d;
         if (!tab[i].door || !(*(volatile u32 *)(tab[i].obs + 0x70) & 0xc) || !line) continue;
