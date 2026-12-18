@@ -1701,3 +1701,22 @@ Negotiations (area 199) played no music; sound effects were fine.
   the Diner / the Cantina, and there the slot and the scene word are the game's; a third run presses Back on the game
   select and the held notice is dropped. PASS, 14 of 14. Window captures (to look
   at only, env SHOTDIR): Yoda's head under LSW1's notice, Vader's helmet under LSW II's.
+
+## Game select: Back returns to the title menu (issue #175; 2026-12-18)
+
+- **Symptom:** Circle (Back) on the game select left a black screen, most visibly after Load Game.
+- **Cause:** the game select opens when menu 2's stock update commits New Game or Load Game (next level 0xb0), and it
+  took back only the next level. Load's commit also sets menu 2's brightness to 0 (`GAMEGS_menu_bright` 0x25df94,
+  gp-0x48d4, at 0x10efd4). The title logo draw (0x118fa8) and the list's rows (0x10c1a4) are multiplied by it, and only
+  menu 2's opening fades it in again (0x10c558, then +2/s at 0x10f018 while gp-0x48d0 is 1). So after Back the list was
+  on top and working, but drawn black. Both commits also set gp-0x675c (`GAMEGS_hub_entry`) to 2 for the next level's
+  start (read at 0x101154 / 0x1012f0 / 0x10132c, cleared at 0x10152c). New Game's commit (0x10f404..0x10f428, which runs
+  before the select opens) also sets its start flag gp-0x65e8 (`GAMEGS_newgame_flag`) to 1 and its timer gp-0x65e4 to 0.
+  Levels skip parts of their logic while that flag is set, so a Load Game after Back would have carried it into the hub.
+- **Fix (`lsw1_gamesel.c`):** before the stock update, the four values are read. When the commit opens the chooser they
+  are kept, and Back puts them back. Everything else the commits do is redone by the next commit (0x11004c, 0xffa58,
+  0x126cf8) or only sets options / volumes from the save.
+- **Test:** `build/test/check_gamesel_175.py`: shop_save.py leaves a save; Load Game -> select -> Back, and New Game ->
+  select -> Back: the title menu (record 28) on top, brightness 1, gp-0x675c 0, gp-0x65e8 0; then Load Game opens the
+  select again, and New Game again (from its row) with LSW1 reaches the Diner with two players. PASS, 14 of 14; the
+  build before the fix fails 3 (Load: brightness 0, gp-0x675c 2; New Game: gp-0x675c 2).

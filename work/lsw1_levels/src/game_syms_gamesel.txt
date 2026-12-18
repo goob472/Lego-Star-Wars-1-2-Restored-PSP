@@ -9,6 +9,10 @@ GAMEGS_menu_alpha       0x0025b9d4   # gp-0x6e94 s32 0..128: the menu framework'
 GAMEGS_load_done        0x0025b994   # gp-0x6ed4 s32: a Load Game finished; 0x10ef58 clears it and goes to the Cantina (0x10ef84)
 GAMEGS_newgame_a        0x0025c288   # gp-0x65e0 s32: New Game chosen (0x10f390), turned into the flag below the next update
 GAMEGS_newgame_b        0x0025c28c   # gp-0x65dc s32: start the new game this update (0x10f3f8: 0x11004c, Cantina)
+GAMEGS_menu_bright      0x0025df94   # gp-0x48d4 float 0..1: menu 2's brightness; the title logo draw (0x118fa8) and the rows (0x10c1a4) multiply by it. Load's commit sets 0 (0x10efd4); only menu 2's opening fades it back in (0x10c558: 0, gp-0x48d0 = 1; 0x10f018: +2/s)
+GAMEGS_newgame_flag     0x0025c280   # gp-0x65e8 s32: New Game's commit sets 1 (0x10f424); levels skip parts of their logic while it is set (0x101d8c, 0x102b3c, ...); the in-level timer clears it (0x10830c / 0x108320)
+GAMEGS_newgame_time     0x0025c284   # gp-0x65e4 float: that timer, set 0 by the commit (0x10f428), + dt in levels (0x1082fc)
+GAMEGS_hub_entry        0x0025c10c   # gp-0x675c s32: both commits set 2 (0x10efa0 Load, 0x10f420 New Game); the next level's start reads it (0x101154 / 0x1012f0 / 0x10132c) and clears it (0x10152c)
 GAMEGS_lang             0x0025c988   # gp-0x5ee0 s32: language (0x158b98); titles scene 2 french, 3 spanish, 4 german, 5 italian, else English (0x12ee98)
 GAMEGS_pads             0x0036d080   # pad array, 0x60 bytes per pad: +8 pressed this frame, +0x10 repeat (bits 1 up, 2 down, 4 left, 8 right)
 GAMEGS_find_special     0x00015808   # (scene, out[12 bytes], name, 1): a scene's special by name; out+8 = instance (0 = none)
