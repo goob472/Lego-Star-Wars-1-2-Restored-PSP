@@ -19,9 +19,9 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 |---|---|---|---|---|---|---|
 | 1 | Negotiations | Negotiations_A, B, C | ✅ Complete | Not played yet | goob472 | 14 fixed issues ([list](#episode-i-chapter-1-negotiations)). Open, not blocking: [#85](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/85) (TC-14 on the D-pad), [#41](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/41) (power droids and studs, low), [#149](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/149) (no near clip line in Negotiations_A, doors may z-fight) |
 | 2 | Invasion of Naboo | Gungan_A, B, C, E | ✅ Complete | Not played yet | goob472 | 5 fixed issues ([list](#episode-i-chapter-2-invasion-of-naboo)) |
-| 3 | Escape from Naboo | Rescue_A, B, C, E | ✅ Complete | ✅ Complete | goob472 | 4 fixed issues ([list](#episode-i-chapter-3-escape-from-naboo)). Open, not blocking: [#98](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/98) (door panel glitched) |
+| 3 | Escape from Naboo | Rescue_A, B, C, E | ✅ Complete | ✅ Complete | goob472 | 5 fixed issues ([list](#episode-i-chapter-3-escape-from-naboo)). No open issues. |
 | 4 | Mos Espa Podrace | PodRace_B, C, A | ✅ Complete | — | goob472 | Open, not blocking: [#111](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/111) (camera position between lap parts, low) |
-| 5 | Retake Theed Palace | Retake_A, B, D, E, F, G | ✅ Complete | Not played yet | goob472 | 3 fixed issues ([list](#episode-i-chapter-5-retake-theed-palace)). Open, not blocking: [#113](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/113) (small character door, high priority), [#116](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/116) (AI party behaviour at the buttons), [#150](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/150) (depth ranks follow animated parts, Retake_D gate) |
+| 5 | Retake Theed Palace | Retake_A, B, D, E, F, G | ✅ Complete | Not played yet | goob472 | 4 fixed issues ([list](#episode-i-chapter-5-retake-theed-palace)). Open, not blocking: [#116](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/116) (AI party behaviour at the buttons), [#150](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/150) (depth ranks follow animated parts, Retake_D gate) |
 | 6 | Darth Maul | L1Maul_A, B, D, E, F | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-i-chapter-6-darth-maul)). The Episode I ending cutscene played with no noticeable visual issues and the credits rolled properly. Open, not blocking: [#129](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/129) (Maul doesn't make a platform jump in L1Maul_B) |
 
 ## Episode II: Attack of the Clones
@@ -86,12 +86,14 @@ Only issues about the chapter's own levels (areas, characters, objects, cutscene
 - [#99](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/99) Escape from Naboo (Rescue_E): a glare keeps sweeping across the dome windows with the camera still
 - [#100](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/100) Escape from Naboo (Rescue_E): the roof lights around the domes can never be shot out
 - [#101](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/101) Escape from Naboo: shot targets disappear instead of changing from dim to lit (low)
+- [#98](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/98) Escape from Naboo: the small character door panel is glitched
 
 ### Episode I, chapter 5: Retake Theed Palace
 
 - [#2](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/2) Retake Theed Palace: do all six party members cross the gap to the six-pad door?
 - [#112](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/112) Retake Theed Palace: opening cutscene draws overlapping textures and decals that seem to lack transparency
 - [#115](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/115) Retake Theed Palace (Retake_D): lattice above the archway flickers and vanishes, and the buttons drop out at some angles or distances
+- [#113](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/113) Small character doors: young Anakin fell through the floor, and the door stays open and unusable (Retake_B) (high priority)
 
 ### Episode I, chapter 6: Darth Maul
 
