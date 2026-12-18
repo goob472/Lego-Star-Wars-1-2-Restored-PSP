@@ -622,7 +622,7 @@ NOINL_V static void df_engine(const l1v_ship *s)
 extern char GAMEL1S_stud_spawn_fn[]; extern u32 GAMEL1S_pickup_type(void); extern char GAMEP_emit_start[];
 extern int GAMEL1_stricmp(const char *a, const char *b);
 extern s32 lsw1_effect_index(const char *name);
-extern char GAMEF_emit[];
+extern char GAMEF_emit[]; extern s32 lsw1_fx_count(s32 n);
 extern float GAMEL1V_sin16(u32 a);
 static s32 fx_trail = -1, fx_boom = -1, fx_smoke = -1, fx_bits = -1;
 static struct { s16 type; float t; } df_paid[256]; static int df_npaid;
@@ -639,7 +639,7 @@ static void df_play(s32 idx, float *pos)
 {
     bh_args a = BH_ARGS0; bh_ret r;
     if (idx < 0 || !GAME_cur_area) return;
-    a.i[0] = *(volatile u32 *)(GAME_cur_area + 0x13c); a.i[1] = (u32)idx; a.i[2] = (u32)pos; a.i[3] = 1;
+    a.i[0] = *(volatile u32 *)(GAME_cur_area + 0x13c); a.i[1] = (u32)idx; a.i[2] = (u32)pos; a.i[3] = (u32)lsw1_fx_count(1);   /* one, as LSW1 (lsw1_fx.c) */
     bh_call((void *)GAMEF_emit, &a, &r);
 }
 static u32 df_reward(const l1v_ship *s)                 /* 0x2d8bf0: each ship pays once, also after a restart from a checkpoint */

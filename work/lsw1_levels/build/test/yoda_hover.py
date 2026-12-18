@@ -67,6 +67,10 @@ try:
         an = f.read_u32(c + 0x60); tb = struct.unpack('<160I', f.read(f.read_u32(an + 0xc), 640))
         print('  hover animations loaded', {n: ok(tb[k]) for n, k in HOVER.items()})
         if y[0][3] != 0: print('  not player 1'); verdicts.append(False); continue
+        for k in range(40):    # an area's intro cuts (Kashyyyk_A: ep3_kashyyyk_intro1, intro2) hold him: wait until the stick moves him
+            a0 = struct.unpack('<3f', f.read(c + 0x6c, 12)); f.stick(1, 0); f.wait_frames(20); f.stick(0, 0); f.wait_frames(20)
+            a1 = struct.unpack('<3f', f.read(c + 0x6c, 12))
+            if abs(a1[0] - a0[0]) + abs(a1[2] - a0[2]) > 0.01: break
         hold_game(True)
         print('  before', ch(c)); tap('cross'); j = trace(c, 40); print('  jump  ', j)
         f.stick(0, 1); print('  stick ', trace(c, 15)); f.stick(0, 0)

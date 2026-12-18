@@ -1,5 +1,6 @@
 # lsw1_fx.c: effects LSW1's code plays and LSW2's does not any more
 GAMEF_emit             0x000e1338   # (table, index, pos, count, vel | 0) = LSW1 0x200e50 (5 args: bh_call)
+GAMEF_ptl_dt           0x0025b1f8   # [gp-0x7670] float: the frame time the particle spawn 0x6c11c spreads a count over (0x6ccd0 count x 30 a second)
 GAMEF_rate60           0x000e0c50   # (f12 per 1/60 s, f13 dt) -> count = LSW1 0x200b40; bh_call
 GAMEF_rate             0x000e0cd4   # (f12 per second, f13 dt) -> count = LSW1 0x200bc0; bh_call
 GAMEF_beam             0x0002bc0c   # (f12..f16 sizes + length, a0 u8, a1 pos, a2 vector, a3 colour) = LSW1 0x13cb88 (same body); bh_call

@@ -2,8 +2,12 @@
 GAMEM_chardb            0x0025bec8
 GAMEM_hover             0x001764ec   # [0x2799d0]
 GAMEM_anim              0x000e2434   # [0x200a08]
+GAMEM_anim_set          0x000e2074   # [0x200928] (anim, action): leaf
 GAMEM_jump_sound        0x001599f4   # [0x26cde0]
 GAMEM_sfx               0x0009c9fc
+GAMEM_model_draw        0x000fd018   # [0x22dfd8] (model, anim, matrix, matrix2, reflection, bones out, char, layer mask); bh_call
+GAMEM_reflect           0x0013194c   # [0x257780] (f12 water height, matrix, kind, out) -> 1 if made; bh_call
 GAMEM_spd_yoda          0x00180030   # speed routine: LSW2's own case for Yoda
 GAMEM_spd_thirds        0x001800c4   # move a0,s7 ; jal 0x15e298 ; mtc1 a1,f12
 GAMEM_spd_done          0x001801bc
+GAMEM_blend            0x0001d724   # (skeleton, anim a, anim b, a3, bones, out, root callback, its data; f12 a time, f13 b time, f14 b weight)
