@@ -43,7 +43,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 | 3 | General Grievous | Grievous_A | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-3-general-grievous)). Open, not blocking: [#159](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/159) (Force highlight for the rubble is under the platform, low) |
 | 4 | Defense of Kashyyyk | Kashyyyk_A, B, C, D | ✅ Complete | Not played yet | goob472 | Open, not blocking: [#164](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/164) (Yoda's lightsaber effect turns the bridge far too green), [#165](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/165) (Wookiee floats on the vehicle after Triangle), [#166](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/166) (droids spawn erratically in Kashyyyk_C; check missing cutscenes) |
 | 5 | Ruin of the Jedi | Temple_A, B, C | ✅ Complete | Not played yet | goob472 | Open, not blocking: [#167](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/167) (a Force lever isn't blocked by the red forcefield in Temple_B; check forcefield behavior against LSW1) |
-| 6 | Darth Vader | L1Vader_A, B, C | | | | |
+| 6 | Darth Vader | L1Vader_A, B, C | ❌ Blocked | Not played yet | goob472 | Open: [#168](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/168) (Anakin's AI doesn't follow, press the button or cross the platform, and the steam-block Force event fails, blocking) |
 
 ## Bonus
 
