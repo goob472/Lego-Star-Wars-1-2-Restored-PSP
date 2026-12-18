@@ -38,7 +38,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Battle over Coruscant | Dogfight_A | ❌ Blocked | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-1-battle-over-coruscant)). Open: [#141](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/141) (auto-aim misses the cruiser hull's red circle targets, only 2 of 5 show until close, blocking), [#133](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/133) (ship controls, blocking), [#127](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/127) (no option to reverse up/down), [#128](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/128) (ship name shows as "?"), [#142](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/142) (thruster glow at the wrong angle), [#143](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/143) (flying outside the 4:3 bounds breaks the track, low) |
+| 1 | Battle over Coruscant | Dogfight_A | ✅ Complete | — | goob472 | 6 fixed issues ([list](#episode-iii-chapter-1-battle-over-coruscant)). No open issues. |
 | 2 | Chancellor in Peril | Cruiser_A, B, C, D, E, F, G | | | | |
 | 3 | General Grievous | Grievous_A | | | | |
 | 4 | Defense of Kashyyyk | Kashyyyk_A, B, C, D | | | | |
@@ -121,3 +121,8 @@ Only issues about the chapter's own levels (areas, characters, objects, cutscene
 ### Episode III, chapter 1: Battle over Coruscant
 
 - [#131](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/131) Battle over Coruscant: the death cutscene shows missing geometry and black holes below
+- [#133](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/133) Battle over Coruscant: the ship doesn't control properly and can't fire (high priority)
+- [#141](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/141) Battle over Coruscant: auto-aim misses the red circle targets on the cruiser hull and only 2 of 5 show until close (high priority)
+- [#128](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/128) Battle over Coruscant: the ship's name shows as "?"
+- [#142](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/142) Battle over Coruscant: the blue thruster glow is at the wrong angle and doesn't connect to the rear of the ship
+- [#143](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/143) Battle over Coruscant: flying outside the original 4:3 bounds breaks the track; check other 4:3 areas (low)
