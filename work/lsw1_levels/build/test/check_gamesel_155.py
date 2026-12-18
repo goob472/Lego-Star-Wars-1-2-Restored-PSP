@@ -51,6 +51,8 @@ try:
             for x in (a, n):
                 if x >= 0 and x not in seen: seen.append(x)
             if a == DINER and n == -1 and f.player() > 0x08800000: break
+            if U(S['lsw1_gs_state']) == 3:                  # #88: the save flow's autosave notice, opened after the choice
+                f.press('cross'); f.wait_frames(30)         # (a save on the memory stick, after a game): closing it loads the hub
             f.wait_frames(3)
         print(tag + 'areas entered or asked for:', seen, flush=True)
         check(tag + 'only the title and the Diner', set(seen) <= {TITLE, DINER} and DINER in seen, seen=seen)
