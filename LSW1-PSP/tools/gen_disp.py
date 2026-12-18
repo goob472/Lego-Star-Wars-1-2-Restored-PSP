@@ -1921,6 +1921,80 @@ def anim_plan(gb, keep_names=()):
 TEX_FACTOR = {'map_e': {12: 1, 131: 1, 132: 2, 139: 1}}
 
 
+# LSW1 vents (teleport_start blocks, #113). Both games read the block the same way, but use its 4-point spline
+# differently. LSW1 (0x2757a0) holds the character at the end it entered by (p0 or p3), moves it straight to the other
+# end in 2.0 s (0x3690fc) and finds the floor once, there: p1 and p2 are never stood on. The PSP (0x1823ac) walks
+# p0 -> p1 into the wall, moves p1 -> p2 in 2.0 s (0x182734), then walks p2 -> p3, and on both walks sets the height
+# to the floor the probe 0x13206c finds. LSW1's collision has no floor behind most vent openings (Retake_B: none
+# 0.2 in), so the character dropped through, died, and left the vent locked. Here p1 / p2 are moved to VENT_EPS from
+# p0 / p3 (along the original direction, at the end's height): the PSP walks stay on the opening's floor and its
+# p1 -> p2 move becomes LSW1's p0 -> p3 move.
+VENT_EPS = 0.05
+# Ends moved outward (along p1 -> p0 / p2 -> p3) where LSW1's end leaves the PSP character stuck: the PSP does not push
+# a character out of an object it lands on. Retake_D teleport_02: its p0 end lands on pad1 / f_tub_by2 (0.17 in front of
+# the vent), where the character could not move; 0.25 out it walks off freely.
+VENT_MARGIN = {('retake_d', 'teleport_02'): 0.25}
+
+
+def vent_spline_names(txt_path):
+    """spline names of the teleport_start blocks of an area .txt (comments stripped), in file order"""
+    import re
+    if not os.path.exists(txt_path): return []
+    t = re.sub(r'//[^\n]*', '', open(txt_path, 'rb').read().decode('latin-1'))
+    out = []
+    for m in re.finditer(r'teleport_start(.*?)teleport_end', t, re.S | re.I):
+        n = re.search(r'\bspline\s*=\s*"([^"]*)"', m.group(1), re.I)
+        if n and n.group(1) not in out: out.append(n.group(1))
+    return out
+
+
+def sst0_splines(b):
+    """{name: (offset of the first point, point count)} of a scene's SST0 (u32 count at +8; each spline u32 points,
+    u32 name offset from NTBL+12, then 3 floats per point)"""
+    c = {t: (p, s) for t, p, s in chunks(b)[0]}
+    if 'SST0' not in c or 'NTBL' not in c: return {}
+    nt = c['NTBL'][0] + 12; sp = c['SST0'][0]; n = struct.unpack_from('<I', b, sp + 8)[0]; q = sp + 16; out = {}
+    for _ in range(n):
+        k, no = struct.unpack_from('<II', b, q); q += 8
+        out.setdefault(b[nt + no:b.index(b'\0', nt + no)].decode('latin-1'), (q, k)); q += 12 * k
+    return out
+
+
+def vent_plan(P, eps=VENT_EPS, margin=0.0):
+    """new points for one 4-point vent spline P (list of 4 (x, y, z)); None when an end has no walk direction"""
+    def unit(a, b):
+        dx, dz = b[0] - a[0], b[2] - a[2]; l = math.hypot(dx, dz)
+        return (dx / l, dz / l) if l > 1e-6 else None
+    u = unit(P[0], P[1]); v = unit(P[3], P[2])
+    if u is None or v is None: return None
+    p0 = (P[0][0] - margin * u[0], P[0][1], P[0][2] - margin * u[1])
+    p3 = (P[3][0] - margin * v[0], P[3][1], P[3][2] - margin * v[1])
+    p1 = (p0[0] + eps * u[0], p0[1], p0[2] + eps * u[1])
+    p2 = (p3[0] + eps * v[0], p3[1], p3[2] + eps * v[1])
+    return [p0, p1, p2, p3]
+
+
+def vent_splines(pb, gsc_path, log=print):
+    """Rewrite the vent splines of a converted scene (see VENT_EPS). Same SST0 size. Returns (scene, changes)."""
+    area = os.path.splitext(os.path.basename(gsc_path))[0].lower()
+    names = vent_spline_names(os.path.splitext(gsc_path)[0] + '.txt')
+    if not names: return pb, []
+    sp = sst0_splines(pb); pb = bytearray(pb); changes = []
+    for n in names:
+        if n not in sp: log('  vent spline %s: not in the scene' % n); continue
+        q, k = sp[n]
+        if k != 4: log('  vent spline %s: %d points, left alone (the engine only accepts 4)' % (n, k)); continue
+        P = [struct.unpack_from('<3f', pb, q + 12 * i) for i in range(4)]
+        N = vent_plan(P, margin=VENT_MARGIN.get((area, n.lower()), 0.0))
+        if N is None:
+            log('  vent spline %s: an end point sits on its walk point (no direction), left alone' % n); continue
+        for i in range(4): struct.pack_into('<3f', pb, q + 12 * i, *N[i])
+        changes.append((n, P, N))
+        log('  vent spline %s: %s -> %s' % (n, ' '.join('(%.2f,%.2f,%.2f)' % p for p in P),
+                                          ' '.join('(%.2f,%.2f,%.2f)' % p for p in N)))
+    return bytes(pb), changes
+
+
 def build_scene(gsc_path, template_psc, out_path):
     """Replace MS00 + DISP (+TST0 converted) of a template PSP scene with ones generated from a PS2 scene.
     Other chunks (NTBL, SST0, INID, PORT, BNDS, IABL, TAS0, ALA3, DNO2) come from the template for now."""
@@ -1942,6 +2016,7 @@ def build_scene(gsc_path, template_psc, out_path):
         tc = {t: (p, s) for t, p, s in chunks(pb)[0]}
         if tag in tc and tag in gc:
             p, s = gc[tag]; pb = replace_chunk(pb, tag, gb[p:p + s])
+    pb, _ = vent_splines(pb, gsc_path)                 # LSW1 vents: PSP walks stay on the openings' floor (#113)
     # IABL: LSW1 (version 0) stores only the anim index in a record's last word; LSW2 (version 1) also has the
     # special that plays it in the high half (+0x5e, an index into DISP's 0xd0-byte specials, BOOT 0x317b4).
     # Special-bound records get it from the loader anyway (BOOT 0x25b78); fill it in for the rest too.

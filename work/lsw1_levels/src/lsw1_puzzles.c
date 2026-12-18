@@ -37,6 +37,8 @@ extern float GAMEL1P_anim_len(void *anim_data);
 extern char GAMEL1P_shake[];
 extern u8 GAMEL1P_cam[];
 extern char GAMEL1P_teleport_find[];                      /* 0x15fe50 (f12 range or 0, a0 char) = LSW1 0x275558; bh_call */
+extern u8 *volatile GAMEL1P_chartab;                       /* 0x25c558 engine character table, 0xf68 each */
+extern volatile s32 GAMEL1P_nchars;                         /* 0x25de9c its count */
 extern void GAMEL1P_belt_lsw2(u8 *chr, float *vel);       /* 0x1290d8: LSW2's per-area belt push (areas 0x6b/0x69/0xc) */
 extern u8 *GAMEL1_cut_find(u8 *area, const char *name);
 extern void l1_hint_complete(int lsw1_id);
@@ -315,6 +317,34 @@ void l1p_245_frame(u8 *area)
     for (i = 0; i < 8 && !kd_busy; i++) { u8 *c = GAMEL1P_chars[i]; if (c && C_STATE(c) == ST_TELEPORT) kd_busy = 1; }
 }
 
+/* Stale teleport locks (#113). On entry the PSP sets bit 0 of the record's byte +0xf (0x182a6c) and clears it only when
+ * the entry walk ends normally (0x182588); the finder skips a record with the bit set (0x15ff2c). A character that dies
+ * or is knocked out of state 0x0f mid-crawl leaves the bit set, and the vent is refused for the rest of the area.
+ * LSW1 has no per-vent lock (0x275558 tests none), so before each search every set bit is cleared unless a live
+ * character (engine table 0x25c558, 0xf68 each, count 0x25de9c, +0x20c bit 0 = in use) is still in state 0x0f with
+ * +0xbec (its teleport record, 0x182a60) pointing at that record. */
+#define TP_LIST(a)  (*(u8 *volatile *)((a) + 0x1a8))     /* teleport records, 0xbc each */
+#define TP_COUNT(a) (*(volatile s32 *)((a) + 0x1ac))
+#define TP_SIZE     0xbc
+#define CH_STRIDE   0xf68
+static void l1p_teleport_unlock_stale(void)
+{
+    u8 *area = GAME_cur_area, *c_tab = GAMEL1P_chartab, *list, *rec, *c; int i, k, n, used;
+    if (!area || !(list = TP_LIST(area))) return;
+    n = TP_COUNT(area);
+    for (i = 0; i < n; i++) {
+        rec = list + i * TP_SIZE;
+        if (!(*(volatile u8 *)(rec + 0xf) & 1)) continue;
+        used = 0;
+        for (k = 0; c_tab && k < GAMEL1P_nchars && !used; k++) {
+            c = c_tab + k * CH_STRIDE;
+            if ((*(volatile u32 *)(c + 0x20c) & 1) && C_STATE(c) == ST_TELEPORT
+                && *(u8 *volatile *)(c + 0xbec) == rec) used = 1;
+        }
+        if (!used) *(volatile u8 *)(rec + 0xf) &= (u8)~1;
+    }
+}
+
 /* LSW1 0x2757a0 is the teleport_start ("vent", sfx AnakinOVent) code, run for every character. With the entry button
  * pressed (pad & 0xa0) in state -1/1/2/3/4: in Kamino_D (area index 0x38) while 0x550c98 is set it plays "MenuNoEntry"
  * and returns; otherwise 0x275558 looks for a teleport in range and, if one is found, 0x550c98 = 1, a player completes
@@ -328,6 +358,7 @@ void l1p_245_frame(u8 *area)
 u8 *l1p_teleport_find_c(u8 *chr)
 {
     bh_args a = BH_ARGS0; bh_ret r; int kd = GAME_cur_area && *(volatile s32 *)(GAME_cur_area + 0x11c) == 245;
+    l1p_teleport_unlock_stale();
     if (kd && kd_busy) { GAMEL1P_sfx("MenuNoEntry", 0); return 0; }      /* LSW1 0x1db8f8(0x3cc318, 0) */
     a.f[0] = 0.0f; a.i[0] = (u32)chr;
     bh_call((void *)GAMEL1P_teleport_find, &a, &r);

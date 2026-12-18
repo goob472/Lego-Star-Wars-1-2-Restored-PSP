@@ -28,18 +28,42 @@ def _parse_ps2_tex(d):
                 if reg==0x52: trx=(val&0xfff,(val>>32)&0xfff)
             q+=16+16*nloop; continue
         if flg==2 and nloop>0 and trx:
-            psm=desc[13] if uploads else 0  # first upload = CLUT (PSMCT32)
-            bpp={0:32,0x13:8,0x14:4}.get(psm,32)
+            # first upload = the CLUT (PSMCT32), unless the texture is direct colour (psm PSMCT32/24/16, one upload)
+            psm=desc[13] if uploads or desc[13] in (0,1,2) else 0
+            bpp={0:32,1:24,2:16,0x13:8,0x14:4}.get(psm,32)
             n=trx[0]*trx[1]*bpp//8
-            uploads.append((trx,d[q+16:q+16+n])); q+=16+((n+15)&~15); trx=None; continue
+            if nloop*16>=n:     # the usual case (the tag can count more qwords than the transfer: CLUTs say 128 for 64)
+                uploads.append((trx,d[q+16:q+16+n])); q+=16+((n+15)&~15); trx=None; continue
+            # a short IMAGE packet (nloop qwords): take those, then the IMAGE packets that continue the transfer, each
+            # after its DMA tag + VIF DIRECT qword. Reading the transfer as one block took those qwords as pixels: the
+            # 1024-wide textures (legal screens, Dogfight_A, Cruiser outro, Episode II ending; packets of 32000 qwords)
+            # were shifted 32 bytes per packet.
+            pd=d[q+16:q+16+nloop*16]; q+=16+nloop*16
+            while len(pd)<n and q+32<=len(d):
+                if struct.unpack_from('<I',d,q+12)[0]>>24 in (0x50,0x51): q+=16      # DMA tag + VIF DIRECT(HL)
+                lo2,_=struct.unpack_from('<QQ',d,q)
+                if (lo2>>58)&3!=2 or not lo2&0x7fff: break
+                k2=lo2&0x7fff; pd+=d[q+16:q+16+min(n-len(pd),k2*16)]; q+=16+k2*16
+            uploads.append((trx,pd)); trx=None; continue
         q+=16
     return {'desc':desc,'uploads':uploads}
 def decode_ps2(tex):
     ups=tex['uploads']; img=None
-    if len(ups)==1:   # MATFIX: direct-colour PSMCT32 texture (no CLUT upload; 17 small 8x8 ones in LSW1 scenes). It
-        (w,h),pd=ups[0]   # used to become a grey placeholder; re-palettise it (exact while it has <= 256 colours)
-        if w*h*4!=len(pd) or w*h==0 or (w,h)!=(struct.unpack_from('<H',tex['desc'],0)[0],struct.unpack_from('<I',tex['desc'],4)[0]): return None
-        px=[_rgba_from_ps2(pd[i*4:i*4+4]) for i in range(w*h)]; pal=sorted(set(px))
+    if len(ups)==1:   # MATFIX: direct-colour texture (no CLUT upload; 17 small 8x8 ones in LSW1 scenes). It used to
+        (w,h),pd=ups[0]   # become a grey placeholder; re-palettise it (exact while it has <= 256 colours).
+        # PSMCT32 (4 bytes a texel), PSMCT24 (3: r g b, alpha 0x80) or PSMCT16 (2: 5-5-5 + alpha bit). The PSMCT24 ones
+        # (16 flat 8x8 textures, e.g. Rescue_C's vent panels #98, and real-colour ones in .ghg models) were read as
+        # 32-bit: 256 bytes of a 192-byte transfer, the last two rows from the DMA trailer (a dark smeared strip).
+        if w*h==0 or (w,h)!=(struct.unpack_from('<H',tex['desc'],0)[0],struct.unpack_from('<I',tex['desc'],4)[0]): return None
+        if len(pd)==w*h*4: px=[_rgba_from_ps2(pd[i*4:i*4+4]) for i in range(w*h)]
+        elif len(pd)==w*h*3: px=[_rgba_from_ps2(tuple(pd[i*3:i*3+3])+(0x80,)) for i in range(w*h)]
+        elif len(pd)==w*h*2:
+            px=[]
+            for i in range(w*h):
+                v=pd[2*i]|pd[2*i+1]<<8
+                px.append(_rgba_from_ps2(((v&31)<<3,(v>>5&31)<<3,(v>>10&31)<<3,0x80 if v&0x8000 else 0)))
+        else: return None
+        pal=sorted(set(px))
         sh=0
         while len(pal)>256 and sh<4:   # more colours than a palette holds (Dogfight_A's 8x128 atmosphere ramp, 327, #131):
             sh+=1; grp={}                # drop low bits per channel until it fits, each texel taking its group's mean

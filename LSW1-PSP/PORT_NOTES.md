@@ -1416,3 +1416,88 @@ Negotiations (area 199) played no music; sound effects were fine.
 - **#115, test:** `tools/audit_nearclip.py` PASSes when it reports Retake_D gate1 against the wall's front face (4.6 mm)
   and every hit area's PSP_NEARCLIP is at least its capped requirement. `build/test/check_nearclip.py` reads the live
   near clip in play: by default every PSP_NEARCLIP area at its value and Rescue_B at 0.1.
+
+## Small-character vents (teleport_start): falls, stuck locks, exits, vent panel texture (issues #113, #98; 2026-12-18)
+- **Report (#113):** in Retake_B young Anakin's vent worked once, then he fell through the floor and died, and the vent
+  could not be used again. In Retake_D he came out of one vent stuck.
+- **Both games read the block the same way** (LSW1 parser 0x29eab0 / finder 0x275558; PSP parser 0x198224 / finder
+  0x15fe50). The first 0x1c bytes of the PSP's 0xbc-byte record are LSW1's whole record:
+  - `spline=` +0 (must have 4 points, else no record: LSW1 0x29ec28, PSP 0x198360); `duration=` +4 (default 5.0, not
+    read by either state code); `range=` flag 2 with range squared at +8; `1_way` flag 1 (only p0 can be entered).
+  - `obj=` NuSpecialFind type 1 into +0x10: the vent is skipped while the object's animation plays (+0x50 bit 0) or
+    rests on its first frame (+0x4c == 1.0). Same in both. Retake_B's r2_ramp_main3 resolves: the vent stays shut
+    until the ramp is built, as in LSW1.
+  - PSP only, unused by LSW1's blocks (inert defaults): `type=crawl` (4), `flip_flap` (8), `flap1/2`,
+    `trigger_chain` (+0xd/+0xe).
+- **How they use the spline differs:**
+  - LSW1 (0x2757a0, state 0x12) holds the character at the end it entered by, moves it straight to the other end in
+    2.0 s (0x3690fc) and finds the floor once, there. p1 and p2 are never stood on.
+  - The PSP (0x1823ac, state 0x0f) walks p0 -> p1 into the wall, moves p1 -> p2 in 2.0 s (0x182734), walks p2 -> p3,
+    and on both walks sets the height to the floor the probe 0x13206c finds.
+  - LSW1's collision has no floor behind most vent openings. Retake_B (headless): on the 3rd frame of the walk in, at
+    (-4.83, 7.06), the height went from 0.02 to -3.52 and the character died; from the other end, within 2 frames.
+- **Lock:** entering sets bit 0 of record byte +0xf (0x182a6c); only the normal end of the walk in clears it
+  (0x182588), and the finder skips a record with it set (0x15ff2c). The death left it set: the vent was refused for
+  the rest of the area. LSW1 has no per-vent lock.
+- **Fix, splines (`gen_disp.vent_splines`, called by `build_scene`):** for every spline a teleport block of the area's
+  .txt names (comments stripped), p1 / p2 are moved to `VENT_EPS` = 0.05 from p0 / p3 along the original direction, at
+  the end's height. The PSP's walks then stay on the opening's floor and its p1 -> p2 move becomes LSW1's p0 -> p3.
+  Only 4-point splines are touched (others: warning); the SST0 size is unchanged. `install_lsw1_levels.gen_psc` now
+  also rebuilds a cached scene when the area .txt changes.
+  - `VENT_MARGIN`: Retake_D teleport_02 ends 0.25 further out. Its p0 end lands on pad1 / f_tub_by2 (0.17 in front of
+    the vent), where a character could not move at all; the PSP does not push a character out of what it lands on.
+  - Verified headless by writing the new points into the live spline: Retake_B 3 crawls in a row, both ways, no
+    death, landing on the floor at p3, lock cleared; Retake_D all 4 vents.
+  - Dooku_B's .txt names teleport_01/02 but its scene has no such splines: neither game makes a record (no vent).
+- **Fix, lock (`l1p_teleport_unlock_stale` in `l1p_teleport_find_c`, lsw1_puzzles.c):** before each search, every set
+  lock is cleared unless a live character (engine table 0x25c558, 0xf68 each, count 0x25de9c) is in state 0x0f with
+  +0xbec pointing at that record.
+- **#98 (`tst0._parse_ps2_tex` / `decode_ps2`):** Rescue_C's vent panels (instances 619 / 621, objects 602 / 604)
+  are a grey box with a front face using texture 43, an 8x8 direct-colour texture in PSMCT24 (psm 0x01: 3 bytes a
+  texel, 192 bytes, one complete IMAGE packet). The parser's bpp table knew only PSMCT32 / PSMT8 / PSMT4, so it read
+  the texture as 32-bit: 256 bytes, rows 6-7 taken from the bytes after the transfer, the dark smeared strip along
+  the panel's top. The table now has PSMCT24 (and PSMCT16); a single-upload texture takes its psm from the
+  descriptor, and `decode_ps2` expands 24-bit texels to (r, g, b, 0x80) and 16-bit ones from 5-5-5 + alpha bit.
+  - Changed .gsc textures: the 16 8x8 PSMCT24 ones are now one flat grey (0x9f9f9f) where they had 2 bottom rows of
+    junk (Gungan intro 2 23, Rescue_C 43, Rescue intro 3 1, Rescue outro 21, Podrace arrival 4 13, Podrace outro 20,
+    Retake_A 41, Retake_G 45, Retake intro 1 40, Retake intro 3 36, Maul_A 40, Darth Maul intro 52, Kamino_E 68,
+    Kamino intro 2 57, Jedi intro 44, Vader intro 2).
+  - Changed .ghg textures: 9 more 8x8 PSMCT24 ones, the same flat grey without the junk rows (flashspeeder 7,
+    gunturret 0, anothermiscpod2 1, naboostarfighter / _blue / _lime 14, sebulbaspod 13, speeder 15 and 17), and
+    republiccruiser_undercarriage 0 and 2, 64x64 PSMCT24 that used to fail (grey fallback) and now decode with
+    their own colours (a red panel and a grey panel, each with a darker round plate).
+  - Separately, a short IMAGE packet (nloop qwords fewer than the transfer) now continues with the IMAGE packets
+    that follow it (each after a DMA tag + VIF DIRECT qword) instead of reading the transfer as one block. That fixes
+    10 1024-wide textures split into 32000-qword packets, which were shifted 32 bytes per packet (legal screens x7,
+    Dogfight_A 47, Cruiser outro 1 54, Episode II ending 2 2).
+  - Texture 43 is one flat grey; whether LSW1 shows more than that on the panel was not checked against LSW1.
+- **Audits:** `work/lsw1_levels/tools/audit_vent_splines.py [levels dir] [built psc dir]` lists every vent spline
+  before and after and checks the walks are at most `VENT_EPS` and level, the ends move only by `VENT_MARGIN`, and the
+  SST0 size and every other byte are unchanged (19 splines, PASS).
+- **Entry test (Jedi_B "vent can't be entered", checked 2026-12-18):** the two finders test alike, so nothing changes.
+  - LSW1 0x275558: squared 3D distance (0x10a6d8) from the character's +0x8c to p0 (0x27566c) and p3 (0x2756f8),
+    below the record's +8 (`range=` squared) when flag 2 is set (0x275650 / 0x2756dc), otherwise below
+    `(2 x radius)^2` (+0xb8, 0x2755a0-0x2755c4). PSP 0x15fe50: the same from +0x90 (0xb274 -> 0xae9c / 0xafb4), against
+    +8 when flag 2 is set (0x160014 / 0x1600c8), otherwise `(2 x +0xbc)^2` (0x15fe98-0x15fec0; compares 0x160030 /
+    0x1600e4). Neither has a height window or an
+    xz-only test. The character fields sit 4 bytes later on the PSP (position LSW1 +0x68, PSP +0x6c; both snap the
+    position and the +0x8c / +0x90 copy together, LSW1 0x2286c4, PSP 0xf8860); on the PSP +0x90 is the feet plus half
+    the height (0.21 for young Anakin: LSW1 `anakin_boy` radius=0.1, maxy=0.42, the same as LSW2's). LSW1's +0x8c
+    was not watched at run time.
+  - Without `range=` the reach is 0.2, so an end must sit within about 0.41 above the floor the character stands on.
+    Most ends are 0.33-0.35 above it (0.06-0.08 inside that limit).
+  - Jedi_B (no `range=`): p0 is 0.66 above the arena floor, on the wall. It is reached over the vent ramp, Force build
+    group 3 of jedi_b.for (`vent_ramp1`-`9` + `vent_terrnull`, whose collision rises with the build). Built on the PSP,
+    a young-Anakin-sized character stands on it at 0.31 and enters (distance 0.145); the crawl and the crawl back are
+    fine. p3 (inside the gate hut, by `pad1`) is 0.41 above the hut floor: 0.199 for young Anakin, at the limit in
+    both games, so it is in practice the exit (the hut opens with `pad1` / `ventgate1`).
+  - Kamino_D p3 (inside the pods): `MenuNoEntry` while the `InPods` trigger is occupied (LSW1 0x550c98,
+    l1p_245_frame), as in LSW1; the vents are entered from p0.
+  - Factory_B names `teleport_01` in two blocks, one with `range=1.0`, so its p3 (0.44 above the floor) is in reach.
+  - Measured on the PSP (player settled at each end with young Anakin's type, then the entry button): every other end
+    of Negotiations_A, Gungan_C, Rescue_C, Retake_B/D/E, Kamino_D p0, Factory_B, Dooku_C and Cruiser_B enters, at a
+    distance of 0.09-0.18. Gungan_C p0 and Dooku_C's lower end were entered from where a crawl landed (a teleport
+    there leaves the player hanging); Retake_D `teleport_02` p0 (moved out 0.25, `VENT_MARGIN`) is entered from 0.1
+    further out, not while standing on the tub's rim exactly at the end.
+  - `audit_vent_splines.py` lists each vent's reach (`range=` or 2 x radius) and fails if the rewrite changed an end's
+    height or moved an end by a `VENT_MARGIN` the reach does not cover.

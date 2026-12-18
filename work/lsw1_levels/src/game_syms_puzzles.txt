@@ -15,3 +15,5 @@ GAMEL1P_cam            0x0036ed00   # game camera (= LSW1 0x5475b0; data-segment
 GAMEL1P_teleport_find  0x0015fe50   # (f12 range or 0, a0 char) -> teleport record or 0 (= LSW1 0x275558; called at 0x182a48, stored at char+0xbec)
 GAMEL1P_belt_lsw2      0x001290d8   # (char, float *vel): LSW2 belt push, areas 0x6b/0x69/0xc only (adds to vel x/z)
 GAMEL1P_special_mtx    0x00016420   # (u32 h[3]) -> matrix (= LSW1 0x114f58)
+GAMEL1P_chartab        0x0025c558   # u8 * engine character table, 0xf68 each (= GAMEW_chars; +0x20c bit 0 in use, +0xbec record)
+GAMEL1P_nchars         0x0025de9c   # s32 number of entries in GAMEL1P_chartab (= GAMEW_nchars)
