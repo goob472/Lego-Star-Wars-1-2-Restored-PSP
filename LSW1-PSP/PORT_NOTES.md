@@ -1252,3 +1252,33 @@ Negotiations (area 199) played no music; sound effects were fine.
   Round trip of all 144 converted models unchanged (4 623 meshes within 0.22 PSP units).
 - `shop_pad.py` (lane pad) fails now and then at the off spot (-8.6, 0.6) (the shop opens next to the strip); the
   build before this change fails it the same way (3 of 4 runs), so it is not caused by this change.
+
+## Retake Theed Palace: the intro's billboards and the lattice over the archway (issues #112, #115; 2026-12-18)
+
+- **#112, seen:** in the chapter's opening cutscene (Retake_Intro1, area 230) solid grey and blue panels covered the
+  background.
+- **#112, cause:** the panels are the scene's grass and fern billboards (665 VU 774 sprites, l1sprites.c), drawn with
+  material 0, an opaque one, instead of their own alpha-blended materials.
+  - LSW1 has two object header layouts (geom.walk_obj0). In the second, `{0,0,0,0,2, nparts,0,0}` then per part
+    `{material, flag, ., size}`, the first part's material is header word 8.
+  - `geom.ps2_objects` read word 14, and gave material 0 when the header was too short for it. This happens when the
+    second layout sits behind LOD node headers (Retake_Intro1's three billboard objects, Gungan_Intro2's one) or has
+    another third word (Kamino_D's three glow sprites, which drew with texture 0 instead of 11).
+  - Ruled out on the way: the near clip, the renderer (same in the software renderer), material conversion
+    (`audit_materials.py`), texture decoding, object bounds. With the static billboard hook off the background was right.
+- **#112, fix:** `geom.ps2_objects` takes word 8 for such headers. All seven objects get the material their header names.
+- **#112, test:** `tools/audit_obj_materials.py` checks every second-layout object in all 138 LSW1 scenes (287) against
+  its header, and every material index against the scene's count. With the old rule it reports the seven objects.
+- **#115, seen:** in Retake_D (area 235) thin lines flickered above the archway by pad1, and the floor buttons dropped
+  out at some angles and distances.
+- **#115, cause:** depth precision, not LOD (none of these objects has LOD data).
+  - Standing on pad1 raises the portcullis gate1 into the wall above the arch. Raised, its front face is 4.6 mm behind
+    the wall's front face (gate z -40.291, wall -40.2866).
+  - The port's gameplay near clip is 0.1 (LSW1: 0.021, raised by the installer for the PSP's 16-bit depth buffer). At
+    0.1 one depth step is 4.6 mm at about 5.5 units from the camera, so from the play camera the bars showed through
+    the wall as a flickering lattice. The PS2's 24-bit buffer separates them: in LSW1 the wall hides the raised gate.
+  - With the live near clip set to 0.4 the wall above the arch was clean.
+- **#115, fix:** `lsw1_install.PSP_NEARCLIP` gives single areas a farther gameplay near clip: Retake_D 0.5 (one step is
+  4.6 mm at about 12 units). TT's PSP data does the same with `nearclip_psp` (0.5 to 0.9 in several LSW2 areas). Other
+  areas keep 0.1; cutscene blocks are untouched.
+- **#115, test:** `build/test/check_nearclip.py` reads the live near clip in play: Retake_D 0.5, Retake_C 0.1.

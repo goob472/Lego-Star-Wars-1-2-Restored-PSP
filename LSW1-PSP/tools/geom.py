@@ -157,7 +157,14 @@ def ps2_objects(o, chunk_file_off=0):
                      dist=_fl(hh[6]) if len(hh)>7 and hh[4]!=2 else 0.0,
                      lod_flag=bool(len(hh)>8 and hh[4]!=2 and hh[0]&2),dist2=_fl(hh[7]) if len(hh)>8 and hh[4]!=2 else 0.0,
                      lod_origin=(hh[8]&1) if len(hh)>8 and hh[4]!=2 else 0); objs.append(cur)
-            mat=hh[14] if len(hh)>14 else 0
+            # the first part's material: header word 14; in LSW1's second object layout ({0,0,0,0,2, nparts,0,0} then per part
+            # {material, flag, ., size}, see walk_obj0) it is word 8. walk_obj0 only takes that layout as such when nothing is in
+            # front of it and its third word is 0; behind LOD node headers (retake_intro1's 665 grass and fern billboards,
+            # gungan_intro2) or with another third word (kamino_d) the header was read as the first layout, too short for
+            # word 14, so those objects got material 0 (an opaque one: solid panels, #112).
+            if len(hh)>14: mat=hh[14]
+            elif len(hh)>=10 and tuple(hh[:5])==(0,0,0,0,2) and hh[6]==hh[7]==0 and hh[9]<=1: mat=hh[8]
+            else: mat=0
         if 'mat' in r: mat=r['mat']
         cur['parts'].append(dict(material=mat,packet=(r['pk'],r['pk']+r['size']),batches=decode_packet(o,r['pk'],r['pk']+r['size'])))
         tr=r['trailer']

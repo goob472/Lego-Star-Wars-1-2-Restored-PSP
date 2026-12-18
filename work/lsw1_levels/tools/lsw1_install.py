@@ -349,7 +349,7 @@ def main():
                             report.setdefault('door_map_status', {})[a['name']] = sn
                     d = obstacle_words(d.decode('latin-1')).encode('latin-1')
                     d = obstacle_cut_names(d.decode('latin-1'), cuts_table, an).encode('latin-1')
-                    d = psp_nearclip(d)
+                    d = psp_nearclip(d, an)
                     if gsc:
                         d2 = gen_disp.obstacle_fix(d.decode('latin-1'), gsc).encode('latin-1')
                         if d2 != d: print('  %s.txt: obstacle obj names repaired' % an); d = d2
@@ -547,15 +547,26 @@ def main():
 FOG_LEN = 0x4c                                       # a fog entry of a .rtl (32 of them)
 
 
-def psp_nearclip(txt):
+# Areas whose gameplay needs a farther PSP near clip than 0.1 (TT's PSP data sets 0.5-0.9 with nearclip_psp in several
+# LSW2 areas, e.g. moseisley_b, the character bonuses). Retake_D (#115): the portcullis gate1 rises into the wall above
+# its archway and stops 4.6 mm behind the wall's front face. At 0.1 one depth step is that gap at ~5.5 units from the
+# camera, so the raised bars showed through the wall as thin flickering lines (a lattice) and the floor buttons pad /
+# pad1 flickered against what they touch; the PS2's 24-bit depth (near 0.021) separates them. 0.5: one step is 4.6 mm
+# at ~12 units.
+PSP_NEARCLIP = {'retake_d': 0.5}
+
+
+def psp_nearclip(txt, area=''):
     """LSW1's gameplay near clip (0.021 in 65 areas) on the PSP's 16-bit depth buffer: one depth step is ~7 cm at 10 units,
     so near-coplanar surfaces z-fight. TT's own PSP port of LSW1's Maul levels (LSW2 maul_b / maul_d / maul_e.txt) uses
-    nearclip=0.1 in the gameplay settings and keeps 0.021 only in the cut_scene_only block; the same here."""
+    nearclip=0.1 in the gameplay settings and keeps 0.021 only in the cut_scene_only block; the same here, and the value of
+    PSP_NEARCLIP for the areas listed there."""
     t = txt.decode('latin-1')
+    lo = PSP_NEARCLIP.get((area or '').lower(), 0.1)
     def one(m):
         b = m.group(0)
         if re.search(r'(?im)^\s*cut_scene_only\s*$', b): return b
-        return re.sub(r'(?im)^(\s*nearclip\s*=\s*)(-?[\d.]+)', lambda k: k.group(1) + ('0.1' if float(k.group(2)) < 0.1 else k.group(2)), b)
+        return re.sub(r'(?im)^(\s*nearclip\s*=\s*)(-?[\d.]+)', lambda k: k.group(1) + ('%g' % lo if float(k.group(2)) < lo else k.group(2)), b)
     return re.sub(r'(?is)settings_start.*?settings_end', one, t).encode('latin-1')
 
 
