@@ -37,6 +37,7 @@ extern volatile s32 GAMEGS_menu_alpha;                   /* 0x25b9d4 */
 extern volatile s32 GAMEGS_load_done;                    /* 0x25b994 */
 extern volatile s32 GAMEGS_newgame_a, GAMEGS_newgame_b;  /* 0x25c288 / 0x25c28c */
 extern volatile s32 GAMEGS_lang;                         /* 0x25c988 */
+extern volatile s32 GAMEMC_menu_depth;                   /* 0x25b988 (lsw1_memcard.c) */
 extern volatile u32 GAMEGS_pads[];                       /* 0x36d080 */
 extern s32  GAMEGS_sfx_id(const char *name);             /* 0x9bf08 */
 extern volatile s32 GAME_next_level;                     /* 0x25c420 */
@@ -64,7 +65,10 @@ volatile float lsw1_gs_tune[8] = {
     0.62f,      /* 7 label size */
 };
 
-volatile s32 lsw1_gs_state;          /* 0 closed, 1 choosing, 2 chosen (leaving the title); read by tests */
+volatile s32 lsw1_gs_state;          /* 0 closed, 1 choosing, 2 chosen (leaving the title), 3 chosen, autosave notice open (#88); read by tests */
+static s32 gs_notice_depth;           /* state 3: the menu depth the notice returns to */
+s32 lsw1_mc_notice_open(int lsw1);    /* lsw1_memcard.c (#88) */
+void lsw1_mc_title_left(void);
 volatile s32 lsw1_gs_sel;            /* 0 LSW1 (left), 1 LSW II (right) */
 static float gs_fade, gs_t, gs_focus[2];
 static s32 gs_cursor;                /* menu 2's row when the chooser opened (kept while choosing) */
@@ -120,6 +124,7 @@ void lsw1_gs_leave(void)                 /* the title is being left (lsw1_flow.c
         gs_scene[k] = 0; gs_spec[k][2] = 0;
     }
     lsw1_gs_logos = 0; lsw1_gs_state = 0; gs_fade = 0.0f;
+    lsw1_mc_title_left();
 }
 
 /* area 194 init (area): lsw1_area_table record 194 +0x14 */
@@ -163,6 +168,7 @@ static NOINL void draw_logo(int k)
 void lsw1_gs_title_draw(u32 a0, u32 a1, u32 a2, u32 a3)
 {
     float fade = GAMEGS_title_fade;
+    if (lsw1_gs_state == 3 && in_title()) return;    /* #88: the chosen game's autosave notice is shown on black */
     if (gs_fade > 0.0f) GAMEGS_title_fade = fade * (1.0f - gs_fade);
     call3((void *)GAMEGS_title_draw, a0, a1, a2, a3);
     GAMEGS_title_fade = fade;
@@ -201,7 +207,7 @@ void lsw1_gs_menu_draw(u8 *menu)
     GAMEGS_menu_alpha = row;
     GAMEGS_menu2_draw(menu);
     GAMEGS_menu_alpha = alpha;
-    if (!in_title()) return;
+    if (!in_title() || lsw1_gs_state == 3) return;     /* #88: no names under the notice */
     row = (s32)(128.0f * gs_fade);
     label(0, (s32)(row * (lsw1_gs_tune[4] + (1.0f - lsw1_gs_tune[4]) * gs_focus[0])));
     label(1, (s32)(row * (lsw1_gs_tune[4] + (1.0f - lsw1_gs_tune[4]) * gs_focus[1])));
@@ -209,10 +215,21 @@ void lsw1_gs_menu_draw(u8 *menu)
 
 static void sfx(u8 *menu, const char *name) { *(volatile s32 *)(menu + 0x50) = GAMEGS_sfx_id(name); }
 
+static void gs_start(s32 sel)        /* into the chosen game's hub */
+{
+    if (sel) GAME_next_level = AREA_CANTINA;
+    else lsw1_flow_start_diner();
+}
+
 /* word 0x24a6b4: menu 2 update (menu) */
 void lsw1_gs_menu_update(u8 *menu)
 {
     int k;
+    if (lsw1_gs_state == 3) {                         /* #88: the autosave notice of the chosen game is closed */
+        if (GAMEMC_menu_depth > gs_notice_depth) return;
+        lsw1_gs_state = 2; gs_start(lsw1_gs_sel);
+        return;
+    }
     if (lsw1_gs_state == 0) {
         s32 before = GAME_next_level, was_load = GAMEGS_load_done != 0;
         gs_fade = approach(gs_fade, 0.0f, 4.0f);
@@ -238,14 +255,19 @@ void lsw1_gs_menu_update(u8 *menu)
             sfx(menu, "MenuSelect");
             lsw1_gs_state = 2;
             GAMEGS_newgame_b = 0;                    /* as Back does (the stock update zeroes it before use anyway) */
-            if (sel) { lsw1_save_shop[1] |= LSW1_LAST_GAME_LSW2; GAME_next_level = AREA_CANTINA; }
-            else { lsw1_save_shop[1] &= ~LSW1_LAST_GAME_LSW2; lsw1_flow_start_diner(); }
+            if (sel) lsw1_save_shop[1] |= LSW1_LAST_GAME_LSW2;
+            else lsw1_save_shop[1] &= ~LSW1_LAST_GAME_LSW2;
+            /* #88: the save flow's "Autosave will now use the Memory Stick" notice, held back until now, with the chosen
+             * game's icon; the hub loads once it is closed */
+            if ((gs_notice_depth = lsw1_mc_notice_open(!sel)) >= 0) { lsw1_gs_state = 3; return; }
+            gs_start(sel);
             return;
         }
         if (*(volatile s32 *)(menu + 0x6c)) {
             sfx(menu, "MenuBack");
             lsw1_gs_state = 0;
             GAMEGS_newgame_a = 0; GAMEGS_newgame_b = 0;
+            lsw1_mc_title_left();     /* #88: a held notice is dropped (the next New Game / Load Game raises it again if the stock flow asks) */
             return;
         }
         if (w & (4 | 1)) sel = 0;

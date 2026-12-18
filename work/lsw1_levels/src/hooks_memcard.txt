@@ -1,0 +1,6 @@
+# LSW1's autosave icon in the Diner and LSW1's areas (lsw1_memcard.c, issue #88)
+wrap 0x000f59ec -,lsw1_mc_boot_post   # boot: jal 0x31650(gp-0x67d4, end, "stuff\ps2_bits.gsc"); LSW1's scene loaded after it
+wrap 0x000c53e4 lsw1_mc_notice_pre,-  # title save flows: jal 0xc2738(0x3f2, 1, -1), the autosave notice: held back on the title
+wrap 0x000c5c48 lsw1_mc_notice_pre,-  #   and opened by lsw1_gamesel.c after a game is chosen, with its icon
+wrap 0x000c5e10 lsw1_mc_notice_pre,-
+wrap 0x000c60bc lsw1_mc_notice_pre,-
