@@ -11,6 +11,9 @@ Warps to areas and checks, after the area's set-up, that exactly the scenes of l
 in the cut areas it also waits until each one reaches the draw (lsw1_charscn_drawn_bits). 265 (Gunship_A, the player's
 gunship) loads nothing, as in LSW1; then an LSW2 area: nothing loaded there. FIX=0 turns lsw1_charscn_on off:
 nothing is loaded or drawn (the bug).
+#120: the game's chars\royalnaboostarship\royalnaboostarship.psc must be LSW1's converted hull, not TT's leftover from
+the LSW2 archive (pink stripes, no engine pods): the archive's file is compared with LSW2's original
+(LSW1-PSP/work/lsw2psp) before the game starts.
 
 Run: LT_PORT=45011 PPSSPP_HEADLESS=... PPSSPP_GRAPHICS=null python -u check_charscn.py
 """
@@ -28,21 +31,34 @@ for ln in open(os.path.join(T, '..', '..', 'src', 'l1charscn_mask.h')):
 AREAS = [202,                                    # FailedNeg_Outro: the issue's cutscene (MTT)
          207,                                    # Gungan_C, a play area (MTT)
          211, 212,                               # Rescue_Intro1 (MTT, ATT), Rescue_Intro2 (ATT, Gungan bongo)
-         220,                                    # PodRace_Arrival1 (Royal Naboo starship: TT's own .psc)
+         220,                                    # PodRace_Arrival1 (Royal Naboo starship)
+         252,                                    # Factory_Intro2: #120's cut (Royal Naboo starship in flight)
          231,                                    # Retake_Intro2 (ATT)
          265]                                    # Gunship_A: none (LSW1 never loads republicgunship.gsc)
 CASES = [(a, {VEH[i] for i in range(len(VEH)) if MASK[a] >> i & 1}) for a in AREAS]
-CUT_AREAS = (202, 211, 212, 220, 231)           # cut-type areas: their cut plays on arrival
+CUT_AREAS = (202, 211, 212, 220, 231, 252)      # cut-type areas: their cut plays on arrival
 LSW2_AREA = 54                                   # an LSW2 area of the regression sweep: nothing loaded
 
 
+def hull_check():
+    """#120: which Royal Naboo starship hull the game's archive holds (LSW1's conversion, not TT's)"""
+    sys.path.insert(0, os.path.join(C.ROOT, 'LSW1-PSP', 'tools')); from ttdat import TTDat
+    d = TTDat(os.path.join(C.lt.GAME, 'PSP_GAME', 'USRDIR', 'pspdat.dat'))
+    nm = 'chars/royalnaboostarship/royalnaboostarship.psc'
+    if nm not in d.files: return 'the archive has no %s' % nm
+    tt = open(os.path.join(C.ROOT, 'LSW1-PSP', 'work', 'lsw2psp', *nm.split('/')), 'rb').read()
+    got = d.read(nm)
+    print('royalnaboostarship.psc: %d bytes, %s' % (len(got), "TT's leftover (the bug)" if got == tt else "LSW1's hull"), flush=True)
+    return "royalnaboostarship.psc is TT's leftover, not LSW1's hull" if got == tt and FIX else None
+
+
 def main():
+    bad = list(filter(None, [hull_check()]))
     lt = C.lt; f = C.start(); U = f.read_u32
     S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(C.ROOT, 'work', 'inject', 'out_lsw1', 'blob_symbols.txt')) if len(l.split()) == 2}
     G = lambda a: a + 0x08804000
     CUR = G(0x25c4a0)                                                    # GAME_cur_area
     if not FIX: f.write_u32(G(S['lsw1_charscn_on']), 0)
-    bad = []
     for area, want in CASES + [(LSW2_AREA, set())]:
         f.write_u32(G(S['lsw1_charscn_loaded']), 0xdead); f.write_u32(G(S['lsw1_charscn_full']), 0)
         lsw1 = area != LSW2_AREA

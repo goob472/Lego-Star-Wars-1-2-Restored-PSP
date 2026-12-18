@@ -290,7 +290,7 @@ A source-available PS2→PSP static recompiler: R5900→C translator, EE kernel/
   gunganbongo / 0x2000 royalnaboostarship (16 areas, none with 0x400), and the character draw passes it on (0x231ae0:
   type -> slot -> 0x114d48). LSW2 has the same pair for three vehicles only: 0xff2c0 loads `chars\X\X.psc` into area
   +0x170/+0x180/+0x190 (types 0x21 / 6 / 0xc1) and 0xfd9d4 draws them. `lsw1_install.py` converts the three LSW1
-  scenes (Royal Naboo uses TT's .psc); `tools/mk_charscn.py` writes the per-area mask `src/l1charscn_mask.h` from the
+  scenes (Royal Naboo too since #120: TT's leftover .psc, which LSW2 never loads, drew pink stripes and no engine pods); `tools/mk_charscn.py` writes the per-area mask `src/l1charscn_mask.h` from the
   ELF; `lsw1_charscn.c` loads those scenes into free slots with 0xff240 (hook 0x12f3d8; through bh_call: it does not
   save s0-s3) and, at 0xfd9d4, passes such a vehicle on as the LSW2 type of its slot (`check_charscn.py`).
 - New-game "story so far" movie (LSW2 prequel recap) disabled: BOOT 0xf5fdc `beq a0,a1` -> `b`.

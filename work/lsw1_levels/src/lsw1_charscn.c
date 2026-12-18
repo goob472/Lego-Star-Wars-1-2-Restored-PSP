@@ -14,7 +14,7 @@
  * its LSW1 flags ask for (l1cs_mask, generated from the ELF by tools/mk_charscn.py: 16 areas, at most two each) into
  * free slots with 0xff240 itself (same path, registration and free as TT's three). A slot whose global handle is set
  * (0x12f374 skips it then; see below) counts as taken. LSW2 areas are untouched. The scenes are LSW1's .gsc converted
- * by lsw1_install.py (royalnaboostarship: TT's own .psc; republicgunship: no area sets 0x400).
+ * by lsw1_install.py (royalnaboostarship too, over TT's unused .psc: #120; republicgunship: no area sets 0x400).
  *
  * Drawing: LSW1 draws a vehicle's scene with the character, at its model matrix (0x22f754 / 0x2ac620 -> 0x231ae0
  * (level, type, matrix, reflection matrix): type -> slot -> 0x114d48). The port has the same function, 0xfd9d4
