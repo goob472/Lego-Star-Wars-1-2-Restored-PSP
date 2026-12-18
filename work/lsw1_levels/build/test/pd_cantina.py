@@ -5,9 +5,10 @@ does in the Cantina. Quit, the last entry, opens the confirm "Quit Game?" (menu 
 to the pause, Yes to the title (lsw1_pausediner.c).
 Steps: new game, Diner by the pause entry; (1) pause, the Cantina entry, nothing else pressed -> Cantina (176), free roam off;
 (2) back into the Diner; pause, Quit: the confirm's text (read from the draw's stack buffer), No -> still the Diner; Quit, Yes ->
-title (194), free roam off; (3) a new game from there reaches the Cantina, and its Quit asks the same text.
+title (194), free roam off; (3) from there a new game with LSW1 reaches the Diner with two players (#155 after a quit);
+its Quit, Yes -> the title; (4) a new game with LSW II reaches the Cantina, and its Quit asks the same text.
 usage: python pd_cantina.py      env SHOTDIR: capture the Diner's Quit confirm to look at"""
-import os, sys
+import os, sys, struct
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools')); sys.path.insert(0, HERE)
 import check_level_end as C
@@ -67,6 +68,22 @@ def quit_confirm(where):
     return d
 
 
+def new_game(sel, hub):                              # from the title (after a quit): New Game, the game select -> sel
+    gs, gsel = S['lsw1_gs_state'], S['lsw1_gs_sel']
+    f.wait_frames(600); f.press('up'); f.wait_frames(15); f.press('cross'); f.wait_frames(60)   # New Game
+    for k in range(60):                              # its screens, until the game select is open
+        if f.read_u32(gs) == 1: break
+        f.press('cross')
+        for j in range(9):                           # look often: the next cross would confirm the select
+            f.wait_frames(5)
+            if f.read_u32(gs) == 1: break
+    if f.read_u32(gsel) != sel: f.press('right' if sel else 'left'); f.wait_frames(30)
+    f.wait_frames(30); f.press('cross', wait=False)
+    f.wait_until(lambda: (f.read_u32(gs) == 3 and (f.press('cross'), f.wait_frames(30)), lt.area(f) == hub and f.player() > 0x08800000)[1],
+                 timeout=180, desc='hub %d' % hub)    # gs 3: #88's autosave notice, when the save flow asks for it
+    f.wait_frames(120)
+
+
 f = C.start()
 try:
     a = to_diner(); check('into the Diner', a == DINER, area=a)
@@ -84,8 +101,14 @@ try:
     f.press('cross'); f.wait_frames(40); yes()       # Quit is still the selected entry
     a = settled(TITLE); check('Yes -> the title', a == TITLE, area=a)
     check('free roam off at the title', f.read_u32(S['fr_active']) == 0, fr_active=f.read_u32(S['fr_active']))
-    lt.attach = lambda: f; lt.stage_newgame()
-    check('a new game from there', lt.area(f) == CANTINA and f.player() > 0x08800000, area=lt.area(f))
+    new_game(0, DINER)
+    pl = [f.read_u32(0x2498dc + 4 * k) for k in range(2)]           # the players; +0xf22 s16 character id
+    ids = [struct.unpack('<h', f.read(p + 0xf22, 2))[0] if 0x08800000 < p < 0x0c000000 else -1 for p in pl]
+    check('title -> LSW1 -> the Diner, two players', lt.area(f) == DINER and all(i >= 0 for i in ids), area=lt.area(f), ids=ids)
+    quit_confirm('Diner after the title'); yes()
+    a = settled(TITLE); check('Yes -> the title again', a == TITLE, area=a)
+    new_game(1, CANTINA)
+    check('a new game from there (LSW II)', lt.area(f) == CANTINA and f.player() > 0x08800000, area=lt.area(f))
     quit_confirm('Cantina')
 finally:
     __import__('killmine').killmine()

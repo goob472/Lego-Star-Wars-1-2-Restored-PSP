@@ -4,5 +4,6 @@ GAMEPD_pause_select  0x0010cc44   # (menu): acts on the chosen entry (menu+0x34)
 GAMEPD_menu_add      0x000c2e24   # (menu, text, alpha): add/draw one entry, menu+0x90 = running index
 GAMEPD_unpause       0x000f49ac   # (1): what "Resume" calls
 GAMEPD_menu_alpha    0x0025b9d4   # gp-0x6e94 s32: menu alpha passed to every entry
+GAMEPD_menu_push     0x000c2738   # (menu, a, b): open a menu (lsw1_memcard.c, #88: the autosave notice 0x3f2)
 GAMEPD_quit_draw     0x0010d45c   # (menu): menu 9 (quit confirm) draw (0x10d064): current level 0x1c -> text 711 "Quit Game?", else 56
 GAMEPD_exit_to       0x0010ac90   # (area): next area + fade, what the level quit confirm calls with 0xb0 (Cantina)

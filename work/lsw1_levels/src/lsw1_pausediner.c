@@ -95,12 +95,21 @@ void lsw1_pd_select(u8 *menu)
     GAMEPD_pause_select(menu);
 }
 
-/* Menu 9 (the quit confirm) draw, word 0x0024a774 (menu table record 9 +0x10, was 0x10d45c): in the Diner the text of
- * the hub's Quit, "Quit Game?" with "Progress since last saving will be lost.". Everywhere else the stock draw. */
+/* Menu 9 (the quit confirm) draw, word 0x0024a774 (menu table record 9 +0x10, was 0x10d45c): wherever the area reports
+ * the hub's level number (+0x120 == 0x1c), the pause shows "Quit" (0x10cf44) and the confirm's Yes goes to the title
+ * (0x10d33c), so the text is the hub's too: "Quit Game?" with "Progress since last saving will be lost.". The draw takes
+ * it from the current level 0x25c444, which is not the hub's in the Diner or free-roam Mos Eisley (lsw1_flow.c reports
+ * 0x1c there). Elsewhere (and in the Cantina, where both agree) the stock draw as it is. */
+static int hub_quit(void)
+{
+    u8 *area = GAME_cur_area;
+    return area && !bh_on() && *(volatile s32 *)(area + 0x120) == LEVEL_HUB;
+}
+
 void lsw1_pd_quit_draw(u8 *menu)
 {
     s32 level = GAMEA2_cur_level;
-    if (in_diner()) GAMEA2_cur_level = LEVEL_HUB;
+    if (hub_quit()) GAMEA2_cur_level = LEVEL_HUB;
     GAMEPD_quit_draw(menu);
     GAMEA2_cur_level = level;
 }
