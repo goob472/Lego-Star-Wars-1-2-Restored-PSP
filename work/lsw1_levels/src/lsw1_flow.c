@@ -528,24 +528,36 @@ void lsw1_autohint_post(u32 *regs)
 /* Issue #38: the Diner's HUD (pause screen) drew the gold brick counter over the minikit counter. The HUD draw
  * 0x142f40 shows the gold bricks when the area's level number is the hub (+0x120 == 0x1c, which the Diner reports, see
  * above) and the minikit count 0x1def28(found, .., 10) when the area's level record has minikits (rec +0x2e & 0x10),
- * both at the same place. The Cantina's record has no minikits, so the hub shows the gold bricks only; the Diner's
- * record is a real level's (it is loaded under one), so it got both. The Diner is the hub: for the HUD call (its only
- * caller, 0x144000) the record's minikit bit is cleared and put back right after, the same way as the hints above. */
+ * both at the same place. The Diner's record is a real level's (it is loaded under one), so it got both.
+ * Issue #137: the Diner's pause matches LSW1's Diner instead of the Cantina. LSW1 has no gold bricks, and its Diner shows
+ * the stud total alone (0x2602f0 -> 0x25f0d0 for level 21: the count and a spinning stud either side, no meter); it has
+ * no completion figure of its own (notes/F1.md). Two more of 0x142f40's counters come off in the Diner:
+ *  - the True Jedi bar 0x13f444 behind the total (0x14386c), drawn when the record lacks +0x2e & 0x40 and has a stud
+ *    target: the Diner's level record has one, the Cantina's has none. The record's 0x40 bit is set for the call;
+ *  - the gold brick counter 0x14ee14 (0x143bac), drawn in the hub while its slide-in GAME_gold_fade (0x25e148) is over 0:
+ *    held at 0 for the call and put back after it, so the Cantina's slide-in is untouched.
+ * All for the HUD call only (its only caller, 0x144000), put back right after, the same way as the hints above. */
 static volatile u8 *hud_rec;
 static u8 hud_saved;
+static float hud_gold;
+static int hud_gold_on;
+volatile int lsw1_dinerpause_on = 1;          /* #137 part on (tests write 0: the #38 state) */
+extern volatile float GAME_gold_fade;          /* 0x0025e148 (game_syms_flow.txt) */
 void lsw1_hudhub_pre(u32 *regs)
 {
     u8 *area = GAME_cur_area, *rec;
-    (void)regs; hud_rec = 0;
+    (void)regs; hud_rec = 0; hud_gold_on = 0;
     if (!area || bh_on() || !diner_now(area)) return;
+    if (lsw1_dinerpause_on) { hud_gold = GAME_gold_fade; GAME_gold_fade = 0.0f; hud_gold_on = 1; }
     rec = *(u8 *volatile *)(area + 0x130);
     if (!rec) return;
-    hud_rec = rec + 0x2e; hud_saved = *hud_rec; *hud_rec = (u8)(hud_saved & ~0x10);
+    hud_rec = rec + 0x2e; hud_saved = *hud_rec; *hud_rec = (u8)((hud_saved & ~0x10) | (lsw1_dinerpause_on ? 0x40 : 0));
 }
 void lsw1_hudhub_post(u32 *regs)
 {
     (void)regs;
     if (hud_rec) { *hud_rec = hud_saved; hud_rec = 0; }
+    if (hud_gold_on) { GAME_gold_fade = hud_gold; hud_gold_on = 0; }
 }
 
 /* ---------------------------------------------------------------- F2 area start */
