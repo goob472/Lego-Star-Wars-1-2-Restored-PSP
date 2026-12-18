@@ -105,6 +105,22 @@ def install_save_icon(put):
     print('save icon: LSW1+2 (%d bytes)' % xmb_art.SAVE_ICON_SIZE)
 
 
+def install_memcard_icon(put, out):
+    """#88: stuff/lsw1/ps2_bits_l1.psc = LSW1's stuff/ps2_bits.gsc (its "mem_card": the Yoda head, LSW1's autosave icon) as a
+    PSP scene, from the player's disc, with the level scenes' converter. src/lsw1_memcard.c loads it beside LSW2's at boot."""
+    import install_lsw1_levels as I
+    gsc = lsw1_src('stuff/ps2_bits.gsc')
+    if not os.path.exists(gsc): raise SystemExit('no %s: LSW1 extract incomplete' % gsc)
+    tmp = os.path.join(out, 'psc', 'ps2_bits_l1.psc')
+    os.makedirs(os.path.dirname(tmp), exist_ok=True)
+    out, st = I.gen_psc((gsc, tmp))
+    if st.startswith('error'): raise SystemExit('ps2_bits_l1.psc: ' + st)
+    data = open(out, 'rb').read()
+    if b'mem_card\0' not in data: raise SystemExit('ps2_bits_l1.psc: no mem_card object')
+    put('stuff/lsw1/ps2_bits_l1.psc', data)
+    print('autosave icon: LSW1 Yoda (%d bytes, %s)' % (len(data), st))
+
+
 def arg(argv, name, default=None, multi=False):
     if name not in argv: return [] if multi else default
     i = argv.index(name); out = []
@@ -564,6 +580,7 @@ def main():
 
     if not only: install_titles(put)            # the title screen (#138)
     if not only: install_save_icon(put)         # the save data icon (#139)
+    if not only: install_memcard_icon(put, out) # LSW1's autosave icon (#88)
 
     # ---- checks + outputs -------------------------------------------------------------------------------------------
     lsw2_files = set()

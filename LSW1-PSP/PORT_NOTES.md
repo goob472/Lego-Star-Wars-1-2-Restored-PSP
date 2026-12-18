@@ -1521,3 +1521,28 @@ Negotiations (area 199) played no music; sound effects were fine.
   Dooku fight has his sabre out (run 1.66), the Diner has it away. LSW1's values are on in the Diner too.
 - **Test:** `build/test/check_yoda_136.py`: Kashyyyk_A with Yoda as player 1 (sabre away 0.144, sabre out 1.66), then the Diner by the pause menu (LSW1's values on, both effects loaded and found by
   lsw1_fx.c). PASS, 7 of 7; yoda_hover.py 282 still PASS.
+
+## LSW1's autosave icon, and the autosave notice after the game select (issue #88; 2026-12-18)
+
+- **Asked:** LSW1's own autosave icon, the Yoda head, in Dexter's Diner and LSW1's levels, LSW2's Vader helmet in LSW2's
+  levels and the Cantina. With it: the "Autosave will now use the Memory Stick" notice after the game is
+  chosen and before its hub loads, so it already shows that game's icon.
+- **How LSW2 draws it:** LSW2 loads stuff/ps2_bits once at boot (0xf59ec: jal 0x31650 into the boot pool, scene word
+  gp-0x67f0 0x25c078, never freed). At every area load 0x110b5c finds the HUD's objects (table 0x24acd8) into the area's
+  block (area +0x1148); slot 6 (+0x60) is "mem_card", taken from that scene word. The saving icon (0x143bc4 -> 0x13d6d8)
+  and the notice (menu 0x3f2, callback 0x13d6cc) draw that slot.
+- **Icon:** `lsw1_install.py install_memcard_icon` converts LSW1's stuff/ps2_bits.gsc (its "mem_card" is the Yoda head)
+  with the level scenes' converter into stuff/lsw1/ps2_bits_l1.psc, from the player's disc. `src/lsw1_memcard.c` loads it
+  right after LSW2's at boot, into the same boot pool. While an LSW1 area or the Diner is on (lsw1_flow.c, the test #121's
+  sounds use) the scene word is LSW1's, elsewhere LSW2's; when it changes for the area already loaded, slot 6 is looked
+  up again as 0x110b5c does (0x15808, +0xe, 0x15f78).
+- **The notice:** it belongs to the title's Load Game flow (menu 0x3f4 -> 0x3f2, when autosave is on and the save's slot
+  becomes the autosave slot), so it came before the game select (#138) and always with the helmet. New Game clears the
+  slot (0xc33a8), so a new game shows it with its first save, in the game, where the icon is now the game's own. On the
+  title the four openings of 0x3f2 (0xc53e4 / 0xc5c48 / 0xc5e10 / 0xc60bc) are held back (`lsw1_mc_notice`); after a game
+  is chosen `lsw1_gamesel.c` opens the notice with that game's icon (state 3) and starts the hub once it is closed (the
+  menu depth 0x25b988 is back).
+- **Test:** `build/test/check_memcard_88.py`: shop_save.py leaves a save; then Load Game, LSW1 and LSW II: the notice is
+  held back while choosing, opens after the choice with the chosen game's scene in the title's slot, closing it loads
+  the Diner / the Cantina, and there the slot and the scene word are the game's. PASS, 13 of 13. Window captures (to look
+  at only, env SHOTDIR): Yoda's head under LSW1's notice, Vader's helmet under LSW II's.
