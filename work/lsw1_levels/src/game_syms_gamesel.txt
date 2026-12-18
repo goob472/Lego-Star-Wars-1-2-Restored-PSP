@@ -1,0 +1,20 @@
+# Game select on the title screen (lsw1_gamesel.c, issue #138). gp = 0x262868.
+# Reused, defined elsewhere: GAME_next_level 0x25c420, GAME_cur_area 0x25c4a0, GAME_dt 0x25de28, GAMEC_text_ptrs 0x36ef68.
+GAMEGS_menu2_update     0x0010ef58   # menu 2 (title list: New Game / Load Game / Options / Trailers) update (menu)
+GAMEGS_menu2_draw       0x0010c194   # menu 2 draw (menu): rows 701 / 757 / 712 / 336 through 0xc2e24
+GAMEGS_title_init       0x00118bac   # area 194 ("titles") init (area): finds the scene's special "title" -> 0x381b40, matrix -> 0x387d80
+GAMEGS_title_draw       0x00118e04   # area 194 draw: 0x2f824(0x381b40, matrix copy, alpha); alpha from the fade below
+GAMEGS_title_fade       0x0025e030   # gp-0x4838 float 0..1: the title logo's fade (moved toward 1 by 0x118d48 while menu 0/2/3/6 is on top)
+GAMEGS_menu_alpha       0x0025b9d4   # gp-0x6e94 s32 0..128: the menu framework's text alpha (0x10c194 multiplies its rows by it)
+GAMEGS_load_done        0x0025b994   # gp-0x6ed4 s32: a Load Game finished; 0x10ef58 clears it and goes to the Cantina (0x10ef84)
+GAMEGS_newgame_a        0x0025c288   # gp-0x65e0 s32: New Game chosen (0x10f390), turned into the flag below the next update
+GAMEGS_newgame_b        0x0025c28c   # gp-0x65dc s32: start the new game this update (0x10f3f8: 0x11004c, Cantina)
+GAMEGS_lang             0x0025c988   # gp-0x5ee0 s32: language (0x158b98); titles scene 2 french, 3 spanish, 4 german, 5 italian, else English (0x12ee98)
+GAMEGS_pads             0x0036d080   # pad array, 0x60 bytes per pad: +8 pressed this frame, +0x10 repeat (bits 1 up, 2 down, 4 left, 8 right)
+GAMEGS_find_special     0x00015808   # (scene, out[12 bytes], name, 1): a scene's special by name; out+8 = instance (0 = none)
+GAMEGS_special_matrix   0x00016420   # (special) -> float[16] matrix of its instance (rows 0..2 basis, row 3 position)
+GAMEGS_draw_special     0x0002f824   # (special, float[16] matrix, f12 alpha 0..1): draw it this frame (0x118e04's call)
+GAMEGS_scene_load       0x00031650   # (u32 *pool_cur, pool_end, "name.gsc") -> scene or 0 (the .psc of that name)
+GAMEGS_scene_free       0x000306a4   # (scene): unlinks its material groups from the draw list, frees it
+GAMEGS_sfx_id           0x0009bf08   # (name) -> sample index (menu+0x50 plays it)
+GAMEGS_text_draw        0x000c76a8   # f12 x, f13 y, f14 1.0, f15 sx, f16 sy; a0 str, a1 flags, a2 r, a3 g, t0 b, t1 alpha (as lsw1_hud.c)

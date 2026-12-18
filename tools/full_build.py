@@ -73,6 +73,7 @@ CODE_FILES = ['tools/inject.py', 'tools/ttdat.py', 'tools/sfo.py', 'tools/pspelf
               'tools/harness/splines.py',   # make_night_area.py (area C's end of area D's door back)
               'work/lsw1_levels/build/chars_lsw1.json']   # stable LSW1 character ids (gen_chars writes it once; never regenerate)
 DINER_MUSIC = ['dexinside', 'dexinside_ambience', 'dexoutside', 'dexoutside_ambience']
+XMB_TITLE = 'LEGO Star Wars I+II: The Video Game'   # #139: PARAM.SFO TITLE (DISC_ID stays ULUS10155: saves, PPSSPP settings)
 
 
 class BuildError(Exception):
@@ -450,8 +451,11 @@ class Build:
         return bytes(d)
 
     def st_assemble(self):
-        """The output game folder: the disc's files + EBOOT/BOOT, PARAM.SFO (base: MEMSIZE=1), pspdat.dat and the loose
-        music/cutscene .at3 streams. The firmware UPDATE folder is left as on the disc (like the released installer)."""
+        """The output game folder: the disc's files + EBOOT/BOOT, PARAM.SFO (base: MEMSIZE=1, TITLE = XMB_TITLE),
+        pspdat.dat and the loose music/cutscene .at3 streams. XMB (#139, LSW1-PSP/tools/xmb_art.py, from the player's two discs):
+        ICON0.PNG with the LSW1+2 logo, and PIC1.PNG split on a diagonal between a frame of LSW1's intro movie and the
+        disc's own (with no FFmpeg to read the movie the disc's PIC1.PNG stays); no PIC0, as on the disc; SND0.AT3 stays. The
+        firmware UPDATE folder is left as on the disc (like the released installer)."""
         out = os.path.abspath(self.a.out); psp = self.discs['lsw2_psp']
         if os.path.exists(out):
             if not os.path.isfile(os.path.join(out, '.lsw_full_build')): raise BuildError('%s exists and is not ours' % out)
@@ -466,7 +470,22 @@ class Build:
         if getattr(self.a, 'hd', False): eb = self.hd_eboot(eb)
         sysdir = os.path.dirname(find(psp, 'PSP_GAME/SYSDIR/BOOT.BIN')).replace(psp, out)
         for n in ('EBOOT.BIN', 'BOOT.BIN'): open(os.path.join(sysdir, n), 'wb').write(eb)
-        shutil.copyfile(os.path.join(self.work, 'base', 'PARAM.SFO'), os.path.join(out, 'PSP_GAME', 'PARAM.SFO'))
+        import sfo, xmb_art
+        open(os.path.join(out, 'PSP_GAME', 'PARAM.SFO'), 'wb').write(
+            sfo.set_str(open(os.path.join(self.work, 'base', 'PARAM.SFO'), 'rb').read(), 'TITLE', XMB_TITLE))
+        L1 = os.path.join(self.root, 'LSW1-PSP', 'work')
+        from PIL import Image
+        p1 = find(psp, 'PSP_GAME/PIC1.PNG')
+        frame = xmb_art.lsw1_frame(os.path.join(L1, 'lsw1', 'movies', 'ntsc', 'demointro.pss'))
+        if frame is None: print('  XMB: no FFmpeg to read LSW1\'s intro movie: the LSW2 disc\'s PIC1.PNG stays')
+        xmb = xmb_art.lsw12(open(os.path.join(L1, 'lsw2psp', 'levels', 'titles', 'titles.psc'), 'rb').read(),
+                            open(os.path.join(L1, 'lsw1', 'levels', 'titles', 'titles.gsc'), 'rb').read(),
+                            Image.open(p1) if p1 else None, frame)
+        for n in ('ICON0.PNG', 'PIC1.PNG'):
+            if n not in xmb: continue
+            d = find(out, 'PSP_GAME/' + n) or os.path.join(out, 'PSP_GAME', n)
+            if os.path.exists(d): os.chmod(d, os.stat(d).st_mode | stat.S_IWRITE)   # copied read-only from the disc on Windows
+            open(d, 'wb').write(xmb[n])
         usr = os.path.join(out, 'PSP_GAME', 'USRDIR')
         shutil.copyfile(os.path.join(self.root, 'work', 'lsw1_levels', 'build', 'pspdat.dat'), os.path.join(usr, 'pspdat.dat'))
         n = 0; seen = {}

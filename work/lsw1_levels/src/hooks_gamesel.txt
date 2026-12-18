@@ -1,0 +1,5 @@
+# Game select on the title screen (lsw1_gamesel.c, issue #138): after New Game / Load Game the player picks LSW1 (Dexter's
+# Diner) or LSW II (Mos Eisley Cantina). Runtime menu table rows are copied from 0x24a670 at boot (0xc2534). The area table lives in
+# the blob (lsw1_area_table, gen_lsw1_tables.py): area 194's init / draw words are set at boot by lsw1_gs_boot (lsw1_levels_boot).
+word 0x0024a6b4 lsw1_gs_menu_update   # menu table record 2 (title list) update, was 0x0010ef58
+word 0x0024a6b0 lsw1_gs_menu_draw     # menu table record 2 draw, was 0x0010c194

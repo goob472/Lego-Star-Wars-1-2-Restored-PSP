@@ -61,6 +61,7 @@ extern void GAME_party_setup(int c1, int c2, int level, int a, int b);   /* 0x00
 #define AREA_DINER   59
 #define LEVEL_HUB    28   /* the Cantina's level: the engine's hub test is area +0x120 == 28 */
 #define AREA_CANTINA 0xb0
+#define AREA_TITLES  194  /* the title screen (#138) */
 #define AREA_KEEP1   195       /* shared status / ending areas used by levels with status_area -1 */
 #define AREA_KEEP2   196
 #define R_S6 22
@@ -180,10 +181,18 @@ static int sfx_lsw1(u8 *area) { return area && (*(volatile s32 *)(area + 0x11c) 
 /* hook 0x000f6b1c, displaced `lw a0,-0x644c(gp) ; lw a1,-0x6448(gp)` (cur, next; both re-read after us) */
 void lsw1_credits_commit(int next, int lsw1);
 void lsw1_areaid_next(void);                    /* lsw1_areaid.c */
+void lsw1_gs_leave(void);                       /* lsw1_gamesel.c (#138): free the title's game-select logos */
+void lsw1_gs_boot(void);
+static void last_game(void)
+{   /* #138: the hub the player goes into is the game they are in: the title's game select highlights it after Load */
+    if (GAME_next_level == AREA_DINER && fr_on()) lsw1_save_shop[1] &= ~LSW1_LAST_GAME_LSW2;
+    else if (GAME_next_level == AREA_CANTINA) lsw1_save_shop[1] |= LSW1_LAST_GAME_LSW2;
+}
 void lsw1_commit_hook(u32 *regs)
 {
     s32 next, cur = GAMEA2_cur_area_id;
     (void)regs;
+    if (cur == AREA_TITLES) lsw1_gs_leave();    /* the title is left: its area (and the pool the logos are in) ends */
     lsw1_areaid_next();
     next = GAME_next_level;
     if (next < 0 || bh_on()) return;
@@ -224,6 +233,7 @@ void lsw1_commit_hook(u32 *regs)
             ret_party = 1;
         }
     } else if (next != AREA_DINER) ret_party = 0;
+    last_game();
 }
 
 /* Issue #34: the party the player comes back to the Diner with. After the commit above, the same frame's level change
@@ -239,6 +249,40 @@ void lsw1_ret_party_pre(u32 *regs)
     if (!ret_party || (s32)regs[W_A3] != AREA_DINER || !fr_on() || bh_on()) return;
     regs[W_A0] = (u32)last_c1; regs[W_A1] = (u32)last_c2;
     ret_party = 0;
+}
+
+/* #138: the title's game select picked LSW1 (lsw1_gamesel.c): into Dexter's Diner, the way the Cantina's pause entry
+ * "Dexter's Diner" goes there (lsw1_pausediner.c: fr_diner_enter() from the hub), so the load into the Diner is the
+ * tested hub -> Diner one (#42's loading-screen fix, the hub's level number, the Diner's own start). A load straight
+ * from the title (previous level none) brought up area 59 without its players. So the title loads the Cantina as for
+ * LSW II, and on its first frame with players (lsw1_autohint_pre, per frame) the Diner is entered from there, with
+ * LSW1's own new-game pair: LSW1 starts every game with character types 3 and 4 as its hub pair (new game 0x23a298:
+ * 0x35f910 = 3, 0x35f914 = 4), Qui-Gon Jinn and Obi-Wan Kenobi, by the names LSW1's level files use (lsw1_char_id
+ * resolves them as the levels do). The pair goes to the Diner's load as after an LSW1 level (ret_party, #34). */
+static s32 gs_diner_pending;
+void lsw1_flow_start_diner(void)
+{
+    gs_diner_pending = 1;
+    GAME_next_level = AREA_CANTINA;
+}
+static void gs_diner_now(void)
+{
+    s32 c1 = lsw1_char_id("quigonjinn"), c2 = lsw1_char_id("obiwankenobi");
+    u8 *area = GAME_cur_area;
+    if (!area || bh_on()) { gs_diner_pending = 0; return; }
+    if (*(volatile s32 *)(area + 0x11c) != AREA_CANTINA) {
+        if (*(volatile s32 *)(area + 0x11c) != AREA_TITLES) gs_diner_pending = 0;   /* somewhere else: dropped */
+        return;
+    }
+    if (GAME_next_level != -1 || !GAME_players[0]) return;   /* the Cantina's first frame with its players */
+    gs_diner_pending = 0;
+    if (c1 < 0 || c2 < 0) { c1 = GAME_hub_chars[0]; c2 = GAME_hub_chars[1]; }
+    last_c1 = c1; last_c2 = c2; ret_level = -1;
+    fr_diner_enter();
+    GAME_slot_char[0] = (s16)c1; GAME_slot_char[1] = (s16)c2;
+    GAME_party_setup(c1, c2, LVL_MOSEISLEY, -1, 1);
+    GAME_status_party[0] = (s16)c1; GAME_status_party[1] = (s16)c2;
+    ret_party = 1;
 }
 
 /* ---------------------------------------------------------------- automated hints */
@@ -479,6 +523,7 @@ void lsw1_autohint_pre(u32 *regs)
 {
     u8 *area = GAME_cur_area, *rec;
     (void)regs; hint_rec = 0;
+    if (gs_diner_pending) gs_diner_now();          /* #138: LSW1 chosen on the title (lsw1_flow_start_diner) */
     if (lsw1_test_hit) {      /* only onto a live character, from a current player or nobody: a hit left over across an
                                * area change would land on a freed character (seen: Vader_C's ending, windowed) */
         u8 *c = (u8 *)lsw1_test_hit, *by = (u8 *)lsw1_test_hit_by; lsw1_test_hit = 0;
@@ -879,4 +924,5 @@ void lsw1_levels_boot(void)
 #endif
     if (*(volatile u16 *)(LSW1_AREA_REC(AREA_DINER) + 0x4c) < DINER_TER_GROUPS) *(volatile u16 *)(LSW1_AREA_REC(AREA_DINER) + 0x4c) = DINER_TER_GROUPS;
     if (*(volatile u16 *)(LSW1_AREA_REC(AREA_DINER) + 0x4a) < DINER_TER_PLATFORMS) *(volatile u16 *)(LSW1_AREA_REC(AREA_DINER) + 0x4a) = DINER_TER_PLATFORMS;
+    lsw1_gs_boot();                             /* lsw1_gamesel.c: the title area's callbacks (#138) */
 }

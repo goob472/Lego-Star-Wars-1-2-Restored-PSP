@@ -36,15 +36,20 @@ def merge_fpk(base, extras):
     return fpk.write([dict(name=f['name'], data=f['data']) for f in regs], b['x']), rep
 
 
-def write_text(add, src_dir, langs, put):
+def write_text(add, src_dir, langs, put, replace=None):
     """stuff/text/<lang>.txt = LSW2's file + `id "string"` lines for NEW ids (an id LSW2 already has is never
-    overwritten; empty strings are written as a bare id like LSW2's empty crawl paragraphs). Returns files written."""
+    overwritten; empty strings are written as a bare id like LSW2's empty crawl paragraphs). Returns files written.
+    replace: {id: (old, new)}: an id LSW2 has is changed only in the files where its string is exactly old (the line
+    keeps its spacing and line end)."""
     n = 0
     for lang in langs:
         p = os.path.join(src_dir, lang + '.txt')
         if not os.path.exists(p): continue
         raw = open(p, 'rb').read(); bom = raw.startswith(b'\xef\xbb\xbf')
         s = raw.decode('utf-8-sig', 'replace')
+        for i, (old, new) in (replace or {}).items():
+            s, k = re.subn(r'(?m)^([ \t]*%d[ \t]+)"%s"' % (i, re.escape(old)), lambda m: m.group(1) + '"%s"' % new, s)
+            if k > 1: raise ValueError('%s: text id %d %d times' % (p, i, k))
         have = {int(m.group(1)) for m in re.finditer(r'(?m)^\s*(\d+)\b', s)}
         add_l = []
         for i in sorted(add):

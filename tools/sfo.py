@@ -2,6 +2,7 @@
 
   python sfo.py show FILE
   python sfo.py setint IN OUT KEY VALUE     (adds or updates an int32 key, keeps keys sorted)
+  python sfo.py setstr IN OUT KEY TEXT      (updates a UTF-8 string key; its max length stays, the text must fit)
 
 The file is rebuilt from scratch: header, sorted index, key table (4-byte aligned), data table
 (each entry keeps its max length). Re-parse after writing to check it round-trips.
@@ -47,6 +48,19 @@ def show(path):
         print(f"{key:16} fmt={fmt:#06x} len={ln:<3} max={mx:<3} {v!r}")
 
 
+def set_str(b, key, text):
+    """b with string key `key` = text (format 0x0204, length = UTF-8 bytes + NUL, max length kept)"""
+    ver, es = parse(b)
+    v = text.encode("utf-8") + b"\0"
+    hit = [e for e in es if e[0] == key]
+    if len(hit) != 1 or hit[0][1] != 0x0204: raise ValueError("%s: not one string key" % key)
+    if len(v) > hit[0][3]: raise ValueError("%s: %d bytes, max %d" % (key, len(v), hit[0][3]))
+    hit[0][2], hit[0][4] = len(v), v
+    out = build(ver, es)
+    if [e[0] for e in parse(out)[1]] != sorted(e[0] for e in es): raise ValueError("index not sorted")
+    return out
+
+
 def main():
     cmd = sys.argv[1]
     if cmd == "show":
@@ -61,6 +75,12 @@ def main():
         assert [e[0] for e in es2] == sorted(e[0] for e in es)
         open(dst, "wb").write(out)
         print(f"wrote {dst} ({len(out)} bytes, {len(es2)} keys)")
+        show(dst)
+    if cmd == "setstr":
+        src, dst, key, text = sys.argv[2:6]
+        out = set_str(open(src, "rb").read(), key, text)
+        open(dst, "wb").write(out)
+        print(f"wrote {dst} ({len(out)} bytes)")
         show(dst)
 
 

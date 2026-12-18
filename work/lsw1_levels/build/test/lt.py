@@ -90,12 +90,23 @@ def stage_launch():
     f = Fast.launch(game=GAME, exe=EXE, ini=os.path.join(HERE, 'ptest.ini'))
     note('launch', True, pid=f.pid, boot_s=round(f.boot_seconds, 1), game=f.game)
 
+_GS = None
+def pick_lsw2(f):
+    """The game select screen (#138, src/lsw1_gamesel.c) opens after New Game / Load: while it is open, move to LEGO Star
+    Wars II, so the next cross goes to the Cantina (HUB) as these tests expect. Builds without it are left alone."""
+    global _GS
+    if _GS is None:
+        S = {l.split()[1]: int(l.split()[0], 16) for l in open(fast.SYMBOLS) if len(l.split()) == 2}
+        _GS = (S['lsw1_gs_state'], S['lsw1_gs_sel']) if 'lsw1_gs_state' in S else ()
+    if _GS and f.read_u32(_GS[0]) == 1 and f.read_u32(_GS[1]) != 1:
+        f.press("right"); f.wait_frames(30)
+
 def stage_newgame():
     f = attach()
     f.wait_frames(1000, timeout=90); shot(f, '00_title'); f.press("cross"); f.wait_frames(240)
     shot(f, '00_title_menu')
-    f.press("up"); f.wait_frames(15); f.press("cross")
-    f.wait_until(lambda: (f.press("cross", wait=False), f.wait_frames(45), f.player() > 0x08800000)[2], timeout=180, poll=0, desc="spawn")
+    f.press("up"); f.wait_frames(15); f.press("cross"); f.wait_frames(60)
+    f.wait_until(lambda: (pick_lsw2(f), f.press("cross", wait=False), f.wait_frames(45), f.player() > 0x08800000)[3], timeout=180, poll=0, desc="spawn")
     f.wait_frames(200); shot(f, '01_hub_newgame')
     note('new game -> hub', area(f) == HUB, area=area(f), pos=pos(f))
 
@@ -104,7 +115,7 @@ def stage_loadgame():
     comes back with its saved progress (stage_newgame's "up" moves to New Game). shop_save.py restarts this way."""
     f = attach()
     f.wait_frames(1000, timeout=90); f.press("cross"); f.wait_frames(240); f.press("cross")
-    f.wait_until(lambda: (f.press("cross", wait=False), f.wait_frames(45), f.player() > 0x08800000)[2], timeout=180, poll=0, desc="spawn")
+    f.wait_until(lambda: (pick_lsw2(f), f.press("cross", wait=False), f.wait_frames(45), f.player() > 0x08800000)[3], timeout=180, poll=0, desc="spawn")
     f.wait_frames(200)
     note('load game -> hub', area(f) == HUB, area=area(f), pos=pos(f))
 

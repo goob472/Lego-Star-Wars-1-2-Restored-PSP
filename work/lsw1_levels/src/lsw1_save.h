@@ -32,6 +32,9 @@ void lsw1_level_set_fp_done(int level);
  * [1]: bits 0..12 hints bought (LSW1 0x547ad8), bits 16..25 extras owned (LSW1 0x547ae8 / 0x547b18). */
 extern unsigned lsw1_save_shop[2];
 #define LSW1_EXTRAS_OWNED (lsw1_save_shop[1] >> 16)
+/* [1] bit 31 (#138): the game the save was last in, set at every hub change (lsw1_flow.c) and by the title's game
+ * select (lsw1_gamesel.c): 1 = LSW II (Cantina), 0 = LSW1 (Diner; also every older save and a new game). */
+#define LSW1_LAST_GAME_LSW2 0x80000000u
 
 /* A2 internal (lsw1_flow.c): reset the whole block to new-game defaults. */
 void lsw1_save_defaults(void);

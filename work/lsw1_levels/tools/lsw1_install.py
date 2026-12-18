@@ -1,8 +1,9 @@
 r"""LSW1 levels, ADDITIVELY (workstream B of work/lsw1_levels; SPEC.md).
 
 Converts every LSW1 level listed in build/manifest.json into NEW files under the manifest's files_dir (levels\lsw1\...),
-for new level/area ids that sit after LSW2's. Nothing of LSW2 is replaced, deleted or re-slotted; no title/legal/hub
-screens, no LSW2 text ids, no character slots.
+for new level/area ids that sit after LSW2's. Nothing of LSW2 is replaced, deleted or re-slotted (except REPLACE_LSW2: the
+title screen's logo #138, the Royal Naboo starship's scene #120, the save icon #139; and TEXT_REPLACE: text 20, the save
+title, #139); no legal/hub screens, no character slots.
 
 Run from the LSW1-PSP folder on the PC, after LSW1-PSP's extract steps (work\lsw1, work\lsw2psp, build\musicaudio,
 build\lsw2_disc_audio.json) and AFTER work\diner's steps (see notes\B.md for the exact order):
@@ -59,6 +60,49 @@ SHARED = {'audio/audio.cfg', 'audio/music.txt', 'scripts/script.txt', 'chars/cha
 # itself never loads, so nothing in LSW2 changes. #120: TT's leftover Royal Naboo starship hull (LSW2's vehicle-scene
 # loader 0xff2c0 knows only the Falcon, Slave I and the shuttle); LSW1's own hull is drawn in its cuts instead.
 REPLACE_LSW2 = {'chars/royalnaboostarship/royalnaboostarship.psc'}
+# #138: the title screen's logo becomes the "LSW1+2" logo (install_titles); the scenes the engine loads for the title
+# (0x12ee98: English, and French / Spanish / German / Italian by the language).
+TITLE_LANGS = ('', '_french', '_spanish', '_german', '_italian')
+REPLACE_LSW2 |= {'levels/titles/titles%s.psc' % x for x in TITLE_LANGS}
+# #139: the save data icon (BOOT 0x4d4c8 loads it at boot for the savedata utility's ICON0) = the XMB's LSW1+2 icon,
+# exactly as large as LSW2's (LSW1-PSP/tools/xmb_art.py); the save title (text id 20, the save's PARAM.SFO TITLE)
+# where it is LSW2's own. The save folder name (BOOT's ULUS10155 + USER%3u) is unchanged, so every save is still found.
+REPLACE_LSW2 |= {'stuff/psp_icon0.png'}
+TEXT_REPLACE = {20: ('LEGO Star Wars II', 'LEGO Star Wars I+II')}
+
+
+def install_titles(put):
+    """#138, from the player's two discs (LSW1-PSP/tools/title.py): the title screen's "LSW1+2" logo over LSW2's
+    titles scenes, and the game select screen's two pictures (src/lsw1_gamesel.c): stuff/lsw1/gamesel_lsw1<lang>.psc =
+    LSW2's titles scene with LSW1's logo, gamesel_lsw2<lang>.psc = LSW2's titles scene as it is. A language LSW1 has no
+    logo for takes the English one."""
+    import title
+    n = 0
+    for x in TITLE_LANGS:
+        psc = 'work/lsw2psp/levels/titles/titles%s.psc' % x
+        if not os.path.exists(psc):
+            if not x: raise SystemExit('no %s: LSW2 extract incomplete' % psc)
+            continue
+        gsc = lsw1_src('levels/titles/titles%s.gsc' % x)
+        if not os.path.exists(gsc): gsc = lsw1_src('levels/titles/titles.gsc')
+        if not os.path.exists(gsc): raise SystemExit('no %s: LSW1 extract incomplete' % gsc)
+        p, g = open(psc, 'rb').read(), open(gsc, 'rb').read()
+        put('levels/titles/titles%s.psc' % x, title.combined(p, g))
+        put('stuff/lsw1/gamesel_lsw1%s.psc' % x, title.build(p, g))
+        put('stuff/lsw1/gamesel_lsw2%s.psc' % x, p)
+        n += 1
+    print('titles: LSW1+2 logo and game select pictures, %d languages' % n)
+
+
+def install_save_icon(put):
+    """#139: stuff/psp_icon0.png = the LSW1+2 icon (xmb_art.lsw12, the same picture as the XMB's ICON0.PNG)."""
+    import xmb_art
+    psc, gsc = 'work/lsw2psp/levels/titles/titles.psc', lsw1_src('levels/titles/titles.gsc')
+    old = 'work/lsw2psp/stuff/psp_icon0.png'
+    if os.path.exists(old) and os.path.getsize(old) != xmb_art.SAVE_ICON_SIZE:
+        raise SystemExit('%s is %d bytes, expected %d' % (old, os.path.getsize(old), xmb_art.SAVE_ICON_SIZE))
+    put('stuff/psp_icon0.png', xmb_art.lsw12(open(psc, 'rb').read(), open(gsc, 'rb').read())['psp_icon0.png'])
+    print('save icon: LSW1+2 (%d bytes)' % xmb_art.SAVE_ICON_SIZE)
 
 
 def arg(argv, name, default=None, multi=False):
@@ -488,8 +532,8 @@ def main():
             data, rp = merge_shared.merge_fpk(base, fpks); put('chars/charstxt.fpk', data)
             report['charstxt'] = rp; print('charstxt.fpk: %s' % rp)
         else: warn('work/lsw2psp/chars/charstxt.fpk missing: registry not merged')
-    if text_add_all:
-        n = merge_shared.write_text(text_add_all, 'work/lsw2psp/stuff/text', LANGS, put)
+    if text_add_all or TEXT_REPLACE:
+        n = merge_shared.write_text(text_add_all, 'work/lsw2psp/stuff/text', LANGS, put, replace=TEXT_REPLACE)
         print('text: %d ids appended to %d language files' % (len(text_add_all), n))
 
     # ---- the Diner's doors -> manifest area names ------------------------------------------------------------------
@@ -510,6 +554,9 @@ def main():
         # LSW1's own .ai2 (diner_install.py adds Dexter and WA-7 as standing creatures): src/lsw1_crowd.c brings them in as LSW1 does
         put('levels/episode_iv/ending/episode4ending_a/ai/episode4ending_a.ai2', open(I.HUB_SRC + '/ai/map_e.ai2', 'rb').read())
 
+    if not only: install_titles(put)            # the title screen (#138)
+    if not only: install_save_icon(put)         # the save data icon (#139)
+
     # ---- checks + outputs -------------------------------------------------------------------------------------------
     lsw2_files = set()
     if os.path.exists('work/lsw2psp_files.txt'):
@@ -520,11 +567,13 @@ def main():
     # An LSW1 sample at a path the LSW2 archive also has: LSW2's recording stays when LSW2's audio.cfg plays that file. When
     # it does not (five footstep recordings, FS_JWalkS2 ...: LSW2 left them out of its sound list), it is a leftover only
     # LSW1's areas play, so it is LSW1's own recording that goes there (#121: different takes, 0.5x to 2.8x as loud).
-    l2_played = {m.lower().replace(BS, '/') + '.vag' for m in re.findall(r'(?i)\bfname\s+"([^"]+)"',
-                 open('work/lsw2psp/audio/audio.cfg', 'rb').read().decode('latin-1'))}
+    # Without LSW2's audio.cfg (a test tree), nothing is known to be unplayed: every shared sample keeps LSW2's recording.
+    l2_cfg = 'work/lsw2psp/audio/audio.cfg'
+    l2_played = ({m.lower().replace(BS, '/') + '.vag' for m in re.findall(r'(?i)\bfname\s+"([^"]+)"',
+                  open(l2_cfg, 'rb').read().decode('latin-1'))} if os.path.exists(l2_cfg) else None)
     shared_sfx = [k for k in pairs if k in lsw2_files and k.startswith('audio/_soundfx/') and k not in SHARED and k not in diner_pairs]
-    keep_lsw2 = sorted(k for k in shared_sfx if k in l2_played)
-    lsw1_takes = sorted(k for k in shared_sfx if k not in l2_played)
+    keep_lsw2 = sorted(k for k in shared_sfx if l2_played is None or k in l2_played)
+    lsw1_takes = sorted(k for k in shared_sfx if l2_played is not None and k not in l2_played)
     for k in keep_lsw2: del pairs[k]
     if keep_lsw2:
         report['sfx_kept_lsw2'] = keep_lsw2

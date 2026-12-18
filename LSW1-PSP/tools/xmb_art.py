@@ -1,9 +1,24 @@
 """XMB artwork.
 
-Preferred source: the user-supplied images in assets/xmb/ (background.webp = fan-art backdrop, icon.png = title
-logo on a starfield), scaled and centre-cropped to PIC1.PNG 480x272 and ICON0.PNG 144x80.
-Fallback (when those are missing): LSW1's own title logo texture (levels/titles/titles.gsc), the logo fit on a
-transparent ICON0 and over a generated black starfield for PIC1.
+LSW1+2 (issue #139, used by tools/full_build.py), from the player's own discs, nothing kept in the repository:
+  lsw12(psc, gsc, pic1=None, frame=None) -> {'ICON0.PNG', 'psp_icon0.png'[, 'PIC1.PNG']} (PNG bytes):
+    ICON0.PNG      144x80, the "LSW1+2" logo of title.py (combined_image, real=True: LSW2's silver lettering at the
+                   logo's real proportions) on opaque black, the style of LSW2's own icon
+    psp_icon0.png  the save data icon (archive stuff/psp_icon0.png): ICON0, padded with a tEXt chunk to exactly the
+                   size of LSW2's file (18149 bytes). The game loads it at boot into its boot heap with an allocation
+                   of that size, so every later allocation stays where it was.
+    PIC1.PNG       480x272 background, no logo (the XMB shows ICON0 beside it): LSW1 and LSW2 split on a diagonal.
+                   Left, a frame of LSW1's intro movie (frame: an RGB picture of movies/ntsc/demointro.pss at
+                   LSW1_FRAME_T, see lsw1_frame), toned to LSW2's background; right, the LSW2 disc's own PIC1.PNG (pic1).
+                   Only made when both are given (the caller keeps the disc's PIC1 otherwise).
+  No PIC0: LSW2's disc has none, and the logo is the icon's.
+  PNGs are 8-bit RGB / RGBA, not interlaced (what the PSP's XMB and savedata utility read).
+  xmb_art.py --lsw12 <lsw2 titles.psc> <lsw1 titles.gsc> <out dir> [<lsw2 PIC1.PNG> <lsw1 demointro.pss>]
+
+Old standalone LSW1 ISO (tools/lsw1_setup.py, build_iso.py): main(). Preferred source: the user-supplied images in
+assets/xmb/ (background.webp = fan-art backdrop, icon.png = title logo on a starfield), scaled and centre-cropped to
+PIC1.PNG 480x272 and ICON0.PNG 144x80. Fallback (when those are missing): LSW1's own title logo texture
+(levels/titles/titles.gsc), the logo fit on a transparent ICON0 and over a generated black starfield for PIC1.
 xmb_art.py [titles.gsc] [out dir]"""
 import os, random, sys
 from PIL import Image, ImageOps
@@ -27,6 +42,113 @@ def logo(gsc):
 def fit(im, w, h):
     f = min(w / im.width, h / im.height)
     return im.resize((max(1, round(im.width * f)), max(1, round(im.height * f))), Image.LANCZOS)
+
+
+# ---------------------------------------------------------------- LSW1+2 (#139)
+SAVE_ICON_SIZE = 18149          # LSW2's stuff/psp_icon0.png (= its disc ICON0.PNG)
+
+
+def png(im, **kw):
+    import io
+    b = io.BytesIO(); im.save(b, 'PNG', **kw); return b.getvalue()
+
+
+def pad_png(data, size):
+    """data with a tEXt chunk before IEND so the file is exactly size bytes (None if it cannot be: too big, or
+    1..19 bytes short, less than the smallest tEXt chunk)"""
+    import struct, zlib
+    need = size - len(data)
+    if need == 0: return data
+    if need < 20: return None
+    assert data[-12:] == b'\0\0\0\0IEND\xaeB`\x82'
+    body = b'Comment\0' + b' ' * (need - 20)
+    chunk = struct.pack('>I', len(body)) + b'tEXt' + body + struct.pack('>I', zlib.crc32(b'tEXt' + body) & 0xffffffff)
+    out = data[:-12] + chunk + data[-12:]
+    assert len(out) == size
+    return out
+
+
+LSW1_FRAME_T = 10.65           # demointro.pss: Qui-Gon and Obi-Wan, both lightsabers lit, in the Theed hangar
+LSW1_FRAME_ROWS = (45, 403)     # the picture inside the movie's letterbox (640x448 frame, shown 4:3)
+
+
+def find_ffmpeg():
+    """an FFmpeg that can decode the PS2 movie (MPEG-2): $FFMPEG if it is one, the Windows build's own, or one on
+    PATH; None if there is none (the Mac app bundles vag2wav, not FFmpeg: its builds keep the disc's PIC1 unless an
+    FFmpeg is on PATH)"""
+    import shutil
+    here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    for c in (os.environ.get('FFMPEG'),
+              os.path.join(here, 'tools', 'downloads', 'ffmpeg', 'ffmpeg-n9.1-latest-win64-gpl-9.1', 'bin', 'ffmpeg.exe'),
+              shutil.which('ffmpeg')):
+        if c and os.path.isfile(c) and os.path.basename(c).lower().startswith('ffmpeg'): return c
+    return None
+
+
+def lsw1_frame(pss, ffmpeg=None):
+    """the LSW1_FRAME_T frame of LSW1's intro movie as an RGB picture, or None (no FFmpeg, or it failed)"""
+    import io, subprocess
+    ff = ffmpeg or find_ffmpeg()
+    if not ff or not os.path.isfile(pss): return None
+    r = subprocess.run([ff, '-v', 'error', '-ss', '%g' % LSW1_FRAME_T, '-i', pss, '-frames:v', '1', '-f', 'image2pipe',
+                        '-vcodec', 'png', '-'], capture_output=True)
+    if r.returncode or not r.stdout: return None
+    return Image.open(io.BytesIO(r.stdout)).convert('RGB')
+
+
+def _tone(src, ref, k=0.75):
+    """src's colours moved k of the way to ref's (per channel mean and spread): LSW2's background is a pale blue wash"""
+    import numpy as np
+    a = np.asarray(src).astype(float); r = np.asarray(ref).astype(float); out = a.copy()
+    for i in range(3):
+        out[..., i] = (a[..., i] - a[..., i].mean()) / (a[..., i].std() + 1e-6) * r[..., i].std() + r[..., i].mean()
+    return Image.fromarray(np.clip(a * (1 - k) + out * k, 0, 255).astype('uint8'))
+
+
+def pic1_split(frame, pic1):
+    """480x272: the LSW1 frame left of a diagonal from (180, 0) to (300, 272), the LSW2 picture right of it (its Vader
+    and heroes stay whole), the edge softened over a few pixels"""
+    from PIL import ImageDraw, ImageFilter
+    l2 = pic1.convert('RGB')
+    if l2.size != (480, 272): l2 = ImageOps.fit(l2, (480, 272), Image.LANCZOS)
+    c = frame.crop((0, LSW1_FRAME_ROWS[0], frame.width, LSW1_FRAME_ROWS[1]))
+    c = c.resize((round(c.width * (4 / 3) / (frame.width / frame.height)), c.height), Image.LANCZOS)  # 4:3 display
+    w = 560; c = c.resize((w, round(c.height * w / c.width)), Image.LANCZOS)
+    c = _tone(c.crop((40, 20, 520, 292)), l2)
+    m = Image.new('L', (480, 272), 0)
+    ImageDraw.Draw(m).polygon([(0, 0), (180, 0), (300, 272), (0, 272)], fill=255)
+    return Image.composite(c, l2, m.filter(ImageFilter.GaussianBlur(1.2)))
+
+
+def lsw12(psc, gsc, pic1=None, frame=None):
+    import title
+    L = title.combined_image(psc, gsc, real=True)
+    L = L.crop(L.getchannel('A').point(lambda a: 255 if a > 8 else 0).getbbox())
+    icon = Image.new('RGBA', (144, 80), (0, 0, 0, 255))
+    s = fit(L, 140, 76); icon.alpha_composite(s, ((144 - s.width) // 2, (80 - s.height) // 2))
+    icon = icon.convert('RGB')
+    out = {'ICON0.PNG': png(icon, optimize=True)}
+    if pic1 is not None and frame is not None:
+        out['PIC1.PNG'] = png(pic1_split(frame, pic1), optimize=True)
+    for kw in [dict(optimize=True)] + [dict(compress_level=c) for c in range(9, 0, -1)]:
+        save = pad_png(png(icon, **kw), SAVE_ICON_SIZE)
+        if save: break
+    else: raise ValueError('save icon: no encoding fits %d bytes' % SAVE_ICON_SIZE)
+    out['psp_icon0.png'] = save
+    for k, v in out.items():                                           # check what the PSP reads
+        im = Image.open(__import__('io').BytesIO(v)); im.load()
+        want = (480, 272) if k == 'PIC1.PNG' else (144, 80)
+        if im.size != want or im.info.get('interlace') or im.mode not in ('RGB', 'RGBA'):
+            raise ValueError('%s: %r %s %r' % (k, im.size, im.mode, im.info))
+    return out
+
+
+def main_lsw12(psc, gsc, out, pic1=None, pss=None):
+    os.makedirs(out, exist_ok=True)
+    fr = lsw1_frame(pss) if pss else None
+    p1 = Image.open(pic1) if pic1 else None
+    for k, v in lsw12(open(psc, 'rb').read(), open(gsc, 'rb').read(), p1, fr).items():
+        open(os.path.join(out, k), 'wb').write(v); print('wrote', os.path.join(out, k), len(v))
 
 
 ASSETS = os.environ.get('LSW1_XMB_ASSETS') or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'assets', 'xmb')
@@ -54,4 +176,5 @@ def main(gsc='work/lsw1/levels/titles/titles.gsc', out='build/xmb'):
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:])
+    if sys.argv[1:2] == ['--lsw12']: main_lsw12(*sys.argv[2:7])
+    else: main(*sys.argv[1:])

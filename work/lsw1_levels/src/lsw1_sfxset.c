@@ -1,7 +1,7 @@
 /* lsw1_sfxset.c - LSW1's sound settings in LSW1's areas (issue #121).
  *
  * The port's sound list (audio\audio.cfg) is LSW2's plus LSW1's own samples. A sample both games name keeps LSW2's
- * line, and another LSW1 recording of such a sound takes LSW2's settings too (#64), so in LSW1's areas ~90 sounds played
+ * line, and another LSW1 recording of such a sound takes LSW2's settings too (#64), so in LSW1's areas 84 sounds played
  * with LSW2's volume, near/far, priority and randomness instead of LSW1's: the minikit twinkle MK-Loop at 12000 near 1
  * far 4 (LSW1 16000 near 2 far 5), blasters louder, doors and force fields quieter, footsteps at a third of LSW1's.
  * Both games' parsers give a missing value the same default (volume 0x3fff, the rest 0), so LSW1's numbers mean on the
