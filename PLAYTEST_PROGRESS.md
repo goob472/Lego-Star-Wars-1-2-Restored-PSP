@@ -41,7 +41,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 | 1 | Battle over Coruscant | Dogfight_A | ✅ Complete | — | goob472 | 6 fixed issues ([list](#episode-iii-chapter-1-battle-over-coruscant)). No open issues. |
 | 2 | Chancellor in Peril | Cruiser_A, B, C, D, E, F, G | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-2-chancellor-in-peril)). Open, not blocking: [#157](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/157) (Dooku's hair invisible in his entrance cutscene, low), [#158](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/158) (yellow-green patch on Anakin's hair, low) |
 | 3 | General Grievous | Grievous_A | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-3-general-grievous)). Open, not blocking: [#159](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/159) (Force highlight for the rubble is under the platform, low) |
-| 4 | Defense of Kashyyyk | Kashyyyk_A, B, C, D | 🟡 In progress | Not played yet | goob472 | Open, not blocking: [#164](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/164) (Yoda's lightsaber effect turns the bridge far too green) |
+| 4 | Defense of Kashyyyk | Kashyyyk_A, B, C, D | 🟡 In progress | Not played yet | goob472 | Open, not blocking: [#164](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/164) (Yoda's lightsaber effect turns the bridge far too green), [#165](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/165) (Wookiee floats on the vehicle after Triangle) |
 | 5 | Ruin of the Jedi | Temple_A, B, C | | | | |
 | 6 | Darth Vader | L1Vader_A, B, C | | | | |
 
