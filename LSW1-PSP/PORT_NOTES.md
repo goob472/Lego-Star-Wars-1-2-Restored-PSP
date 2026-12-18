@@ -1720,3 +1720,26 @@ Negotiations (area 199) played no music; sound effects were fine.
   select -> Back: the title menu (record 28) on top, brightness 1, gp-0x675c 0, gp-0x65e8 0; then Load Game opens the
   select again, and New Game again (from its row) with LSW1 reaches the Diner with two players. PASS, 14 of 14; the
   build before the fix fails 3 (Load: brightness 0, gp-0x675c 2; New Game: gp-0x675c 2).
+
+## The Diner's pause menu: Quit asks "Quit Game?", "Mos Eisley Cantina" goes at once (issue #162; 2026-12-18)
+
+- **Was (#37):** both entries opened the confirm (menu 9) "Exit to Mos Eisley Cantina?", and its Yes loaded the Cantina.
+- **"Mos Eisley Cantina":** leaves the pause and loads the Cantina at once (0xf49ac(1), then 0x10ac90(0xb0)), as "Dexter's
+  Diner" does in the Cantina.
+- **Quit:** the Cantina's own: "Quit Game?", Yes to the title, No back to the pause. The stock select 0x10d33c does this
+  by the area's level number (+0x120), which in the Diner is the hub's (`lsw1_hubnum_frame`), so #37's replacement is
+  gone. The confirm's draw (0x10d45c -> 0x10d064) picks its text by the current level 0x25c444 instead, not the hub's in
+  the Diner: `lsw1_pd_quit_draw` (menu table record 9 +0x10) sets it to the hub's for that call, wherever the area
+  reports the hub's level number (`hub_quit`: +0x120 == 0x1c). That is the Diner and also free-roam Mos Eisley (areas
+  20-24, `fr_spaceport_now`), whose Quit asked "Exit to Mos Eisley Cantina?" while its Yes went to the title. In the
+  Cantina both numbers are 0x1c already; stock levels never report 0x1c in +0x120 (0x25c444 and +0x120 both come from
+  the area table's +0x30, written at 0xf5d50 / 0xf6b7c).
+- **LSW1 (PS2):** in its hub level (21) the pause build (0x2381c4..0x2381e4) shows text 716 "Quit", and the confirm's
+  draw (0x238300..0x23831c) text 711 "Quit Game?", as here. Its select (0x238df8) has one Yes path for every level;
+  where that exit goes from level 21 was not traced.
+- **Test:** `build/test/pd_cantina.py`, PASS 16 of 16: the entry reaches the Cantina with no further press; Quit's text
+  (read from the main thread's stack, where 0x10d064 copies it), No, Yes to the title, free roam off; from the title a
+  new game with LSW1 reaches the Diner with two players (#155 after a quit; #88's notice closed if it opens), its Quit,
+  Yes to the title again; a new game with LSW II reaches the Cantina, and its Quit asks the same. `fr_pause.py 20`
+  (free-roam Mos Eisley's "Dexter's Diner" entry): PASS. With the base merged: `check_gamesel_155.py` 11 of 11,
+  `check_gamesel_175.py` 14 of 14.
