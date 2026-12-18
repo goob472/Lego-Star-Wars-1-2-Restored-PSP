@@ -254,6 +254,68 @@ void lsw1_ret_party_pre(u32 *regs)
     ret_party = 0;
 }
 
+/* #177 The hub's icon fly-in. Right after the area load (jal 0x127ae8 at 0x12e5f4) the level start runs a block for the
+ * Cantina only (0x12e5fc: current area == 0xb0, else on to 0x12edb0): the portraits of the hub pair are loaded (0xf71e0
+ * with {GAME_hub_chars[0], 1, [1], 1, -1}), and when the area left was the title (0xc2), the credits (0xc3) or a
+ * status area (area record +4 & 0x40), or gp-0x660c / gp-0x5fc4 is set, the fly-in starts: the matrix 0x23b3e0 is
+ * copied to *gp-0x49fc and given to 0x214f0, then 0x1e6f5c("icons", 0; 0.3) brings the two portraits together large in
+ * the middle, and gp-0x58a4 = 1; later in the level start 0x1e6f5c("icons", 1) flies them to the HUD (0x12f180, when
+ * gp-0x58a4 is set; any level). The drawer takes the pair from GAME_hub_chars itself every frame (0x1e70e8 / 0x1e7144 ->
+ * 0x13eb5c at 0x1e712c / 0x1e7160), the saved LSW2 hub pair. Since #155 the Diner (area 59) is the first area loaded
+ * from the title and never had it. Here the Diner under FR runs the same block, with the players' pair (GAME_slot_char,
+ * which the Diner's load has just set up), and the drawer's two portrait calls draw that pair while the Diner is the
+ * area (lsw1_diner_icon1_pre / 2_pre); GAME_hub_chars, save data the Cantina's party is built from, is left alone.
+ * The pause menu's "Dexter's Diner" entry (lsw1_pausediner.c, from the Cantina or free-roam Mos Eisley) also shows it:
+ * its counterpart, the Diner's "Mos Eisley Cantina" entry, leaves through exit_to 0x10ac90, which sets gp-0x660c, so
+ * the Cantina shows it on that trip. That entry raises lsw1_diner_icons_req instead of gp-0x660c, which at the level
+ * change would also make the engine set the party up again (0xf6d94..0xf6e40). */
+extern unsigned char lsw1_area_table[];                 /* the area table (0x80 per record; +4 flags) */
+extern void GAMEHI_icons_load(s16 *list, int b);
+extern float GAMEHI_intro_mtx[16];
+extern float *volatile GAMEHI_intro_buf;
+extern char GAMEHI_intro_set[], GAMEHI_anim_start[], GAMEHI_icons_name[];
+extern volatile s32 GAMEHI_intro_on, GAMEHI_intro_c8a4, GAMEHI_from_game;
+extern volatile s32 GAMEA2_prev_area_id;                /* 0x0025c424 gp-0x6444 area left at the last commit */
+volatile s32 lsw1_diner_icons = 1;                      /* 0 turns #177 off (A/B) */
+volatile s32 lsw1_diner_icons_req;                      /* set by the pause menu's Diner entry, used by the next load */
+void lsw1_diner_icons_post(u32 *regs)                   /* wrap 0x0012e5f4 lsw1_end_load_pre,lsw1_diner_icons_post */
+{
+    s16 list[5];
+    s32 prev = GAMEA2_prev_area_id, req = lsw1_diner_icons_req;
+    int k;
+    (void)regs;
+    lsw1_diner_icons_req = 0;                           /* one load only, whatever it loads */
+    if (!lsw1_diner_icons || bh_on() || !fr_on() || GAMEA2_cur_area_id != AREA_DINER) return;
+    list[0] = GAME_slot_char[0]; list[1] = 1; list[2] = GAME_slot_char[1]; list[3] = 1; list[4] = -1;
+    if (list[0] < 0) return;
+    GAMEHI_icons_load(list, 0);
+    if (!((prev >= 0 && prev < LSW1_AREA_TOTAL && (*(volatile u32 *)(lsw1_area_table + prev * 0x80 + 4) & AREA_FL_STATUS)) || prev == 0xc3 ||
+          prev == AREA_TITLES || GAMEHI_from_game || GAMEHI_intro_c8a4 || req)) return;
+    {
+        float *m = GAMEHI_intro_buf;
+        bh_args a = BH_ARGS0, b = BH_ARGS0; bh_ret r;
+        if (!m) return;
+        for (k = 0; k < 16; k++) m[k] = GAMEHI_intro_mtx[k];
+        a.i[0] = (u32)m; bh_call((void *)GAMEHI_intro_set, &a, &r);
+        b.i[0] = (u32)GAMEHI_icons_name; b.i[1] = 0; b.f[0] = 0.3f;
+        bh_call((void *)GAMEHI_anim_start, &b, &r);
+        GAMEHI_intro_on = 1;
+    }
+}
+
+static int diner_icons_now(void)
+{
+    return lsw1_diner_icons && !bh_on() && fr_on() && GAMEA2_cur_area_id == AREA_DINER;
+}
+void lsw1_diner_icon1_pre(u32 *regs)                    /* wrap 0x001e712c: jal 0x13eb5c(hub_chars[0], 0x1c7, 1) */
+{
+    if (diner_icons_now() && GAME_slot_char[0] >= 0) regs[W_A0] = (u32)(s32)GAME_slot_char[0];
+}
+void lsw1_diner_icon2_pre(u32 *regs)                    /* wrap 0x001e7160: jal 0x13eb5c(hub_chars[1], 0x1c5, 1) */
+{
+    if (diner_icons_now() && GAME_slot_char[1] >= 0) regs[W_A0] = (u32)(s32)GAME_slot_char[1];
+}
+
 /* #138 / #155: the title's game select picked LSW1 (lsw1_gamesel.c): straight into Dexter's Diner, the first area loaded.
  * #138 went by way of the Cantina (its picture, music and LSW2 party icons showed first, #155), because a load from the
  * title brought up area 59 without its players: the level change (0xf6d94..0xf6e40) raises the "set up the new level's

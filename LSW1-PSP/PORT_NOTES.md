@@ -1743,3 +1743,33 @@ Negotiations (area 199) played no music; sound effects were fine.
   Yes to the title again; a new game with LSW II reaches the Cantina, and its Quit asks the same. `fr_pause.py 20`
   (free-roam Mos Eisley's "Dexter's Diner" entry): PASS. With the base merged: `check_gamesel_155.py` 11 of 11,
   `check_gamesel_175.py` 14 of 14.
+
+## Dexter's Diner: the hub's P1 / P2 icon fly-in (issue #177; 2026-12-18)
+
+- **Symptom:** when the Mos Eisley Cantina loads from the title, the players' portraits come together large in the
+  middle and fly to their HUD places. Since #155 the Diner is the first area loaded from the title, and it never did this.
+- **Where it lives:** after the area load (`jal 0x127ae8` at 0x12e5f4), the level start runs a block for the Cantina
+  only (0x12e5fc: current area 0xb0, else on to 0x12edb0). It loads the hub pair's portraits (0xf71e0 with
+  {GAME_hub_chars[0], 1, [1], 1, -1}). Then, if the area left was the title (0xc2), the credits (0xc3) or a status area
+  (area record +4 & 0x40), or gp-0x660c / gp-0x5fc4 is set, it starts the fly-in: the matrix 0x23b3e0 is copied to
+  *gp-0x49fc and passed to 0x214f0, 0x1e6f5c("icons", 0; f12 0.3) brings the portraits together, and gp-0x58a4 = 1. Later
+  in the level start, 0x1e6f5c("icons", 1) flies them to the HUD (0x12f180, any level, while gp-0x58a4 is set). The
+  drawer reads GAME_hub_chars itself on every frame (0x13eb5c at 0x1e712c / 0x1e7160). gp-0x660c is set by the quit to
+  the title (0x146748), exit_to 0x10ac90 (0x10accc: a level's quit, the Diner's "Mos Eisley Cantina" entry) and 0x148ac0.
+- **Fix (`lsw1_flow.c`):**
+  - The wrap on 0x12e5f4 gets a post-function, `lsw1_diner_icons_post`. For the Diner under FR (!bh_on) it runs the
+    same block with the players' pair (GAME_slot_char) under the same conditions.
+  - Two pre-wraps on the drawer's portrait calls (`lsw1_diner_icon1_pre` / `2_pre`) give it that pair while the Diner is
+    the area. GAME_hub_chars, the saved LSW2 hub pair the Cantina's party is built from, is not touched.
+  - The pause menu's "Dexter's Diner" entry (`lsw1_pausediner.c`, in the Cantina and in free-roam Mos Eisley) shows it
+    too, as the Diner's "Mos Eisley Cantina" entry does through exit_to. It raises `lsw1_diner_icons_req` for the next
+    load (the post-function clears it on every load). It does not set gp-0x660c, which at the level change would also
+    make the engine set the party up again (0xf6d94..0xf6e40).
+- **Test:** `build/test/check_diner_icons_177.py`: a CPU breakpoint on 0x1e6f5c, then on 0x13eb5c for the drawer's two
+  calls, identified by their return addresses. Checked:
+  - LSW II from the title: the Cantina's fly-in draws its players (the reference);
+  - Cantina -> the pause entry -> Diner: the Diner's fly-in draws its players;
+  - LSW1 from the title: the Diner's fly-in draws Qui-Gon Jinn and Obi-Wan Kenobi, the players.
+
+  PASS, 9 of 9. The build before the fix has no fly-in call for the Diner. `pd_cantina.py` 16 of 16, `fr_pause.py 20`
+  PASS, `check_gamesel_155.py` 11 of 11.
