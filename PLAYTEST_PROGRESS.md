@@ -40,7 +40,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 |---|---|---|---|---|---|---|
 | 1 | Battle over Coruscant | Dogfight_A | ✅ Complete | — | goob472 | 6 fixed issues ([list](#episode-iii-chapter-1-battle-over-coruscant)). No open issues. |
 | 2 | Chancellor in Peril | Cruiser_A, B, C, D, E, F, G | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-2-chancellor-in-peril)). Open, not blocking: [#157](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/157) (Dooku's hair invisible in his entrance cutscene, low), [#158](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/158) (yellow-green patch on Anakin's hair, low) |
-| 3 | General Grievous | Grievous_A | ❌ Blocked | Not played yet | goob472 | Open: [#160](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/160) (rubble pieces don't appear properly, so the Force-built platform to Commander Cody can't be made, blocking), [#159](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/159) (Force highlight for the rubble is under the platform, low) |
+| 3 | General Grievous | Grievous_A | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-3-general-grievous)). Open, not blocking: [#159](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/159) (Force highlight for the rubble is under the platform, low) |
 | 4 | Defense of Kashyyyk | Kashyyyk_A, B, C, D | | | | |
 | 5 | Ruin of the Jedi | Temple_A, B, C | | | | |
 | 6 | Darth Vader | L1Vader_A, B, C | | | | |
@@ -136,3 +136,7 @@ Only issues about the chapter's own levels (areas, characters, objects, cutscene
 ### Episode III, chapter 2: Chancellor in Peril
 
 - [#156](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/156) Chancellor in Peril: the door after Dooku won't open (OpenDoor "stayopen" is ignored) (high priority)
+
+### Episode III, chapter 3: General Grievous
+
+- [#160](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/160) General Grievous (Grievous_A): the rubble pieces don't appear properly, so the Force-built platform can't be made (high priority)
