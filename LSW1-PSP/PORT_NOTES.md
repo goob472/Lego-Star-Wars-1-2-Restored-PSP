@@ -1604,3 +1604,48 @@ Negotiations (area 199) played no music; sound effects were fine.
 - **Test:** `build/test/check_chair_163.py` (Kashyyyk_A): Saucer not a character, Yoda and Chewbacca players 1-2, the
   Saucer model with its five actions, no chair standing, a jump with the sabre away hovers with the chair, the double
   jump plays jump2, a jump with the sabre out has no hover and no chair.
+
+## Darth Vader B: the walkway traps, the restart and Anakin's route (issue #168; 2026-12-18)
+
+- **Reported:** Darth Vader's second area (L1Vader_B, area 317) could not be finished: the walkway fell away, Anakin
+  stood still, and the area restarted over and over.
+- **The traps (type-26 Force records, PSP mask 0x2000).** They need no button: a Jedi within reach starts them (PSP
+  chooser 0x1714e8, from the Jedi update 0x185ce8: reach = static +40, squared; LSW1 0x27e6b0 / 0x27f4f0: reach =
+  static +48, the v0xb .for "speed" float, default 100). The record then finishes on its own (0x1a4bdc) and the plates
+  drop. forcefile.py gave every record reach 10.0, so the walkway plates (dummy_boob4/8/10/12, LSW1 reach 1.2-1.8)
+  started from the start of the area. **Fix:** `convert()` gives a type-26 record LSW1's own reach when it is below
+  `T26_DEFAULT` (90; LSW1's default is 100, set values are under 62). TT's own conversion (LSW2 PSP vader_b.for) also
+  keeps short reaches, measured again (1.0-1.4), and keeps LSW1's timers (f3[2], record +0x5c: boob12 20.4 s,
+  dummy_1 1.7 s). Four records in other levels now reach 58-62 (gungan_a dummy5/6, kamino_e bar_autocube, gungan_c
+  mtt_exp_9a).
+- **The restart.** LSW1 restarts the area when a player dies in Darth Vader's level (0x25abb8, level 18); the PSP does
+  the same for the port's level (0x1341b4, level 31), through the area init 0x1149cc, which resets the Force records
+  (0x1a7ea0, called at 0x114c7c and 0x115064). The port's door-trigger state (lsw1_cmds.c) outlived the restart: the
+  door trigger stayed done and its pads and door latched, GoToDoorTrigger ended at once, and the walkway never unfolded
+  again. **Fix:** `l1_area_reinit` (hooks_cmds.txt, wrap PRE of both calls) clears the triggers, the AIs' pad state,
+  the stay-open list, and lsw1_obsfx's play-once marks (`lsw1_obsfx_reinit` restores the +0x77 a W_ONCE entry zeroed).
+- **Anakin's route (party.scp Part2, `GoToLocator "name" "Wait2"`).** The .ai2 node PLAT1_B, on the walkway past the
+  door, rides on obstacle object `door_1` (loader 0xd446c: a node can name an object, 0x15808, and keeps an offset from
+  it). Each frame the PSP (0xd63fc) disables a node whose object is not visible (instance +0xb8 bit 2; flag +43 bit 4)
+  and enables it again when it is; LSW1 does the same (0x20e328, 0x114e00). When the walkway finishes unfolding, chain
+  3 (`door_1` 3,1, `door_1a` 3,2) hides door_1 and shows door_1a (0x18ddd0), so the walkway node was off from then on,
+  Anakin had no route, and GoToLocator never moved him. TT's own vader_b.ai2 (format version 17; LSW1's is 0x0e)
+  differs from LSW1's mainly in this node: attached to door_1a (flags 6: starts disabled until door_1a shows) and moved
+  onto door_1a's floor (x -36.61 -> -36.03), with its link lengths recomputed; the rest is small locator adjustments
+  (CELL moved by about 0.01-0.02). Of TT's eight other conversions of LSW1 .ai2 files (maul_a/b/d/e/f, vader_a/c),
+  none changes a node that matters (maul_d only starts four button_plat_2 nodes enabled; the update disables them on
+  the first frame while the object is hidden). **Fix:** lsw1_install.py `AI2_FROM_LSW2` installs TT's vader_b.ai2 for
+  L1Vader_B.
+- **Elsewhere:** other LSW1 .ai2 nodes riding on a chain step that a later step hides: Negotiations_A LIFT1_B/LIFT2_B
+  (lift_01_stat / lift_02_stat, chain 3/4 step 1), Factory_E NODE_B/NODE_D (spin1/spin2, chains 25/26 step 1),
+  Factory_G OBIWAN (force_c4, chain 6 step 1). LSW1's chain switch 0x291ea0 hides the other steps' parts too (all
+  but those marked `,trigger` / `,anim_trigger`, part bits 0x18) and its node update disables them the same way, so
+  those behave as in LSW1. Vader_B's walkway is the one TT had to change.
+- **Not changed:** TT's other Vader_B script edits (party.scp Part1 rewritten, level.scp `ObstacleAtStart "coveroff"`).
+  LSW1's Part1 and level.scp run as in LSW1 here (door, steam puzzle and arm puzzle all finish with the AI).
+- **The boob12 timer:** Anakin starts dummy_boob12 when he uses tap_2 (he stands 0.13 from it); 20.4 s later its
+  plates, which include the power-cell spot, drop. Doing the cells and the arm in that time is the level's own pace
+  (LSW1's and TT's data agree); a player who waits falls with him and the area restarts.
+- **Test:** `check_vader_168.py` (lane vader168): the traps stay put at the start; after a restart Anakin reaches the
+  door pad again and the door opens; he walks to Wait2; with player 1 holding the Force on tap_1 he uses tap_2 and the
+  steam puzzle completes (Part3); with player 1 on cell_1 he moves to Part4.
