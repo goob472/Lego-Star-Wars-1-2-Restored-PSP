@@ -2,8 +2,8 @@
 from memory.
 
 New Game -> the game select (src/lsw1_gamesel.c) -> LSW1. From the confirm on, every few frames: the current area
-(the engine's number gp-0x644c, 0x25c41c; the area record's +0x11c is 0 while it loads) and the next one (0x25c420). PASS: no area other than the title (194) and the Diner (59) is entered or
-asked for, the Diner arrives with two players, and they are LSW1's new-game pair Qui-Gon Jinn and Obi-Wan Kenobi (LSW1
+(the engine's number gp-0x644c, 0x25c41c) and the next one (0x25c420). PASS: no area other than the title (194) and the
+Diner (59) is entered or asked for, the Diner arrives with two players, and they are LSW1's new-game pair Qui-Gon Jinn and Obi-Wan Kenobi (LSW1
 0x23a298: types 3 and 4) in the players' slots and the HUD's party (GAME_slot_char 0x3839f8). Then back to the title
 (next level 194 and gp-0x660c 1, as the quit to the title 0x146730 sets them; the title's load clears gp-0x660c, 0xf60ec)
 and the same again.

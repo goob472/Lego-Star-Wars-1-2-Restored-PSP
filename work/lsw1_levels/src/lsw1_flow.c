@@ -265,7 +265,7 @@ void lsw1_ret_party_pre(u32 *regs)
 void lsw1_flow_start_diner(void)
 {
     s32 c1 = lsw1_char_id("quigonjinn"), c2 = lsw1_char_id("obiwankenobi");
-    if (bh_on()) return;
+    if (bh_on()) { GAME_next_level = AREA_CANTINA; return; }   /* not the LSW1 port's flow: the stock hub, as before #155 */
     if (c1 < 0 || c2 < 0) { c1 = GAME_hub_chars[0]; c2 = GAME_hub_chars[1]; }
     last_c1 = c1; last_c2 = c2; ret_level = -1;
     fr_diner_enter();                                   /* FR on, GAME_next_level = the Diner */
