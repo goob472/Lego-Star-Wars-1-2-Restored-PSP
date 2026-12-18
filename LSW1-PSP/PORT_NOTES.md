@@ -1540,7 +1540,8 @@ Negotiations (area 199) played no music; sound effects were fine.
   becomes the autosave slot), so it came before the game select (#138) and always with the helmet. New Game clears the
   slot (0xc33a8), so a new game shows it with its first save, in the game, where the icon is now the game's own. On the
   title the four openings of 0x3f2 (0xc53e4 / 0xc5c48 / 0xc5e10 / 0xc60bc) are held back (`lsw1_mc_notice`); after a game
-  is chosen `lsw1_gamesel.c` opens the notice with that game's icon (state 3) and starts the hub once it is closed (the
+  is chosen `lsw1_gamesel.c` opens the notice with that game's icon (state 3), on black (the title and the game select are
+  not drawn meanwhile), and starts the hub once it is closed (the
   menu depth 0x25b988 is back).
 - **Test:** `build/test/check_memcard_88.py`: shop_save.py leaves a save; then Load Game, LSW1 and LSW II: the notice is
   held back while choosing, opens after the choice with the chosen game's scene in the title's slot, closing it loads

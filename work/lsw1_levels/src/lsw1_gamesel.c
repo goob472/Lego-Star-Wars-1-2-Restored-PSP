@@ -168,6 +168,7 @@ static NOINL void draw_logo(int k)
 void lsw1_gs_title_draw(u32 a0, u32 a1, u32 a2, u32 a3)
 {
     float fade = GAMEGS_title_fade;
+    if (lsw1_gs_state == 3 && in_title()) return;    /* #88: the chosen game's autosave notice is shown on black */
     if (gs_fade > 0.0f) GAMEGS_title_fade = fade * (1.0f - gs_fade);
     call3((void *)GAMEGS_title_draw, a0, a1, a2, a3);
     GAMEGS_title_fade = fade;
@@ -206,7 +207,7 @@ void lsw1_gs_menu_draw(u8 *menu)
     GAMEGS_menu_alpha = row;
     GAMEGS_menu2_draw(menu);
     GAMEGS_menu_alpha = alpha;
-    if (!in_title()) return;
+    if (!in_title() || lsw1_gs_state == 3) return;     /* #88: no names under the notice */
     row = (s32)(128.0f * gs_fade);
     label(0, (s32)(row * (lsw1_gs_tune[4] + (1.0f - lsw1_gs_tune[4]) * gs_focus[0])));
     label(1, (s32)(row * (lsw1_gs_tune[4] + (1.0f - lsw1_gs_tune[4]) * gs_focus[1])));
