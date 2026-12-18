@@ -272,8 +272,8 @@ void lsw1_flow_start_diner(void)
     GAME_slot_char[0] = (s16)c1; GAME_slot_char[1] = (s16)c2;
     GAME_party_setup(c1, c2, LVL_MOSEISLEY, -1, 1);
     GAME_status_party[0] = (s16)c1; GAME_status_party[1] = (s16)c2;
-    GAME_party_new = 1;      /* the Diner's load sets up the party (0x127ae8). After a game the title's level change raises it
-                              * too (gp-0x660c is 1 then; it also writes -1 to the old players' +0xf22): the same flag, the same load */
+    GAME_party_new = 1;      /* the Diner's load sets up the party (0x127ae8). Also after a game: the quit to the title sets
+                              * gp-0x660c, but the title's own load clears it (0xf60ec), so title -> Diner always comes here */
     ret_party = 1;
 }
 

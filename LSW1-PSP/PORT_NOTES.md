@@ -1618,10 +1618,11 @@ Negotiations (area 199) played no music; sound effects were fine.
   game_syms_flow.txt); LSW1's new-game pair Qui-Gon Jinn and Obi-Wan Kenobi goes to the players' slots and to the load
   through the ret_party wrap (#34) before the HUD first draws, and the flag is raised after the party set-up. The
   Cantina step (`gs_diner_now`) is gone.
-- **Back on the title after a game:** gp-0x660c is then 1, so the title's level change into the Diner takes the engine's
-  own branch: it raises the same flag and writes -1 to the old players' +0xf22 (character type, as at any level change
-  in free play). The port's flag changes nothing there; the Diner's load sets up the same pair either way.
+- **Back on the title after a game:** the quit to the title (0x146730) sets gp-0x660c, so the engine's own branch runs
+  for the change into the title (it raises the flag and writes -1 to the old players' +0xf22). The title's area load
+  then clears gp-0x660c (0xf60ec in the main loop), so title -> Diner goes the port's way, as on a first boot.
 - **Test:** `build/test/check_gamesel_155.py`: New Game -> game select -> LSW1, sampling the engine's current and next
   area until the Diner has its players. Only the title (194) and the Diner (59) appear; the players and the HUD party are
-  Qui-Gon and Obi-Wan. The old build fails it (the Cantina, 176, between). Then back to the title (next level 194, as
-  the pause menu's Quit; gp-0x660c is 1) and the same again.
+  Qui-Gon and Obi-Wan. The old build fails it (the Cantina, 176, between). Then back to the title (next level 194 and
+  gp-0x660c 1, as the quit to the title 0x146730 sets them; gp-0x660c is 0 again once the title has loaded) and the
+  same again. PASS, 11 of 11.

@@ -5,8 +5,8 @@ New Game -> the game select (src/lsw1_gamesel.c) -> LSW1. From the confirm on, e
 (the engine's number gp-0x644c, 0x25c41c; the area record's +0x11c is 0 while it loads) and the next one (0x25c420). PASS: no area other than the title (194) and the Diner (59) is entered or
 asked for, the Diner arrives with two players, and they are LSW1's new-game pair Qui-Gon Jinn and Obi-Wan Kenobi (LSW1
 0x23a298: types 3 and 4) in the players' slots and the HUD's party (GAME_slot_char 0x3839f8). Then back to the title
-(next level 194, as the pause menu's Quit) and the same again: there gp-0x660c is 1 and the engine's own level change
-raises the party flag too.
+(next level 194 and gp-0x660c 1, as the quit to the title 0x146730 sets them; the title's load clears gp-0x660c, 0xf60ec)
+and the same again.
   tools\\venv\\Scripts\\python.exe work\\lsw1_levels\\build\\test\\check_gamesel_155.py
 """
 import os, sys, struct
@@ -38,7 +38,10 @@ try:
         f.press('up'); f.wait_frames(15); f.press('cross'); f.wait_frames(60)
         for k in range(60):                                 # New Game's own screens, until the game select is open
             if U(S['lsw1_gs_state']) == 1: break
-            f.press('cross'); f.wait_frames(45)
+            f.press('cross')
+            for j in range(9):                              # look often: the next cross would confirm the select
+                f.wait_frames(5)
+                if U(S['lsw1_gs_state']) == 1: break
         check(tag + 'game select open', U(S['lsw1_gs_state']) == 1)
         if U(S['lsw1_gs_sel']) != 0: f.press('left'); f.wait_frames(30)
         f.wait_frames(30); f.press('cross', wait=False)
@@ -64,15 +67,16 @@ try:
 
     f.wait_frames(1000, timeout=90); f.press('cross'); f.wait_frames(240)
     pick_lsw1('')
-    # #161 review: back on the title after a game, gp-0x660c is 1 and the title's level change raises the party flag itself
-    # (and writes -1 to the old players' +0xf22). Back to the title the way the pause menu's Quit does (next level 194).
-    f.write_u32(0x25c420, TITLE)
+    # #161 review: back to the title from a game, as the quit to the title 0x146730 does: next level 194 (gp-0x6448) and
+    # gp-0x660c = 1 (it then calls 0x11004c). The engine's own party branch (0xf6d94..0xf6e40) runs for that change, and the
+    # area load clears gp-0x660c again (0xf60ec), so title -> Diner takes lsw1_flow_start_diner's path as on a first boot.
+    f.write_u32(0x25c25c, 1); f.write_u32(0x25c420, TITLE)
     for k in range(600):
         if struct.unpack('<i', f.read(0x25c41c, 4))[0] == TITLE and U(0x25c420) == 0xffffffff: break
         f.wait_frames(5)
-    check('back on the title, after a game (gp-0x660c 1)', struct.unpack('<i', f.read(0x25c41c, 4))[0] == TITLE and U(0x25c25c) == 1,
+    check('back on the title after a game, gp-0x660c 0', struct.unpack('<i', f.read(0x25c41c, 4))[0] == TITLE and U(0x25c25c) == 0,
           after_game=U(0x25c25c))                         # gp 0x262868 (GAME_party_new 0x25dedc = gp-0x498c)
-    f.wait_frames(600); f.press('cross'); f.wait_frames(240)
+    f.wait_frames(300)                                    # straight to the title's menu: no "press start" screen this time
     pick_lsw1('again: ')
     print('RESULT: %s (%d of %d checks)' % ('PASS' if all(res) else 'FAIL', sum(res), len(res)), flush=True)
 finally:
