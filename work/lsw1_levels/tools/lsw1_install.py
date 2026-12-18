@@ -511,12 +511,22 @@ def main():
     diner_pairs = set()
     if diner and os.path.exists(os.path.join(diner, 'pairs_diner.txt')):
         diner_pairs = {ln.split('=')[0].lower().replace(BS, '/') for ln in open(os.path.join(diner, 'pairs_diner.txt')) if '=' in ln}
-    keep_lsw2 = sorted(k for k in pairs if k in lsw2_files and k.startswith('audio/_soundfx/') and k not in SHARED and k not in diner_pairs)
+    # An LSW1 sample at a path the LSW2 archive also has: LSW2's recording stays when LSW2's audio.cfg plays that file. When
+    # it does not (five footstep recordings, FS_JWalkS2 ...: LSW2 left them out of its sound list), it is a leftover only
+    # LSW1's areas play, so it is LSW1's own recording that goes there (#121: different takes, 0.5x to 2.8x as loud).
+    l2_played = {m.lower().replace(BS, '/') + '.vag' for m in re.findall(r'(?i)\bfname\s+"([^"]+)"',
+                 open('work/lsw2psp/audio/audio.cfg', 'rb').read().decode('latin-1'))}
+    shared_sfx = [k for k in pairs if k in lsw2_files and k.startswith('audio/_soundfx/') and k not in SHARED and k not in diner_pairs]
+    keep_lsw2 = sorted(k for k in shared_sfx if k in l2_played)
+    lsw1_takes = sorted(k for k in shared_sfx if k not in l2_played)
     for k in keep_lsw2: del pairs[k]
     if keep_lsw2:
         report['sfx_kept_lsw2'] = keep_lsw2
         print('sfx: %d LSW1 samples share a path with LSW2 samples: LSW2 kept' % len(keep_lsw2))
-    clash = sorted(k for k in pairs if k in lsw2_files and k not in SHARED and k not in diner_pairs)
+    if lsw1_takes:
+        report['sfx_lsw1_takes'] = lsw1_takes
+        print('sfx: %d LSW1 recordings over LSW2 files its sound list never plays' % len(lsw1_takes))
+    clash = sorted(k for k in pairs if k in lsw2_files and k not in SHARED and k not in diner_pairs and k not in lsw1_takes)
     if clash: raise SystemExit('REFUSING: would overwrite LSW2 files: %s' % clash[:10])
     os.makedirs(build, exist_ok=True)
     with open(os.path.join(build, 'pairs_lsw1.txt'), 'w') as f:

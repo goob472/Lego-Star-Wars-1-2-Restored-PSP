@@ -144,6 +144,7 @@ void lsw1_sm_results(int level);
 void lsw1_sm_labels(int on);
 void lsw1_grid_area(void);                     /* lsw1_grid2.c */
 void lsw1_moves_side(int lsw1);                 /* lsw1_moves.c: LSW1's or LSW2's movement values */
+void lsw1_sfxset_area(int lsw1);                /* lsw1_sfxset.c: LSW1's or LSW2's sound settings (#121) */
 void lsw1_fx_start(void); void lsw1_fx_frame(void);                /* lsw1_fx.c: effects only LSW1's code plays */
 void lsw1_obsfx_start(u8 *area); void lsw1_obsfx_frame(void); void lsw1_vent_frame(void);   /* lsw1_obsfx.c: sounds of doors and lifts */
 int  lsw1_flow_ctx(void) { return ctx_level; }
@@ -172,6 +173,8 @@ static int diner_now(u8 *area)
 {
     return area && *(volatile s32 *)(area + 0x11c) == AREA_DINER && fr_on() && !bh_on();
 }
+/* #121: LSW1's sound settings while an LSW1 area or the Diner is on (lsw1_sfxset.c) */
+static int sfx_lsw1(u8 *area) { return area && (*(volatile s32 *)(area + 0x11c) >= 197 || ctx_level >= 0 || diner_now(area)); }
 
 /* ---------------------------------------------------------------- F1 commit */
 /* hook 0x000f6b1c, displaced `lw a0,-0x644c(gp) ; lw a1,-0x6448(gp)` (cur, next; both re-read after us) */
@@ -493,6 +496,7 @@ void lsw1_autohint_pre(u32 *regs)
     if (lsw1_test_ray_req == 1 && area) test_ray();
     if (area && (ctx_level >= 0 || diner_now(area))) { lsw1_obsfx_frame(); lsw1_fx_frame(); lsw1_vent_frame(); }
     lsw1_hubnum_frame(area);
+    if (area) lsw1_sfxset_area(sfx_lsw1(area));   /* #121: no-op unless the area's game changed */
     if (!lsw1_autohint_off || !area || bh_on()) return;
     if (ctx_level < 0 && !diner_now(area)) return;
     rec = *(u8 *volatile *)(area + 0x130);
@@ -705,6 +709,7 @@ void lsw1_area_start_hook(u32 *regs)
     lsw1_obsfx_start((u8 *)regs[R_S6]); lsw1_fx_start();
     lsw1_grid_area();                   /* the character grid shows the page of this game */
     lsw1_sm_labels(ctx_level >= 0);      /* text 55 / 56 = LSW1's hub strings inside an LSW1 level only */
+    lsw1_sfxset_area(sfx_lsw1((u8 *)regs[R_S6]));   /* #121: before the area starts any sound (loops keep what they start with) */
 }
 
 int lsw1_diner_is_now(void) { return GAME_cur_area && diner_now(GAME_cur_area); }

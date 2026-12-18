@@ -1088,6 +1088,33 @@ Negotiations (area 199) played no music; sound effects were fine.
 - **Check:** `work/lsw1_levels/tools/check_sfx.py GAME_FOLDER` (no emulator) compares the built audio.cfg with LSW2's. FAIL before the fix
   (FS_JWalkS2 had no volume against 5000, and so on), PASS after.
 
+## LSW1's sound settings in LSW1's areas (issue #121; 2026-12-17)
+- **Report:** the minikit twinkle, and maybe other effects, played at the wrong volume in every LSW1 level.
+- **Cause:** a sample both games name keeps LSW2's audio.cfg line, and since #64 LSW1's other recordings of such a sound
+  take LSW2's settings too. So 84 of LSW1's 550 sounds played in LSW1's areas with LSW2's volume, near/far, priority or
+  randomness. The minikit's MK-Loop: 12000, Near 1, Far 4 instead of LSW1's 16000, Near 2, Far 5 (TT's own LSW2 comment
+  reads "was 16000 2 5"). Blasters were louder (16383 against 7000-10000), DoorOpen/DoorClose and FFIELD quieter
+  (8000 / 4000 against 16383), and every footstep a third of LSW1's (5000-6000 against 16383). Both parsers (LSW1 PS2
+  0x1d9620, LSW2 PSP 0x9cad8) give a missing value the same default (volume 0x3fff, the rest 0), so the numbers mean
+  the same on both machines.
+- Five LSW1 footstep recordings (FS_JWalkS2, FS_JWalkM2, FS_DWalkS2, FS_DWalkM2, FS_WaterWade2) sit at paths LSW2's
+  archive also has, so the port kept LSW2's files. Those are other takes, 0.5x to 2.8x as loud, and LSW2's sound list
+  never plays them.
+- **Fix:** `tools/gen_sfxset.py` (run by build_lsw1.sh) writes those 84 sounds with LSW1's settings
+  (OUT/gen/l1_sfxset.h, from the player's own audio.cfg files). `src/lsw1_sfxset.c`, called by lsw1_flow.c at every
+  area start (0x12d9c0, before the area starts a sound; a loop keeps the settings it starts with) and every frame, with
+  lsw1 = an LSW1 area or the Diner, writes them into the sample table (0x31b2c0: pri +0x0c, volume +0x12, fcat +0x16, pan +0x18, pitch_rnd +0x1c, volume_rnd +0x20, near
+  +0x24, far +0x28; every sound start 0x9c398 reads it there). It puts LSW2's back for LSW2's areas. The area's sound
+  choice (the l1_sfx_preload.c hook lsw1_variants uses) would not do: entering a chapter straight from the Cantina it
+  does not run, and on other changes it can still see the area left (measured). Pitch and file
+  are left as built. `lsw1_install.py` ships LSW1's own take at a shared path when LSW2's audio.cfg does not play that file.
+- **About #64:** its fault, every other step louder, came from two settings for one step. In LSW1's areas all recordings
+  of a step now have LSW1's one setting (full volume, Near 2 Far 4 or none), so the steps are even again, at LSW1's level.
+  LSW2's areas keep LSW2's.
+- **Check:** `work/lsw1_levels/build/test/check_sfxset.py` reads the sample table in the Diner (entered from the
+  Cantina's pause menu), Negotiations_A and Factory_Intro2 (LSW1's values, MK-Loop 16000/2/5) and in an LSW2 area (LSW2's values back), and checks the five takes in the
+  archive. FIX=0 shows the bug.
+
 ## The chapter crawl's title lines (issue #65; 2026-12-15)
 - **Report:** an LSW1 chapter's crawl had no large chapter title and subtitle at its top.
 - **What draws them:** LSW2's crawl drawer 0x158e10 draws four lines above the scrolling text:
