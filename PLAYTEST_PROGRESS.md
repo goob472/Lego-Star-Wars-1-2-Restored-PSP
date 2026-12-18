@@ -32,7 +32,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 | 2 | Factory Fight | Factory_A, B, D, E, F, G | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-ii-chapter-2-factory-fight)). Open, not blocking: [#120](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/120) (cutscene ship textures), [#122](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/122) (wrong cutscene at an entrance) |
 | 3 | Jedi Battle | Jedi_B | ✅ Complete | Not played yet | goob472 | 3 fixed issues ([list](#episode-ii-chapter-3-jedi-battle)). Open, not blocking: [#134](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/134) (arena camera loses the fighters) |
 | 4 | Gunship Cavalry | Gunship_A, B | ✅ Complete | — | goob472 | Some visual issues remain. Open: [#135](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/135) (gunship scripts, behaviors and name) |
-| 5 | Count Dooku | L1Dooku_B, C | | | | |
+| 5 | Count Dooku | L1Dooku_B, C | ✅ Complete | Not played yet | goob472 | No issues noticed. |
 
 ## Episode III: Revenge of the Sith
 
