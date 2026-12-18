@@ -1501,3 +1501,23 @@ Negotiations (area 199) played no music; sound effects were fine.
     further out, not while standing on the tub's rim exactly at the end.
   - `audit_vent_splines.py` lists each vent's reach (`range=` or 2 x radius) and fails if the rewrite changed an end's
     height or moved an end by a `VENT_MARGIN` the reach does not cover.
+
+## Yoda in the Diner: the hover effect and his speed (issue #136; 2026-12-18)
+
+- **Reported:** in the Diner, Yoda's jump goes into the hover with nothing under him; he is much faster in the Count Dooku
+  fight than in the Diner.
+- **What LSW1 shows under him:** no model. LSW1's yoda.ghg is his body (four detail levels), head and stick, and its data
+  has no hover chair. While he hovers, LSW1 0x289320 emits the effect YODA_HOVER_01 (96 a second under his feet; here
+  src/lsw1_fx.c), with the sound Yoda_HoverLp.
+- **Cause:** the Diner's particle file lacked YODA_HOVER_01 (and JAR_JUMP), so lsw1_fx.c found no effect to emit.
+  work/diner/tools/diner_install.py adds them (ptlfile.add_engine) since 2026-12-11 and the Setup build runs it, but the
+  dev build (pc_run_all.py) takes a Diner archive that is never rebuilt; one made before that day kept the old file.
+- **Fix:** lsw1_install.py writes the Diner's .ptl again in its Diner block, with the same steps as diner_install.py, as it
+  already does for the Diner's scene. Only effects are added, so the Diner's .anm stays valid.
+- **The jump:** the same as in LSW1. With the sabre away, jump starts the hover (LSW1 0x288f00); in the Diner his sabre is
+  away, so every jump hovers.
+- **Speed: no change.** LSW1 0x272ad0 (Yoda = LSW1 character 0xf) gives him his run speed only with the sabre out
+  (+0x7b0 set, not being drawn or put away); with it away he walks with his stick at his tiptoe speed (0.144). The Count
+  Dooku fight has his sabre out (run 1.66), the Diner has it away. LSW1's values are on in the Diner too.
+- **Test:** `build/test/check_yoda_136.py`: Kashyyyk_A with Yoda as player 1 (sabre away 0.144, sabre out 1.66), then the Diner by the pause menu (LSW1's values on, both effects loaded and found by
+  lsw1_fx.c). PASS, 7 of 7; yoda_hover.py 282 still PASS.

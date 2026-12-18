@@ -553,6 +553,14 @@ def main():
             print('diner: scene regenerated (%s)' % st)
         # LSW1's own .ai2 (diner_install.py adds Dexter and WA-7 as standing creatures): src/lsw1_crowd.c brings them in as LSW1 does
         put('levels/episode_iv/ending/episode4ending_a/ai/episode4ending_a.ai2', open(I.HUB_SRC + '/ai/map_e.ai2', 'rb').read())
+        # The Diner's effects again, as diner_install.py makes them (issue #136): a Diner archive built before that step
+        # (2026-12-11) lacks what LSW1's program plays there, e.g. YODA_HOVER_01, the dust under Yoda while he hovers
+        # (src/lsw1_fx.c), and JAR_JUMP. Only effects are added, so the Diner's .anm (filtered against its .ptl) stays valid.
+        dptl, _ = I.ptl_add_shared(open(I.HUB_SRC + '/map_e.ptl', 'rb').read(),
+                                   open(I.HUB_SRC + '/map_e.anm', 'rb').read() if os.path.exists(I.HUB_SRC + '/map_e.anm') else b'')
+        dptl, eng = ptlfile.add_engine(dptl, 'map_e', os.path.join('work', 'lsw1'))
+        put('levels/episode_iv/ending/episode4ending_a/episode4ending_a.ptl', dptl)
+        print('diner: effects %s' % ', '.join(eng))
 
     if not only: install_titles(put)            # the title screen (#138)
     if not only: install_save_icon(put)         # the save data icon (#139)
