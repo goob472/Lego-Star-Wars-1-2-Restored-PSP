@@ -55,6 +55,10 @@ LANGS = ['english', 'french', 'german', 'italian', 'spanish', 'danish', 'dutch',
 # archive files this tool may write although LSW2 has them (shared, merged supersets of LSW2's file)
 SHARED = {'audio/audio.cfg', 'audio/music.txt', 'scripts/script.txt', 'chars/charstxt.fpk'} | \
          {'stuff/text/%s.txt' % l for l in LANGS}
+# LSW2 files this installer replaces on purpose (the overwrite guard lets only these and SHARED through): files LSW2
+# itself never loads, so nothing in LSW2 changes. #120: TT's leftover Royal Naboo starship hull (LSW2's vehicle-scene
+# loader 0xff2c0 knows only the Falcon, Slave I and the shuttle); LSW1's own hull is drawn in its cuts instead.
+REPLACE_LSW2 = {'chars/royalnaboostarship/royalnaboostarship.psc'}
 
 
 def arg(argv, name, default=None, multi=False):
@@ -199,9 +203,11 @@ def main():
         put('chars/minikits/mini_runner/mini_runner.psc', open(vpsc, 'rb').read())
         print('chars/minikits/mini_runner: LSW1 superkit (%s)' % st)
         # LSW1's vehicle character scenes (whole bodies: the MTT's hull ...): src/lsw1_charscn.c loads them where LSW1's
-        # area flags ask for them (issue #30, tools/mk_charscn.py). royalnaboostarship keeps TT's own .psc from the LSW2
-        # archive; no area loads republicgunship.
-        for cn in ('mtt', 'att', 'gunganbongo'):
+        # area flags ask for them (issue #30, tools/mk_charscn.py); no area loads republicgunship. royalnaboostarship (#120):
+        # LSW1's own hull too, over TT's .psc in the LSW2 archive. LSW2 never loads that file (its vehicle-scene loader
+        # 0xff2c0 knows only the Falcon, Slave I and the shuttle), and drawn in the port's cuts it showed pink stripes and
+        # left out the engine pods and parts of the underside; LSW1's converts like the others (one gloss instance).
+        for cn in ('mtt', 'att', 'gunganbongo', 'royalnaboostarship'):
             cg = lsw1_src('chars/%s/%s.gsc' % (cn, cn))
             if not os.path.exists(cg): raise SystemExit('no %s: LSW1 extract incomplete' % cg)
             cpsc, st = I.gen_psc((cg, out + '/psc/char_%s.psc' % cn))
@@ -516,7 +522,7 @@ def main():
     if keep_lsw2:
         report['sfx_kept_lsw2'] = keep_lsw2
         print('sfx: %d LSW1 samples share a path with LSW2 samples: LSW2 kept' % len(keep_lsw2))
-    clash = sorted(k for k in pairs if k in lsw2_files and k not in SHARED and k not in diner_pairs)
+    clash = sorted(k for k in pairs if k in lsw2_files and k not in SHARED and k not in REPLACE_LSW2 and k not in diner_pairs)
     if clash: raise SystemExit('REFUSING: would overwrite LSW2 files: %s' % clash[:10])
     os.makedirs(build, exist_ok=True)
     with open(os.path.join(build, 'pairs_lsw1.txt'), 'w') as f:
