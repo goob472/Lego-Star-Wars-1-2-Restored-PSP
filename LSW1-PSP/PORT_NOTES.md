@@ -1773,3 +1773,14 @@ Negotiations (area 199) played no music; sound effects were fine.
 
   PASS, 9 of 9. The build before the fix has no fly-in call for the Diner. `pd_cantina.py` 16 of 16, `fr_pause.py 20`
   PASS, `check_gamesel_155.py` 11 of 11.
+
+## The "+" of the LSW1+2 logo is one shape (issue #171; 2026-12-18)
+
+- **Was:** `title.py combined_image` makes the plus from two bars cut from LSW2's "II"; each kept its darker edge where they
+  cross, so the down bar's edges ran through the bar across.
+- **Now:** the middle is retouched by hand. `title.py` holds only the 245 changed pixels (`PLUS_PIXELS`, 32 colours) and
+  `_retouch_plus` puts them on the plus made from the player's disc, before it goes into the logo. Title screen, save
+  data icon and XMB ICON0 all come from `combined_image`. The game select shows each game's own logo: no plus.
+- A plus of another size (not seen) is left as made, with a line in the install log.
+- **Checked:** the result equals the hand-edited picture in all six title scenes (English, Danish, French, German,
+  Italian, Spanish); the ICON0.PNG in a save written by the game equals the built save icon.
