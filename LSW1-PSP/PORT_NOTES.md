@@ -1649,3 +1649,25 @@ Negotiations (area 199) played no music; sound effects were fine.
 - **Test:** `check_vader_168.py` (lane vader168): the traps stay put at the start; after a restart Anakin reaches the
   door pad again and the door opens; he walks to Wait2; with player 1 holding the Force on tap_1 he uses tap_2 and the
   steam puzzle completes (Part3); with player 1 on cell_1 he moves to Part4.
+
+## Game select: LSW1 goes straight into the Diner (issue #155; 2026-12-18)
+
+- **Reported:** after LSW1 is chosen on the title's game select (#138), the Cantina shows briefly before the Diner: its
+  picture, its music and LSW2's character icons.
+- **Cause:** #138 loaded the Cantina first and entered the Diner from its first frame with players, because a load
+  straight from the title brought up area 59 without players. The level change code (0xf6d94..0xf6e40) raises the "set up
+  the new level's party" flag (gp-0x498c) only in free play (gp-0x6534) and only after a game area (gp-0x660c, 0 on the
+  title), so the Diner's area load 0x127ae8 never called the party set-up 0x117b20.
+- **Fix:** `lsw1_flow_start_diner` (lsw1_flow.c) now goes from the title to the Diner directly: `fr_diner_enter()` turns
+  FR's free play on, as the Cantina's pause entry does; the flag is raised as that code would (`GAME_party_new`, new in
+  game_syms_flow.txt); LSW1's new-game pair Qui-Gon Jinn and Obi-Wan Kenobi goes to the players' slots and to the load
+  through the ret_party wrap (#34) before the HUD first draws, and the flag is raised after the party set-up. The
+  Cantina step (`gs_diner_now`) is gone.
+- **Back on the title after a game:** the quit to the title (0x146730) sets gp-0x660c, so the engine's own branch runs
+  for the change into the title (it raises the flag and writes -1 to the old players' +0xf22). The title's area load
+  then clears gp-0x660c (0xf60ec in the main loop), so title -> Diner goes the port's way, as on a first boot.
+- **Test:** `build/test/check_gamesel_155.py`: New Game -> game select -> LSW1, sampling the engine's current and next
+  area until the Diner has its players. Only the title (194) and the Diner (59) appear; the players and the HUD party are
+  Qui-Gon and Obi-Wan. The old build fails it (the Cantina, 176, between). Then back to the title (next level 194 and
+  gp-0x660c 1, as the quit to the title 0x146730 sets them; gp-0x660c is 0 again once the title has loaded) and the
+  same again. PASS, 11 of 11.
