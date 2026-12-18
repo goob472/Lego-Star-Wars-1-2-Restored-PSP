@@ -1,5 +1,7 @@
-/* lsw1_fsparkle_opt.c - "Force Sparkles: On/Off" in the title-screen Options menu (menu id 6).
- * Off stops the sparkles on Force objects in every level (LSW2 and the LSW1 port; both run the same code).
+/* lsw1_fsparkle_opt.c - the LSW1 port's rows in the Options menu (menu id 6): "Force Sparkles: On/Off" and, in
+ * Battle over Coruscant only, LSW1's "Reverse up/down: Yes/No" (issue #127, at the end of this file).
+ *
+ * Force Sparkles: Off stops the sparkles on Force objects in every level (LSW2 and the LSW1 port; both run the same code).
  *
  * Option: spare byte +12 of the game's 13-byte saved option block (live 0x36e890, Options-menu edit copy 0x36ef54),
  * stored inverted: 1 = sparkles Off, 0 = On, so old saves and a fresh boot keep the stock look. The row is added through
@@ -20,8 +22,15 @@
 
 extern volatile u8 GAMEFS_opt;              /* 0x0036e890 saved option byte +12: 1 = Force sparkles off */
 extern volatile u8 GAMEFS_opt_edit;         /* 0x0036ef54 Options-menu edit copy */
+/* "Reverse up/down": spare byte +11, the byte just before GAMEFS_opt in both copies (see the end of this file) */
+#define RV_OPT      (((volatile u8 *)&GAMEFS_opt)[-1])         /* 0x0036e88f saved option byte +11: 1 = Yes */
+#define RV_OPT_EDIT (((volatile u8 *)&GAMEFS_opt_edit)[-1])    /* 0x0036ef53 Options-menu edit copy */
 extern unsigned char *GAME_txt_on, *GAME_txt_off;          /* 0x0036fab0 / 0x0036fab4 "On" / "Off" */
 extern void GAME_menu_add_item(void *menu, const char *text, u32 alpha);   /* 0x000c2e24 */
+extern u32 GAMEC_text_ptrs[];               /* 0x0036ef68 text id -> loaded string */
+extern u8 *volatile GAME_cur_area;          /* 0x0025c4a0 current area (+0x11c area id) */
+extern u32 GAME_net_session[];              /* 0x003acdf8: +0x3c set = co-op pads come from the frame packets (0x209094) */
+extern volatile u32 net_host_opt;           /* net_delay.c: the host's shared option bits, latched in lockstep */
 extern u32  GAME_menu_sfx(const char *name);                /* 0x0009bf08 */
 
 /* a choice accepted in the Options menu this boot (as net_delay.c's opt_shadow) */
@@ -43,31 +52,110 @@ static char *put_str(char *d, const char *s, char *end)
     return d;
 }
 
-int opt_extra_rows(void) { return 1; }
+static int rv_shown(void);
+static char rv_row[48];
+static void rv_draw(void *menu, u32 alpha);
+static void rv_accept(void);
+static void rv_after_load(void);
+
+int opt_extra_rows(void) { return 1 + rv_shown(); }
 
 void opt_extra_draw(void *menu, u32 alpha)
 {
     char *p = put_str(row, "Force Sparkles: ", row + sizeof row);
     put_str(p, (const char *)(GAMEFS_opt_edit ? GAME_txt_off : GAME_txt_on), row + sizeof row);
     GAME_menu_add_item(menu, row, alpha);
+    if (rv_shown()) rv_draw(menu, alpha);
 }
 
 void opt_extra_select(void *menu, u32 k)
 {
-    if (k != 0) return;
-    GAMEFS_opt_edit = (u8)!GAMEFS_opt_edit;
+    if (k == 0) GAMEFS_opt_edit = (u8)!GAMEFS_opt_edit;
+    else if (k == 1 && rv_shown()) RV_OPT_EDIT = (u8)!RV_OPT_EDIT;
+    else return;
     *(volatile u32 *)((char *)menu + 0x50) = GAME_menu_sfx("MenuSelect");
 }
 
 void opt_extra_accept(void)                 /* Accept, before the game copies the edit block into the live one */
 {
     if (GAMEFS_opt_edit != GAMEFS_opt) { fs_shadow = GAMEFS_opt_edit ? 1 : 0; fs_shadow_set = 1; }
+    rv_accept();
 }
 
-void opt_extra_after_load(void) { (void)fs_off(); }
+void opt_extra_after_load(void) { (void)fs_off(); rv_after_load(); }
 
 /* ---- sparkle spawn */
 void lsw1_fsparkle_spawn_pre(u32 *regs)     /* wrap 0x001a7cb0: jal 0x6ceb0 (spawn one Force sparkle) */
 {
     if (fs_off()) regs[W_SKIP] = 1;
+}
+
+/* ---- "Reverse up/down" (issue #127): LSW1's own Options row, as LSW1 (SLUS_210.83) has it
+ * Name: LSW1 text 54 "Reverse up/down" (and its six translations), installed as text 1088 (text_options.json); the
+ * value is the game's text 717 "Yes" / 721 "No" (the same ids and strings in LSW1 and in LSW2 PSP). Default No.
+ * Where / when: LSW1's Options draw 0x2363xx adds the row last, after the two volume sliders (just before the
+ * 12-byte compare with the live block 0x54791c at 0x23667c), and only while the current level's type
+ * (*0x3671a4 +0x19c) is 13 = the Dogfight (Battle over Coruscant); so it shows only when Options is opened from
+ * the pause menu there. Here: the last row before Accept/Back, shown only in area 268 (Dogfight_A, the only area
+ * the port runs the dogfight mover in, lsw1_vehicle.c mv_dogfight).
+ * Effect: LSW1's only reader of the byte (0x547924, option block +8) is the dogfight mover 0x2d4840 at 0x2d499c,
+ * which negates the stick's vertical axis; no other vehicle section reads it. The port's copy of that mover reads it
+ * through l1_opt_invert_y() (lsw1_vehicle.c l1v_invert_y).
+ * Byte: the spare byte +11 of the game's 13-byte saved option block (live 0x36e88f, edit copy 0x36ef53; +9 is the
+ * Co-op Input Delay, +12 Force Sparkles, +10 is the game's own). The game itself touches +11 only in its whole-block
+ * copies (open Options 0x10b3bc/0x10b3cc, commit 0x10b58c-0x10b590, and the pair 0x1100b4..0x11013c), so it is
+ * saved and loaded with the block like +9 and +12 (old saves read 0 = No). A choice accepted in the Options menu wins
+ * for the rest of the session, as Force Sparkles (rv_after_load).
+ * Players: LSW1 negates only the stick of a ship a human flies. Its AI partner (the undriven player slot, flagged
+ * ec8+0x7ac & 0x20 by 0x259248 because the Dogfight chapter has record +0x32 & 1) takes 0x2712f8 at 0x2d4934 and
+ * skips the stick block 0x2d4944..0x2d49ac. The port matches: l1v_move_post returns before mv_dogfight for
+ * non-humans (+0x20c & 0x80 clear), so the AI partner never reaches the negate. In 2-player co-op both ships are
+ * human and both are reversed, as on LSW1 (one setting for both pads).
+ * Online co-op: both consoles simulate both ships from the same input packets, so both must use the same value or
+ * they fall out of lockstep: the host's setting applies to both. Each console sends its own value in byte +1 of its
+ * frame packet (net_opt_shared); net_delay.c latches the host's when the host's packet is consumed (the same frame
+ * on both consoles) into net_host_opt, 0 on both from RESET Network until then. The row shows this console's own
+ * saved setting; a client's setting only applies when it plays offline or hosts. */
+#define RV_AREA    268                      /* Dogfight_A */
+#define RV_TEXT    1088                     /* LSW1 text 54 "Reverse up/down" (text_options.json) */
+#define TXT_YES    717
+#define TXT_NO     721
+static u32 rv_shadow, rv_shadow_set;
+
+static int rv_shown(void)                   /* LSW1: current level type 13 */
+{
+    u8 *a = GAME_cur_area;
+    return a && *(volatile s32 *)(a + 0x11c) == RV_AREA;
+}
+
+static u32 rv_value(void)
+{
+    if (rv_shadow_set) { RV_OPT = (u8)rv_shadow; return rv_shadow; }
+    return RV_OPT;
+}
+
+static void rv_draw(void *menu, u32 alpha)
+{
+    const char *t = (const char *)GAMEC_text_ptrs[RV_TEXT];
+    char *p = put_str(rv_row, t ? t : "Reverse up/down", rv_row + sizeof rv_row - 2);
+    p = put_str(p, ": ", rv_row + sizeof rv_row);
+    t = (const char *)GAMEC_text_ptrs[RV_OPT_EDIT ? TXT_YES : TXT_NO];
+    put_str(p, t ? t : (RV_OPT_EDIT ? "Yes" : "No"), rv_row + sizeof rv_row);
+    GAME_menu_add_item(menu, rv_row, alpha);
+}
+
+static void rv_accept(void)
+{
+    if (RV_OPT_EDIT != RV_OPT) { rv_shadow = RV_OPT_EDIT ? 1 : 0; rv_shadow_set = 1; }
+}
+
+static void rv_after_load(void) { (void)rv_value(); }
+
+#define NOPT_INVERT_Y 1                     /* bit in the frame packet's shared option byte (net_delay.c) */
+u32 net_opt_shared(void) { return rv_value() ? NOPT_INVERT_Y : 0; }   /* this console's bits, sent each frame */
+
+int l1_opt_invert_y(void)                   /* read by lsw1_vehicle.c mv_dogfight (l1v_invert_y) */
+{
+    if (GAME_net_session[0x3c / 4]) return (net_host_opt & NOPT_INVERT_Y) != 0;   /* online co-op: the host's */
+    return rv_value() != 0;
 }

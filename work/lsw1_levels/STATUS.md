@@ -10,7 +10,8 @@ then three review rounds; each item there carries its evidence and state). The s
 ## Content
 - [x] All 91 LSW1 areas + endings load; placed studs, hearts, minikits from the .cns files; sounds (own track table)
 - [x] Every LSW1 per-area function (start / init / frame / hud) has its port; hardly any gap left:
-      rumble (PSP has none), the "reverse up/down" option byte (no PSP setting found, stays off), the stream-ahead preload.
+      rumble (PSP has none), the stream-ahead preload. LSW1's "Reverse up/down: Yes/No" (default No) is an Options row
+      in Battle over Coruscant only, as on LSW1; saved with the options; in online co-op the host's setting applies to both.
 - [x] Level endings, status screen ("Continue Story" + "Dexter's Diner", hint line), story finish -> endings -> credits -> Diner
 - [x] Restored on the owner's decision: power droids collect studs (RESTORED_FEATURES.md). Owner review pending.
 

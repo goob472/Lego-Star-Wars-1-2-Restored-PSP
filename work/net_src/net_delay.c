@@ -91,6 +91,39 @@ static int cur_delay(void) { if (D < 0) { u32 v = opt_value(); D = delay_of(v); 
 static int cur_delay(void) { if (D < 0) D = delay_of(opt_value()); return D; }
 #endif
 
+static int is_host(void)                         /* as 0x207cd8 picks player 0 = this console */
+{
+    u32 st = GAME_net_session[0x20 / 4];
+    return st == 1 || st == 3 || (st == 0 && GAME_net_session[0x24 / 4] == 3);
+}
+
+/* ---- options the host decides for both consoles (issue #127: LSW1's "Reverse up/down") ---------------------------
+ * Both consoles simulate both players from the same packets, so a setting that changes the simulation must be the
+ * same on both: the host's.  It travels in byte +1 of the 0xd8 frame packet.  That byte is free: the builder 0x2077e4
+ * writes only +0 (0) and +4..+0xd7 (memcpy of the pad record, then +0xa4/+0xa8/+0xd0..+0xd4), and no reader looks at
+ * +1..+3 (consume 0x207cd8 copies +4.. out, 0x207e24 reads +0xa4, 0x208dc8 reads +0xd0); the packet is moved whole
+ * (stock dispatcher case 0 0x20850c, net_stream.c, the queues here), so +1 arrives as sent.
+ *  - each console puts its own bits (net_opt_shared(), weak: lsw1_fsparkle_opt.c) into its packet BEFORE 0x2077e4
+ *    builds and sends it (the stock build sends inside 0x2077e4; the buffer keeps +1, the builder never clears it),
+ *    so the sent copy and the delayed local copy carry the same byte;
+ *  - the consume of player 0 (0x207cd8 which = 0: the host's packet on both consoles, this console's own on the host,
+ *    the ring slot at the read index on the client) latches its +1 into net_host_opt.  Both consoles consume the same
+ *    host packet on the same frame, so they switch on the same frame;
+ *  - RESET Network (between the two frame-sync barriers of every level load, on both consoles) sets it back to 0,
+ *    so until the level's first consume both read 0, never their own setting. */
+#define PKT_OPT 1
+#define NET_RING_R ((&GAME_net_ring_w)[-1])      /* 0x0025d188 (gp-0x56e0): ring read index 0..2 (0x207d44) */
+u32 net_opt_shared(void) __attribute__((weak));
+volatile u32 net_host_opt;                       /* the host's bits, latched; read by lsw1_fsparkle_opt.c */
+static void opt_put(void) { GAME_net_local_pkt[PKT_OPT] = (unsigned char)(net_opt_shared ? net_opt_shared() : 0); }
+static void opt_latch(u32 which)                 /* right before 0x207cd8 consumes, after feed() */
+{
+    const unsigned char *src;
+    if (which != 0) return;
+    src = is_host() ? GAME_net_local_pkt : GAME_net_ring + (NET_RING_R % 3) * PKT;
+    net_host_opt = src[PKT_OPT];
+}
+
 #ifndef NET_STREAM
 static unsigned char rq[QN][PKT]; static u32 rq_head, rq_n, rq_started;   /* remote packets not yet in the ring */
 static unsigned char lq[QN][PKT]; static u32 lq_head, lq_n, lq_started;   /* own packets, delayed */
@@ -123,11 +156,12 @@ static void feed(void)
 
 u32 net_delay_pending(void *session) { feed(); return GAME_net_pending(session); }
 
-void net_delay_consume(void *session, void *dst, u32 which) { feed(); GAME_net_consume(session, dst, which); }
+void net_delay_consume(void *session, void *dst, u32 which) { feed(); opt_latch(which); GAME_net_consume(session, dst, which); }
 
 void net_delay_tx(void *session, void *pad)
 {
     u32 i;
+    opt_put();                                   /* byte +1: this console's shared options (see opt_latch) */
     GAME_net_send_frame(session, pad);           /* builds 0x2c9c48 and sends it */
     if (!lq_started) {
         lq_started = 1;
@@ -146,6 +180,7 @@ void net_delay_reset(void *session)
     rq_head = rq_n = rq_started = 0;
     lq_head = lq_n = lq_started = 0;
     D = -1;                                      /* re-latch the option for the next session */
+    net_host_opt = 0;                            /* 0 on both consoles until the host's first packet is consumed */
 }
 
 #else
@@ -187,12 +222,6 @@ static int win_valid;
 void net_stream_send_frame(const unsigned char *pkt, u32 meta);   /* net_stream.c */
 void net_stream_reset(void);
 int  net_stream_peer_window(u32 *stalls, u32 *depth, u32 *wait);  /* the other console's last window, 0 = none yet */
-
-static int is_host(void)                         /* as 0x207cd8 picks player 0 = this console */
-{
-    u32 st = GAME_net_session[0x20 / 4];
-    return st == 1 || st == 3 || (st == 0 && GAME_net_session[0x24 / 4] == 3);
-}
 
 static void schedule(u32 meta, u32 at)           /* a consumed packet carried a change: from frame `at` on */
 {
@@ -319,7 +348,7 @@ static void feed(void)
 
 u32 net_delay_pending(void *session) { feed(); return GAME_net_pending(session); }
 
-void net_delay_consume(void *session, void *dst, u32 which) { feed(); GAME_net_consume(session, dst, which); }
+void net_delay_consume(void *session, void *dst, u32 which) { feed(); opt_latch(which); GAME_net_consume(session, dst, which); }
 
 static void lq_push(const void *p, u32 meta)
 {
@@ -330,6 +359,7 @@ static void lq_push(const void *p, u32 meta)
 void net_delay_tx(void *session, void *pad)
 {
     u32 i, meta, m;
+    opt_put();                                   /* byte +1: this console's shared options (see opt_latch) */
     GAME_net_send_frame(session, pad);           /* builds 0x2c9c48 (its own network send is a nop, net_stream.py) */
     meta = auto_meta();
     net_stream_send_frame(GAME_net_local_pkt, meta);
@@ -362,6 +392,7 @@ void net_delay_reset(void *session)
     win_wait = 0; stall_open = 0;
     win_n = win_stalls = 0; win_valid = 0; down_streak = 0; down_need = DOWN_WINDOWS; hold_windows = 0; since_down = 1000;
     D = -1;                                      /* re-latch the option for the next session */
+    net_host_opt = 0;                            /* 0 on both consoles until the host's first packet is consumed */
     net_delay_now = (u32)cur_delay();
     net_stream_reset();
 }

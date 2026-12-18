@@ -6,6 +6,18 @@
 wrap 0x00104930 l1v_grav_pre,-@area:l1_gate_area:0x08
 # Fire rate: the XWing class (0x1778b4, the player ships' class) calls the fire routine 0x174a94 with f12 = 0.15 s; LSW1's is 0.3 s.
 wrap 0x00177a38 l1v_fire_rate,-@area:l1_gate_area:0x08
+# Dogfight shots as LSW1's (0x283800): their own weapon type (speed 200 + rail speed, 2 s), no target search (the four
+# searches of 0x174a94 return 0), the direction along the nose fanned by the ship's place on screen, the no-target aim point
+wrap 0x00174e34 l1v_bolt_pre,-@area:l1_gate_area:0x08    # jal 0x1d93f8 (weapon record)
+wrap 0x00174eec l1v_aim_dir,-@area:l1_gate_area:0x08     # jal 0x13d168 (characters)
+wrap 0x0017503c l1v_aim_skip,-@area:l1_gate_area:0x08    # jal 0x1abad4 (Force objects: the red circles)
+wrap 0x00175078 l1v_aim_skip,-@area:l1_gate_area:0x08    # jal 0x163c88
+wrap 0x001750b0 l1v_aim_skip,-@area:l1_gate_area:0x08    # jal 0x1ef47c
+wrap 0x001751d0 l1v_aim_pt,-@area:l1_gate_area:0x08      # jal 0x163934 (the shot)
+# Their hits swept along each step (the bolt update 0x1dc7f4 tests only the new place)
+wrap 0x001dcd3c l1v_sweep_chars,-@area:l1_gate_area:0x08  # jal 0x1da2f0 (characters)
+wrap 0x001dcdc4 l1v_sweep_objs,-@area:l1_gate_area:0x08   # jal 0x1daa3c (objects, Force objects)
+wrap 0x001dcdf4 l1v_sweep_objs2,-@area:l1_gate_area:0x08  # jal 0x1dab8c (objects)
 # Music seek: __TickPlayingStream 0x50f10 calls sceAtracDecodeData(id, buf, &samples, &end, &remain) (stub 0x218568).
 wrap 0x00050fdc l1v_atrac_pre,l1v_atrac_post
 # New stream started (sceAtracSetLoopNum right after SetData in __WaitResetStream; s0 = stream). 0x50e44 itself is bh_audiofix's.

@@ -22,6 +22,7 @@ GAMEL1V_sfx_loop_fn    0x0009ca88   # (f12 pitch, a0 "name", a1 pos): 0x9c398(1.
 GAMEL1V_respawn_pos    0x00381a40   # float *[8] respawn points from the entry door (0x125a44 fills it; yaws s16[8] at 0x381a60) = LSW1 0x54a3d0
 GAMEL1V_cf_clock       0x00387be8   # float cut-free area clock = LSW1 0x5478b0 (PSP hover 0x16d71c tests it >= 1.0 where LSW1 0x2702f8 tests 0x5478b0)
 GAMEL1V_cam_mtx        0x002dbda0   # 16 floats render camera matrix, row 2 forward, row 3 position = LSW1 0x410b80 (same as GAMEP_cam_mtx)
+GAMEL1V_tan_y          0x0025df70   # float y tan scale of the frustum planes 0x106c94 (0.3384; x scale 0x25df6c = 0.6056 is 16:9) (#143)
 GAMEL1V_model_fn       0x00110fd0   # (a0 slot, a1 mtx) draw general model *(area+0x1148)+slot*0x10 = LSW1 0x2405d8 (map 0.79; slot names table 0x24acd8: 0x19/0x1a blasterbolt_red/glow, 0x1d/0x1e blue); bh_call (VFPU)
 GAMEL1V_raycast_fn     0x00065714   # (f12 radius, a0 from, a1 ray in/out, a2 flags) -> hit = LSW1 0x19ce50 (same body: 0x948 vs 0x938 work block, same 1e-5/0.01 consts)
 GAMEL1V_cam_param_fn   0x0010680c   # (f12, f13, f14, a0 cam) shake parameters = LSW1 0x235ca0 (map 0.92); bh_call
@@ -31,3 +32,7 @@ GAMEL1V_atrac_decode   0x00218568   # sceAtracDecodeData import stub (id, buf, &
 GAMEL1V_reset_req      0x0025c2f4   # s32 = LSW1 0x345d90
 GAMEL1V_reset_bits     0x0025c2f8   # u32 = LSW1 0x3606ac (0x1149cc: 1 AI scripts, 2 | 4 players, 0x10 characters, 0x20 gizmos, 0x80 scene)
 GAMEV_heart_draw       0x001cfaf0   # int (part): draws a heart
+GAMEL1V_bolt_types     0x00256508   # 29 x 0x8c weapon records {name[16], speed +0x10, time +0x14, ..., flags +0x4c} read by 0x1d93f8 (types 0..28; 29..36 = area+0x1644); 19 = "minikitred"
+GAMEL1V_bolt_chars     0x001da2f0   # (bolt, pts sp+92 {pos - 2r' dir, pos, pos + 2r' dir}, box min +256, box max +268, t0, f12 r') -> hit: bolt vs characters (bolt update 0x1dcd3c, 0x1dcc40); bh_call
+GAMEL1V_bolt_objs      0x001daa3c   # same args: bolt vs other objects (0x1ab410 lists; bolt update 0x1dcdc4); bh_call
+GAMEL1V_bolt_objs2     0x001dab8c   # same args, t0 = 0x1dab54(bolt, r'): bolt vs objects (0x130650 point test; bolt update 0x1dcdf4); bh_call

@@ -894,9 +894,11 @@ extern float *volatile GAMEL1V_respawn_pos[8];
 #define MV_SIN(a) GAMEL1V_sin16((u32)(a) & 0xffff)
 #define MV_COS(a) GAMEL1V_sin16((u32)((a) + 0x4000) & 0xffff)
 
-s8 l1v_invert_y;                    /* LSW1 option byte 0x547924 "reverse up/down" (PSP option address unknown: 0) */
+int l1_opt_invert_y(void);          /* lsw1_fsparkle_opt.c: Options "Reverse up/down" (LSW1 option byte 0x547924, #127) */
+#define l1v_invert_y (l1_opt_invert_y())   /* read each frame, as LSW1 0x2d499c reads its byte */
 typedef struct { u16 yaw; u16 bank; float catchup, eng; s8 placed; } l1v_mvs;   /* +0x1042, veh+0x7a6, veh+0x720, 0x369210/4 */
 l1v_mvs l1v_mv[2];
+static float df_fwd[2][3]; static u8 df_fwd_ok[2], df_armed[2];  /* Dogfight rail forward per player (l1v_aim_*) */
 /* the ship's facing. LSW1 fires from the gun locators (0x283800), so its shots go where the ship points. The PSP's shot
  * direction 0x16399c takes the facing +0x6a (+0x68 with the vehicle flag or chardef +0x9c & 0x80), which its own mover
  * 0x17e524 sets to the stick angle (+0x68 turns after it):
@@ -997,8 +999,33 @@ __attribute__((noinline)) static void mv_rail(u8 *socks, u8 *rec, float *m)
     mv_q2m(o, m);
 }
 
+/* ---- the 4:3 side planes (#143). GAMEL1V_planes is built by PSP 0x106c94 (= LSW1 0x2323a8) with the PSP's 16:9 x
+ * scale (0x25df6c = 0.6056: side tan 0.85 * 0.6056 = 0.515); LSW1 is 4:3, x = y * 4/3 (0.85 * 0.3384 * 4/3 = 0.3835).
+ * The screen-edge pushes keep to the original 4:3 frame: the side planes are rebuilt from the render camera (right
+ * R = [0..2], forward F = [8..10], eye P = [12..14]) with LSW1's ratio; top / bottom stay GAMEL1V_planes 3 / 4. The
+ * global planes stay as they are (PSP 0x101d74 reads them too). Inward normal (+-R + t F) / sqrt(1 + t^2) through P:
+ * left (plane 1) +R, right (plane 2) -R. With t = 0.515 that is GAMEL1V_planes 1 / 2 (measured in Dogfight_A: plane 1
+ * n = 0.886 R + 0.463 F, plane 2 -0.892 R + 0.453 F, both within 0.1..0.4 of P). Also used by lsw1_pod.c. */
+extern volatile float GAMEL1V_tan_y;
+NOINL_V static void l1v_side_plane(int right, float *n)      /* n: inward unit normal */
+{
+    const float *m = GAMEL1V_cam_mtx;
+    float t = 0.85f * GAMEL1V_tan_y * (4.0f / 3.0f), s, r;
+    int k;
+    if (!(t > 0.0f && t < 2.0f)) t = 0.3835f;
+    s = 1.0f / l1v_sqrt(1.0f + t * t); r = right ? -s : s;
+    for (k = 0; k < 3; k++) n[k] = m[k] * r + m[8 + k] * t * s;
+}
+float l1v_side_d(const volatile float *pos, int right)       /* (pos - P) . n; right 0 = left edge */
+{
+    float n[3];
+    l1v_side_plane(right, n);
+    return (pos[0] - GAMEL1V_cam_mtx[12]) * n[0] + (pos[1] - GAMEL1V_cam_mtx[13]) * n[1] + (pos[2] - GAMEL1V_cam_mtx[14]) * n[2];
+}
+
 /* LSW1 0x271568: push a player back inside the camera frustum (level type 3 or 0xd, or area 0x4d = Gunship_B), from
- * 1 s of cut-free play on. f = the local desired x (lateral) / y (vertical) before rotation. */
+ * 1 s of cut-free play on. f = the local desired x (lateral) / y (vertical) before rotation. The side planes are the
+ * 4:3 ones (l1v_side_plane). */
 __attribute__((noinline)) static void mv_edge_push(u8 *c, float *f, float margin)
 {
     float d, run = MV_RUN(c), k;
@@ -1007,23 +1034,160 @@ __attribute__((noinline)) static void mv_edge_push(u8 *c, float *f, float margin
                       (pos[1] - GAMEL1V_planes[(i) * 6 + 1]) * GAMEL1V_planes[(i) * 6 + 4] + \
                       (pos[2] - GAMEL1V_planes[(i) * 6 + 2]) * GAMEL1V_planes[(i) * 6 + 5])
     if (l1v_cf_clock < 1.0f) return;
-    d = MV_PD(1);                                                            /* LSW1 0x5477d0 */
+    d = l1v_side_d(pos, 0);                                                  /* LSW1 0x5477d0 (4:3) */
     if (d < margin) { k = -((d - margin) / margin); f[0] += run * (k + k); }
-    else { d = MV_PD(2); if (d < margin) { k = -((d - margin) / margin); f[0] += -run * (k + k); } }   /* 0x5477e8 */
+    else { d = l1v_side_d(pos, 1); if (d < margin) { k = -((d - margin) / margin); f[0] += -run * (k + k); } }   /* 0x5477e8 (4:3) */
     d = MV_PD(3);                                                            /* 0x547800 */
     if (d < margin) { k = -((d - margin) / margin); f[1] += -run * (k + k); }
     else { d = MV_PD(4); if (d < margin) { k = -((d - margin) / margin); f[1] += run * (k + k); } }    /* 0x547818 */
     #undef MV_PD
 }
 
+/* The same push for Dogfight_A, in world space along each plane's own inward normal (its camera-forward part removed).
+ * LSW1 pushes along the rail's right / up axes, and its camera rolls with the rail (0x1fa450's sock part, flag 0x800),
+ * so those are the frustum's sides. The PSP camera does not roll: where the rail twists (the dive, ~90 deg) the rail
+ * axes no longer face the planes, and the push drove the ship out of the tube, then flung it off the map (#133).
+ * Pushing along the planes is LSW1's result with LSW1's camera; on the untwisted stretches the two are the same.
+ * Off a sock (rec +1 = -1, no rail) there is no push: the rail-less identity matrix let it run away (port-side guard).
+ * rec = the sock record in use (mv_rec). Sides: the 4:3 planes (l1v_side_plane); top / bottom: GAMEL1V_planes 3 / 4. */
+__attribute__((noinline)) static void mv_edge_push_w(u8 *c, u8 *rec, float *w, float margin)
+{
+    const float *pos = (const float *)((u8 *)c + 0x90), *fw = &GAMEL1V_cam_mtx[8];
+    float run = MV_RUN(c), fl = l1v_sqrt(fw[0] * fw[0] + fw[1] * fw[1] + fw[2] * fw[2]);
+    int a, j, k;
+    if (l1v_cf_clock < 1.0f || (s8)rec[1] == -1 || fl < 0.001f) return;
+    for (a = 0; a < 2; a++)
+        for (j = 0; j < 2; j++) {                                   /* LSW1 tests the second plane only if the first is in */
+            const float *P = &GAMEL1V_planes[(3 + j) * 6], *pt = P;
+            float pn[3], d, n[3], nf, nl, kk;
+            if (a == 0) { l1v_side_plane(j, pn); pt = &GAMEL1V_cam_mtx[12]; }   /* planes 1 / 2 -> 4:3 */
+            else { pn[0] = P[3]; pn[1] = P[4]; pn[2] = P[5]; }
+            d = (pos[0] - pt[0]) * pn[0] + (pos[1] - pt[1]) * pn[1] + (pos[2] - pt[2]) * pn[2];
+            if (d >= margin) continue;
+            nf = (pn[0] * fw[0] + pn[1] * fw[1] + pn[2] * fw[2]) / (fl * fl);
+            for (k = 0; k < 3; k++) n[k] = pn[k] - nf * fw[k];
+            nl = l1v_sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            if (nl < 0.001f) break;
+            kk = -((d - margin) / margin);
+            for (k = 0; k < 3; k++) w[k] += run * (kk + kk) * n[k] / nl;
+            break;
+        }
+}
+
+/* ---- the sock tube (#143): port-side safety, not LSW1 code. The track keeps LSW1's 4:3 tube and the ship may never
+ * leave it. PSP 0xe807c (from 0x13b114, every frame) finds the ship's sock record c+0x640 with segment AABBs and a
+ * 6-face test between cross-sections; outside them it writes +1 = -1, +2 = -1, +0x2b = 0 (0xe815c) and keeps the
+ * rest (+0x24 pitch, +0x26 yaw, +0x30 progress). With no record the rail mover stopped and the PSP free mover took
+ * over: the ship left the track (the PSP camera does not roll with the rail as LSW1's twist camera does, so the ship
+ * could slide along a side plane out of the tube's short axis, +-5..8 at segments 374..385).
+ * mv_last keeps each player's last found record (c+0x640..0x673); while 0xe807c has none (alive, no death / restart
+ * under way) the Dogfight mover runs on it: segment / fraction re-found from the ship's position (mv_relocate), rail
+ * forward from its rail matrix, and mv_tube pulls the ship back to the tube's centre line until 0xe807c finds it. */
+static s8 l1v_death_st;
+static u32 mv_last[2][13]; static u8 mv_last_ok[2];
+static u8 *mv_rec(u8 *c, int slot)
+{
+    if (MV_IDX(c) != -1 || !mv_last_ok[slot] || l1v_death_st) return MV_REC(c);
+    return (u8 *)mv_last[slot];
+}
+/* the sock cross-section at (seg, t): o = centre[3], a[3] (rail right), b[3] (rail up), half width, half height.
+ * Corners +4 / +8 / +0xc / +0x10 at (-a, +b) / (+a, +b) / (+a, -b) / (-a, -b), a and b as mv_seg_quat; measured on the
+ * Dogfight sock: |p8 - p4| / 2 = 5..41 along a, |p8 - pC| / 2 = 10.1 along b everywhere, a . b <= 0.01. */
+__attribute__((noinline)) static int mv_section(u8 *socks, u8 *rec, int seg, float t, float *o)
+{
+    u8 *sock;
+    float p[4][3], u, v;
+    int i, k, n;
+    if (!socks || !*(u8 *volatile *)socks || (s8)rec[1] == -1) return 0;
+    sock = *(u8 *volatile *)socks + (s8)rec[1] * 0xf8; n = MV_U16(sock, 0x2c);
+    if (seg < 0 || seg >= n) return 0;
+    for (i = 0; i < 4; i++) if (!*(u8 *volatile *)(sock + 4 + 4 * i)) return 0;   /* Gunship_B's sock 1 has 3 edges */
+    if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
+    for (i = 0; i < 4; i++) {
+        const float *e0 = mv_edge(sock, 4 + 4 * i, seg), *e1 = mv_edge(sock, 4 + 4 * i, seg + 1);
+        for (k = 0; k < 3; k++) p[i][k] = e0[k] + (e1[k] - e0[k]) * t;
+    }
+    u = 0.0f; v = 0.0f;
+    for (k = 0; k < 3; k++) {
+        float du = p[1][k] - p[0][k], dv = p[1][k] - p[2][k];
+        o[k] = (p[0][k] + p[1][k] + p[2][k] + p[3][k]) * 0.25f;
+        o[3 + k] = du + (p[2][k] - p[3][k]);
+        o[6 + k] = dv + (p[0][k] - p[3][k]);
+        u += du * du; v += dv * dv;
+    }
+    mv_norm(o + 3); mv_norm(o + 6);
+    o[9] = l1v_sqrt(u) * 0.5f; o[10] = l1v_sqrt(v) * 0.5f;
+    return 1;
+}
+/* fallback only: the segment whose centre-line piece the ship is beside (stored segment -2..+10), into rec +2 / +4.
+ * 0 = the ship is past the sock's last cross-section: no fallback there (the track ends in door_cruiser, centre 4.6
+ * from segment 699's centre, so the outro's door is reached before the end) */
+__attribute__((noinline)) static int mv_relocate(u8 *socks, u8 *rec, const float *pos)
+{
+    float o0[11], o1[11], best = 1e30f, bu = 0.0f, lu = 0.0f;
+    int j, k, seg = MV_S16(rec, 2), bj = -1, have = 0, end = 0;
+    for (j = seg - 2; j <= seg + 10; j++) {
+        float d[3], r[3], dd = 0.0f, u = 0.0f, e = 0.0f;
+        if (j < 0) continue;
+        if (!have && !mv_section(socks, rec, j, 0.0f, o0)) { end = 1; break; }
+        if (!mv_section(socks, rec, j, 1.0f, o1)) { end = 1; break; }
+        have = 1;
+        for (k = 0; k < 3; k++) { d[k] = o1[k] - o0[k]; r[k] = pos[k] - o0[k]; dd += d[k] * d[k]; u += r[k] * d[k]; }
+        for (k = 0; k < 11; k++) o0[k] = o1[k];
+        if (dd < 1e-6f) continue;
+        u /= dd; lu = u;
+        if (u < 0.0f || u >= 1.0f) continue;
+        for (k = 0; k < 3; k++) { float q = r[k] - u * d[k]; e += q * q; }
+        if (e < best) { best = e; bj = j; bu = u; }
+    }
+    if (bj >= 0) { MV_S16(rec, 2) = (s16)bj; L1V_CF(rec, 4) = bu; return 1; }
+    return !(end && have && lu >= 1.0f);
+}
+/* the velocity part along ax set to tgt (not added: the ease back to the stick target is only accel x dt a frame) */
+static void mv_axis_set(float *v, const float *ax, float tgt, float run, int both)
+{
+    float vo = v[0] * ax[0] + v[1] * ax[1] + v[2] * ax[2];
+    int k;
+    if (tgt > run) tgt = run; else if (tgt < -run) tgt = -run;
+    if (!both && (tgt < 0.0f ? vo <= tgt : vo >= tgt)) return;   /* already as far inward as tgt */
+    for (k = 0; k < 3; k++) v[k] += (tgt - vo) * ax[k];
+}
+/* one axis of mv_tube: s = the predicted offset along ax, h = the half size. Past lim = h - 2 (at least 1) the part
+ * along ax is at most 4 x (lim - s) per s inward (at most the run speed); pull (fallback): set to -2 x s per s */
+static void mv_tube_axis(float *v, const float *ax, float s, float h, float run, int pull)
+{
+    float lim = h - 2.0f;
+    if (lim < 1.0f) lim = 1.0f;
+    if (pull) mv_axis_set(v, ax, -2.0f * s, run, 1);
+    if (s > lim) mv_axis_set(v, ax, 4.0f * (lim - s), run, 0);
+    else if (s < -lim) mv_axis_set(v, ax, 4.0f * (-lim - s), run, 0);
+}
+/* Dogfight, after the velocity ease: the position one frame ahead (pos + vel * dt) is kept inside the cross-section.
+ * pull (fallback, no record from 0xe807c): the cross parts steered to the centre line at 2 / s (at most run speed). */
+__attribute__((noinline)) static void mv_tube(u8 *c, u8 *socks, u8 *rec, int pull)
+{
+    float o[11], q[3], x = 0.0f, y = 0.0f, run = MV_RUN(c), *v = (float *)(c + 0x78);
+    int k;
+    if (l1v_cf_clock < 1.0f || !mv_section(socks, rec, MV_S16(rec, 2), L1V_CF(rec, 4), o)) return;
+    for (k = 0; k < 3; k++) q[k] = L1V_CF(c, 0x90 + 4 * k) + v[k] * GAME_dt - o[k];
+    for (k = 0; k < 3; k++) { x += q[k] * o[3 + k]; y += q[k] * o[6 + k]; }
+    mv_tube_axis(v, o + 3, x, o[9], run, pull);
+    mv_tube_axis(v, o + 6, y, o[10], run, pull);
+}
+
 /* LSW1 0x2710e0(0.01, 2.0, c, 0) (dogfight ships, from 0x28b330): catch-up when behind the other player on the
- * same sock: veh+0x720 = (other progress - own progress) / 0.01, at most 2 (circuit socks wrap at 0.5). */
-__attribute__((noinline)) static float mv_catchup(u8 *c, u8 *other, u8 *socks)
+ * same sock: veh+0x720 = (other progress - own progress) / 0.01, at most 2 (circuit socks wrap at 0.5). Records
+ * through mv_rec: off the sock the last progress +0x30 counts. */
+__attribute__((noinline)) static float mv_catchup(u8 *c, int slot, u8 *other, u8 *socks)
 {
     float d;
-    s8 idx = MV_IDX(c);
-    if (idx == -1 || !socks || !*(u8 *volatile *)socks || !other || MV_IDX(other) != idx) return 0.0f;
-    d = L1V_CF(c, 0x670) - L1V_CF(other, 0x670);
+    u8 *rc = mv_rec(c, slot), *ro;
+    s8 idx = (s8)rc[1];
+    if (idx == -1 || !socks || !*(u8 *volatile *)socks || !other) return 0.0f;
+    ro = mv_rec(other, slot ^ 1);
+    if ((s8)ro[1] != idx) return 0.0f;
+    if (rc != MV_REC(c) || ro != MV_REC(other)) return l1v_mv[slot].catchup;   /* fallback: +0x30 is frozen, hold (#143) */
+    d = L1V_CF(rc, 0x30) - L1V_CF(ro, 0x30);
     if (*(volatile s8 *)(*(u8 *volatile *)socks + idx * 0xf8 + 0x2f)) {
         if (d >= 0.5f) d -= 1.0f; else if (d <= -0.5f) d += 1.0f;
     }
@@ -1032,14 +1196,17 @@ __attribute__((noinline)) static float mv_catchup(u8 *c, u8 *other, u8 *socks)
 }
 
 /* forward along the sock: 0x290b88 / the tail of 0x271780: (0, 0, speed * scale * (1 + catch-up)) rotated by the
- * sock record's pitch then yaw. speed = P1's sock current_speed (0x547f50), scale = players' mean speed factor. */
+ * sock record's pitch then yaw. speed = P1's sock current_speed (0x547f50), scale = players' mean speed factor.
+ * rec = the record in use (c+0x640 or mv_rec's); fwd (Dogfight fallback only): the rail's unit forward instead of the
+ * record's pitch / yaw, which 0xe807c no longer updates (#143). */
 static float mv_speed, mv_scale;
-__attribute__((noinline)) static void mv_forward(u8 *c, float *f, float catchup)
+__attribute__((noinline)) static void mv_forward(u8 *c, u8 *rec, float *f, float catchup, const float *fwd)
 {
     float v[3];
-    if (MV_IDX(c) == -1 || mv_speed == 0.0f) return;
+    if ((s8)rec[1] == -1 || mv_speed == 0.0f) return;
     v[0] = 0.0f; v[1] = 0.0f; v[2] = catchup * mv_speed * mv_scale + mv_speed * mv_scale;
-    mv_rotx(v, MV_S16(c, 0x664)); mv_roty(v, MV_S16(c, 0x666));
+    if (fwd) { f[0] += fwd[0] * v[2]; f[1] += fwd[1] * v[2]; f[2] += fwd[2] * v[2]; return; }
+    mv_rotx(v, MV_S16(rec, 0x24)); mv_roty(v, MV_S16(rec, 0x26));
     f[0] += v[0]; f[1] += v[1]; f[2] += v[2];
 }
 
@@ -1049,20 +1216,24 @@ __attribute__((noinline)) static void mv_dogfight(u8 *c, int slot, u8 *socks)   
     float m[16], f[3], w[3], a, mag = pad ? L1V_CF(pad, 0x28) : 0.0f;
     float sx = pad ? L1V_CF(pad, 0x2c) : 0.0f, sy = pad ? L1V_CF(pad, 0x30) : 0.0f;
     l1v_mvs *s = &l1v_mv[slot];
-    int k;
-    mv_rail(socks, MV_REC(c), m);
+    u8 *rec = mv_rec(c, slot);
+    int k, fb = rec != MV_REC(c);                                    /* fb: 0xe807c lost the ship (#143, mv_rec) */
+    if (fb && !mv_relocate(socks, rec, (const float *)(c + 0x90))) { rec = MV_REC(c); fb = 0; }   /* past the end */
+    mv_rail(socks, rec, m);
     f[0] = f[1] = f[2] = 0.0f;
     if (0.0f < mag) {
         f[0] = sx * mag * 0.75f;                                    /* 0x36c828 */
         f[1] = -sy * mag * 0.75f;                                   /* 0x36c82c */
         if (l1v_invert_y) f[1] = -f[1];
     }
-    mv_edge_push(c, f, 0.5f);                                       /* level type 0xd: margin 0.5 */
     f[2] = 0.0f;
     for (k = 0; k < 3; k++) w[k] = f[0] * m[k] + f[1] * m[4 + k] + f[2] * m[8 + k];   /* 0x109ef8 */
-    mv_forward(c, w, s->catchup);
+    mv_edge_push_w(c, rec, w, 0.5f);                                /* 0x271568, level type 0xd: margin 0.5 (see there) */
+    if (fb) { float fw[3]; fw[0] = m[8]; fw[1] = m[9]; fw[2] = m[10]; mv_norm(fw); mv_forward(c, rec, w, s->catchup, fw); }
+    else mv_forward(c, rec, w, s->catchup, 0);
     a = mv_ease(MV_ACCEL(c));                                       /* 0x28fe28, chardef +0x4c on all axes */
     for (k = 0; k < 3; k++) L1V_CF(c, 0x78 + 4 * k) += (w[k] - L1V_CF(c, 0x78 + 4 * k)) * a;
+    mv_tube(c, socks, rec, fb);                                     /* port-side: never out of the sock tube (#143) */
     for (k = 0; k < 3; k++) { df_ptgt[k] = L1V_CF(c, 0x90 + 4 * k); df_pvel[k] = L1V_CF(c, 0x78 + 4 * k); }   /* 0x575990/0x5759a0 */
     /* attitude: LSW1 draws the ship with the rail matrix (0x2d4840: +0x105a = 4) and banks it by veh+0x7a6 -> sx * 25 deg
      * at rate 6 (PSP twin field +0xd4e, applied after every render mode; its pitch veh+0x7a8 is sy * 0). Here the rail
@@ -1075,6 +1246,7 @@ __attribute__((noinline)) static void mv_dogfight(u8 *c, int slot, u8 *socks)   
         *(volatile s16 *)(c + 0x288) = (s16)-l1v_atan(m[9], h);
         mv_face(c, (u16)l1v_atan(m[8], m[10]));
         *(volatile u8 *)(c + 0xf30) = 3;
+        df_fwd[slot][0] = m[8]; df_fwd[slot][1] = m[9]; df_fwd[slot][2] = m[10]; df_fwd_ok[slot] = 1;
     }
     *(volatile u16 *)(c + 0xd4e) = s->bank;
 }
@@ -1110,7 +1282,7 @@ __attribute__((noinline)) static void mv_gunship_in(u8 *c, int slot)            
     else f[0] = f[2];
     f[2] = mv_hit_push(c, slot, f[2], 3);
     mv_roty(f, yaw);
-    mv_forward(c, f, 0.0f);                                         /* gunships: veh+0x720 stays 0 (0x28cf98) */
+    mv_forward(c, MV_REC(c), f, 0.0f, 0);                           /* gunships: veh+0x720 stays 0 (0x28cf98) */
     a = mv_ease(MV_ACCEL(c));
     L1V_CF(c, 0x78) += (f[0] - L1V_CF(c, 0x78)) * a;               /* x / z only: y is the hover (0x2702f8) */
     L1V_CF(c, 0x80) += (f[2] - L1V_CF(c, 0x80)) * a;
@@ -1179,6 +1351,30 @@ __attribute__((noinline)) static void mv_gunship_engine(u8 *c, int slot, int gun
     bh_call((void *)GAMEL1V_sfx_loop_fn, &args, &r);
 }
 
+/* LSW1 runs a vehicle level's play-type mover INSTEAD of every other mover (0x22c3ac branches over them to 0x22c47c);
+ * here it runs after the PSP's own (0x17e524 / 0x180ee0), which already eased the velocity toward its camera-relative
+ * stick target (0x180748..0x180778, 0x182168). The LSW1 movers then eased from that value: about half the rail speed,
+ * and stick drift LSW1 has not got (#133). The velocity before the PSP mover is kept here and put back before them. */
+static float l1v_vel0[2][4]; static u8 l1v_vel0_ok[2];    /* x, y, z velocity, speed factor +0xd08 */
+void l1v_move_pre(u32 *regs)
+{
+    u8 *c = (u8 *)regs[4], *area = GAME_cur_area;
+    s32 id; int slot, k;
+    if (!area || !c) return;
+    id = *(volatile s32 *)(area + 0x11c);
+    if (id != 265 && id != 266 && id != 268) return;
+    if (c == L1V_PLAYER(0)) slot = 0; else if (c == L1V_PLAYER(1)) slot = 1; else return;
+    for (k = 0; k < 3; k++) l1v_vel0[slot][k] = L1V_CF(c, 0x78 + 4 * k);
+    l1v_vel0[slot][3] = L1V_CF(c, 0xd08);             /* 0x180ee0 also eases the speed factor to its stick ratio (0x181dc8) */
+    l1v_vel0_ok[slot] = 1;
+}
+static void mv_vel_restore(u8 *c, int slot)
+{
+    int k;
+    if (!l1v_vel0_ok[slot]) return;
+    for (k = 0; k < 3; k++) L1V_CF(c, 0x78 + 4 * k) = l1v_vel0[slot][k];
+}
+
 void l1v_move_post(u32 *regs)
 {
     u8 *c = (u8 *)regs[16], *area = GAME_cur_area, *socks, *p1, *other;
@@ -1193,9 +1389,16 @@ void l1v_move_post(u32 *regs)
     other = L1V_PLAYER(slot ^ 1);
     socks = *(u8 *volatile *)(area + 0x260);
     p1 = L1V_PLAYER(0);
+    /* the speed factor LSW1's movers scale the rail speed by (veh+0x704). Dogfight: back to its value before the PSP mover
+     * (0x28b330 eases it below). Gunships: LSW1 spawns it at 1 (0x2285bc; 0 only in podrace segment 1) and the gunship
+     * class 0x28cf98 never eases it, so 1 while the sock moves the ship (the PSP's spawn 0 stalled the rail). */
+    if (id == 268) { if (l1v_vel0_ok[slot]) L1V_CF(c, 0xd08) = l1v_vel0[slot][3]; }
+    else if (p1 && ((id == 265 && MV_IDX(p1) == 0) || (id == 266 && MV_IDX(p1) == 1))) L1V_CF(c, 0xd08) = 1.0f;
     mv_speed = 0.0f;                                                 /* 0x547f50: P1's sock current_speed */
-    if (p1 && socks && *(u8 *volatile *)socks && MV_IDX(p1) != -1)
-        mv_speed = L1V_CF(*(u8 *volatile *)socks + MV_IDX(p1) * 0xf8, 0x6c);
+    if (p1 && socks && *(u8 *volatile *)socks) {                     /* Dogfight: P1's last record off the sock (#143) */
+        s8 i1 = id == 268 ? (s8)mv_rec(p1, 0)[1] : MV_IDX(p1);
+        if (i1 != -1) mv_speed = L1V_CF(*(u8 *volatile *)socks + i1 * 0xf8, 0x6c);
+    }
     mv_scale = 0.0f; n = 0;                                          /* 0x2905b0: mean speed factor of the players */
     for (i = 0; i < 2; i++) {
         u8 *p = L1V_PLAYER(i);
@@ -1212,14 +1415,20 @@ void l1v_move_post(u32 *regs)
             float *dp = GAMEL1V_respawn_pos[slot];
             l1v_mv[slot].placed = 1;
             if (dp) {
+                l1v_vel0[slot][0] = l1v_vel0[slot][1] = l1v_vel0[slot][2] = 0.0f;   /* placed at rest */
                 static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };
                 for (i = 0; i < 4; i++) { float *q = (float *)(c + off[i]); q[0] = dp[0]; q[1] = dp[1]; q[2] = dp[2]; }
                 L1V_CF(c, 0x78) = 0.0f; L1V_CF(c, 0x7c) = 0.0f; L1V_CF(c, 0x80) = 0.0f;
             }
+            mv_last_ok[slot] = 0;         /* this frame's record is from before the move: not kept (#143) */
+        } else if (MV_IDX(c) != -1) {     /* the last record 0xe807c found, for mv_rec (#143) */
+            for (i = 0; i < 13; i++) mv_last[slot][i] = *(volatile u32 *)(MV_REC(c) + 4 * i);
+            mv_last_ok[slot] = 1;
         }                                 /* 0x28b330: speed factor back to 1 at 1/s */
         if (sf > 1.0f) { sf -= GAME_dt; if (sf < 1.0f) sf = 1.0f; } else if (sf < 1.0f) { sf += GAME_dt; if (sf > 1.0f) sf = 1.0f; }
         L1V_CF(c, 0xd08) = sf;
-        l1v_mv[slot].catchup = mv_catchup(c, other, socks);
+        l1v_mv[slot].catchup = mv_catchup(c, slot, other, socks);
+        mv_vel_restore(c, slot); l1v_vel0_ok[slot] = 0;
         mv_dogfight(c, slot, socks);
         if (*(volatile u32 *)(c + 0x20c) & 0x80) GAMEL1V_sfx("Dog_JediStFighterEngLp", (float *)(c + 0x90));   /* 0x28b330: the engine, while alive */
         return;
@@ -1228,9 +1437,10 @@ void l1v_move_post(u32 *regs)
      * LSW1's free mover 0x272ad0, i.e. leave the PSP's own movement */
     l1v_mv[slot].catchup = 0.0f;
     if (p1 && MV_IDX(p1) != -1) {
-        if (id == 265 && MV_IDX(p1) == 0) mv_gunship_in(c, slot);
-        else if (id == 266 && MV_IDX(p1) == 1) mv_circle(c, slot, socks);
+        if (id == 265 && MV_IDX(p1) == 0) { mv_vel_restore(c, slot); mv_gunship_in(c, slot); }
+        else if (id == 266 && MV_IDX(p1) == 1) { mv_vel_restore(c, slot); mv_circle(c, slot, socks); }
     }
+    l1v_vel0_ok[slot] = 0;
     *(volatile u16 *)(c + 0xd4e) = l1v_mv[slot].bank;                /* bank veh+0x7a6 (LSW1 0x22e248 = PSP 0x10533c tail) */
     mv_gunship_engine(c, slot, id == 265);
 }
@@ -1247,7 +1457,7 @@ static void l1v_death_reset(void)
 {
     int i;
     l1v_death_st = 0; l1v_death_cut = 0;
-    for (i = 0; i < 2; i++) { l1v_mv[i].yaw = 0; l1v_mv[i].bank = 0; l1v_mv[i].catchup = 0.0f; l1v_mv[i].eng = 1.0f; l1v_mv[i].placed = 0; }
+    for (i = 0; i < 2; i++) { l1v_mv[i].yaw = 0; l1v_mv[i].bank = 0; l1v_mv[i].catchup = 0.0f; l1v_mv[i].eng = 1.0f; l1v_mv[i].placed = 0; df_fwd_ok[i] = 0; df_armed[i] = 0; mv_last_ok[i] = 0; }
 }
 /* LSW1 0x2adf00: cut 0x3a (ep2_gunshipcavalry_explode) gets a fixed origin, area 0x4c (Gunship_A) (10, -1, -20),
  * any other (Gunship_B) (0, -1, -150), yaw 0 (ELF 0x36a078..0x36a094); see l1_cut_origin in lsw1_pod.c. */
@@ -1303,6 +1513,235 @@ void l1v_fire_rate(u32 *regs)
     r.f = 0.3f; regs[34 + 12] = r.u;
 }
 
+/* Dogfight shots as LSW1's (0x283800, the branch level+0x198 == 86 at 0x283a24..0x283c08): from the gun locators, along
+ * the ship's nose fanned toward where the ship sits on screen, 0.8 * (200 + the rail speed) along it plus half the ship's
+ * velocity, 2 s, and no target search (it goes straight to the spawn 0x23cda0; see l1v_aim_pt). The PSP fire routine 0x174a94 builds a flat direction (sin yaw, 0, cos yaw) at
+ * sp+48 (0x174e6c..0x174e84) and runs four auto-aim searches along it (0x13d168 characters at 0x174eec, 0x1abad4 Force
+ * objects area+0x7f8 = the red circles at 0x17503c, 0x163c88 at 0x175078, 0x1ef47c at 0x1750b0); without a target the aim
+ * point c+0xb98 = muzzle (sp+84) + direction * range (f24) keeps the muzzle's height (0x1750e4..0x17513c). Here the four
+ * searches find nothing, the LSW1 direction goes in at sp+48 and the aim point gets its height term. Gunships keep pitch 0
+ * (mv_gunship_in), so only Dogfight_A. */
+static int df_player(u8 *c)                        /* 0 / 1: a player ship in Dogfight_A, else -1 */
+{
+    if (!GAME_cur_area || *(volatile s32 *)(GAME_cur_area + 0x11c) != 268 || !c) return -1;
+    if (c == L1V_PLAYER(0)) return 0;
+    if (c == L1V_PLAYER(1)) return 1;
+    return -1;
+}
+static int df_slot(u8 *c) { int s = df_player(c); return s >= 0 && df_fwd_ok[s] ? s : -1; }
+
+/* the weapon. LSW1: f21 = 200.0 (ELF 0x3691b4) + 0x547f58 (0x283c00; the port's mv_speed * mv_scale), f22 = 2.0 (0x3691b8).
+ * 0x174a94 picks the ship's weapon type in s5 from its character type (0x174c3c..0x174e30); the Dogfight player ships
+ * get 5 "spaceship" (BOOT 0x256508 + 5 * 0x8c: speed +0x10 = 40, time +0x14 = 0.75, a 30 unit range; measured in the bolt
+ * pool: type +251 = 5, r +208 = 1.0, r' +212 = 0.333, flags +236 = 0x295). 0x1d93f8(type, area) reads types 0..28 from
+ * that table and 29..36 from the area's own table area+0x1644 (8 x 0x8c), which the area's bolt file parse 0x19a3c0
+ * clears (0x1d91cc) and fills (0x1d921c: the first slot with an empty name; 0x1d9460 finds a name, area slots first).
+ * A copy of the ship's type with LSW1's speed and time goes there under its own name ("l1dogfight_" + the source
+ * type), and the shot takes its type: s5 carries it to the shot 0x163934 (c+0xd7c), whose spawn 0x1dd358 (from
+ * 0x1847b4) looks it up again (0x1dd3b4). */
+extern u8 GAMEL1V_bolt_types[];
+static const char df_bolt_name[] = "l1dogfight_";  /* + 2 hex digits of the source type; the name field is 16 bytes */
+static int df_is_ours(u8 *area, u32 t)             /* t is one of these copies (a type in the area table) */
+{
+    volatile u8 *s;
+    int i;
+    if (t < 29 || t > 36) return 0;
+    s = area + 0x1644 + (t - 29) * 0x8c;
+    for (i = 0; df_bolt_name[i]; i++) if (s[i] != (u8)df_bolt_name[i]) return 0;
+    return 1;
+}
+static int df_bolt_type(u8 *area, u32 src)         /* 29..36, -1 when the area table is full */
+{
+    static const char hx[] = "0123456789abcdef";
+    volatile u8 *s;
+    char nm[16];
+    int k, i, n = -1;
+    for (i = 0; i < 16; i++) nm[i] = 0;
+    for (i = 0; df_bolt_name[i]; i++) nm[i] = df_bolt_name[i];
+    nm[i] = hx[(src >> 4) & 15]; nm[i + 1] = hx[src & 15];
+    for (k = 0; k < 8 && n < 30; k++) {
+        s = area + 0x1644 + k * 0x8c;
+        for (i = 0; i < 16 && s[i] == (u8)nm[i]; i++) if (!s[i]) { n = 30 + k; break; }
+        if (n < 0 && !s[0]) n = k;
+    }
+    if (n < 0) return -1;
+    if (n >= 30) n -= 30;
+    /* written whole every time, from the source type as it is now (cheap: once a shot) */
+    s = area + 0x1644 + n * 0x8c;
+    for (i = 0; i < 0x8c; i++) s[i] = GAMEL1V_bolt_types[src * 0x8c + i];
+    for (i = 0; i < 16; i++) s[i] = (u8)nm[i];
+    *(volatile float *)(s + 0x10) = 0.8f * 200.0f; /* 0x3691b4 x the ship matrix scale (see l1v_aim_pt) */
+    *(volatile float *)(s + 0x14) = 2.0f;          /* 0x3691b8 */
+    return 29 + n;
+}
+void l1v_bolt_pre(u32 *regs)                       /* wrap 0x174e34 (jal 0x1d93f8, the weapon record): a0 = s5 = type, s6 = the character */
+{
+    u8 *area = GAME_cur_area;
+    int t, slot = df_player((u8 *)regs[22]);
+    if (slot < 0) return;
+    df_armed[slot] = 0;                            /* l1v_aim_dir arms this shot; a shot 0x1751c4 skipped left it set */
+    if (regs[4] >= 29) return;                     /* a global type only (the ships' own: 5) */
+    t = df_bolt_type(area, regs[4]);
+    if (t < 0) return;
+    /* the forward part of the speed, 0.8 * (f21 + 0x547f58): here it only sets 0x174a94's f24; l1v_aim_pt sets the
+     * shot's whole speed */
+    *(volatile float *)(area + 0x1644 + (t - 29) * 0x8c + 0x10) = 0.8f * (200.0f + mv_speed * mv_scale);
+    regs[4] = regs[21] = (u32)t;
+}
+
+/* no target search: 0x174a94's searches at 0x17503c, 0x175078 and 0x1750b0 return 0 (s6 = the character; at 0x1750b0
+ * a0 is the area). The first one, 0x174eec, is l1v_aim_dir's. */
+void l1v_aim_skip(u32 *regs)
+{
+    if (df_player((u8 *)regs[22]) < 0) return;
+    regs[67] = 1; regs[2] = 0;
+}
+
+/* the ship's place on screen, LSW1 0x11b6a8(sp+64, c+0x68, 1, 0): the point times the view x projection 0x33c750 (0x10f248
+ * of the view 0x33c5d0 and the projection 0x33c790; a3 = 0 takes it alone, no viewport) divided by w (0x109e18): NDC,
+ * x right, y up, -1..1 at the screen edges. The projection 0x11b400: x = cam+0x44 (aspect) * cot(fov / 2), y = cot(fov / 2)
+ * (fov = cam+0x40, angle fov * 5215.19), times the viewport scale +0x30 / +0x34 of 0x456cc0, 1 for the full screen
+ * (0x166e08), w = view z. The fov and the camera are the PSP's (camera 0x2dbda0 +0x40, the same angle in its projection
+ * 0x2ca98); the aspect is LSW1's 4:3 one, cam+0x44 = 0.75 (camera init 0x11b3b0..0x11b3d8), as Dogfight_A keeps the
+ * 4:3 tunnel: the 10 deg come at its edges. */
+extern volatile float GAMEL1G_camera[];            /* 0x2dbda0 (game_syms_gloss.txt): rows right / up / forward / position, [16] fov, [17] aspect */
+NOINL_V static int df_ndc(const volatile float *p, float *x, float *y)
+{
+    const volatile float *cm = GAMEL1G_camera;
+    float v[3], xv, yv, zv, sn, ct;
+    u32 a;
+    int k;
+    for (k = 0; k < 3; k++) v[k] = p[k] - cm[12 + k];
+    xv = v[0] * cm[0] + v[1] * cm[1] + v[2] * cm[2];
+    yv = v[0] * cm[4] + v[1] * cm[5] + v[2] * cm[6];
+    zv = v[0] * cm[8] + v[1] * cm[9] + v[2] * cm[10];
+    if (zv < 0.01f) return 0;
+    a = (u32)(s32)(cm[16] * 0.5f * 10430.378f);    /* 0x2caa4 */
+    sn = GAMEL1V_sin16(a & 0xffff);
+    if (sn < 0.0001f) return 0;
+    ct = GAMEL1V_sin16((a + 0x4000) & 0xffff) / sn;
+    *x = 0.75f * ct * xv / zv;
+    *y = ct * yv / zv;
+    return 1;
+}
+NOINL_V static void l1v_ship_rows(u8 *c, int slot, u8 *socks, float *R);
+/* the direction, LSW1 0x283a24..0x283a90 and the spawn 0x23cda0: M = the ship matrix +0xc4 turned half a turn about up
+ * (0x2901e8: 0x10c7b0(M, 0x8000)), = l1v_ship_rows' R; then rotx(M, (s32)(-9.5 * ndc_y * f24)) (0x10c628: r1 = c r1 + s r2,
+ * r2 = c r2 - s r1) and roty(M, (s32)(10.0 * ndc_x * f24)) (0x10c7b0: r0 = c r0 - s r2, r2 = s r0 + c r2), consts ELF
+ * 0x3691bc = -9.5, 0x3691c0 = 10.0, f24 = 182.044 = 65536 / 360 (0x2838b8, not changed in 0x283800). The spawn copies M as
+ * the bolt matrix (0x23d29c..0x23d318) and its velocity is (0, 0, speed) . M (0x109ef8): M's row 2, i.e.
+ *   dir = sin(ay) r0 + cos(ay) (cos(ax) r2 - sin(ax) r1).
+ * The gun locator gives only the position. A ship high on the screen shoots up, one at the right edge 10 deg right. */
+void l1v_aim_dir(u32 *regs)                        /* wrap 0x174eec (jal 0x13d168): a0 = the character */
+{
+    u8 *c = (u8 *)regs[4], *socks;
+    int slot = df_player(c), k;
+    float *d, e[3], n, R[9], sx, sy, sa, ca, sb, cb;
+    s32 ax, ay;
+    if (slot < 0) return;
+    regs[67] = 1; regs[2] = 0;                     /* no target search (0x13d168 finds nothing) */
+    if (!df_fwd_ok[slot]) return;
+    socks = *(u8 *volatile *)(GAME_cur_area + 0x260);
+    if (socks && *(u8 *volatile *)socks && MV_IDX(c) != -1 && df_ndc((const volatile float *)(c + 0x90), &sx, &sy)) {
+        l1v_ship_rows(c, slot, socks, R);
+        ax = (s32)(-9.5f * sy * (65536.0f / 360.0f));
+        ay = (s32)(10.0f * sx * (65536.0f / 360.0f));
+        sa = MV_SIN(ax); ca = MV_COS(ax); sb = MV_SIN(ay); cb = MV_COS(ay);
+        for (k = 0; k < 3; k++) e[k] = sb * R[k] + cb * (ca * R[6 + k] - sa * R[3 + k]);
+    } else
+        for (k = 0; k < 3; k++) e[k] = df_fwd[slot][k];   /* no rail record / behind the camera: the rail forward, unfanned */
+    n = l1v_sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+    if (n < 0.001f) return;                        /* keeps the PSP's flat direction */
+    d = (float *)(regs[29] + 48);
+    for (k = 0; k < 3; k++) d[k] = e[k] / n;
+    df_armed[slot] = 1;                            /* this shot's direction is ours (l1v_aim_pt) */
+}
+/* the shot's velocity, LSW1's spawn 0x23cda0 for a character's shot (a0 != 0):
+ *   +156 = (0, 0, f21) . M (0x109ef8) = 0.8 * (200 + 0x547f58) * dir: M (0x2901e8) is the ship matrix +0xc4, the rail
+ *          frame times the model scale 0.8, and rotx / roty keep its length;
+ *   +156 += 0.5 * c+0xf18 (0x23d350..0x23d368; 0.25 in level 77 only): c+0xf18 is the mover's world target velocity
+ *          (0x2d49bc..0x2d4a04: stick . rail + the rail forward, which the velocity c+0x74 eases to; the port's c+0x78
+ *          after mv_dogfight is that eased velocity);
+ *   the bolt moves pos += +156 * dt every frame (0x23da98..0x23dae4), so +156 as it is is the shot, for f22 = 2 s.
+ * The PSP's spawn 0x1dd358 aims each gun at the aim point c+0xb98 and flies at the record's speed for its time, so the
+ * aim point is muzzle + V * T and the speed |V|. */
+void l1v_aim_pt(u32 *regs)                         /* wrap 0x1751d0 (jal 0x163934, the shot): a0 = the character, a1 = s5 = type, s4 = the record */
+{
+    u8 *c = (u8 *)regs[4];
+    int slot = df_slot(c), k;
+    union { u32 u; float f; } range;
+    float *d, *m, v[3], sp, t;
+    volatile float *rec = (volatile float *)regs[20];
+    if (slot < 0 || !df_armed[slot]) return;       /* 0x174e54 skips the aim code: sp+48 / sp+88 are stale */
+    df_armed[slot] = 0;
+    /* the no-target branch: s1 reloaded 0 (0x1750e0; every target branch has s1 = 1) and y = the muzzle's, a bit copy */
+    if (regs[17] != 0 || L1V_CF(c, 0xb9c) != *(float *)(regs[29] + 88)) return;
+    d = (float *)(regs[29] + 48);
+    m = (float *)(regs[29] + 84);                  /* the muzzle (0x169bb0: the ship's position) */
+    if (!df_is_ours(GAME_cur_area, regs[5])) {
+        /* the ship's own type kept (the area table full): 0x174a94's x / z are muzzle + d * range + velocity * time (s4 +20);
+         * y gets the same two terms */
+        range.u = regs[34 + 24];
+        L1V_CF(c, 0xb9c) += d[1] * range.f + L1V_CF(c, 0x7c) * rec[5];
+        return;
+    }
+    sp = 0.8f * (200.0f + mv_speed * mv_scale);
+    for (k = 0; k < 3; k++) v[k] = d[k] * sp + 0.5f * L1V_CF(c, 0x78 + 4 * k);
+    t = rec[5];                                    /* +0x14 = 2.0 */
+    for (k = 0; k < 3; k++) L1V_CF(c, 0xb98 + 4 * k) = m[k] + v[k] * t;
+    rec[4] = l1v_sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);   /* +0x10, read again by the spawn (0x1dd3bc) */
+}
+
+/* ---- swept hits for these shots. The bolt update (pool 0x12ad98, 32 x 0x124, loop 0x1dc7f4) moves pos +132 +=
+ * vel +156 * dt (0x1dcab4..0x1dcb00), then tests the new place only: the box +256..+276 = pos +- r (+208) and the
+ * points sp+92 / sp+104 / sp+116 = pos - 2 r' dir, pos, pos + 2 r' dir (r' = +212; 0x1dcb38..0x1dcb84), against the
+ * characters (0x1da2f0 at 0x1dcd3c, ellipsoid point test 0x130650) and the other objects incl. the Force objects
+ * (0x1daa3c at 0x1dcdc4, 0x1dab8c at 0x1dcdf4). At 0.8 * 200 a step is 2.7-5.3 units against 4 r' = 1.33 tested (type
+ * 5: r' = 0.333), so a shot jumps over a target. For our type the same tests run first at up to 15 places back along the step (spacing >= 4 r',
+ * the span of the three points), stopping at the first hit; the original call then tests the end as before. LSW1
+ * tests the whole step (0x23bfa0: the box of the segment). The type 14 path at 0x1dcc40 never sees our type. */
+extern char GAMEL1V_bolt_chars[], GAMEL1V_bolt_objs[], GAMEL1V_bolt_objs2[];
+NOINL_V static void df_sweep(u32 *regs, void *fn)  /* a0 bolt, a1 sp+92 (3 points), a2 +256, a3 +268, t0, f12 = r' */
+{
+    u8 *b = (u8 *)regs[4], *area = GAME_cur_area;
+    float *pt = (float *)regs[5], *box = (float *)regs[6];
+    volatile float *pos = (volatile float *)(b + 132), *vel = (volatile float *)(b + 156);
+    float p0[3], pt0[9], box0[6], dl[3], len, gap, f, o;
+    int n, i, k;
+    bh_args a = BH_ARGS0; bh_ret r;
+    if (!area || *(volatile s32 *)(area + 0x11c) != 268 || !b) return;
+    if (!df_is_ours(area, *(volatile u8 *)(b + 251)) || regs[7] != regs[6] + 12) return;
+    for (k = 0; k < 3; k++) dl[k] = vel[k] * GAME_dt;
+    len = l1v_sqrt(dl[0] * dl[0] + dl[1] * dl[1] + dl[2] * dl[2]);
+    gap = 4.0f * L1V_CF(b, 212);
+    if (gap < 0.1f) gap = 0.1f;
+    n = (int)(len / gap) + 1;
+    if (n > 16) n = 16;
+    if (n < 2) return;
+    for (k = 0; k < 3; k++) p0[k] = pos[k];
+    for (k = 0; k < 9; k++) pt0[k] = pt[k];
+    for (k = 0; k < 6; k++) box0[k] = box[k];
+    for (k = 0; k < 5; k++) a.i[k] = regs[4 + k];  /* a0-a3, t0 */
+    { union { u32 u; float f; } u; u.u = regs[34 + 12]; a.f[0] = u.f; }
+    for (i = 1; i < n; i++) {
+        f = (float)(n - i) / (float)n;             /* this far back along the step */
+        for (k = 0; k < 3; k++) {
+            o = -dl[k] * f;
+            pos[k] = p0[k] + o;
+            pt[k] = pt0[k] + o; pt[3 + k] = pt0[3 + k] + o; pt[6 + k] = pt0[6 + k] + o;
+            box[k] = box0[k] + o; box[3 + k] = box0[3 + k] + o;
+        }
+        bh_call(fn, &a, &r);
+        if (r.v0) { regs[67] = 1; regs[2] = r.v0; return; }   /* hit here: the caller goes on as after its own hit */
+    }
+    for (k = 0; k < 3; k++) pos[k] = p0[k];
+    for (k = 0; k < 9; k++) pt[k] = pt0[k];
+    for (k = 0; k < 6; k++) box[k] = box0[k];
+}
+void l1v_sweep_chars(u32 *regs) { df_sweep(regs, GAMEL1V_bolt_chars); }   /* wrap 0x1dcd3c (jal 0x1da2f0) */
+void l1v_sweep_objs(u32 *regs) { df_sweep(regs, GAMEL1V_bolt_objs); }     /* wrap 0x1dcdc4 (jal 0x1daa3c) */
+void l1v_sweep_objs2(u32 *regs) { df_sweep(regs, GAMEL1V_bolt_objs2); }   /* wrap 0x1dcdf4 (jal 0x1dab8c) */
+
 void l1v_grav_pre(u32 *regs)
 {
     u8 *c = (u8 *)regs[4], *area = GAME_cur_area, *p1, *p2, *cd;
@@ -1333,9 +1772,12 @@ void l1v_grav_pre(u32 *regs)
 }
 
 /* ---- contrails (0x2d8520 tail): 4 emitters 0x36c948 (player i >> 1, left / right), created on demand with the
- * level's particle entry 48 (0x1a48b0) and moved every frame (0x1a96e0) to the ship matrix {r0, -r1, r2} with the
- * position pos +/- r0 * 0.15 - r1 * 0.08 + r2 * 0.32. LSW1's ship matrix is the rail frame banked by veh+0x7a6 and
- * scaled by the model scale (jedistarfighter_ep3 0.8). */
+ * level's particle entry 48 (0x1a48b0) and moved every frame (0x1a96e0) to {r0, r2, -r1} of the ship matrix r (+0xc4,
+ * 0x2d8734..0x2d88ac: the emitter's Y, where the glow points, is the ship's +z = its tail; LSW2 does the same turn,
+ * 0x185550 -> 0xc77c) with the position pos +/- r0 * 0.15 - r1 * 0.08 + r2 * 0.32 (0x36c958). The ship matrix is the
+ * drawn one: the rail frame (0x2d48a0, scaled by the model scale, jedistarfighter_ep3 0.8) turned half a turn about up
+ * (0x10c7b0(m, 0x8000): the model's nose is its -z), then banked by veh+0x7a6 (0x10c938). l1v_ship_rows gives
+ * R = Bank(-b).Rail, so r = {-R0, R1, -R2} (#142: the glow hung below the hull from under the nose). */
 s32 l1v_trail[4] = { -1, -1, -1, -1 };
 float l1v_emtx[16] __attribute__((aligned(16)));
 NOINL_V static void l1v_ship_rows(u8 *c, int slot, u8 *socks, float *R)   /* R: 3 rows of 3 */
@@ -1343,7 +1785,9 @@ NOINL_V static void l1v_ship_rows(u8 *c, int slot, u8 *socks, float *R)   /* R: 
     float m[16], cs, sn;
     int k;
     mv_rail(socks, MV_REC(c), m);
-    cs = MV_COS(l1v_mv[slot].bank); sn = MV_SIN(l1v_mv[slot].bank);
+    /* -bank: the caller turns R half a turn about up after this, and LSW1 banks after its turn (Bank(b).Turn.Rail =
+     * Turn.Bank(-b).Rail), so R is banked the other way round here */
+    cs = MV_COS(l1v_mv[slot].bank); sn = -MV_SIN(l1v_mv[slot].bank);
     for (k = 0; k < 3; k++) {
         R[k] = (m[k] * cs + m[4 + k] * sn) * 0.8f;
         R[3 + k] = (m[4 + k] * cs - m[k] * sn) * 0.8f;
@@ -1371,8 +1815,9 @@ NOINL_V static void l1v_trails(u8 *area)
         }
         l1v_ship_rows(c, i >> 1, socks, R);
         for (k = 0; k < 3; k++) {
-            l1v_emtx[k] = R[k]; l1v_emtx[4 + k] = -R[3 + k]; l1v_emtx[8 + k] = R[6 + k];
-            l1v_emtx[12 + k] = L1V_CF(c, 0x90 + 4 * k) + sd * R[k] * 0.15f - R[3 + k] * 0.08f + R[6 + k] * 0.32f;
+            float s0 = -R[k], s1 = R[3 + k], s2 = -R[6 + k];         /* LSW1's ship matrix +0xc4 */
+            l1v_emtx[k] = s0; l1v_emtx[4 + k] = s2; l1v_emtx[8 + k] = -s1;
+            l1v_emtx[12 + k] = L1V_CF(c, 0x90 + 4 * k) + sd * s0 * 0.15f - s1 * 0.08f + s2 * 0.32f;
         }
         l1v_emtx[3] = 0.0f; l1v_emtx[7] = 0.0f; l1v_emtx[11] = 0.0f; l1v_emtx[15] = 1.0f;
         a.i[0] = (u32)l1v_trail[i]; a.i[1] = (u32)l1v_emtx;

@@ -1126,9 +1126,12 @@ static float sock_speed(u8 *c)                /* LSW1 0x259248: *(socks + idx*0x
     if (!so || i < 0 || !*(u8 **)so) return g_sockspeed;
     return *(float *)(*(u8 **)so + i * 0xf8 + 0x6c);
 }
+extern float l1v_side_d(const volatile float *pos, int right);   /* lsw1_vehicle.c: 4:3 side planes from the camera */
 static float plane_d(int k, u8 *c)            /* LSW1 0x257468(0, c+0x8c, plane k): (pos - point) . normal */
 {
     volatile float *pl = GAMEP_planes + 6 * k;
+    /* sides 0 / 1: LSW1's 4:3 frame, not the PSP's 16:9 planes (#143, l1v_side_plane in lsw1_vehicle.c) */
+    if (k < 2) return l1v_side_d((const volatile float *)(c + 0x90), k);
     return (CF(c, 0x90) - pl[0]) * pl[3] + (CF(c, 0x94) - pl[1]) * pl[4] + (CF(c, 0x98) - pl[2]) * pl[5];
 }
 /* LSW1 0x25bcc0(0, c, 1, 0) for a pod. A hit that leaves hit points (+0xf35 = LSW1 hits) goes through the PSP damage
@@ -1331,9 +1334,11 @@ void l1pod_follow_flag(u32 *regs)
     if (partner_of((u8 *)regs[16])) regs[5] |= 0x40;
 }
 /* wrap 0x1030b0 / 0x1030c0 (jal 0x180ee0 / 0x17e524 in 0x102650): LSW1 0x22b868 dispatch, play type 1 + level 3 */
+extern void l1v_move_pre(u32 *regs);                       /* lsw1_vehicle.c: the ships' velocity before the PSP mover (#133) */
 void l1pod_steer_pre(u32 *regs)
 {
     u8 *c = (u8 *)regs[4]; l1pod_pl *q = pl_of(c); int follow = 0;
+    l1v_move_pre(regs);
     if (!q && (q = partner_of(c)) != 0) follow = 1;
     if (!q) return;
     pod_char_update(c, q);

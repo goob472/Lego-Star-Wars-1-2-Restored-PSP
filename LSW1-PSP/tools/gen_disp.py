@@ -1030,6 +1030,7 @@ def _inside(p, tri, n):
 
 
 # Draws left out on purpose, per source scene: {gsc file name: {(instance, PS2 material)}}.
+SCENE_XRANK_OBJS = {'dogfight_a.gsc': (547,)}     # objects given the decal depth bias (see _gen_core, #141)
 SCENE_SKIP_DRAWS = {
     # Dexter's Diner: the neon sign (mat 209, tex 12) of the window unit on the wall the camera rail runs along
     # (instance 1146, x 57.96-58.41, z 50.5). The camera sits ~0.2 m from it (measured at 58.29,0.58,50.31 in game)
@@ -1128,6 +1129,16 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     if os.environ.get('GEN_DEPTH_LAYERS', '1') == '1' and not gen.direct:   # level scenes (not ghg2phg's character models)
         nl_, nc_ = depth_layers(insts, parts, draws, mats)
         print('  depth layers: %d parts on other instances\' surfaces, %d reflection part copies' % (nl_, nc_))
+    # Objects drawn with the decal depth bias (first layer, DECAL_ZBIAS steps nearer) though nothing marks them a decal
+    # front: their own surface sits close in front of a biased decal_front overlay, and the bias put the overlay in
+    # front of them beyond ~38 units (16 steps ~ 4.9e-4 d^2 with near 0.5). Dogfight_A: the five red shoot targets
+    # (object 547, Force objects shoot_a..shoot_f) 0.45-0.96 in front of bc_crus_b's socket overlay (part 409, material
+    # 71): the three on bc_crus_b only showed up close, and the ship flew into the closed hull (#141). With the same
+    # bias their real gap decides, as on bc_crus_a (whose overlay part 383 is not biased).
+    for ob in SCENE_XRANK_OBJS.get(name.lower(), ()):
+        if ob >= len(obj_parts) or not obj_parts[ob]:
+            raise SystemExit('gen_disp: %s: SCENE_XRANK_OBJS object %d has no parts' % (name, ob))
+        for pi in obj_parts[ob]: parts[pi]['xrank'] = max(parts[pi].get('xrank', 0), 1)
     miss = SCENE_SKIP_DRAWS.get(name.lower(), set()) - skipped
     if miss:      # a rule that matches nothing means the scene's numbering changed and the draw is back
         raise SystemExit('gen_disp: %s: SCENE_SKIP_DRAWS entries match no draw: %s' % (name, sorted(miss)))
