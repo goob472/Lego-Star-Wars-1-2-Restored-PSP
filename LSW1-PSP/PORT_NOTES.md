@@ -1252,3 +1252,30 @@ Negotiations (area 199) played no music; sound effects were fine.
   Round trip of all 144 converted models unchanged (4 623 meshes within 0.22 PSP units).
 - `shop_pad.py` (lane pad) fails now and then at the off spot (-8.6, 0.6) (the shop opens next to the strip); the
   build before this change fails it the same way (3 of 4 runs), so it is not caused by this change.
+
+## The Diner's pause screen: the stud total alone, as LSW1's Diner (issue #137; 2026-12-18)
+#38 made the Diner's pause match the Cantina (gold bricks only). #137 makes it match LSW1's Diner instead.
+- **LSW1 (SLUS_210.83):**
+  - LSW1 has no gold bricks.
+  - In its hub, level 21, the HUD 0x2602f0 draws the stud total with 0x25f0d0: the count and a spinning stud either
+    side, with no meter.
+  - LSW1 has no completion figure (notes/F1.md). Its True Jedi count ("%i / %i") is shown only on the level-end
+    tally (0x2659f0, steps queued by 0x262150).
+  - Not checked on a PS2 or PCSX2: this PC has no PCSX2.
+- **The port:** the HUD draw 0x142f40 drew two more counters in the Diner:
+  - The True Jedi bar 0x13f444 behind the total (call 0x14386c). It is drawn when the level record lacks +0x2e & 0x40
+    and has a stud target. The Diner is loaded under a real level's record, which has a target; the Cantina's has none.
+  - The gold brick counter 0x14ee14 (call 0x143bac). It is drawn for hub level number 0x1c while its slide-in
+    0x25e148 is over 0.
+- **Fix:** `lsw1_hudhub_pre/post`, the #38 wrap of the HUD call 0x144000, now does more in the Diner:
+  - sets the record's 0x40 bit for the call;
+  - holds 0x25e148 at 0 for the call.
+  Both are put back right after, so the Cantina and LSW1 chapters are unchanged. The combined % complete (F1, the
+  port's own) is untouched.
+- **Test:** `build/test/pause_counters.py` counts the gold brick, minikit and True Jedi bar draws while each pause is
+  open:
+  - Cantina: gold bricks only.
+  - Diner: none of the three.
+  - Invasion of Naboo, from its Diner door: minikits, no gold bricks. The HUD leaves the bar off while a chapter is
+    paused.
+  - With `FIX=0` (`lsw1_dinerpause_on = 0`, the state before #137) the Diner pause draws the gold bricks and the bar.
