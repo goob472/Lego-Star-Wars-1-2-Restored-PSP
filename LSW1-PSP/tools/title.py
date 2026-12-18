@@ -111,6 +111,49 @@ def _gap_rows(im, lo=150, hi=235):
     return run[0], run[-1]
 
 
+# #171: the middle of the "+" retouched by hand, so its two bars are one shape: the pixels that differ from the plus
+# combined_image makes (its size, left/top of the table, a letter = colour A, B, ... of the list, '.' = as made).
+PLUS_SIZE, PLUS_AT = (76, 108), (17, 43)
+PLUS_COLOURS = (
+    'b4e4e2 bce4e2 bde4e2 bfe4e2 c0e4e2 c1e4e2 c3e4e2 cae4e2 cbe4e2 cce4e2 dae9ed daeae8 dbeae8 dceae8 '
+    'dfe7f0 dfefee e0f0ee e0f0ef e1ecf0 e2eeee e5eeee f1ffff f8ffff faffff fcfdfd fcfdfe fcfefe fcffff '
+    'fdfefe fdffff fefefe ffffff ').split()
+PLUS_PIXELS = (
+    'AB.EFDCG.HIIJ...............ABFEFDCGIHIIJ',
+    'VWdbX.....efff.f.........e.fVWdbX........',
+    '.........fcfff.f...........ffff..........',
+    '..........efff.f.........e.fff...........',
+    '..........efff.f.........e.fff...........',
+    '..........cfff.f...........fff...........',
+    '..........cfff.f...........fff...........',
+    '..........efff.f.........e.fff...........',
+    '..........efff.f.........e.fff...........',
+    '..........efff.f.........e.fff...........',
+    '..........efff.f.........e.fff...........',
+    '..........efff.f.........e.fff...........',
+    '..........efff.f.........e.fff...........',
+    '..........efff.f.........e.fff...........',
+    '..........efff.f.........e.fff...........',
+    '..........efff.f.........e.fff...........',
+    '..........efff.f.........e.fff...........',
+    '..........efff.f.........e.fff...........',
+    '..........efff.f.........e.fff...........',
+    '.cc..aaZZ..YYf.f.........e.fcc....ZZYYYY.',
+    '...........fff.f.........e.fff...........',
+    '.UUTPQRSOKLMN...............UUTPQRSOKLMN.',)
+
+
+def _retouch_plus(plus):
+    if plus.size != PLUS_SIZE: print('LSW1+2 logo: the plus is %r, not %r: not retouched' % (plus.size, PLUS_SIZE)); return plus
+    px = plus.load()
+    for y, row in enumerate(PLUS_PIXELS, PLUS_AT[1]):
+        for x, c in enumerate(row, PLUS_AT[0]):
+            if c != '.':
+                h = PLUS_COLOURS[ord(c) - (65 if c < 'a' else 71)]
+                px[x, y] = (int(h[:2], 16), int(h[2:4], 16), int(h[4:], 16), 255)
+    return plus
+
+
 def combined_image(psc, gsc, real=False):
     """The "LSW1+2" logo: LSW2's silver LEGO block, STAR WARS and "II", with an "I" and a "+" made from its "II" put
     before it, all at LSW2's own size, and LSW1's subtitle THE VIDEO GAME below, at the height of LSW2's subtitle.
@@ -203,7 +246,7 @@ def combined_image(psc, gsc, real=False):
     edge = pa.filter(ImageFilter.MaxFilter(2 * ow + 1))
     dark = tuple(int(c) for c in np.median(T[:, :, :3][al & (T[:, :, :3].astype(int).sum(2) < 3 * 50)], axis=0)) if (al & (T[:, :, :3].astype(int).sum(2) < 150)).any() else (0, 0, 0)
     back = Image.new('RGBA', (pw, ph), dark + (255,)); back.putalpha(edge)
-    back.alpha_composite(plus); plus = back
+    back.alpha_composite(plus); plus = _retouch_plus(back)
     oy = np.nonzero((np.array(one)[:, :, 3] > 40).sum(1))[0][0]
     gx = max(3, round(lh * 0.04))
     pieces = [(left, 0, 0), (one, gx * 2, 0), (plus, gx // 2, oy + (lh - plus.height) // 2), (ii, gx // 2, 0)]
