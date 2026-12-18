@@ -62,7 +62,12 @@ try:
     for k in range(600):       # area started (next level cleared) and its player 1 spawned, not the Diner's
         if lt.area(f) == AREA and U(lt.NEXT_LEVEL) == 0xffffffff and f.player() > 0x08800000: break
         f.wait_frames(5)
-    f.wait_frames(240)
+    f.wait_frames(60)
+    for k in range(40):        # #153: Kashyyyk_A plays its entry cut in Story; skip it (cut active 0x25dec8) before measuring
+        if U(0x25dec8) == 0 and k > 3: break
+        if U(0x25dec8): f.press('start')
+        f.wait_frames(30)
+    f.wait_frames(120)
     p = U(0x2498dc); pid = struct.unpack('<h', f.read(p + 0xf64, 2))[0]
     check('Kashyyyk_A: player 1 is Yoda', pid == 5, behaves_as=pid)
     home = struct.unpack('<3f', f.read(p + 0x6c, 12)); v = yoda_vals()
