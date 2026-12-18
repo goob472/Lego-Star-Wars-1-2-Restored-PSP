@@ -269,7 +269,7 @@ def _cut_names(src_path, _cache={}):
 
 
 def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
-    gen.clones = []
+    gen.clones = []; gen.light_pairs = []
     gen.direct = scene is not None               # a ready scene (ghg2phg's character models): no depth_layers
     if scene is not None:
         return _gen_core(name=name, **scene)
@@ -445,6 +445,7 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
             ins['flags'] &= ~0x20; spc['static'] = True
             gen.static_backdrops.append((ii, nm.decode('latin-1'), round(edge * sc)))
         if gen.static_backdrops: print('  backdrops drawn static (clipped): ' + ', '.join('%d %s (%s)' % (i, n, ('edge %d' % e) if isinstance(e, int) else e) for i, n, e in gen.static_backdrops))
+    gen.light_pairs = light_partners(src_path, gsc_bytes, c, specs, insts)
     gen.matfix = {}
     if os.environ.get('GEN_MATFIX_PASSES', '1') == '1': matfix_passes(gsc_bytes, c, mats, parts, obj_parts)   # MATFIX
     gen.clones = [(mi, M['src'], M['group']) for mi, M in enumerate(mats) if 'src' in M]
@@ -1139,6 +1140,22 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         if ob >= len(obj_parts) or not obj_parts[ob]:
             raise SystemExit('gen_disp: %s: SCENE_XRANK_OBJS object %d has no parts' % (name, ob))
         for pi in obj_parts[ob]: parts[pi]['xrank'] = max(parts[pi].get('xrank', 0), 1)
+    # A Force light's partner (light_partners: target_b for target_a1) is drawn by the engine at the light's own matrix
+    # once the light is done, so it lies on whatever the light lies on, while its own instance is parked elsewhere
+    # (Rescue_B/C: at x -38, by the unlit template target_a). depth_layers ranks the light against the wall socket it
+    # sits in (Rescue_B target_a1: rank 3, DECAL_ZBIAS + 8 steps nearer) but not the partner, so the lit target's face
+    # lost to the socket and only its rim showed: the target seemed to vanish when shot (#101). The partner takes the
+    # highest rank of the lights it stands in for (Factory_D's targets lie on nothing: rank 0, unchanged).
+    gen.light_ranks = []
+    for pi_, lis_ in getattr(gen, 'light_pairs', ()):
+        if pi_ >= len(linsts): continue
+        rk = max([max(1 if parts[q].get('decal_front') else 0, parts[q].get('xrank', 0))
+                  for li_ in lis_ if li_ < len(linsts) for q in obj_parts[linsts[li_]['obj']]] or [0])
+        po = linsts[pi_]['obj']
+        if rk and any(parts[q].get('xrank', 0) < rk for q in obj_parts[po]):
+            for q in obj_parts[po]: parts[q]['xrank'] = max(parts[q].get('xrank', 0), rk)
+            gen.light_ranks.append((pi_, rk))
+    if gen.light_ranks: print('  Force light partners given their lights\' depth rank: ' + ', '.join('instance %d rank %d' % x for x in gen.light_ranks))
     miss = SCENE_SKIP_DRAWS.get(name.lower(), set()) - skipped
     if miss:      # a rule that matches nothing means the scene's numbering changed and the draw is back
         raise SystemExit('gen_disp: %s: SCENE_SKIP_DRAWS entries match no draw: %s' % (name, sorted(miss)))
@@ -1615,6 +1632,29 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
 
 ALIB_FULL_MAX = int(os.environ.get('GEN_ALIB_MAX', '0x100000'), 16)   # was 0x20000 (dropped 130 animations: Factory_D / G pots, Kashyyyk_D
 # boulders...); the port needs the PSP-2000's extra memory anyway, where the full libraries fit
+
+
+def light_partners(src_path, gsc_bytes, c, specs, insts):
+    """Force lights (LSW1 .for type 11 -> LSW2 0x8: Escape from Naboo's and Factory Fight's shooting targets, light
+    switches) and the special the engine draws in their place once they are done. LSW2's Force setup (BOOT 0x1a1988,
+    with 0x1a1768) names it after the light: the name up to and including its first '_', then "b" (gp-0x5be4), so
+    target_a1 -> target_b; when the light is finished (0x1a3538 hides it, flag 0x100) the per-frame loop 0x1a758c draws
+    that special at the light's own matrix (0x15d0c -> 0x14b58). Returns [(partner instance, [light instances])]."""
+    import forcefile
+    fp = os.path.splitext(src_path or '')[0] + '.for'
+    if not src_path or not os.path.exists(fp) or 'NTBL' not in c: return []
+    d = open(fp, 'rb').read()
+    if len(d) <= 8 or d[0] <= 6: return []
+    lights = {e['name'].lower() for e in forcefile.read_lsw1(d) if e['type'] == 11}
+    np0 = c['NTBL'][0]; byname = {}
+    for spc in specs:
+        ii, no = spc['tail'][0], spc['tail'][1]
+        if ii < len(insts): byname.setdefault(gsc_bytes[np0 + 0xc + no:gsc_bytes.index(b'\x00', np0 + 0xc + no)].lower(), ii)
+    out = {}
+    for nm in sorted(lights):
+        k = nm.find(b'_'); pn = (nm[:k + 1] if k >= 0 else nm) + b'b'
+        if nm in byname and pn in byname and pn != nm: out.setdefault(byname[pn], []).append(byname[nm])
+    return sorted(out.items())
 
 
 def force_names(gsc_path):
