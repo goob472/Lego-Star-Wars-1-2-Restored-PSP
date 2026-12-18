@@ -5,8 +5,9 @@ PASS/FAIL from memory, no screenshot.
 src/lsw1_memcard.c loads LSW1's converted stuff/ps2_bits (stuff\\lsw1\\ps2_bits_l1.psc) beside LSW2's at boot
 (lsw1_mc_l1 / lsw1_mc_l2), sets the scene word 0x25c078 by the area's game and looks the area's HUD slot "mem_card" (area
 +0x1148 -> +0x60, u32[3]: scene, node, instance; 0x110b5c fills it at area load) up again from it. The notice and the
-saving icon draw that slot. The notice belongs to the title's Load Game flow (menu 0x3f4 -> 0x3f2: the save's slot becomes the
-autosave slot); New Game clears the slot (0xc33a8), so there it only comes with the first save in the game. So shop_save.py
+saving icon draw that slot. The title's save flows open the notice (menu 0x3f2): Load Game (0x3f4 -> 0x3f2: the save's slot becomes the
+autosave slot), and New Game when the stock flow asks for it; when New Game clears the slot (0xc33a8) it comes with the
+first save in the game instead. So shop_save.py
 runs first and leaves a save on the test memory stick (leaving Dexter's shop saves), then two runs load it, LSW1 then
 LSW II on the title's game select. PASS:
   - both scenes loaded, different;

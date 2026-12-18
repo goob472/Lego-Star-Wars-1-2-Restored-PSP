@@ -267,7 +267,7 @@ void lsw1_gs_menu_update(u8 *menu)
             sfx(menu, "MenuBack");
             lsw1_gs_state = 0;
             GAMEGS_newgame_a = 0; GAMEGS_newgame_b = 0;
-            lsw1_mc_title_left();     /* #88: a notice owed by Load Game is dropped (Load Game again owes it again; New Game none) */
+            lsw1_mc_title_left();     /* #88: a notice owed by Load Game is dropped (the next New Game / Load Game raises it again if the stock flow asks) */
             return;
         }
         if (w & (4 | 1)) sel = 0;

@@ -1670,7 +1670,8 @@ Negotiations (area 199) played no music; sound effects were fine.
   area until the Diner has its players. Only the title (194) and the Diner (59) appear; the players and the HUD party are
   Qui-Gon and Obi-Wan. The old build fails it (the Cantina, 176, between). Then back to the title (next level 194 and
   gp-0x660c 1, as the quit to the title 0x146730 sets them; gp-0x660c is 0 again once the title has loaded) and the
-  same again. PASS, 11 of 11.
+  same again; when #88's autosave notice opens after the choice (a save on the memory stick), the test closes it.
+  PASS, 11 of 11, with and without a save.
 
 ## LSW1's autosave icon, and the autosave notice after the game select (issue #88; 2026-12-18)
 
@@ -1686,14 +1687,15 @@ Negotiations (area 199) played no music; sound effects were fine.
   right after LSW2's at boot, into the same boot pool. While an LSW1 area or the Diner is on (lsw1_flow.c, the test #121's
   sounds use) the scene word is LSW1's, elsewhere LSW2's; when it changes for the area already loaded, slot 6 is looked
   up again as 0x110b5c does (0x15808, +0xe, 0x15f78).
-- **The notice:** it belongs to the title's Load Game flow (menu 0x3f4 -> 0x3f2, when autosave is on and the save's slot
-  becomes the autosave slot), so it came before the game select (#138) and always with the helmet. New Game clears the
-  slot (0xc33a8), so a new game shows it with its first save, in the game, where the icon is now the game's own. On the
+- **The notice:** the title's save flows open it (menu 0x3f2): Load Game (0x3f4 -> 0x3f2, when autosave is on and the
+  save's slot becomes the autosave slot), and New Game when the stock flow asks for it (seen with a save on the memory
+  stick, after a game). So it came before the game select (#138) and always with the helmet. When New Game clears the
+  slot (0xc33a8) instead, the notice comes with the first save, in the game, where the icon is now the game's own. On the
   title the four openings of 0x3f2 (0xc53e4 / 0xc5c48 / 0xc5e10 / 0xc60bc) are held back (`lsw1_mc_notice`); after a game
   is chosen `lsw1_gamesel.c` opens the notice with that game's icon (state 3), on black (the title and the game select are
   not drawn meanwhile), and starts the hub once it is closed (the
-  menu depth 0x25b988 is back). Back on the game select drops the held notice (`lsw1_mc_title_left`): New Game owes
-  none, and Load Game raises it again from the save flow.
+  menu depth 0x25b988 is back). Back on the game select drops the held notice (`lsw1_mc_title_left`): whichever flow runs
+  next (New Game or Load Game) raises it again if the stock flow asks for it.
 - **Test:** `build/test/check_memcard_88.py`: shop_save.py leaves a save; then Load Game, LSW1 and LSW II: the notice is
   held back while choosing, opens after the choice with the chosen game's scene in the title's slot, closing it loads
   the Diner / the Cantina, and there the slot and the scene word are the game's; a third run presses Back on the game
