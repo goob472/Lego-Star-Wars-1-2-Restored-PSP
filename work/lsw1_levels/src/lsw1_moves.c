@@ -9,6 +9,7 @@
  * 3. Yoda: in LSW1 jump makes him hover (fast), jump again ends it, jump while rising jumps; on foot he walks with his stick.
  *    LSW2 still has the routine 0x1764ec (LSW1 0x2799d0) with Yoda's number in it but never calls it for him. */
 #include "chars_lsw1_gen.h"
+#include "bh_abi.h"
 typedef unsigned char u8; typedef signed char s8; typedef short s16; typedef unsigned short u16; typedef unsigned int u32; typedef int s32;
 #define C8(c, o)  (*(volatile u8 *)((c) + (o)))
 #define CS8(c, o) (*(volatile s8 *)((c) + (o)))
@@ -21,6 +22,7 @@ enum { W_A0 = 4, W_A1 = 5, W_A2 = 6, W_S0 = 16, W_S1 = 17, W_S4 = 20, W_T0 = 8, 
 extern u8 *volatile GAMEM_chardb;                       /* 0x25bec8: +0x20 table, 0x48 bytes per character */
 extern void GAMEM_hover(u8 *c, int jump, int attack);   /* 0x1764ec */
 extern int  GAMEM_anim(u8 *anim, int action, int a, int b);   /* 0xe2434: is the action playing */
+extern void GAMEM_anim_set(u8 *anim, int action);       /* 0xe2074 = LSW1 0x200928 (a leaf): start over with this action */
 extern void GAMEM_jump_sound(u8 *c, int which);         /* 0x1599f4 */
 extern void GAMEM_sfx(const char *name, u8 *pos);       /* 0x9c9fc */
 
@@ -91,9 +93,11 @@ static void own_sound(int id, int at, const char *name)            /* at: 0xe0 d
     if ((u32)p >= 0x08800000) C16(p, at) = (s16)(name ? GAMEO_sfx_id(name) : -1);
 }
 static u8 copies_done;
+static void chair_clear(void);                          /* Yoda's hover chair, below */
 void lsw1_moves_side(int lsw1)                          /* area start (lsw1_flow.c) */
 {
     int i, k;
+    chair_clear();                                      /* characters of the last area are gone */
     if (!copies_done) {
         for (i = 0; i < NVALS; i++) if ((k = copy_of(vals[i].id)) >= 0) put(k, &vals[i], 1);
         copies_done = 1; lsw1_moves_on = 0;
@@ -115,8 +119,9 @@ static int hover_mode(u8 *c)                            /* LSW1 0x288f00: the ho
     int st = CS8(c, 0xd7d);
     return (st == 0 && C16(c, 0xd42) == 0x4b) || st == 0x1a || st == 0x14 || st == 6 || !sabre_out(c);
 }
-static __attribute__((noinline)) void leap(u8 *c, u32 speed_bits)     /* LSW1 0x279e10: a jump out of the hover */
+static __attribute__((noinline)) void leap(u8 *c, u32 speed_bits, int reset)     /* LSW1 0x279e10: a jump out of the hover */
 {
+    if (reset) GAMEM_anim_set(c + 8, -1);               /* the jump after hoverout: LSW1 0x279ae8 0x200928(c + 8, -1) */
     C8(c, 0xd69) = 0; C8(c, 0xd7d) = 0; C8(c, 0xd65) = 0; C8(c, 0xd64) = 2;
     C32(c, 0xc4c) = 0; C32(c, 0xc44) = 0; C32(c, 0x7c) = speed_bits;
     C32(c, 0xd54) = (C32(c, 0xd54) & ~0x1000u) | 0xa0000000u;
@@ -131,8 +136,8 @@ void lsw1_yoda_jump(u32 *regs)
     u8 *c = (u8 *)regs[W_A0]; int jump = regs[W_A1] != 0, st;
     if (!yoda(c) || !hover_mode(c)) return;
     regs[W_SKIP] = 1; st = CS8(c, 0xd7d);
-    if (jump && st == 0 && !C8(c, 0x291) && !(C32(c, 0xd54) & 0x80000000u) && C16(c, 0xd42) == 0x4b && CF(c, 0x7c) > -1.25f) { leap(c, F_2_0); return; }
-    if (jump && st == 0x14 && !C8(c, 0x45) && CF(c, 8) < 18.0f && GAMEM_anim(c + 8, 0x4a, 1, 0)) { leap(c, F_3_1); return; }
+    if (jump && st == 0 && !C8(c, 0x291) && !(C32(c, 0xd54) & 0x80000000u) && C16(c, 0xd42) == 0x4b && CF(c, 0x7c) > -1.25f) { leap(c, F_2_0, 1); return; }
+    if (jump && st == 0x14 && !C8(c, 0x45) && CF(c, 8) < 18.0f && GAMEM_anim(c + 8, 0x4a, 1, 0)) { leap(c, F_3_1, 0); return; }
     GAMEM_hover(c, jump && st != 7, regs[W_T0] != 0);
 }
 /* wrap 0x185db4 (jal 0x16d71c, gravity; f12 = hover height): LSW1 0x369200 */
@@ -147,35 +152,189 @@ void lsw1_fx_yoda(u8 *c);                                /* lsw1_fx.c: the dust 
  * extra_idle 0x7c = "hoveruseforce" (only Grievous uses the extra_ ones) */
 void lsw1_yoda_anim(u32 *regs)
 {
-    u8 *c = (u8 *)regs[W_A0]; int st, a;
+    u8 *c = (u8 *)regs[W_A0]; int st;
     if (!yoda(c)) return;
     st = CS8(c, 0xd7d);
     if (C8(c, 0xd69) == 1) {
         if (st == -1) C16(c, 0x4e) = CF((u8 *)C32(c, 0xbb0), 0x28) > 0.0f ? 0x25 : 0xf;
         else if (st == 0x1c || st == 0x1e || st == 0x13 || st == 8) C16(c, 0x4e) = 0x7c;
     } else if (st == 0x14) C16(c, 0x4e) = 0x4a;
-    a = C16(c, 0x4e);
-    if (!C8(c, 0x29a) && (a == 0xf || a == 0x4a || a == 0x7c || a == 0x25)) { GAMEM_sfx("Yoda_HoverLp", c + 0x90); lsw1_fx_yoda(c); }
+    /* the double jump out of the hover (leap above: state 0, no action, jump number 2): LSW1's state-0 choice 0x286338 plays
+     * jump2 (LSW1 number 11; 16 instead only for a model that has it, Yoda's has not) while rising (air phase +0x7ba = 0)
+     * unless about to land (+0x7d4 = PSP +0xd58 bit 0). LSW2's 0x16a468 takes the action (-1) instead: no animation, his
+     * double jump never played (#163). PSP's jump2 is action 9 (name table 0x253f34; LSW1's numbers differ). No test of the
+     * ground, as 0x286338 (state 0 is in the air): a leap low in hoverin can still have it set for its first frame. */
+    else if (st == 0 && C16(c, 0xd42) == -1 && !sabre_out(c) && C8(c, 0xd64) >= 2 && C8(c, 0xd65) == 0
+             && !(CU16(c, 0xd58) & 1)) C16(c, 0x4e) = 9;
 }
-/* wraps 0xe6d50 / 0x1dd3c (jal 0x1d724, the blend of two animations: a1 / a2 sampled at f12 / f13 by 0x1a530, f14 weight).
+#define NOINL_M __attribute__((noinline))
+/* wraps 0xe6d50 / 0x1dd3c (jal 0x1d724, the blend of two animations: a0 skeleton (+0x7c bone count), a1 / a2 sampled at
+ * f12 / f13, f14 the weight of a2, t0 bone table, t1 out (a model-space 4x4 per bone: bone 0 its own, the others parent x
+ * own, 0xfab4), t2 / t3 the root-motion callback 0xe5f40 and its character (0 from 0x1dd30); the callback runs on bone 0
+ * and keeps the root's last position in the character, +0x254 / +0x274).
  * 0x1d724 picks its decoder by the FIRST animation's version word only (0x414e4934 = LSW2's own .an3 -> 0x1d5f4, else the
- * converted LSW1 layout) and reads the second one the same way. Yoda is the one character with both kinds (LSW2's Yoda +
- * LSW1's hover animations, lsw1_chars_install.yoda_hover): hover-land blended with his LSW2 idle read the idle's absent
- * stream (+0x14 = 0) -> NULL read at 0x1da78 (seen: Kashyyyk_A, jump to end the hover, emulator crash). Two kinds: the first
- * animation for both, i.e. one switch of pose instead of a blend over those few frames. */
+ * converted LSW1 layout, 0x1a530) and reads the second one the same way. Yoda is the one character with both kinds (LSW2's
+ * Yoda + LSW1's hover animations, lsw1_chars_install.yoda_hover): hover-land blended with his LSW2 idle read the idle's
+ * absent stream (+0x14 = 0) -> NULL read at 0x1da78 (seen: Kashyyyk_A, jump to end the hover, emulator crash). LSW1's
+ * animations are all of one kind, so LSW1 blends these as any other two (its jump2 0.2 s out of hoverin, LSW1's yoda.txt).
+ * Two kinds here: 0x1d724 once per animation, each alone with its own decoder (the first into a buffer, without the
+ * callback, so it runs once: with the second, the animation that stays, and the real weight, by which it blends the root
+ * motion), then each bone's matrix blended by the weight and its axes made square again (axes about opposite: the nearer
+ * pose). Before (#136) the first animation stood for both: the pose stood still for the whole blend and then
+ * jumped to the second, half-way up Yoda's double jump out of hoverin (#163). */
 #define AN3_LSW2 0x414e4934u
+#define MIX_BONES 128
+#ifndef W_A3
+#define W_A3 7                                  /* register indices of a wrap (work/bh_src/bh.h) */
+#define W_T1 9
+#define W_T2 10
+#define W_T3 11
+#endif
+extern void GAMEM_blend(void);                          /* 0x1d724 */
+static float mix_buf[MIX_BONES * 16] __attribute__((aligned(16)));
+static NOINL_M float mix_len(const float *v) { float x = v[0] * v[0] + v[1] * v[1] + v[2] * v[2], r; __asm__("sqrt.s %0,%1" : "=f"(r) : "f"(x)); return r; }
+static NOINL_M int mix_axes(float *m, const float *ln)    /* rows 0..2 (x, y, z axes): Gram-Schmidt, each to its blended length */
+{
+    int i, j, k; float d, l;
+    for (i = 0; i < 3; i++) {
+        float *r = m + 4 * i;
+        for (j = 0; j < i; j++) { const float *q = m + 4 * j; d = r[0] * q[0] + r[1] * q[1] + r[2] * q[2]; for (k = 0; k < 3; k++) r[k] -= d * q[k]; }
+        l = mix_len(r); if (!(l >= 1e-6f)) return 0;    /* axes about opposite (or a zero-scale bone): the caller keeps the nearer pose */
+        for (k = 0; k < 3; k++) r[k] /= l;
+    }
+    for (i = 0; i < 3; i++) for (k = 0; k < 3; k++) m[4 * i + k] *= ln[i];
+    return 1;
+}
+static NOINL_M void mix_pass(u32 *regs, u32 anim, float time, u32 out, u32 cb, u32 cbdata, float w)
+{
+    bh_args a = BH_ARGS0; bh_ret r;   /* w: the callback 0xe5f40 gets it (f12 = 0x1d724's f14) and blends the root motion by it */
+    a.i[0] = regs[W_A0]; a.i[1] = anim; a.i[2] = anim; a.i[3] = regs[W_A3];
+    a.i[4] = regs[W_T0]; a.i[5] = out; a.i[6] = cb; a.i[7] = cbdata;
+    a.f[0] = time; a.f[1] = time; a.f[2] = w;
+    bh_call((void *)GAMEM_blend, &a, &r);
+}
 void lsw1_anim_mix(u32 *regs)
 {
-    u32 *a = (u32 *)regs[W_A1], *b = (u32 *)regs[W_A2];
-    if (!a || !b || a == b) return;
-    if ((*a == AN3_LSW2) != (*b == AN3_LSW2)) { regs[W_A2] = regs[W_A1]; regs[34 + 13] = regs[34 + 12]; }
+    u32 *a = (u32 *)regs[W_A1], *b = (u32 *)regs[W_A2]; float w, ln[3], keep[16], *x, *y; int n, i, k;
+    if (!a || !b || a == b || (*a == AN3_LSW2) == (*b == AN3_LSW2)) return;
+    n = C8((u8 *)regs[W_A0], 0x7c); w = *(float *)&regs[34 + 14];
+    if (n < 1 || n > MIX_BONES || !regs[W_T1]) { regs[W_A2] = regs[W_A1]; regs[34 + 13] = regs[34 + 12]; return; }
+    if (!(w >= 0.0f)) w = 0.0f; else if (w > 1.0f) w = 1.0f;   /* also NaN (a blend time of 0) */
+    regs[W_SKIP] = 1;
+    mix_pass(regs, regs[W_A1], *(float *)&regs[34 + 12], (u32)mix_buf, 0, 0, 0.0f);
+    mix_pass(regs, regs[W_A2], *(float *)&regs[34 + 13], regs[W_T1], regs[W_T2], regs[W_T3], w);
+    for (i = 0; i < n; i++) {
+        x = mix_buf + 16 * i; y = (float *)regs[W_T1] + 16 * i;
+        for (k = 0; k < 3; k++) ln[k] = mix_len(x + 4 * k) * (1.0f - w) + mix_len(y + 4 * k) * w;
+        for (k = 0; k < 16; k++) { keep[k] = w < 0.5f ? x[k] : y[k]; y[k] = x[k] + (y[k] - x[k]) * w; }
+        if (!mix_axes(y, ln)) for (k = 0; k < 16; k++) y[k] = keep[k];
+    }
 }
 /* wrap 0x185d5c (jal 0x16d3b0, start of the frame): it ends every hover unless the character is an astromech; LSW1 0x270a98 leaves Yoda's */
 static u8 kept, *kept_c;
 void lsw1_yoda_start(u32 *regs) { u8 *c = (u8 *)regs[W_A0]; kept_c = c; kept = yoda(c) ? C8(c, 0xd69) : 0; }
-void lsw1_yoda_started(u32 *regs) { (void)regs; if (kept) C8(kept_c, 0xd69) = kept; }
+/* LSW1 0x2897c4, every frame: while the animation playing (+0x4a; in a blend +0x46, the one blended from) is hover, hoverin,
+ * hoveruseforce or hoverforward (not hoverout), the dust under him and the sound Yoda_HoverLp. Here once a frame for the same
+ * reason: the choice of animation (0x186264, wrap 0x186534 above) returns early in hoverin (state 0x14 takes its action
+ * from +0xd42, flag 0x10 of 0x186268's table), so there he had no dust or sound (#163). */
+static void yoda_dust(u8 *c)
+{
+    int a = C8(c, 0x45) ? C16(c, 0x46) : C16(c, 0x4a);
+    if (!C8(c, 0x29a) && (a == 0xf || a == 0x4a || a == 0x7c || a == 0x25)) { GAMEM_sfx("Yoda_HoverLp", c + 0x90); lsw1_fx_yoda(c); }
+}
+void lsw1_yoda_started(u32 *regs) { (void)regs; if (kept) C8(kept_c, 0xd69) = kept; if (kept_c && yoda(kept_c)) yoda_dust(kept_c); }
 /* wrap 0x176670 (jal 0x16457c, the end of a hover): LSW1 plays Yoda's own sound */
 void lsw1_yoda_out(u32 *regs) { u8 *c = (u8 *)regs[W_A0]; if (yoda(c) && !regs[W_A1]) GAMEM_sfx("Yoda_OutHover", c + 0x90); }
+
+/* Yoda's hover chair (#163). LSW1 draws no chair creature: when it draws Yoda (character 15), its character draw 0x22f710
+ * (Yoda's part 0x22f974..0x22fbd8) also draws the model of the Saucer (character 73, its slot in the level's model table,
+ * levelchars +0x1c[73]) with Yoda's own animation state and matrix, while the animation playing is one of the Saucer's five
+ * (0x11 hover, 0x29 hoverforward, 0x4e hoverin, 0x4f hoverout, 0x5d hoveruseforce: the whole list of the Saucer's class,
+ * 0x3512d8) and the Saucer's model has it; both animations of a blend must be. During hoverout (0x200a08(c + 8, 0x4f, 1, 1))
+ * the chair keeps its last matrix, so it stays where it was while Yoda drops off it. He hovers only when he jumps with his
+ * lightsabre away (0x288f00, hover_mode above), so the chair goes when he fights. The model is drawn by 0x22dfd8 with
+ * no character, no bone output and layer mask 1, and the water reflection 0x257780(matrix, 2) when the character has one.
+ * PSP: the same functions are 0xfd018 (model draw, same arguments), 0x13194c (reflection: f12 water height, matrix, kind,
+ * out) and 0xe2434; the model table is 0x25bec8 +0x18 (0x54 per model; +0xc the animation of each action) and +0x1c (s16
+ * slot of each character), as 0xfa828 fills a character's +0x60. LSW1's animations are the actions lsw1_chars_install.py
+ * gives them (Yoda's and the Saucer's alike). Called from the character draw before its extras (0xff074 = LSW1 0x22fcac). */
+extern void GAMEM_model_draw(void);                     /* 0xfd018 (model, anim, matrix, 0, reflection, bones, char, layers) */
+extern void GAMEM_reflect(void);                        /* 0x13194c (f12 water height, matrix, kind, out) -> 1 */
+#define CHAIR_ACT(a) ((a) == 0xf || (a) == 0x25 || (a) == 0x4a || (a) == 0x4b || (a) == 0x7c)
+#define CHAIR_OUT 0x4b                                  /* hoverout */
+#define NO_WATER 2000000.0f                             /* no water under the character (+0xee4; LSW1 +0x101c) */
+static s16 saucer_id = -2;
+static struct { u8 *c; float m[16]; float water; } chair[4];   /* the matrix the chair was last drawn with (LSW1 ext +0x150) */
+static void chair_clear(void) { int k; for (k = 0; k < 4; k++) chair[k].c = 0; }
+volatile u32 lsw1_chair_drawn;                          /* test: chairs drawn (counter) */
+static int saucer(void)
+{
+    int id;
+    if (saucer_id == -2) {
+        saucer_id = -1;
+        for (id = LSW1_CHARS_FIRST; id < LSW1_CHARS_TOTAL; id++) {
+            const char *a = (const char *)lsw1_chars_table[id].w[3], *b = "saucer";
+            while (a && *a && (*a | 0x20) == *b) { a++; b++; }
+            if (a && !*a && !*b) { saucer_id = (s16)id; break; }
+        }
+    }
+    return saucer_id;
+}
+/* LSW1's character list builder 0x240f10 ends with 0x200f18(list, 15, 0) -> 0x240e68(73): wherever Yoda's model is loaded,
+ * the Saucer's is too (free play, the Diner; the story lists of e2_05, e3_04 and e3_05 name it themselves). lsw1_d3.c
+ * asks this for the free-play list it hands the model loader: the Saucer's number if the list has a Yoda and not it. */
+int lsw1_chair_for(volatile s16 *l, int n)
+{
+    int i, s = saucer();
+    if (s < 0) return -1;
+    for (i = 0; i < n; i++) if (l[2 * i] == s) return -1;
+    for (i = 0; i < n; i++) if (l[2 * i] >= 0 && base_of(l[2 * i]) == 5) return s;
+    return -1;
+}
+static int chair_has(u8 *mdl, int a) { return CHAIR_ACT(a) && C32((u8 *)C32(mdl, 0xc), 4 * a) != 0; }
+static int chair_slot(u8 *c, int take)
+{
+    int k;
+    for (k = 0; k < 4; k++) if (chair[k].c == c) return k;
+    if (!take) return -1;
+    for (k = 0; k < 4 && chair[k].c; k++) ;
+    if (k == 4) k = 0;
+    chair[k].c = c; chair[k].m[15] = 0.0f;              /* new: take the matrix now even in hoverout */
+    return k;
+}
+void lsw1_yoda_chair(u32 *regs)                         /* wrap 0xff074 (jal 0xfe264, a0 = the character just drawn) */
+{
+    u8 *c = (u8 *)regs[W_A0], *anim, *mdl, *sys = GAMEM_chardb;
+    int id = saucer(), k; s16 sl; float *m, out[16];
+    if (!c || !yoda(c)) return;
+    anim = c + 8; mdl = 0;
+    if (id >= 0 && sys && (sl = ((volatile s16 *)C32(sys, 0x1c))[id]) >= 0) {
+        mdl = (u8 *)C32(sys, 0x18) + sl * 0x54;
+        if (!C32(mdl, 0xc)) mdl = 0;
+    }
+    if (!mdl || (C8(anim, 0x3d) ? !(chair_has(mdl, C16(anim, 0x3e)) && chair_has(mdl, C16(anim, 0x40)))
+                                : !chair_has(mdl, C16(anim, 0x42)))) {
+        if ((k = chair_slot(c, 0)) >= 0) chair[k].c = 0;   /* not hovering: the next hover starts from his matrix */
+        return;
+    }
+    k = chair_slot(c, 1); m = chair[k].m;
+    if (m[15] == 0.0f || !GAMEM_anim(anim, CHAIR_OUT, 1, 1)) {
+        for (id = 0; id < 16; id++) m[id] = CF(c, 0xc8 + 4 * id);
+        chair[k].water = C8(c, 0xf32) && C8(c, 0xf31) == 2 ? CF(c, 0xee4) : NO_WATER;
+    }
+    {
+        bh_args a = BH_ARGS0; bh_ret r; int refl = 0;
+        if (chair[k].water != NO_WATER) {
+            a.f[0] = chair[k].water; a.i[0] = (u32)m; a.i[1] = 2; a.i[2] = (u32)out;
+            bh_call((void *)GAMEM_reflect, &a, &r); refl = r.v0 != 0;
+        }
+        a = (bh_args)BH_ARGS0;
+        a.i[0] = (u32)mdl; a.i[1] = (u32)anim; a.i[2] = (u32)m; a.i[3] = 0;
+        a.i[4] = refl ? (u32)out : 0; a.i[5] = 0; a.i[6] = 0; a.i[7] = 1;
+        bh_call((void *)GAMEM_model_draw, &a, &r);
+        lsw1_chair_drawn++;
+    }
+}
 
 /* ------------------------------------------------------------------------------------------------ stick tilt (issue #25) */
 /* How far a player tilts the stick decides tiptoe / walk / run (0x102650: < 0.2 still, < 0.5 tiptoe, < 0.8 walk, else run)

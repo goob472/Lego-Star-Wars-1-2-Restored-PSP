@@ -2,8 +2,8 @@
 
 2. The Diner (entered by the pause menu of a fresh start, as a player does): LSW1's movement values are on (lsw1_moves_on = 1, Yoda's walk /
    run 0.902 / 1.66, LSW1 chars/yoda/yoda.txt) and the area's effects hold YODA_HOVER_01 (the dust LSW1 draws under Yoda
-   while he hovers, LSW1 0x289320, src/lsw1_fx.c) and JAR_JUMP, both found by lsw1_fx.c (fx_idx). LSW1 draws no model
-   under the hovering Yoda: its yoda.ghg has his body and stick only, and its data has no hover chair.
+   while he hovers, LSW1 0x289320, src/lsw1_fx.c) and JAR_JUMP, both found by lsw1_fx.c (fx_idx). His hover chair is
+   another model (the Saucer), drawn with him: check_chair_163.py.
 1. Kashyyyk_A (area 282, Yoda is player 1): his ground speed follows his lightsabre as LSW1 0x272ad0 has it (Yoda = LSW1
    character 0xf): sabre away (+0x7b0 = 0) -> tiptoe speed (0.144, his walk with the stick); sabre out -> run (1.66).
    This is why he is much faster in the Count Dooku fight (sabre out) than in the Diner (sabre away).
@@ -62,14 +62,14 @@ try:
     for k in range(600):       # area started (next level cleared) and its player 1 spawned, not the Diner's
         if lt.area(f) == AREA and U(lt.NEXT_LEVEL) == 0xffffffff and f.player() > 0x08800000: break
         f.wait_frames(5)
-    f.wait_frames(60)
-    for k in range(40):        # #153: Kashyyyk_A plays its entry cut in Story; skip it (cut active 0x25dec8) before measuring
-        if U(0x25dec8) == 0 and k > 3: break
-        if U(0x25dec8): f.press('start')
-        f.wait_frames(30)
-    f.wait_frames(120)
+    f.wait_frames(240)
     p = U(0x2498dc); pid = struct.unpack('<h', f.read(p + 0xf64, 2))[0]
     check('Kashyyyk_A: player 1 is Yoda', pid == 5, behaves_as=pid)
+    for k in range(40):        # the area's intro cuts (ep3_kashyyyk_intro1, intro2) hold him: wait until the stick moves him
+        a0 = struct.unpack('<3f', f.read(p + 0x6c, 12)); f.stick(1, 0); f.wait_frames(20); f.stick(0, 0); f.wait_frames(20)
+        a1 = struct.unpack('<3f', f.read(p + 0x6c, 12))
+        if abs(a1[0] - a0[0]) + abs(a1[2] - a0[2]) > 0.01: break
+        if k % 4 == 3: f.press('start'); f.wait_frames(30)
     home = struct.unpack('<3f', f.read(p + 0x6c, 12)); v = yoda_vals()
     away = ground(p, home)
     def draw(): f.press('square'); f.wait_frames(8)

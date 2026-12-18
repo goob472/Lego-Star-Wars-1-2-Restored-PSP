@@ -47,11 +47,23 @@ s32 lsw1_effect_index(const char *name)
     return -1;
 }
 static s32 fx_type(int k) { u8 *t = fx_tab(); return t && fx_idx[k] >= 0 ? I(P(t, 8), fx_idx[k] * 0x14) : -1; }
+/* LSW1's 0x200e50 spawns `count` particles now: 0x1a8f10 passes the spawn routine 0x1a3b18 count x 60 a second over a 1/60 s
+ * window. LSW2's 0xe1338 -> 0x6ccd0 passes count x 30 a second (its 30 Hz frames) over the frame's own time (0x25b1f8, the
+ * window of 0x6c11c): at the port's 60 Hz every LSW1 effect came out at half (Yoda's hover dust 48 a second, not 96) and a
+ * count of 1 spawned on every other frame only (an explosion could show nothing). The count that spawns LSW1's number now: */
+extern volatile float GAMEF_ptl_dt;
+s32 lsw1_fx_count(s32 n)
+{
+    float dt = GAMEF_ptl_dt, c;
+    if (n < 1 || !(dt > 0.0f)) return n;
+    c = (float)n / (30.0f * dt) + 0.5f;
+    return c < 1.0f ? 1 : c > 3000.0f ? 3000 : (s32)c;
+}
 static void emit(int k, float *pos, s32 count, float *vel)
 {
     bh_args a = BH_ARGS0; bh_ret r;
     if (fx_idx[k] < 0 || count < 1) return;
-    a.i[0] = (u32)fx_tab(); a.i[1] = (u32)fx_idx[k]; a.i[2] = (u32)pos; a.i[3] = (u32)count; a.i[4] = (u32)vel;
+    a.i[0] = (u32)fx_tab(); a.i[1] = (u32)fx_idx[k]; a.i[2] = (u32)pos; a.i[3] = (u32)lsw1_fx_count(count); a.i[4] = (u32)vel;
     bh_call((void *)GAMEF_emit, &a, &r);
 }
 static NOINL s32 rate(void *fn, float per)

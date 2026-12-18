@@ -116,6 +116,32 @@ def yoda_hover(reg, put, pairs, files_dir, D, idx, fpk):
     print('  yoda hover: %d animations' % len(YODA_HOVER))
 
 
+# Yoda's hover chair (#163, src/lsw1_moves.c lsw1_yoda_chair): LSW1 draws the Saucer's model with Yoda's animation state
+# while he plays one of the Saucer's five animations (its class list 0x3512d8), so its animations take Yoda's actions above.
+# The settings are those of LSW1's saucer.txt (hoveridle / hoverland have no file and stay without an action, as before).
+SAUCER_HOVER = [('hoverin', 'hoverup', 'cycle=off'), ('hover', 'idle2', ''), ('hoverforward', 'fly', ''),
+                ('hoverout', 'hoverdown', 'blend_in=0 cycle=off'), ('hoveruseforce', 'extra_idle', '')]
+
+
+def saucer_hover(reg):
+    """Adds blocks only (merge_shared.merge_fpk takes an entry that differs between registries only when one extends the
+    other): a block for each animation that has no action yet. LSW1's own blocks without an action stay; the engine drops
+    those (slot -1, BOOT 0x195b7c), so each animation is loaded once, by its new block."""
+    import re
+    if 'saucer' not in reg: raise SystemExit('saucer_hover: no registry entry for the Saucer')
+    nl = chr(13) + chr(10)
+    txt = reg['saucer']['data'].decode('latin-1')
+    have = {m.group(1).lower() for m in re.finditer(r'(?is)anim_start\s*=\s*"([^"]*)"((?:(?!anim_end).)*)anim_end', txt)
+            if re.search(r'(?im)^\s*action\s*=', m.group(2))}
+    add = [(n, a, o) for n, a, o in SAUCER_HOVER if n not in have]
+    if not add: return
+    if not txt.endswith(nl): txt += nl
+    txt += nl + ''.join('anim_start="%s"' % n + nl + 'action="%s"' % a + nl + ''.join(w + nl for w in o.split()) + 'anim_end' + nl + nl
+                        for n, a, o in add)
+    reg['saucer'] = dict(reg['saucer'], data=txt.encode('latin-1'))
+    print('  saucer: %d hover animations take Yoda\'s actions' % len(add))
+
+
 # sounds LSW1's program plays for vehicles LSW2 has not got; LSW2 reads such sounds from the character's entry. Pods: hit 0x25bcc0,
 # destroyed 0x26d0e8 (both for the flag "pod"); guns: the red Episode III starfighter 0x283800. The yellow one
 # and the gunship are LSW2's own entries: lsw1_moves.c sets their sound in LSW1's levels. The green gunship has none (0x23cda0: only number 0x39)
@@ -227,6 +253,7 @@ def install_copies(copies, out, pairs):
         done[out_name] = dict(template=tname, lsw1=gpath, bones=info.get('bones'), live=info.get('live'))
     before = {k: f['data'] for k, f in reg.items()}
     yoda_hover(reg, put, pairs, files_dir, D, idx, fpk)
+    saucer_hover(reg)
     vehicle_sounds(reg, {f['name'].lower() for f in fpk.read(open('work/lsw2psp/chars/charstxt.fpk', 'rb').read())['files']})
     ship_fire(reg)
     # the game takes the values from charstxt.fpk but reads the animation list from the .txt file itself: keep both equal
