@@ -24,4 +24,13 @@ GAME_hub_chars         0x0024a4b0   # s32[2] the hub pair (save 0x36ec80/84; 0x1
 GAME_status_party      0x00253b1c   # s16[2] pair a status screen arrived with (0x1475cc saves, 0xf58e0 restores on leaving)
 GAME_party_new         0x0025dedc   # gp-0x498c: "set up the new level's party", raised at a level change in free play (0xf6e40), read by the area load 0x127ae8 (#155)
 GAME_crawl_cont        0x0025e0ec   # gp-0x477c: set when a level has loaded (0x12ed88), cleared in the hub (0x12fe94); while set the crawl drawer skips the episode lines (0x1591d0)
+GAMEHI_icons_load      0x000f71e0   # (s16 list[]: {char, 1} pairs, -1 end; 0): the HUD portraits of those characters (0xf7290); the Cantina's block after its load 0x12e638 (#177)
+GAMEHI_intro_mtx       0x0023b3e0   # float[16]: the fly-in's matrix, copied to *GAMEHI_intro_buf by 0x12e6a0..0x12e764
+GAMEHI_intro_buf       0x0025de6c   # gp-0x49fc: float* (16 floats), passed to GAMEHI_intro_set
+GAMEHI_intro_set       0x000214f0   # (float *matrix): 0x12e768
+GAMEHI_anim_start      0x001e6f5c   # (name, a1; f12 0.3), blocking draw loop: "icons" (0x230d10) with a1 0 brings the hub pair's portraits together (0x12e784), with a1 1 flies them to the HUD (0x12f180); it draws GAME_hub_chars (0x13eb5c at 0x1e712c / 0x1e7160)
+GAMEHI_icons_name      0x00230d10   # "icons"
+GAMEHI_intro_on        0x0025cfc4   # gp-0x58a4 = 1 after the fly-in starts (0x12e794)
+GAMEHI_intro_c8a4      0x0025c8a4   # gp-0x5fc4: one of the Cantina block's "show it" conditions (0x12e690)
+GAMEHI_from_game       0x0025c25c   # gp-0x660c: another (0x12e684); set by the quit to the title (0x146748), exit_to 0x10ac90 (0x10accc: a level's quit, the Diner's Cantina entry) and 0x148ac0; each area load clears it (0xf60ec)
 GAME_gold_fade         0x0025e148   # gp-0x4720: the hub gold brick counter's slide-in; 0x142f40 draws the counter (0x143bac) while it is over 0

@@ -86,3 +86,6 @@ wrap 0x00015078 lsw1_static_lights_pre,-   # static lists 0x14b58 -> 0x367d4(ctx
 wrap 0x0004092c lsw1_object_lights_pre,-   # primitive begin 0x40828 -> 0x367d4(ctx, global set), first branch: the same (#20, lsw1_flow.c)
 wrap 0x00040964 lsw1_object_lights_pre,-   # primitive begin 0x40828, second branch: its 0x26cc0 caller drew the Diner door signs' lit faces with the HUD's RGB set (#20 / #29)
 hook 0x00101214 lsw1_party_list_hook        # party spawn 0x1010xx, before the loop 0x101220 reads the u16 list at s1 `lui a0,0x4e6e ; ori a0,a0,0x6b28`: drop the level party members LSW1 does not spawn in this area (#103)
+# #177 the hub icon fly-in in the Diner (the block after the load: the post of wrap 0x0012e5f4 in hooks_endings.txt)
+wrap 0x001e712c lsw1_diner_icon1_pre,-   # the fly-in drawer 0x1e6f5c ("icons"): jal 0x13eb5c(GAME_hub_chars[0], 0x1c7, 1) ; ds mov.s. PRE: in the Diner, P1's character (#177, lsw1_flow.c)
+wrap 0x001e7160 lsw1_diner_icon2_pre,-   # the same for GAME_hub_chars[1] (0x1c5) ; ds `ori a2,zero,1`. PRE: P2's character

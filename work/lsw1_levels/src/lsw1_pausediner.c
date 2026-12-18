@@ -34,6 +34,7 @@ extern u8 *volatile GAME_cur_area;                                     /* 0x0025
 extern u32 GAMEC_text_ptrs[];                                          /* 0x0036ef68 text id -> string */
 int  fr_on(void);                                                      /* fr_mode.c */
 void fr_diner_enter(void);
+extern volatile s32 lsw1_diner_icons_req;     /* lsw1_flow.c (#177): this trip shows the hub's icon fly-in */
 int  bh_on(void);
 
 #define LEVEL_HUB   0x1c
@@ -82,7 +83,7 @@ void lsw1_pd_select(u8 *menu)
             lsw1_pd_index = -1;
             GAMEPD_unpause(1);
             if (lsw1_pd_cantina) GAMEPD_exit_to(AREA_CANTINA);
-            else fr_diner_enter();
+            else { fr_diner_enter(); lsw1_diner_icons_req = 1; }   /* as the Cantina entry's exit_to (gp-0x660c) does */
             return;
         }
         if (sel > lsw1_pd_index) {                      /* the stock entry below ours: the stock handler's own index */
