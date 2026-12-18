@@ -1,7 +1,7 @@
-# LSW1 playtest progress
+# LSW1 and LSW2 playtest progress
 
-Each LSW1 chapter is played start to finish on the port, cutscenes included, in Story and in Free Play, until it is fully playable in both.
-Update a row as each chapter is played; Story and Free Play are marked separately.
+Each chapter of LSW1 and of LSW2 is played start to finish on the port, cutscenes included, in Story and in Free Play, until it is fully playable in both.
+Update a row as each chapter is played; Story and Free Play are marked separately. The LSW1 chapters come first, then LSW2's levels, boss fights and the restored Bounty Hunter missions.
 
 **Status key**
 
@@ -45,11 +45,90 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 | 5 | Ruin of the Jedi | Temple_A, B, C | ✅ Complete | Not played yet | goob472 | Open, not blocking: [#167](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/167) (a Force lever isn't blocked by the red forcefield in Temple_B; check forcefield behavior against LSW1) |
 | 6 | Darth Vader | L1Vader_A, B, C | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-6-darth-vader)). Open, not blocking: [#173](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/173) (Anakin stands inside the breakable pot on the door pad, low) |
 
-## Bonus
+## Bonus (LSW1)
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
 | 1 | Bonus levels | L1Bonus_A, Bonus_B | | | | |
+
+## LSW2 levels
+
+The original LSW II levels, restored in the port. Area names are the game's own folder names. Every chapter starts blank; fill in a row as it is played.
+
+### Episode IV: A New Hope
+
+| # | Chapter | Areas | Story | Free Play | Tested by | Notes |
+|---|---|---|---|---|---|---|
+| 1 | Secret Plans | Blockaderunner_A, B, C, D | | | | |
+| 2 | Through the Jundland Wastes | Tatooine_A, B, C, D, E | | | | |
+| 3 | Mos Eisley Spaceport | Moseisley_A, B, C, D, E | | | | |
+| 4 | Rescue the Princess | Deathstarrescue_A, B, C, D, E | | | | |
+| 5 | Death Star Escape | Deathstarescape_A, B, C, D | | | | |
+| 6 | Rebel Attack | Deathstarbattle_A, B, C, D | | | | |
+
+### Episode V: The Empire Strikes Back
+
+| # | Chapter | Areas | Story | Free Play | Tested by | Notes |
+|---|---|---|---|---|---|---|
+| 1 | Hoth Battle | Hothbattle_A, B, C, D, E | | | | |
+| 2 | Escape from Echo Base | Hothescape_A, B, C, D | | | | |
+| 3 | Falcon Flight | Asteroidchase_A, B, C, D | | | | |
+| 4 | Dagobah | Dagobah_A, B, C, D, E | | | | |
+| 5 | Cloud City Trap | Cloudcitytrap_A, B, C | | | | |
+| 6 | Betrayal over Bespin | Cloudcityescape_A, B, C | | | | |
+
+### Episode VI: Return of the Jedi
+
+| # | Chapter | Areas | Story | Free Play | Tested by | Notes |
+|---|---|---|---|---|---|---|
+| 1 | Jabba's Palace | Jabbaspalace_A, B, D, E | | | | |
+| 2 | The Great Pit of Carkoon | Sarlaccpit_A, B, C | | | | |
+| 3 | Speeder Showdown | Speederchase_A | | | | |
+| 4 | The Battle of Endor | Endorbattle_A, B, C, D | | | | |
+| 5 | Jedi Destiny | Emperorfight_A, B | | | | |
+| 6 | Into the Death Star | Deathstar2battle_A, B, C, D, E, F, G | | | | |
+
+### Bonus (LSW2)
+
+| # | Chapter | Areas | Story | Free Play | Tested by | Notes |
+|---|---|---|---|---|---|---|
+| 1 | Episode IV character bonus | E4characterbonus_A | | | | |
+| 2 | Episode IV vehicle bonus | E4vehiclebonus_A | | | | |
+| 3 | Episode V character bonus | E5characterbonus_A | | | | |
+| 4 | Episode V vehicle bonus | E5vehiclebonus_A | | | | |
+| 5 | Episode VI character bonus | E6characterbonus_A | | | | |
+| 6 | Episode VI vehicle bonus | E6vehiclebonus_A | | | | |
+
+## LSW2 boss fights
+
+The areas where LSW II runs a boss script, found from the game's AI script files. Each boss is also part of the chapter above, so test it there. Confirm the boss and area names in play.
+
+| Boss | Chapter | Area | Status | Tested by | Notes |
+|---|---|---|---|---|---|
+| Darth Vader | Secret Plans | Blockaderunner_B | | | |
+| Darth Vader | Dagobah | Dagobah_D | | | |
+| Darth Vader | Cloud City Trap | Cloudcitytrap_A, B, C | | | |
+| Boba Fett | Betrayal over Bespin | Cloudcityescape_A | | | |
+| Rancor | Jabba's Palace | Jabbaspalace_E | | | |
+| Boba Fett | The Great Pit of Carkoon | Sarlaccpit_A | | | |
+| Emperor | Jedi Destiny | Emperorfight_A, B | | | |
+
+## Restored Bounty Hunter missions
+
+The ten Bounty Hunter missions from the PS2 version, restored in the port and started from the Bounty Hunter room in the Cantina. Each mission has its own target.
+
+| # | Mission | Status | Tested by | Notes |
+|---|---|---|---|---|
+| 1 | Mission 1: R2-D2 | | | |
+| 2 | Mission 2: Obi-Wan Kenobi | | | |
+| 3 | Mission 3: Chewbacca | | | |
+| 4 | Mission 4: Princess Leia | | | |
+| 5 | Mission 5: Admiral Ackbar | | | |
+| 6 | Mission 6: Yoda | | | |
+| 7 | Mission 7: C-3PO | | | |
+| 8 | Mission 8: Lando Calrissian | | | |
+| 9 | Mission 9: Luke Skywalker | | | |
+| 10 | Mission 10: Han Solo | | | |
 
 ## Issues fixed during playtesting
 
