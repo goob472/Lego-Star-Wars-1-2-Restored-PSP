@@ -1625,8 +1625,10 @@ Negotiations (area 199) played no music; sound effects were fine.
   title the four openings of 0x3f2 (0xc53e4 / 0xc5c48 / 0xc5e10 / 0xc60bc) are held back (`lsw1_mc_notice`); after a game
   is chosen `lsw1_gamesel.c` opens the notice with that game's icon (state 3), on black (the title and the game select are
   not drawn meanwhile), and starts the hub once it is closed (the
-  menu depth 0x25b988 is back).
+  menu depth 0x25b988 is back). Back on the game select drops the held notice (`lsw1_mc_title_left`): New Game owes
+  none, and Load Game raises it again from the save flow.
 - **Test:** `build/test/check_memcard_88.py`: shop_save.py leaves a save; then Load Game, LSW1 and LSW II: the notice is
   held back while choosing, opens after the choice with the chosen game's scene in the title's slot, closing it loads
-  the Diner / the Cantina, and there the slot and the scene word are the game's. PASS, 13 of 13. Window captures (to look
+  the Diner / the Cantina, and there the slot and the scene word are the game's; a third run presses Back on the game
+  select and the held notice is dropped. PASS, 14 of 14. Window captures (to look
   at only, env SHOTDIR): Yoda's head under LSW1's notice, Vader's helmet under LSW II's.
