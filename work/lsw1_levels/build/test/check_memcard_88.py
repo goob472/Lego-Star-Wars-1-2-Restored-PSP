@@ -13,7 +13,8 @@ LSW II on the title's game select. PASS:
   - when the game select opens, the save flow's notice is held back (lsw1_mc_notice), not open;
   - after the choice it opens (lsw1_gs_state 3, menu 0x3f2 on top of the stack) and the title's "mem_card" slot is the
     chosen game's (slot +0 = its scene, instance found), the scene word too;
-  - closing it loads the game's hub (59 / 176) and there the slot and the scene word are that game's.
+  - closing it loads the game's hub (59 / 176) and there the slot and the scene word are that game's;
+  - a third run: Back on the game select drops the held notice (lsw1_mc_notice 0).
   tools\\venv\\Scripts\\python.exe work\\lsw1_levels\\build\\test\\check_memcard_88.py      env SHOTDIR: capture each notice to look at
 """
 import os, sys, struct
@@ -75,11 +76,27 @@ def run(lsw1):
     check(tag + ': hub icon is the game\'s', sc == game and sl[0] == game and sl[1] != 0, scene=hex(sc), slot=[hex(x) for x in sl])
 
 
+def run_back():
+    """Load Game, then Back on the game select: the notice it owed is dropped (Back then New Game showed it, #169 review)."""
+    f = launch(); U = f.read_u32
+    S = {l.split()[1]: int(l.split()[0], 16) for l in open(lt.fast.SYMBOLS) if len(l.split()) == 2}
+    f.wait_frames(1000, timeout=90); f.press('cross'); f.wait_frames(240)
+    f.press('cross'); f.wait_frames(60)
+    for k in range(60):
+        if U(S['lsw1_gs_state']) == 1: break
+        f.press('cross'); f.wait_frames(45)
+    held = U(S['lsw1_mc_notice'])
+    f.wait_frames(30); f.press('circle'); f.wait_frames(40)
+    check('Back: the held notice is dropped', held == 1 and U(S['lsw1_gs_state']) == 0 and U(S['lsw1_mc_notice']) == 0,
+          held_before=held, gs_state=U(S['lsw1_gs_state']), held_after=U(S['lsw1_mc_notice']))
+
+
 try:
     import subprocess
     out = subprocess.run([sys.executable, '-u', os.path.join(HERE, 'shop_save.py')], capture_output=True, text=True, timeout=900).stdout
     check('a save on the memory stick (shop_save.py)', 'saved True' in out, line=[l for l in out.splitlines() if l.startswith('saved')][:1])
     for lsw1 in (True, False): run(lsw1)
+    run_back()
     print('RESULT: %s (%d of %d checks)' % ('PASS' if all(res) else 'FAIL', sum(res), len(res)), flush=True)
 finally:
     __import__('killmine').killmine()
