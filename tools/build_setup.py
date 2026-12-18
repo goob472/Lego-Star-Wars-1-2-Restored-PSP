@@ -32,6 +32,7 @@ def stage():
         if os.path.isdir(s): shutil.copytree(s, os.path.join(code, rel), ignore=ign)
         elif os.path.isfile(s): os.makedirs(os.path.dirname(os.path.join(code, rel)), exist_ok=True); shutil.copy2(s, os.path.join(code, rel))
     for rel in FB.CODE_FILES + ['tools/full_build.py', 'tools/setup_app.py', 'tools/compare_trees.py', 'tools/mkiso.py',
+                                'tools/discimg.py',
                                 'LSW1-2-restored-psp/tools/delta.py', 'LSW1-2-restored-psp/tools/ttdat.py',
                                 'LSW1-2-restored-psp/installer/data/main.js']:
         d = os.path.join(code, rel); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(os.path.join(PROJ, rel), d)
@@ -48,8 +49,22 @@ def stage():
         shutil.copy2(os.path.join(ATRAC, 'build', 'atracdenc.exe'), b)
     shutil.copy2(os.path.join(ATRAC, 'LICENSE'), os.path.join(b, 'atracdenc-LICENSE.txt'))
     if os.path.isfile(os.path.join(ATRAC, 'README.md')): shutil.copy2(os.path.join(ATRAC, 'README.md'), os.path.join(b, 'atracdenc-README.md'))
+    only_tracked(code)
     check_clean(STAGE)
     return code, b
+
+
+def only_tracked(code):
+    """Every bundled code file must be a file of the repository: a working checkout can hold git-ignored files that
+    were generated from a disc (work/lsw1_levels/src/lsw1_vehicle_fsp.h) or left over, and those must never ship."""
+    tracked = set(subprocess.run(['git', 'ls-files', '-z'], capture_output=True, cwd=PROJ, check=True).stdout.decode('utf-8').split('\0'))
+    extra = []
+    for dp, dn, fn in os.walk(code):
+        for n in fn:
+            rel = os.path.relpath(os.path.join(dp, n), code).replace(os.sep, '/')
+            if rel not in tracked: extra.append(rel)
+    if extra: raise SystemExit('package holds files the repository does not track (build from a clean clone):' + chr(10)
+                               + chr(10).join(sorted(extra)[:50]))
 
 
 GAME_EXT = ('.ter', '.psc', '.phg', '.gsc', '.ghg', '.vag', '.at3', '.pss', '.fpk', '.cut', '.ani', '.bsa', '.ai2', '.cns', '.scp', '.sfx',
@@ -80,10 +95,12 @@ def main():
            '--distpath', os.path.join(DIST, NAME), '--workpath', os.path.join(PROJ, 'build_setup', 'pyi'),
            '--specpath', os.path.join(PROJ, 'build_setup'),
            '--add-data', code + sep + 'code', '--add-data', b + sep + 'bin',
-           '--hidden-import', 'numpy', '--hidden-import', 'PIL.Image', '--hidden-import', 'mkiso', '--collect-submodules', 'numpy',
+           '--hidden-import', 'numpy', '--hidden-import', 'PIL.Image', '--hidden-import', 'mkiso', '--hidden-import', 'discimg', '--hidden-import', 'lzma', '--collect-submodules', 'numpy',
            '--paths', os.path.join(code, 'LSW1-PSP', 'tools'), '--paths', os.path.join(code, 'tools'),   # LSW1-PSP first: full_build needs ITS ttdat (class TTDat); tools/ttdat.py is the installer repo's script, run as a file
            ] + (['--osx-bundle-identifier', 'io.github.lsw12-restored-psp.setup', '--add-binary', os.path.join(mac, 'vag2wav') + sep + 'bin',
-                 '--add-binary', os.path.join(mac, 'atracdenc') + sep + 'bin'] if MAC else []) + [os.path.join(HERE, 'setup_app.py')]
+                 '--add-binary', os.path.join(mac, 'atracdenc') + sep + 'bin'] if MAC else []) \
+        + (['--hidden-import', 'compression.zstd'] if sys.version_info >= (3, 14) else []) \
+        + [os.path.join(HERE, 'setup_app.py')]                       # discimg's CHD codecs: lzma, zstd (#19)
     print(' '.join(cmd), flush=True)
     subprocess.run(cmd, check=True)
     out = os.path.join(DIST, NAME)

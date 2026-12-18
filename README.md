@@ -105,11 +105,12 @@ PPSSPP on Windows draw them correctly.
 
 ## Building
 
-You need your own extracted discs (LSW2 PSP ULUS-10155, LSW2 PS2 SLUS-21409, LSW1 PS2 SLUS-21083) and a few free
-tools. [SETUP.md](SETUP.md) lists them and walks through the build. In short:
+You need your own discs (LSW2 PSP ULUS-10155, LSW2 PS2 SLUS-21409, LSW1 PS2 SLUS-21083) and a few free tools. Each
+disc can be a disc image, used as it is (`.iso`, `.cso`, `.chd`, or `.cue` with its `.bin`), or a folder you extracted
+it to. [SETUP.md](SETUP.md) lists them and walks through the build. In short:
 
 ```
-python tools/full_build.py --dev --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --out OUTDIR --work WORKDIR
+python tools/full_build.py --dev --lsw2-psp DIR|IMAGE --lsw2-ps2 DIR|IMAGE --lsw1-ps2 DIR|IMAGE --out OUTDIR --work WORKDIR
 ```
 
 The build extracts the discs, rebuilds the LSW2 base mod, compiles the code patches (C compiled for MIPS with Zig
