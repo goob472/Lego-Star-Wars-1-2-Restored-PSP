@@ -1616,7 +1616,12 @@ Negotiations (area 199) played no music; sound effects were fine.
 - **Fix:** `lsw1_flow_start_diner` (lsw1_flow.c) now goes from the title to the Diner directly: `fr_diner_enter()` turns
   FR's free play on, as the Cantina's pause entry does; the flag is raised as that code would (`GAME_party_new`, new in
   game_syms_flow.txt); LSW1's new-game pair Qui-Gon Jinn and Obi-Wan Kenobi goes to the players' slots and to the load
-  through the ret_party wrap (#34) before the HUD first draws. The Cantina step (`gs_diner_now`) is gone.
+  through the ret_party wrap (#34) before the HUD first draws, and the flag is raised after the party set-up. The
+  Cantina step (`gs_diner_now`) is gone.
+- **Back on the title after a game:** gp-0x660c is then 1, so the title's level change into the Diner takes the engine's
+  own branch: it raises the same flag and writes -1 to the old players' +0xf22 (character type, as at any level change
+  in free play). The port's flag changes nothing there; the Diner's load sets up the same pair either way.
 - **Test:** `build/test/check_gamesel_155.py`: New Game -> game select -> LSW1, sampling the engine's current and next
   area until the Diner has its players. Only the title (194) and the Diner (59) appear; the players and the HUD party are
-  Qui-Gon and Obi-Wan. The old build fails it (the Cantina, 176, between). PASS, 5 of 5.
+  Qui-Gon and Obi-Wan. The old build fails it (the Cantina, 176, between). Then back to the title (next level 194, as
+  the pause menu's Quit; gp-0x660c is 1) and the same again.

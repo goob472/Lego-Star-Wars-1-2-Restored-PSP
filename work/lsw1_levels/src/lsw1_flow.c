@@ -269,10 +269,11 @@ void lsw1_flow_start_diner(void)
     if (c1 < 0 || c2 < 0) { c1 = GAME_hub_chars[0]; c2 = GAME_hub_chars[1]; }
     last_c1 = c1; last_c2 = c2; ret_level = -1;
     fr_diner_enter();                                   /* FR on, GAME_next_level = the Diner */
-    GAME_party_new = 1;                                 /* the Diner's load sets up the party (0x127ae8) */
     GAME_slot_char[0] = (s16)c1; GAME_slot_char[1] = (s16)c2;
     GAME_party_setup(c1, c2, LVL_MOSEISLEY, -1, 1);
     GAME_status_party[0] = (s16)c1; GAME_status_party[1] = (s16)c2;
+    GAME_party_new = 1;      /* the Diner's load sets up the party (0x127ae8). After a game the title's level change raises it
+                              * too (gp-0x660c is 1 then; it also writes -1 to the old players' +0xf22): the same flag, the same load */
     ret_party = 1;
 }
 
