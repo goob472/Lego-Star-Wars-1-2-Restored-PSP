@@ -1521,3 +1521,26 @@ Negotiations (area 199) played no music; sound effects were fine.
   Dooku fight has his sabre out (run 1.66), the Diner has it away. LSW1's values are on in the Diner too.
 - **Test:** `build/test/check_yoda_136.py`: Kashyyyk_A with Yoda as player 1 (sabre away 0.144, sabre out 1.66), then the Diner by the pause menu (LSW1's values on, both effects loaded and found by
   lsw1_fx.c). PASS, 7 of 7; yoda_hover.py 282 still PASS.
+
+## General Grievous: the rubble for Commander Cody's platform never fell (issue #160; 2026-12-18)
+
+- **Reported:** in Grievous_A the rubble pieces do not come up properly, so the Force-built platform to the upper area with
+  Commander Cody cannot be made. The chapter is blocked.
+- **LSW1:** after Grievous's second arm bomb (`blast_2_blowup1`), a gadget triggered by it plays the rubble's fall
+  (`blast_3_b1`-`b9`, `blast_3_b_col1`). Chain 5 step 1 has the same parts and ends with that fall; step 2 shows the pile
+  `blast_3_c`, which the Force builds into the platform. LSW1 plays a gadget once when its triggers are done, whatever its
+  animations show (0x294ffc).
+- **Cause:** the PSP starts a trigger gadget (mode 5, 0x18c510) only at state 0, and its state is 2 once any part is past
+  frame 1 (0x1e8b84). `blast_3_b_col1` stands at its end frame (64) from area start, so the gadget was at state 2 from the
+  start and never played: the rubble stayed put, chain 5 never left step 1, and the pile never showed. Seen in a live game:
+  `blast_2_blowup1` done (+0x20 0x4109), the gadget at state 2 (`blast_3_b1`-`b9` at frame 1, `blast_3_b_col1` at 64),
+  chain 5 still at step 1.
+- **Fix (every LSW1 area):** lsw1_obsfx.c marks the mode-5 gadgets outside a chain (+0x88 = -1) that have parts and
+  ,trigger objects; a chain step is started by its chain. On the first frame their triggers are done, one still at state 2
+  is played (0x188408), once, as LSW1 does. At state 0 the PSP plays it itself, as before. Grievous_A has one other such
+  gadget at state 2 from the start: the bonus latch `catch2` (triggers `lever2a` / `lever2b`), whose animation stands at its
+  end frame 24; it now plays once both levers are pulled, as `catch1` and `catch3` do.
+- **Test (headless, the built code, no help but the arm bomb's Force record set done):** on the first frame the gadget
+  plays; `blast_3_b1` runs from frame 1 to 64 in 6 frames, chain 5 moves to step 2, `blast_3_b` is hidden and `blast_3_c`
+  shown (it stayed hidden before). Setting the pile's Force record done, or the finish request, does not stand in for the
+  real Force build; in a playtest the pile builds into the platform and the upper area with Commander Cody is reached.

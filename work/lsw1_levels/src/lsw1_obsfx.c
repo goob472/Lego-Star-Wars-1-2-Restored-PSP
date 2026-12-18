@@ -7,12 +7,13 @@
  * starts to open or close, moves, or (gadgets) comes to rest. LSW2's own areas are never touched. */
 #include "bh.h"
 #include "bh_abi.h"
-typedef struct { u8 *obs; s16 open, open1, close, anim; u8 door, small, panel, state, going, live, all, held, word, was; } obsfx;
-enum { W_RELOCK = 1, W_NOCAM = 2, W_COMPLETE = 4, W_SURFACE = 8, W_GROUND = 16, W_NORMAL = 32, W_DROIDTRIG = 64, W_ONCE = 128 };
+typedef struct { u8 *obs; s16 open, open1, close, anim; u16 word; u8 door, small, panel, state, going, live, all, held, was; } obsfx;
+enum { W_RELOCK = 1, W_NOCAM = 2, W_COMPLETE = 4, W_SURFACE = 8, W_GROUND = 16, W_NORMAL = 32, W_DROIDTRIG = 64, W_ONCE = 128, W_TRIGPLAY = 256 };
 enum { NONE = -1, MUTE = -2, MAXOBS = 256 };
 static obsfx tab[MAXOBS]; static int ntab, fresh;
 static void droidtrig(u8 *obs) __attribute__((noinline));
 static void once(obsfx *e) __attribute__((noinline));
+static void trigplay(obsfx *e) __attribute__((noinline));
 
 extern volatile u32 GAME_players[8];                     /* 0x002498dc */
 extern int  GAMEO_triggers_done(u8 *obs);              /* 0x1886c8: every ,trigger object's Force record +0x20 & 0x101 */
@@ -172,6 +173,21 @@ void lsw1_obsfx_start(u8 *area)
             if (!tab[i].door && !(tab[i].word & (W_RELOCK | W_COMPLETE)) && !*(u8 *volatile *)(o + 0x20) && grp
                 && *(volatile u8 *)(grp + 0xf) > 0) { tab[i].word |= W_ONCE; tab[i].was = 0; }
         }
+    /* #160 a gadget started by its ,trigger objects (mode 5) with a part already at the end of its animation. LSW1 plays such a
+     * gadget once when its triggers are done, whatever its animations show (0x294ffc). The PSP starts it from mode 5 only at
+     * state 0 (0x18c510), and its state is 2 as soon as any part is past frame 1 (0x1e8b84). Grievous_A's rubble
+     * (trigger blast_2_blowup1; blast_3_b1-9 and blast_3_b_col1, whose animation stands at its end frame 64 from area start)
+     * never fell: chain 5 (the same parts) never ended, and the Force-built platform blast_3_c (5,2) to Commander Cody never
+     * came up. LSW1 areas, gadgets outside a chain (+0x88 == -1): on the first frame its triggers are done, such a gadget still
+     * at state 2 is played (0x188408). */
+    if (*(volatile s32 *)(area + 0x11c) >= 197)
+        for (i = 0; i < n; i++) {
+            u8 *o = tab[i].obs, *grp = *(u8 *volatile *)(o + 0x1c), *own = *(u8 *volatile *)(o + 0x20);
+            if (!tab[i].door && *(volatile s8 *)(o + 0x88) == -1      /* no chain: a chain step is started by its chain */
+                && !(tab[i].word & (W_RELOCK | W_COMPLETE | W_ONCE | W_SURFACE | W_NORMAL | W_DROIDTRIG))
+                && own && *(volatile u8 *)(own + 0xf) > 0 && grp && *(volatile u8 *)(grp + 0xf) > 0
+                && *(volatile u8 *)(o + 0x77) == 5) { tab[i].word |= W_TRIGPLAY; tab[i].was = 0; }
+        }
     for (i = 0; i < n; i++) {
         u8 *line = *(u8 *volatile *)(tab[i].obs + 0x34); const float *at; float best = 0.04f, d;
         if (!tab[i].door || !(*(volatile u32 *)(tab[i].obs + 0x70) & 0xc) || !line) continue;
@@ -261,6 +277,7 @@ static int touched(u8 *obs, int grounded)
     return 0;
 }
 extern int GAMEO_gizmo_close(int zero, u8 *obs);        /* 0x1884ac */
+extern void GAMEO_gizmo_play(int zero, u8 *obs, int a2, int a3);   /* 0x188408 */
 extern int GAMEO_same(u8 *special_handle, u8 *object);  /* 0x16818 */
 /* force_complete (LSW1 0x2948b0 / 0x294b68 -> 0x2b6e78): the Force objects of a gadget that plays are done for good */
 static void complete(u8 *obs)
@@ -291,6 +308,7 @@ static void words(obsfx *e)
     if (e->word & W_COMPLETE) { if (state && !e->was) complete(obs); e->was = state != 0; }
     if (e->word & W_DROIDTRIG) droidtrig(obs);         /* #107 (lsw1_obsfx_start) */
     if (e->word & W_ONCE) once(e);                     /* #104 (lsw1_obsfx_start) */
+    if (e->word & W_TRIGPLAY) trigplay(e);             /* #160 (lsw1_obsfx_start) */
 }
 /* #104: first frame its triggers are done: held at mode 0 (LSW1's played) and its camera shot started, as 0x188180 does it
  * for a gadget with objects: 0x10640c(spline +0x30, 1, 0; start +0x44, end +0x48, blend-in +0x4c, blend-out +0x50). A start
@@ -305,6 +323,15 @@ static void once(obsfx *e)
     a.f[0] = *(volatile float *)(o + 0x44); a.f[1] = *(volatile float *)(o + 0x48);
     a.f[2] = *(volatile float *)(o + 0x4c); a.f[3] = *(volatile float *)(o + 0x50);
     bh_call((void *)GAMEO_cam_shot, &a, &r);
+}
+/* #160: first frame its triggers are done. At state 0 the gizmo update plays it itself (0x18c510); at state 2 it never would,
+ * so it is played here (0x188408(0, obstacle, 1, 0), as mode 5 does at 0x18c5c4). Once only, as LSW1 marks it played. */
+static void trigplay(obsfx *e)
+{
+    u8 *o = e->obs;
+    if (e->was || *(volatile u8 *)(o + 0x77) != 5 || !GAMEO_triggers_done(o)) return;
+    e->was = 1;
+    if (*(volatile s32 *)(o + 0x24) == 2) GAMEO_gizmo_play(0, o, 1, 0);
 }
 /* #107: a droid door with a Force-built ,trigger runs as a panel door (mode 6), held at 0 (nothing starts it) while locked
  * and a trigger is not done */

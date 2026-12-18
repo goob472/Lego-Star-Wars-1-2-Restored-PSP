@@ -5,6 +5,7 @@ GAMEO_sfx_loops         0x0009c9cc
 GAMEO_sfx_name          0x0009c9fc
 GAMEO_find              0x00005230
 GAMEO_gizmo_close       0x001884ac
+GAMEO_gizmo_play        0x00188408   # (0, obs, 1, 0): play the gizmo's group, as mode 5 starts it at 0x18c5c4
 GAMEO_same              0x00016818
 GAMEO_area              0x0025c4a0
 GAMEO_p1                0x0025c0fc   # player 1 active character (A_PLAYER in tools/harness/fast.py)
