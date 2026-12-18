@@ -1604,3 +1604,17 @@ Negotiations (area 199) played no music; sound effects were fine.
 - **Test:** `build/test/check_chair_163.py` (Kashyyyk_A): Saucer not a character, Yoda and Chewbacca players 1-2, the
   Saucer model with its five actions, no chair standing, a jump with the sabre away hovers with the chair, the double
   jump plays jump2, a jump with the sabre out has no hover and no chair.
+
+## The Diner's pause menu: Quit asks "Quit Game?", "Mos Eisley Cantina" goes at once (issue #162; 2026-12-18)
+
+- **Was (#37):** both entries opened the confirm (menu 9) "Exit to Mos Eisley Cantina?", and its Yes loaded the Cantina.
+- **"Mos Eisley Cantina":** leaves the pause and loads the Cantina at once (0xf49ac(1), then 0x10ac90(0xb0)), as "Dexter's
+  Diner" does in the Cantina.
+- **Quit:** the Cantina's own: "Quit Game?", Yes to the title, No back to the pause. The stock select 0x10d33c does this
+  by the area's level number (+0x120), which in the Diner is the hub's (`lsw1_hubnum_frame`), so #37's replacement is
+  gone. The confirm's draw (0x10d45c -> 0x10d064) picks its text by the current level 0x25c444 instead, not the hub's in
+  the Diner: `lsw1_pd_quit_draw` (menu table record 9 +0x10) sets it to the hub's for that call. LSW1's own text has
+  the same 711 "Quit Game?" and 716 "Quit"; its menu code was not read.
+- **Test:** `build/test/pd_cantina.py`, PASS 13 of 13: the entry reaches the Cantina with no further press; Quit's text
+  (read from the main thread's stack, where 0x10d064 copies it), No, Yes to the title, free roam off, a new game from
+  there, and the Cantina's Quit asks the same. `fr_pause.py 20` (free-roam Mos Eisley's "Dexter's Diner" entry): PASS.
