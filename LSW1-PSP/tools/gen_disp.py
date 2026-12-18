@@ -1145,16 +1145,52 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     # (Rescue_B/C: at x -38, by the unlit template target_a). depth_layers ranks the light against the wall socket it
     # sits in (Rescue_B target_a1: rank 3, DECAL_ZBIAS + 8 steps nearer) but not the partner, so the lit target's face
     # lost to the socket and only its rim showed: the target seemed to vanish when shot (#101). The partner takes the
-    # highest rank of the lights it stands in for (Factory_D's targets lie on nothing: rank 0, unchanged).
-    gen.light_ranks = []
+    # highest rank of the lights it stands in for, part by part. The partner is the light's mesh in other colours, so a
+    # partner part whose material a light part has takes at least that light part's rank (Retake_F: the light's material
+    # 7 part is rank 4, its 8 and 9 parts rank 3). Its other parts (the lit colours) are shifted up together, by the gap
+    # from the partner's lowest part to its lights' highest, no more than leaves its top part at rank 4. Then the layer
+    # relations on the partner hold again: a decal (dfronts, order_decals) at least its base's rank, a part ranked as
+    # lying on another (depth_layers.pairs) one rank above it, rank 4 at most; parts lying on a partner part from outside
+    # move up with it below. The front guard's raises are not in depth_layers.pairs; the partners are parked away from
+    # other geometry, so nothing is guarded on them.
+    # Ranks are read from and written to the instance's drawn entry (GEN_LOD: the most detailed member).
+    eff_ = lambda q: max(1 if parts[q].get('decal_front') else 0, parts[q].get('xrank', 0))
+    dobj = lambda li: insts[ent_first[li]]['obj']
+    lay_on = getattr(depth_layers, 'pairs', {}) if os.environ.get('GEN_DEPTH_LAYERS', '1') == '1' and not gen.direct else {}
+    gen.light_ranks = []; gen.light_partner_ranks = {}
     for pi_, lis_ in getattr(gen, 'light_pairs', ()):
         if pi_ >= len(linsts): continue
-        rk = max([max(1 if parts[q].get('decal_front') else 0, parts[q].get('xrank', 0))
-                  for li_ in lis_ if li_ < len(linsts) for q in obj_parts[linsts[li_]['obj']]] or [0])
-        po = linsts[pi_]['obj']
-        if rk and any(parts[q].get('xrank', 0) < rk for q in obj_parts[po]):
-            for q in obj_parts[po]: parts[q]['xrank'] = max(parts[q].get('xrank', 0), rk)
-            gen.light_ranks.append((pi_, rk))
+        lobjs = [dobj(li_) for li_ in lis_ if li_ < len(linsts)]
+        lmat = {}
+        for o_ in lobjs:
+            for q in obj_parts[o_]: lmat[parts[q]['mat']] = max(lmat.get(parts[q]['mat'], 0), eff_(q))
+        rk = max(lmat.values() or [0])
+        po = dobj(pi_); pq = list(obj_parts[po]); was = [eff_(q) for q in pq]
+        if not pq: continue
+        d = max(0, min(rk - min(was), 4 - max(was)))
+        new = [max(w, lmat[parts[q]['mat']]) if parts[q]['mat'] in lmat else w + d for q, w in zip(pq, was)]
+        at = {q: i for i, q in enumerate(pq)}
+        for _ in range(len(pq) + 1):
+            ch = False
+            for i, q in enumerate(pq):
+                for fr in parts[q].get('dfronts', ()):
+                    if fr in at and new[at[fr]] < new[i]: new[at[fr]] = new[i]; ch = True
+                for fr, backs in lay_on.items():
+                    if q in backs and fr in at and new[at[fr]] < min(4, new[i] + 1): new[at[fr]] = min(4, new[i] + 1); ch = True
+            if not ch: break
+        if new == was: continue
+        for q, r in zip(pq, new): parts[q]['xrank'] = r
+        gen.light_partner_ranks[pi_] = (was, new)
+        moved = set(pq); todo = list(moved)
+        while todo:                              # parts lying on a raised part stay one rank above it
+            b = todo.pop()
+            for fr, backs in lay_on.items():
+                if b in backs and fr not in moved and eff_(fr) <= eff_(b) and eff_(b) < 4:
+                    parts[fr]['xrank'] = eff_(b) + 1; moved.add(fr); todo.append(fr)
+        others = [li for li in range(len(linsts)) if li != pi_ and dobj(li) == po]
+        if others:                               # ranks are per part: every instance of the object gets the bias
+            print('  warning: Force light partner instance %d shares object %d with instances %s: they are biased too' % (pi_, po, others))
+        gen.light_ranks.append((pi_, max(new)))
     if gen.light_ranks: print('  Force light partners given their lights\' depth rank: ' + ', '.join('instance %d rank %d' % x for x in gen.light_ranks))
     miss = SCENE_SKIP_DRAWS.get(name.lower(), set()) - skipped
     if miss:      # a rule that matches nothing means the scene's numbering changed and the draw is back

@@ -891,13 +891,19 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
     target_a1: rank 3, drawn DECAL_ZBIAS + 8 depth steps nearer).
   - The partner's own instance lies on nothing, so it got no rank. Drawn at the target's place, its face lost to the
     socket and only its rim showed.
-  - Factory_D's targets lie on nothing (rank 0), so their partners matched.
+  - Factory_D's targets turned lit because two of its three lie on nothing (rank 0), so the
+    partner needed no bias at their places. The third (instance 172) lies on a surface (rank 1); with the fix
+    the partner takes rank 1, at all three places, since ranks are per part and shared by the partner's every draw.
   - Found by breakpoints in 0x1a758c / 0x14b58: the partner passes the frustum test and its mesh is queued (0x33600)
     in both areas with the right matrix.
 - **Fix:** `gen_disp.light_partners` finds each light's partner by the engine's rule, from the area's .for. The partner
-  takes the highest depth rank of the lights it stands in for. The scene cache now depends on the .for.
+  takes its lights' depth ranks part by part: it is the light's mesh in other colours, so a partner part whose material
+  a light part has takes at least that part's rank; its other parts (the lit colours) are shifted up together, the top
+  one to rank 4 at most. A decal on the partner stays at least its base's rank, a part lying on another one rank above
+  it. The scene cache now depends on the .for.
 - **Other levels:** the rule runs for every LSW1 scene with Force lights. `tools/audit_light_partners.py` lists every
-  pair: 29 partners in 22 scenes, raised in Rescue_B, Rescue_C, Retake_A/D/E/F, Maul_A, Kamino_D, Kamino_F, Factory_D
+  pair and fails when a partner part ranks below its light's part of the same material, or a decal below its base:
+  29 partners in 22 scenes, raised in Rescue_B, Rescue_C, Retake_A/D/E/F, Maul_A, Kamino_D, Kamino_F, Factory_D
   and map_e (gen_disp prints "Force light partners given their lights' depth rank" for each).
 - **Test:** `build/test/check_lit_targets.py`, at the issue's spot in Rescue_B. It takes two GE frame dumps, before and
   after the target is finished in memory as 0x1a3538 leaves it, and counts draws with the target's depth bias.
