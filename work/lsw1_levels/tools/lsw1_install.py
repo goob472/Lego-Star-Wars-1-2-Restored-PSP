@@ -547,13 +547,26 @@ def main():
 FOG_LEN = 0x4c                                       # a fog entry of a .rtl (32 of them)
 
 
-# Areas whose gameplay needs a farther PSP near clip than 0.1 (TT's PSP data sets 0.5-0.9 with nearclip_psp in several
-# LSW2 areas, e.g. moseisley_b, the character bonuses). Retake_D (#115): the portcullis gate1 rises into the wall above
-# its archway and stops 4.6 mm behind the wall's front face. At 0.1 one depth step is that gap at ~5.5 units from the
-# camera, so the raised bars showed through the wall as thin flickering lines (a lattice) and the floor buttons pad /
-# pad1 flickered against what they touch; the PS2's 24-bit depth (near 0.021) separates them. 0.5: one step is 4.6 mm
-# at ~12 units.
-PSP_NEARCLIP = {'retake_d': 0.5}
+# Areas whose gameplay needs a farther PSP near clip than 0.1 (TT's PSP data uses nearclip_psp for this; for on-foot areas
+# with a PS2 near clip of ~0.021 it never goes above 0.5: moseisley_b 0.5, a few 0.2, most 0.1). An object an animation
+# moves (door, gate, pad, lift, Force piece) can come to rest a few mm from a parallel surface: the PS2's 24-bit depth
+# (near 0.021) separates them, the PSP's 16-bit buffer at 0.1 does not (one step is 1.5 cm at 10 units), so they z-fight
+# in play. Retake_D (#115): the raised portcullis gate1 stops 4.6 mm behind the wall above its archway and showed through
+# it as a flickering lattice. The values come from tools/audit_nearclip.py: per area the smallest near clip (in 0.1 steps)
+# that makes one depth step at 10 units no larger than the narrowest gap (n = 100 / (gap * 65536)), capped at 0.5 (the
+# PSP GE drops whole triangles that cross the near plane, and specials are not guard-band clipped); the audit lists the
+# gaps the cap leaves open. The vehicle and space areas (dogfight_a, cruiser_d) follow the same rule (cameras farther
+# off; TT uses high values in its space areas). Not here: the Diner (map_e, the hub: tight cameras, no flicker
+# reported, keeps 0.1) and Negotiations_A (no settings block, so no near clip line to raise; open).
+PSP_NEARCLIP = {
+    'bonus_a': 0.5, 'bonus_b': 0.3, 'cruiser_a': 0.5, 'cruiser_d': 0.5, 'cruiser_e': 0.5, 'cruiser_g': 0.4,
+    'dogfight_a': 0.5, 'dooku_b': 0.5, 'dooku_c': 0.5, 'factory_b': 0.4, 'factory_d': 0.3, 'factory_e': 0.2,
+    'factory_g': 0.5, 'grievous_a': 0.3, 'gungan_a': 0.5, 'gungan_b': 0.5, 'jedi_b': 0.5, 'kamino_a': 0.5,
+    'kamino_c': 0.5, 'kamino_d': 0.5, 'kamino_e': 0.5, 'kamino_f': 0.4, 'kashyyyk_a': 0.5, 'kashyyyk_b': 0.5,
+    'kashyyyk_c': 0.5, 'kashyyyk_d': 0.5, 'maul_a': 0.5, 'maul_b': 0.5, 'maul_e': 0.3, 'maul_f': 0.5,
+    'negotiations_b': 0.5, 'negotiations_c': 0.5, 'rescue_a': 0.5, 'rescue_c': 0.5, 'rescue_e': 0.5, 'retake_a': 0.5,
+    'retake_b': 0.5, 'retake_d': 0.5, 'retake_e': 0.5, 'retake_f': 0.5, 'retake_g': 0.5, 'temple_b': 0.3,
+    'temple_c': 0.5, 'vader_a': 0.5, 'vader_b': 0.5, 'vader_c': 0.5}
 
 
 def psp_nearclip(txt, area=''):

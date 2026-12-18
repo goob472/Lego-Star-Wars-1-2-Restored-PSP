@@ -1267,8 +1267,10 @@ Negotiations (area 199) played no music; sound effects were fine.
   - Ruled out on the way: the near clip, the renderer (same in the software renderer), material conversion
     (`audit_materials.py`), texture decoding, object bounds. With the static billboard hook off the background was right.
 - **#112, fix:** `geom.ps2_objects` takes word 8 for such headers. All seven objects get the material their header names.
-- **#112, test:** `tools/audit_obj_materials.py` checks every second-layout object in all 138 LSW1 scenes (287) against
-  its header, and every material index against the scene's count. With the old rule it reports the seven objects.
+- **#112, test:** `tools/audit_obj_materials.py` checks every second-layout part in all 138 LSW1 scenes (533) against
+  the material in its raw OBJ0 record (walk_obj0's per-part material, or word 8 of an object's first header after its
+  LOD / null node headers, `geom._is_layout2`), matched to `ps2_objects`' parts by DMA packet, and every material index
+  against the scene's count. With the old rule it reports the seven objects.
 - **#115, seen:** in Retake_D (area 235) thin lines flickered above the archway by pad1, and the floor buttons dropped
   out at some angles and distances.
 - **#115, cause:** depth precision, not LOD (none of these objects has LOD data).
@@ -1278,7 +1280,76 @@ Negotiations (area 199) played no music; sound effects were fine.
     0.1 one depth step is 4.6 mm at about 5.5 units from the camera, so from the play camera the bars showed through
     the wall as a flickering lattice. The PS2's 24-bit buffer separates them: in LSW1 the wall hides the raised gate.
   - With the live near clip set to 0.4 the wall above the arch was clean.
-- **#115, fix:** `lsw1_install.PSP_NEARCLIP` gives single areas a farther gameplay near clip: Retake_D 0.5 (one step is
-  4.6 mm at about 12 units). TT's PSP data does the same with `nearclip_psp` (0.5 to 0.9 in several LSW2 areas). Other
-  areas keep 0.1; cutscene blocks are untouched.
-- **#115, test:** `build/test/check_nearclip.py` reads the live near clip in play: Retake_D 0.5, Retake_C 0.1.
+- **#115, elsewhere:** `tools/audit_nearclip.py` (no emulator) looks for the same thing in every gameplay area (the 62
+  play areas and the Diner, map_e). For every animated instance with an ALIB anim it takes each held pose (the end of
+  each anim node and every key after which nothing moves) and compares its faces with the always-drawn scenery: faces
+  parallel within ~25 degrees, either winding (the port draws LSW1's meshes two-sided, as LSW1's winding is
+  inconsistent, so they z-fight either way), where one lies over the other closer than one depth step at 10 units.
+  - Camera distance 10 units, inferred from one view in Retake_D: with 0.1 the 4.6 mm lattice showed (one step at 5.5
+    units), with 0.4 it was gone (one step at 11 units). The value an area asks for scales with the distance squared.
+    Nothing beyond Retake_D was checked in the emulator: the hits are candidates from the data.
+  - A narrow visibility test: a 2 cm ray from each overlap sample along the static face's normal. A sample does not
+    count where the ray meets an opaque triangle (either winding, as all are drawn two-sided) of the scenery or of the
+    moving object itself (its back face against a wall is hidden by its own front face), i.e. opaque geometry directly
+    in front of the pair within 2 cm. Blended layers and anything farther off are not considered.
+  - Left out: what the rest pose already has at the same distance, objects resting on top of scenery within 4 mm
+    (depth_layers draws them 16 steps nearer wherever they move: shadows, decals; see below), named specials the
+    area's .txt / .for mentions (other obstacle states, blow-up and Force pieces), gaps under the PS2's own step
+    ('coplanar'), and poses whose rotation depends on the unknown Euler order.
+  - The anim's scale channels are signed: a mirrored instance (scale (1, -1, 1)) must not be mirrored twice. A
+    self-check rebuilds every animated instance's rest pose and compares its axes with INST (5855 match, 0 do not); it
+    guards only the mirror sign, as the poses take the rotation from INST and apply the anim's angle changes. The anim's
+    absolute rest angles rebuild INST's axes for only 2555 of 5539 (Euler order unknown, anims shared by instances
+    turned differently), which is why they are not used.
+  - Not covered: poses between keys, two moving objects against each other, scripted moves.
+  - "On top" is the sign of the gap along the static face's normal, so that exemption depends on the face's winding,
+    which is inconsistent in LSW1; gen_disp's actual depth ranks are not read. With the actual ranks the values of
+    kamino_a, factory_b, temple_b, rescue_e, dooku_c, grievous_a, retake_f, factory_e, kamino_f, cruiser_c, factory_a,
+    factory_f and gungan_c change: check those areas in the emulator.
+  - Open question: gen_disp gives Retake_D's gate1 rank 1 from its rest pose (lying on obj 866), which would draw it 16
+    steps nearer wherever it moves, yet the emulator showed an unbiased flickering lattice with near 0.1 and a clean wall
+    with 0.4.
+  - Result: 1079 hits in 48 areas (doors and gates sliding into walls and floors, pressed floor buttons, lifts, chain
+    gadgets, Force pieces). Retake_D's gate1 against the wall's front face above the arch (4.6 mm) is among them.
+- **#115, fix:** `lsw1_install.PSP_NEARCLIP` gives 46 of those areas the smallest near clip (in 0.1 steps) that makes
+  one depth step at 10 units no larger than the area's narrowest gap, 100 / (gap * 65536), capped at 0.5: 0.2 (1 area),
+  0.3 (5), 0.4 (3), 0.5 (37). Retake_D 0.5. The vehicle and space areas (dogfight_a, cruiser_d) follow the same rule:
+  their cameras are farther off, so 0.5 is a small risk there, and TT uses high values in its space areas. The cap: TT's
+  own PSP data never goes above 0.5 for on-foot areas whose PS2 near clip is ~0.021 (moseisley_b 0.5, a few 0.2, most
+  0.1), the PSP GE drops whole triangles that cross the near plane, and specials are not guard-band clipped. Other areas
+  keep 0.1; cutscene blocks are untouched.
+  - Not raised: the Diner (map_e, the hub: tight cameras, no flicker reported; `diner_install` calls `psp_nearclip`
+    without an area, so it keeps 0.1) and Negotiations_A (would get the 0.5 cap; its doors' 0.7-0.9 mm gaps need more.
+    It has no settings block, so the engine's default near clip applies and `psp_nearclip` has no line to raise; open).
+  - Left open by the 0.5 cap (gaps under 3.1 mm at 10 units; the audit lists them):
+    bonus_a 4, 1.4-2.5 mm (tank_b7, tank_d1, gas4, gas6); cruiser_a 8, 0.5-3.0 mm (doorbit28, doorbit34, doorbit35); cruiser_d 11,
+    0.8-2.8 mm (bit9a_6, bit9a_8, bit16a_3, bit16a_6, bit16a_8, bit7a_2, bit7a_5, bit7a_7, bit6a_5, bit6a_7, bit6a_2);
+    cruiser_e 1, 0.9 mm (cylinder_2); dogfight_a 1, 2.4 mm (dummy); dooku_b 12, 0.5-3.0 mm (platbonus_02, pad_1,
+    padchain_2, platbonus_03b, padchain_3, padbonus_1, padchain_1, padbonus_2); dooku_c 2, 0.7 mm (projectile_04_re);
+    factory_g 13, 1.0-2.2 mm (fun_b1_12, fun_b1_13, fun_b1_9, fun_b1_14, conv_2_1b8, conv_2_1b1, conv_1_1b5,
+    conv_1_1b2, fun_b1_col1); gungan_a 9, 0.7-2.5 mm (mtt_2, mtt_extra_2, mtt_1); gungan_b 2, 0.6-2.0 mm (drop1,
+    polySurface13540); jedi_b 26, 0.4-2.9 mm (mine_07a, mine_01a, mine_06a, mine_02a, mine_03a, mine_05a, mine_04a,
+    mine_09a, mine_03c, mine_04c, mine_05c, plat_05b, ...); kamino_a 3, 2.8 mm (door6b, door1b); kamino_c 12, 0.4-2.6
+    mm (vend_cover1, chair4, chair4b, chair3, chair3b, drawer1, mosaic_1, mosaic_5, chair1, chair1b, mosaic_47,
+    mosaic_32); kamino_d 23, 1.1-2.5 mm (circplat_06, circplat_05, circplat_03, circplat_04, pad1, pad2, pad3, pad4,
+    pad5, pad6, circplat_02, lightlever_off_01, ...); kashyyyk_b 2, 1.0-1.7 mm (zipup_target, bridge31); kashyyyk_c
+    16, 0.5-3.0 mm (pull_plant5_r_b7, pull_plant11_r_a16, pull_plant9_r_a2, raft9, pull_plant5_r_a6, raft_trig1,
+    pull_plant5_r_a5, pull_plant7_r_a18, pull_plant4_r_a11, pull_plant4_r_a10, pull_plant10_r_a14, pull_plant11_r_a15,
+    ...); kashyyyk_d 9, 0.1-1.4 mm (plant_plat2c, pod_a_rock1, dark_plant1, plant_plat3c, pod_a2_col, pod_3); maul_a
+    6, 1.7-3.0 mm (bridge_c2, handle_2a, handle_3a, handle5, handle4); maul_b 2, 2.3-2.9 mm (door_left5, door_left7);
+    maul_f 3, 1.0 mm (form_2_c_1, form_3_c_1, form_1_c_1); negotiations_b 1, 0.7 mm (spanner1); negotiations_c 10,
+    1.8-3.0 mm (sml_box_03_shadow, sml_box_02_shadow, mini_button1, mini_button2, pod_lift1, form4, car1, car2);
+    rescue_a 2, 1.1-2.2 mm (stack_1); rescue_c 1, 2.7 mm (exit_gate); rescue_e 2, 2.1 mm (pad_1a, pad_3a); retake_a 1,
+    0.9 mm (polySurface12635); retake_b 15, 0.4-3.0 mm (msand2, dgrey10, black12, blue4, black7, white1, r2_door_2b,
+    mgrey12, dsand3, shutter2, pad_door_1b); retake_d 3, 0.6-0.8 mm (polySurface13515, bridge_a60, step_b1); retake_e
+    5, 1.3-3.0 mm (shutter, slide1, slide2, slide3, slide4); retake_f 3, 0.4-1.4 mm (chalice11_a, chalice9_a, chair8);
+    retake_g 19, 1.0-2.1 mm (form39, form3, small_box_07, form2, form48, form17, form102, form105, form56, form4,
+    form111, form100, ...); temple_c 5, 0.8-2.9 mm (pad_laser_wall_2, pad_laser_wall_5, dark_pullout2, arm_1b,
+    dark_pullout3); vader_a 10, 0.8-2.6 mm (roofbit_15, roofbit_8, roofbit_14, blob_14, bolt_1, bolt_2, wobble_11_3,
+    roof_2c); vader_b 7, 0.4-1.6 mm (boob_11, boob_9, boob_13, boob_4, tit_1, boob_12, boob_8); vader_c 1, 0.6 mm (bob_12).
+    Also, not raised at all: map_e 2, 0.5-0.7 mm (salt_o, new_bots); negotiations_a 21, 0.7-2.9 mm (arm_03, door_05b,
+    door_08a, door_07a, door_05a, door_07b, door_08b, stack_box_01, stack_box_03, stack_box_02, stack_box_04,
+    handle_LOD11, ...).
+- **#115, test:** `tools/audit_nearclip.py` PASSes when it reports Retake_D gate1 against the wall's front face (4.6 mm)
+  and every hit area's PSP_NEARCLIP is at least its capped requirement. `build/test/check_nearclip.py` reads the live
+  near clip in play: by default every PSP_NEARCLIP area at its value and Rescue_B at 0.1.
