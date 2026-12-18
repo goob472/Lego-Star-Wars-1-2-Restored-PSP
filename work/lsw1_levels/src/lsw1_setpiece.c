@@ -117,11 +117,15 @@ static u32 l1s_flt(float f) { union { float f; u32 u; } x; x.f = f; return x.u; 
 #define L1S_CUT_GRIEVOUS_I1   2u        /* LSW1 cut 0x4b ep3_generalgrievous_intro1 */
 #define L1S_CUT_GRIEVOUS_I2   4u        /* LSW1 cut 0x4c ep3_generalgrievous_intro2 */
 static u32 l1s_cuts_played;
+static u32 l1s_entry_done;              /* #153 area-entry cuts run this level, below */
+static void l1s_entry_reset(void);
 static float ka_last;                   /* Kamino_A brush: LSW1 0x550964 (zeroed in 0x2504d8) */
 void l1s_level_reset_post(u32 *regs)    /* wrap 0x12686c (jal 0x1265c0, per-area blocks cleared) */
 {
     (void)regs;
     l1s_cuts_played = 0;
+    l1s_entry_done = 0;                 /* #153 */
+    l1s_entry_reset();                  /* the first area may load where the last one was */
     l1p_level_reset();                  /* LSW1 0x54a6e4 = 0 (factory conveyor, lsw1_puzzles.c) */
     ka_last = 0.0f;
 }
@@ -129,6 +133,51 @@ static void l1s_note_cut(u8 *area, const char *name, u32 bit)
 {
     u8 *rec = GAMEL1_cut_find(area, name);
     if (L1_CUT_FINISHED(rec)) l1s_cuts_played |= bit;
+}
+
+/* ---------------------------------------------------------------- area-entry cuts (#153) */
+/* LSW1's area record names a cut to play when the area is entered (record +0x38 low byte, 0xff = none). LSW1 0x2acf84
+ * (area change, 0x3606a8 set): the cut is in the area, no demo (0x345cf0 / 0x345cf4) and not run this level
+ * (0x54a4a0[cut]) -> 0x2adf00. The PSP lists these cuts in the area but nothing started them, so Chancellor in Peril
+ * began in Cruiser_A with no opening cut. Story only: in free play LSW1's cut loader 0x2ab950 skips cuts whose record
+ * +0x3c has bit 0 (all of these) in areas without flag 0x4000, so area+0x58c[cut] stays -1 and nothing plays (Cruiser_A
+ * shows its starfighters directly, 0x255680). Played on the area's second frame,
+ * as the podrace's entry cuts. The table is LSW1's for every ported play area (tools/audit_entry_cuts.py); Temple_A
+ * names ep3_ruinofthejedi_intro2, which is not in its cut list, so LSW1 plays nothing there (Temple_Intro2 plays it). */
+extern volatile s32 GAMEL1R_cutscene;                      /* 0x25dec8 ~ LSW1 0x573e00 */
+static const struct { s16 area; const char *cut; } l1s_entry_cuts[] = {
+    { 199, "ep1_failedneg_intro3" },                       /* Negotiations_A (LSW1 cut 0x05) */
+    { 247, "ep2_kamino_jangomines" },                      /* Kamino_F (0x2c) */
+    { 265, "ep2_gunshipcavalry_intro" },                   /* Gunship_A (0x38) */
+    { 266, "ep2_gunshipcavalry_minideathstar" },           /* Gunship_B (0x39) */
+    { 268, "ep3_battleovercoruscant_intro" },              /* Dogfight_A (0x42) */
+    { 270, "ep3_cruiser_intro" },                          /* Cruiser_A (0x45) */
+    { 272, "ep3_cruiser_enterdooku" },                     /* Cruiser_C (0x46) */
+    { 275, "ep3_cruiser_meetgrievous" },                   /* Cruiser_F (0x48) */
+    { 280, "ep3_generalgrievous_intro1" },                 /* Grievous_A (0x4b) */
+    { 282, "ep3_kashyyyk_intro1" },                        /* Kashyyyk_A (0x4e) */
+    { 317, "ep3_darthvader_fight1" },                      /* Vader_B (0x57) */
+};
+#define L1S_NENTRY ((int)(sizeof l1s_entry_cuts / sizeof l1s_entry_cuts[0]))
+static u8 *l1s_entry_area; static s32 l1s_entry_id = -1, l1s_entry_frames;
+static void l1s_entry_reset(void) { l1s_entry_area = 0; l1s_entry_id = -1; l1s_entry_frames = 0; }
+void lsw1_entry_cut_frame(void)         /* every frame in LSW1's levels (lsw1_flow.c) */
+{
+    u8 *area = GAME_cur_area, *rec, *inst; s32 id; int i;
+    if (!area) { l1s_entry_area = 0; l1s_entry_id = -1; return; }
+    id = *(volatile s32 *)(area + 0x11c);       /* areas may load at the same address: the id tells them apart */
+    if (area != l1s_entry_area || id != l1s_entry_id) { l1s_entry_area = area; l1s_entry_id = id; l1s_entry_frames = 0; }
+    if (l1s_entry_frames < 3) l1s_entry_frames++;
+    if (l1s_entry_frames != 2 || GAME_freeplay || GAME_next_level != -1 || GAMEL1R_cutscene) return;
+    for (i = 0; i < L1S_NENTRY; i++) {
+        if (l1s_entry_cuts[i].area != id || (l1s_entry_done & (1u << i))) continue;
+        rec = GAMEL1_cut_find(area, l1s_entry_cuts[i].cut);
+        inst = rec ? *(u8 *volatile *)(rec + 4) : 0;
+        if (!inst || (*(volatile u32 *)(inst + 0x88) & 0x1002)) return;     /* missing, playing or already played */
+        l1s_entry_done |= 1u << i;
+        GAMEL1_play_cut(0, area, l1s_entry_cuts[i].cut);
+        return;
+    }
 }
 
 /* ================================================================ Cruiser_D (273; LSW1 91): the huge wall / lift
