@@ -1,11 +1,11 @@
 r"""Setup.exe entry point (PyInstaller one-folder app) for the full build (tools/full_build.py).
 
-    Setup.exe                     window: pick the three disc folders and an output folder, press Install
+    Setup.exe                     window: pick the three discs (folders or images) and an output folder, press Install
     Setup.exe --cli ARGS          full_build.py command line, no window (tests)
     Setup.exe [-I] SCRIPT.py ARGS run one of the bundled build scripts (full_build/pc_run_all start them this way
                                   through sys.executable); multiprocessing workers come back via freeze_support()
 The build scripts are bundled as plain files under <bundle>/code (same layout as the project), so the tested scripts
-run unchanged. No game data is included: everything is read from the player's own disc folders.
+run unchanged. No game data is included: everything is read from the player's own discs (folders or images).
 """
 import multiprocessing
 import os
@@ -59,23 +59,34 @@ def gui():
 
     root = tk.Tk(); root.title('LEGO Star Wars 1&2 Restored PSP - Setup'); root.minsize(720, 520)
     frm = ttk.Frame(root, padding=12); frm.pack(fill='both', expand=True); frm.columnconfigure(1, weight=1)
-    ttk.Label(frm, text='Builds the modded game from your own extracted discs. No game data is included or downloaded.',
+    ttk.Label(frm, text='Builds the modded game from your own discs: a disc image (.iso, .cso, .chd, .cue/.bin) or an '
+                        'extracted folder. No game data is included or downloaded.',
               wraplength=680).grid(row=0, column=0, columnspan=3, sticky='w', pady=(0, 10))
     var = {k: tk.StringVar() for k, _, _ in DISC_SLOTS}
     mac = sys.platform == 'darwin'               # inside a .app nothing may be written: the home folder instead of "next to Setup"
     out = tk.StringVar(value=os.path.join(os.path.expanduser('~') if mac else os.path.dirname(os.path.abspath(sys.executable)), 'LSW1-2 Restored PSP'))
 
-    def browse(k, title, probe):
-        p = filedialog.askdirectory(title=title)
-        if not p: return
-        if not FB.find(p, probe):
-            messagebox.showerror('Setup', '%s does not look like %s (no %s).' % (p, title, probe)); return
+    def browse(k, title, probe, image):
+        if image:                                    # #19: the image is read by the build (tools/discimg.py), not extracted here
+            import discimg
+            p = filedialog.askopenfilename(title=title, filetypes=[('Disc images', ' '.join('*' + e for e in discimg.EXTS)),
+                                                                     ('All files', '*')])
+            if not p: return
+            why = discimg.probe(p, probe)
+            if why: messagebox.showerror('Setup', '%s cannot be used as %s:\n%s' % (p, title, why)); return
+        else:
+            p = filedialog.askdirectory(title=title)
+            if not p: return
+            if not FB.find(p, probe):
+                messagebox.showerror('Setup', '%s does not look like %s (no %s).' % (p, title, probe)); return
         var[k].set(os.path.normpath(p))
 
     for i, (k, title, probe) in enumerate(DISC_SLOTS):
         ttk.Label(frm, text=title).grid(row=1 + i, column=0, sticky='w', pady=2)
         ttk.Entry(frm, textvariable=var[k]).grid(row=1 + i, column=1, sticky='ew', padx=6)
-        ttk.Button(frm, text='Browse...', command=lambda k=k, t=title, p=probe: browse(k, t, p)).grid(row=1 + i, column=2)
+        bf = ttk.Frame(frm); bf.grid(row=1 + i, column=2, sticky='e')
+        ttk.Button(bf, text='Image...', command=lambda k=k, t=title, p=probe: browse(k, t, p, True)).pack(side='left')
+        ttk.Button(bf, text='Folder...', command=lambda k=k, t=title, p=probe: browse(k, t, p, False)).pack(side='left')
     ttk.Label(frm, text='Output folder').grid(row=4, column=0, sticky='w', pady=2)
     ttk.Entry(frm, textvariable=out).grid(row=4, column=1, sticky='ew', padx=6)
     ttk.Button(frm, text='Browse...', command=lambda: out.set(filedialog.askdirectory() or out.get())).grid(row=4, column=2)
@@ -85,7 +96,7 @@ def gui():
     iso = tk.BooleanVar(value=True)
     ttk.Checkbutton(frm, variable=iso, text='Also create an .iso file next to the output folder (for a PSP with custom '
                     'firmware: copy it to the ISO folder of the memory stick)').grid(row=6, column=0, columnspan=3, sticky='w')
-    status = tk.StringVar(value='Choose your three disc folders, then press Install.')
+    status = tk.StringVar(value='Choose your three discs (images or folders), then press Install.')
     ttk.Label(frm, textvariable=status).grid(row=7, column=0, columnspan=3, sticky='w', pady=(8, 0))
     bar = ttk.Progressbar(frm, maximum=1.0); bar.grid(row=8, column=0, columnspan=3, sticky='ew', pady=4)
     logbox = tk.Text(frm, height=14, wrap='none', state='disabled', font=('Menlo', 11) if mac else ('Consolas', 9))

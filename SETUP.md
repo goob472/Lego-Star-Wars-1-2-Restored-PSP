@@ -1,15 +1,26 @@
 # Setup: building a test copy of the game
 
 Everything here runs on 64-bit Windows. The repository holds no game data, so you need your own, legally obtained
-copies of three discs, extracted to folders.
+copies of three discs: disc images or folders they were extracted to.
 
-## 1. Game folders
+## 1. Game discs
 
 | Option | Disc | The folder must contain |
 |---|---|---|
 | `--lsw2-psp` | LEGO Star Wars II: The Original Trilogy, PSP, USA (ULUS-10155, v1.01) | `UMD_DATA.BIN`, `PSP_GAME/` |
 | `--lsw2-ps2` | LEGO Star Wars II: The Original Trilogy, PS2, USA (SLUS-21409) | `SLUS_214.09`, `game.dat` |
 | `--lsw1-ps2` | LEGO Star Wars: The Video Game, PS2, USA (SLUS-21083) | `SLUS_210.83`, `GAME.DAT` |
+
+Each option also takes a disc image instead of a folder. The build reads the files it needs from the image into its
+work folder, removes them after a complete build, and never changes the image. No extra tools are needed.
+
+| Image | Format |
+|---|---|
+| `.iso`, `.img` | ISO 9660 with 2048-byte sectors (a PSP UMD dump, a PS2 DVD or CD dump) |
+| `.cso` | CISO v1, the compressed PSP image (ZSO and CSO v2 are not read: convert them to `.iso` or CSO v1) |
+| `.chd` | MAME CHD version 5 (`chdman createdvd`, `createcd` or `createraw`, any of its codecs; zstd needs Python 3.14, as the Setup has). A difference CHD needs its parent, so use a complete one; an older CHD can be updated with `chdman copy` |
+| `.cue` + `.bin` | a CD dump: the cue sheet's first data track (MODE1 or MODE2, 2048, 2336 or 2352 bytes per sector) |
+| `.bin` alone | a raw CD data track; its sector layout is found from the file system |
 
 The build checks sizes and hashes and stops if a disc is a different version or was modified.
 

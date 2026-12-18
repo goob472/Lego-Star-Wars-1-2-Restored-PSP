@@ -5,7 +5,8 @@ becomes an .exe). No game data is shipped: every game byte is read from the disc
     python tools/full_build.py --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --out DIR [--stage NAME] [--until NAME]
                                [--work DIR] [--dev] [--reference DIR]
 
-Discs are extracted folders (the same ones the web installer took):
+Each disc is an extracted folder (the same ones the web installer took) or a disc image (#19, tools/discimg.py:
+.iso, .cso, .chd, .cue with its .bin, or a lone .bin; the files the build reads go into <work>/discs):
   --lsw2-psp  LEGO Star Wars II PSP (ULUS-10155 v1.01): UMD_DATA.BIN + PSP_GAME
   --lsw2-ps2  LEGO Star Wars II PS2 (SLUS-21409): SLUS_214.09 + game.dat
   --lsw1-ps2  LEGO Star Wars PS2 (SLUS-21083): SLUS_210.83 + GAME.DAT
@@ -121,6 +122,8 @@ class Build:
         self.work = os.path.abspath(a.work or os.path.join(a.out, '..', 'lsw_build_tmp'))
         self.root = os.path.join(self.work, 'root')
         self.discs = {k: os.path.abspath(v) for k, v in (('lsw2_psp', a.lsw2_psp), ('lsw2_ps2', a.lsw2_ps2), ('lsw1_ps2', a.lsw1_ps2))}
+        self.images = {k: p for k, p in self.discs.items() if os.path.isfile(p)}   # #19: a disc image, read by read_images
+        for k in self.images: self.discs[k] = os.path.join(self.work, 'discs', k)
 
     def done(self, st):
         p = os.path.join(self.work, 'stage_%s.done' % st)
@@ -143,20 +146,72 @@ class Build:
         return p.stdout
 
     # ---------------------------------------------------------------- A discs
+    def check_disc(self, k, root, need_all=True):
+        """The disc's files: present, size, and SHA-256 where DISCS has one (need_all=False: only those with one)."""
+        d = DISCS[k]
+        if not root or not os.path.isdir(root): raise BuildError('missing disc folder or image: %s' % d['title'])
+        for rel, (size, want) in d['files'].items():
+            if not need_all and not want: continue
+            p = find(root, rel)
+            if not p: raise BuildError('%s: %s not found in %s' % (d['title'], rel, self.images.get(k, root)))
+            if size is not None and os.path.getsize(p) != size:
+                raise BuildError('%s: %s is %d bytes, expected %d (wrong version or modified)' % (d['title'], rel, os.path.getsize(p), size))
+            if want and sha256(p) != want:
+                raise BuildError('%s: %s is not the original file (SHA-256 differs)' % (d['title'], rel))
+
     def st_discs(self):
         res = {}
         for k, d in DISCS.items():
-            root = self.discs[k]
-            if not root or not os.path.isdir(root): raise BuildError('missing disc folder: %s' % d['title'])
-            for rel, (size, want) in d['files'].items():
-                p = find(root, rel)
-                if not p: raise BuildError('%s: %s not found in %s' % (d['title'], rel, root))
-                if size is not None and os.path.getsize(p) != size:
-                    raise BuildError('%s: %s is %d bytes, expected %d (wrong version or modified)' % (d['title'], rel, os.path.getsize(p), size))
-                if want and sha256(p) != want:
-                    raise BuildError('%s: %s is not the original file (SHA-256 differs)' % (d['title'], rel))
-            res[k] = 'ok'; self.log('OK  ' + d['title'])
+            self.check_disc(k, self.discs[k]); res[k] = 'ok'; self.log('OK  ' + d['title'])
         return res
+
+    def read_images(self):
+        """#19: a disc given as an image. The files the build reads are copied out of it into <work>/discs/<slot>, with
+        the image's own names: the whole PSP disc (the assemble stage copies it into the game folder), SLUS + GAME.DAT
+        of a PS2 disc. The image itself is only read. Done once per image (<work>/discs/<slot>.json names it), before
+        the first stage that runs, kept for a rerun of later stages and removed after a complete build. The PSP disc's
+        small files are read and checked first, so a wrong disc stops before its 1 GB is copied; every image read
+        again is checked as in the discs stage (a different image could follow a failed run)."""
+        import discimg
+        fresh = False
+        for k, img in self.images.items():
+            d = DISCS[k]; dest = self.discs[k]; mark = dest + '.json'
+            st = os.stat(img); key = dict(image=img, size=st.st_size, mtime=int(st.st_mtime))
+            try:
+                with open(mark) as f: old = json.load(f)
+            except (OSError, ValueError):
+                old = None
+            if os.path.isdir(dest) and old == key:
+                self.log('disc image already read: %s' % img); continue
+            if os.path.exists(mark): os.remove(mark)
+            if os.path.isdir(dest): shutil.rmtree(dest, onerror=rm_readonly)
+            small = list(d['files'])
+            try:
+                im = discimg.Image(img)
+                try:
+                    names = im.names() if k == 'lsw2_psp' else [im.lookup(r)[0] for r in small if im.lookup(r)]
+                    need = sum(im.size(r) for r in names)
+                finally:
+                    im.close()
+                os.makedirs(dest)
+                free = shutil.disk_usage(dest).free
+                if free < need + (256 << 20):
+                    raise BuildError('%s: reading the disc image needs %.1f GB free in %s (%.1f GB free)'
+                                     % (d['title'], need / 2 ** 30, self.work, free / 2 ** 30))
+                self.log('reading %s from %s (%.0f MB)' % (d['title'], img, need / 2 ** 20))
+                self.progress(0, 'Reading the disc image: %s' % d['title'])
+                if k == 'lsw2_psp':                                     # the identity files first
+                    discimg.extract(img, dest, [r for r in small if DISCS[k]['files'][r][1]], log=self.log)
+                    self.check_disc(k, dest, need_all=False)
+                n = discimg.extract(img, dest, None if k == 'lsw2_psp' else small, log=self.log)
+            except discimg.ImageError as e:
+                raise BuildError('%s: %s' % (d['title'], e))
+            except OSError as e:
+                raise BuildError('%s: the disc image %s cannot be read (%s)' % (d['title'], img, e))
+            self.check_disc(k, dest)
+            with open(mark, 'w') as f: json.dump(key, f)
+            self.log('OK  %s: %d files read from the image' % (d['title'], n)); fresh = True
+        return fresh
 
     # ---------------------------------------------------------------- B base
     def st_base(self):
@@ -525,12 +580,17 @@ class Build:
         redo = False
         for i, st in enumerate(STAGES[:stop + 1]):
             if not redo and self.done(st) and (self.a.stage is None or i < start): continue   # finished: skip unless restarted
+            if not redo and self.images: self.read_images()                 # #19: only when a stage will run
             redo = True                                                    # a redone stage invalidates the later ones
             if True:
                 t = time.time(); self.log('== stage %s' % st); self.progress(i / len(STAGES), 'Step %d of %d: %s' % (i + 1, len(STAGES), st))
                 info = getattr(self, 'st_' + st)()
                 self.mark(st, dict(info or {}, seconds=round(time.time() - t, 1)))
                 self.log('== stage %s done in %.0f s' % (st, time.time() - t))
+        if self.images and stop == len(STAGES) - 1:                        # complete: the files read from the images go
+            for k in self.images:                                           # (a later run reads the image again)
+                if os.path.isdir(self.discs[k]): shutil.rmtree(self.discs[k], onerror=rm_readonly)
+                if os.path.exists(self.discs[k] + '.json'): os.remove(self.discs[k] + '.json')
 
 
 def main(argv=None):
