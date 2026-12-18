@@ -9,8 +9,9 @@ wrap 0x00176670 lsw1_yoda_out,-
 wrap 0x00185db4 lsw1_yoda_height,-
 wrap 0x00185ef4 lsw1_yoda_jump,-
 wrap 0x00186534 lsw1_yoda_anim,-
+wrap 0x000ff074 lsw1_yoda_chair,-@word:lsw1_moves_on   # character draw, jal 0xfe264 (its extras; a0 = fp): the hover chair (#163) = LSW1 0x22fcac -> 0x22f974
 word 0x002331e0 lsw1_yoda_speed     # jump table 0x2331e0[0] = character 5
-# two animations of different encodings blended (Yoda: LSW1 hover + LSW2 idle) -> the first for both
+# two animations of different encodings blended (Yoda: LSW1 hover + LSW2 idle, jump2): each decoded alone, the poses blended
 wrap 0x000e6d50 lsw1_anim_mix,-
 wrap 0x0001dd3c lsw1_anim_mix,-
 # stick tilt (#25): the distance from the centre, as the PS2 pad reaches on a diagonal

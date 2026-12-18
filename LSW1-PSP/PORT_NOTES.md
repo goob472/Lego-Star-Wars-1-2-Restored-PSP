@@ -1506,9 +1506,10 @@ Negotiations (area 199) played no music; sound effects were fine.
 
 - **Reported:** in the Diner, Yoda's jump goes into the hover with nothing under him; he is much faster in the Count Dooku
   fight than in the Diner.
-- **What LSW1 shows under him:** no model. LSW1's yoda.ghg is his body (four detail levels), head and stick, and its data
-  has no hover chair. While he hovers, LSW1 0x289320 emits the effect YODA_HOVER_01 (96 a second under his feet; here
-  src/lsw1_fx.c), with the sound Yoda_HoverLp.
+- **What LSW1 shows under him:** his yoda.ghg is his body (four detail levels), head and stick; the hover chair is
+  another character's model (the Saucer), drawn with him where its model is loaded (#163 below). While he hovers, LSW1
+  0x289320 emits the effect YODA_HOVER_01 (96 a second under his feet; here src/lsw1_fx.c), with the sound
+  Yoda_HoverLp.
 - **Cause:** the Diner's particle file lacked YODA_HOVER_01 (and JAR_JUMP), so lsw1_fx.c found no effect to emit.
   work/diner/tools/diner_install.py adds them (ptlfile.add_engine) since 2026-12-11 and the Setup build runs it, but the
   dev build (pc_run_all.py) takes a Diner archive that is never rebuilt; one made before that day kept the old file.
@@ -1544,3 +1545,62 @@ Negotiations (area 199) played no music; sound effects were fine.
   plays; `blast_3_b1` runs from frame 1 to 64 in 6 frames, chain 5 moves to step 2, `blast_3_b` is hidden and `blast_3_c`
   shown (it stayed hidden before). Setting the pile's Force record done, or the finish request, does not stand in for the
   real Force build; in a playtest the pile builds into the platform and the upper area with Commander Cody is reached.
+
+## Defense of Kashyyyk: Yoda's hover chair was a player (issue #163; 2026-12-18)
+
+- **Reported:** in Kashyyyk_A, Yoda's hover chair (LSW1's `Saucer`, char 73) is in the tag list and can be played,
+  instead of being the chair Yoda uses.
+- **LSW1, the chair:** no chair creature. When LSW1 draws Yoda (char 15), its character draw 0x22f710 (Yoda's part
+  0x22f974..0x22fbd8) also draws the Saucer's model (its slot in the level's model table, levelchars +0x1c[73]) with
+  Yoda's own animation state and matrix, while he plays one of the Saucer's five animations, its whole class list at
+  0x3512d8: 0x11 hover, 0x29 hoverforward, 0x4e hoverin, 0x4f hoverout, 0x5d hoveruseforce (in a blend, both must be).
+  During hoverout (0x200a08(c+8, 0x4f, 1, 1)) the chair keeps its last matrix (ext +0x150) and stays put while Yoda
+  drops off it. The model is drawn by 0x22dfd8 with no character, no bone output, layer mask 1 and the water reflection
+  (0x257780(matrix, 2)) when Yoda has one. Yoda hovers when he jumps with his lightsabre away (0x288f00), so the chair
+  comes with a jump and goes when he fights (the sabre comes out), for a player and for the AI alike.
+- **LSW1, the party:** the level list of e3_04 has Yoda, Saucer, Chewbacca as playable (0x100 flag), so the Saucer's
+  model is loaded, but LSW1 spawns each area's own party (area record +0x2c), and all four Kashyyyk areas have Yoda,
+  Chewbacca, Wookie. The Saucer is never a creature there. (It is also in the e2_05 and e3_05 lists, after the
+  players, for the same chair.)
+- **Cause:** players 1-2 are the first two of the level party (level .txt `character=...,player`), which kept LSW1's
+  list order: Yoda, Saucer. The per-area drop table (#103) only looks past the first two, so the Saucer stayed a
+  player, and nothing drew it under Yoda.
+- **Fix, the party:** lsw1_manifest.py puts the party members that an area of the level lists before the ones none
+  does. Only e3_04 changes (Yoda, Chewbacca, Saucer); the drop table now leaves the Saucer out of Kashyyyk_A-D (its
+  model stays loaded), and Chewbacca is player 2 as in LSW1.
+- **Fix, the chair:** `lsw1_yoda_chair` (src/lsw1_moves.c, wrap 0xff074: the character draw's call of its extras
+  0xfe264, LSW1 0x22fcac) does what 0x22f974 does with PSP's own functions: 0xfd018 = 0x22dfd8 (same arguments),
+  0x13194c = 0x257780 (f12 water height), 0xe2434 = 0x200a08; the model table is 0x25bec8 +0x18 (0x54 per model, +0xc
+  the animation of each action) and +0x1c (s16 slot of each character), as 0xfa828 fills a character's +0x60. LSW1's
+  hover animations are PSP actions (lsw1_chars_install.py): hoverin hoverup 0x4a, hover idle2 0xf, hoverforward fly
+  0x25, hoverout hoverdown 0x4b, hoveruseforce extra_idle 0x7c. The Saucer's registry .txt had only hover (TT's map);
+  `saucer_hover` gives it all five with LSW1's saucer.txt settings, so its model has them as Yoda does.
+- **The double jump with the sabre away** (reported with #163): LSW1's hover routine 0x2799d0 has a jump out of the
+  hover, after hoverout (0x279a70, which also resets the animation, 0x200928(c+8, -1)) and while rising into it (frame
+  < 18 of hoverin, 0x279d44); both set state 0, no action (+0x79c = -1) and jump number 2 (+0x7b9). LSW1's state-0
+  animation choice 0x286338 then plays jump2 (its number 11) while the air phase (+0x7ba) is 0. The port had the jump
+  (`leap`, src/lsw1_moves.c) but not the animation: LSW2's 0x16a468 plays the action itself, -1, so nothing played.
+  `lsw1_yoda_anim` now gives PSP's jump2 (action 9, name table 0x253f34) in that case, and `leap` resets the animation
+  on the after-hoverout path (0xe2074 = 0x200928).
+- **The double jump cut half-way** (reported with #163, with the camera stuttering): out of hoverin the jump blends hoverin into
+  jump2 for 0.2 s (`blend_in=0.2`, LSW1's yoda.txt; LSW1's leap from hoverin does not reset the animation). Yoda is the one
+  character with both kinds of animation (LSW2's .an3 and the converted LSW1 hover ones), and PSP's blend 0x1d724 picks
+  its decoder by the first animation only; `lsw1_anim_mix` (#136) kept it from crashing by blending the first with
+  itself, so the hoverin pose stood still for the whole blend and then jumped to jump2 (measured: his body point 0.15
+  above his position through the blend, then 0.22 below in one frame). It now runs 0x1d724 once per animation, each
+  alone with its own decoder (the first into a buffer without the root-motion callback 0xe5f40, which keeps state in the
+  character and so runs once, with the second and the real weight), and blends each bone's model-space matrix by the
+  weight (f14), its axes made square again at their blended lengths. This holds for every blend between his hover
+  animations and his LSW2 ones (land, idle, fall); measured for jump2.
+- **The dust under the chair:** LSW1 0x2897c4 emits YODA_HOVER_01 (96 a second) every frame while the animation playing
+  (+0x4a, in a blend +0x46) is hover, hoverin, hoveruseforce or hoverforward. The port did it at the end of PSP's choice of
+  animation (0x186264, wrap 0x186534), which returns early in hoverin (state 0x14 takes its action from +0xd42, flag 0x10
+  of its state table), so his whole rise onto the chair had none; it now runs once a frame (after 0x185d5c) with LSW1's
+  test. And at half rate everywhere: LSW1's 0x200e50 spawns `count` particles (0x1a8f10: count x 60 a second over 1/60 s),
+  PSP's 0xe1338 -> 0x6ccd0 spreads count x 30 a second (LSW2's 30 Hz frames) over the frame time (0x25b1f8), so at 60 Hz
+  every LSW1 effect of src/lsw1_fx.c and the dogfight's (lsw1_vehicle.c `df_play`) came out at half, and a count of 1
+  spawned on every other frame only (a ship's explosion could show nothing). `lsw1_fx_count` gives the count that
+  spawns LSW1's number. Measured before: Kashyyyk_A, none alive through hoverin, then about 48 a second in the hover.
+- **Test:** `build/test/check_chair_163.py` (Kashyyyk_A): Saucer not a character, Yoda and Chewbacca players 1-2, the
+  Saucer model with its five actions, no chair standing, a jump with the sabre away hovers with the chair, the double
+  jump plays jump2, a jump with the sabre out has no hover and no chair.

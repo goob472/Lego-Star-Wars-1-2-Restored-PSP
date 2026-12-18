@@ -310,6 +310,13 @@ def build(elf, boot, mapf, text_file):
         i = lid[l['index']]; native = i < FIRST_LEVEL
         end = is_end(l); ep_dir, ch_dir = level_dirs(l['path'])
         party, resid, cut, drop = chars(l)
+        # #163 players 1-2 are the first two of the level party. LSW1 spawns each area's own party (area record +0x2c)
+        # and nothing else of the level list; e3_04 lists Saucer (LSW1 char 73) second, though no Kashyyyk area has it
+        # (all four: Yoda, Chewbacca, Wookie), so player 2 was the Saucer and could be tagged to. Party members no area
+        # of the level lists go after the ones that are listed; lsw1_area_party_drop (gen_lsw1_tables.py) then keeps
+        # them out of every area, as LSW1 does.
+        own = {C[c].lower() for ai in l['areas'] for c in A[ai]['party'] if c < len(C)}
+        if own: party = [n for n in party if n.lower() in own] + [n for n in party if n.lower() not in own]
         ep = 4 if is_bonus(l) else len(re.match(r'episode_(i+)', l['path'].lower()).group(1))
         ch = 1 if is_bonus(l) else eps[ep - 1].index(l['index']) + 1      # endings: 7 (after 6 chapters)
         st = [a['id'] for a in areas if a['level'] == i and a['kind'] == 'status']
