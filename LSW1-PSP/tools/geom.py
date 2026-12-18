@@ -94,6 +94,11 @@ def _chain_ok(o,pk,size):
         if tid!=1: return False
     return False
 
+def _is_layout2(h):
+    """Header words h (from the record's start) open LSW1's second object layout: {0,0,0,0, 2, nparts, 0,0} and the
+    first part's {material, flag (0/1), ., size}; the first part's material is then word 8."""
+    return len(h)>=10 and tuple(h[:5])==(0,0,0,0,2) and h[6]==h[7]==0 and h[9]<=1
+
 def walk_obj0(o):
     """obj0.walk plus LSW1's second object layout (podrace/dogfight/cruiser vehicles): an 8-word header
     {0,0,0,0, 2, nparts, 0,0}, then per part {material, flag, 0, size} + a DMA chain of `size` bytes with no
@@ -103,8 +108,8 @@ def walk_obj0(o):
     import obj0
     p=0x10; recs=[]
     while p<len(o)-0x20:
-        w=struct.unpack_from('<8I',o,p)
-        if w[:5]==(0,0,0,0,2) and 0<w[5]<1024 and w[6]==w[7]==0 and p+0x30<=len(o):
+        w=struct.unpack_from('<10I',o,p) if p+0x30<=len(o) else ()
+        if _is_layout2(w) and 0<w[5]<1024:
             q=p+0x20; parts=[]
             for k in range(w[5]):
                 m,f,z,sz=struct.unpack_from('<4I',o,q)
@@ -157,7 +162,14 @@ def ps2_objects(o, chunk_file_off=0):
                      dist=_fl(hh[6]) if len(hh)>7 and hh[4]!=2 else 0.0,
                      lod_flag=bool(len(hh)>8 and hh[4]!=2 and hh[0]&2),dist2=_fl(hh[7]) if len(hh)>8 and hh[4]!=2 else 0.0,
                      lod_origin=(hh[8]&1) if len(hh)>8 and hh[4]!=2 else 0); objs.append(cur)
-            mat=hh[14] if len(hh)>14 else 0
+            # the first part's material: header word 14; in LSW1's second object layout ({0,0,0,0,2, nparts,0,0} then per part
+            # {material, flag, ., size}, see walk_obj0) it is word 8. walk_obj0 only takes that layout as such when nothing is in
+            # front of it and its third word is 0; behind LOD node headers (retake_intro1's 665 grass and fern billboards,
+            # gungan_intro2) or with another third word (kamino_d) the header was read as the first layout, too short for
+            # word 14, so those objects got material 0 (an opaque one: solid panels, #112).
+            if len(hh)>14: mat=hh[14]
+            elif _is_layout2(hh): mat=hh[8]
+            else: mat=0
         if 'mat' in r: mat=r['mat']
         cur['parts'].append(dict(material=mat,packet=(r['pk'],r['pk']+r['size']),batches=decode_packet(o,r['pk'],r['pk']+r['size'])))
         tr=r['trailer']
