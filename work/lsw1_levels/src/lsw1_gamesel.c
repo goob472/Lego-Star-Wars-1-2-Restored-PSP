@@ -4,9 +4,10 @@
  * the right, the selected one bright and slightly larger, the other dimmed, each with its name below (texts 814
  * "LEGO Star Wars", and "LEGO Star Wars II", which is the same in all five game languages: text 20 held it, but #139
  * makes 20 the save title "LEGO Star Wars I+II"). Left/right (or up/down) choose, confirm starts the game in its hub:
- * LSW1 in Dexter's Diner (area 59; lsw1_flow_start_diner goes there by way of the Cantina, as the Cantina's pause entry
- * does, with LSW1's new-game pair Qui-Gon and Obi-Wan), LSW II in the Mos Eisley Cantina (area 0xb0, the stock way).
- * Back returns to the New Game / Load Game list.
+ * LSW1 in Dexter's Diner (area 59, the first area loaded: lsw1_flow_start_diner turns free play on as the Cantina's pause entry
+ * does and loads it with LSW1's new-game pair Qui-Gon and Obi-Wan, #155), LSW II in the Mos Eisley Cantina (area 0xb0, the stock way).
+ * Back returns to the New Game / Load Game list, with what the commit set for the hub put back (#175: Load's commit
+ * dims the list and the title logo to 0, GAMEGS_menu_bright; both set the hub entry, New Game its start flag and timer).
  * Highlighted first: LSW1 after New Game; after Load Game the game that save was last in (LSW1_LAST_GAME_LSW2, kept in
  * the LSW1 save block and set by lsw1_flow.c at every hub change).
  *
@@ -36,7 +37,12 @@ extern volatile float GAMEGS_title_fade;                 /* 0x25e030 */
 extern volatile s32 GAMEGS_menu_alpha;                   /* 0x25b9d4 */
 extern volatile s32 GAMEGS_load_done;                    /* 0x25b994 */
 extern volatile s32 GAMEGS_newgame_a, GAMEGS_newgame_b;  /* 0x25c288 / 0x25c28c */
+extern volatile float GAMEGS_menu_bright;                /* 0x25df94: menu 2 and the title logo (Load's commit sets 0) */
+extern volatile s32 GAMEGS_hub_entry;                    /* 0x25c10c: set 2 by both commits, read by the next level's start */
+extern volatile s32 GAMEGS_newgame_flag;                 /* 0x25c280: New Game's commit sets 1, levels clear it */
+extern volatile float GAMEGS_newgame_time;               /* 0x25c284: its timer, set 0 by the commit */
 extern volatile s32 GAMEGS_lang;                         /* 0x25c988 */
+extern volatile s32 GAMEMC_menu_depth;                   /* 0x25b988 (lsw1_memcard.c) */
 extern volatile u32 GAMEGS_pads[];                       /* 0x36d080 */
 extern s32  GAMEGS_sfx_id(const char *name);             /* 0x9bf08 */
 extern volatile s32 GAME_next_level;                     /* 0x25c420 */
@@ -64,10 +70,15 @@ volatile float lsw1_gs_tune[8] = {
     0.62f,      /* 7 label size */
 };
 
-volatile s32 lsw1_gs_state;          /* 0 closed, 1 choosing, 2 chosen (leaving the title); read by tests */
+volatile s32 lsw1_gs_state;          /* 0 closed, 1 choosing, 2 chosen (leaving the title), 3 chosen, autosave notice open (#88); read by tests */
+static s32 gs_notice_depth;           /* state 3: the menu depth the notice returns to */
+s32 lsw1_mc_notice_open(int lsw1);    /* lsw1_memcard.c (#88) */
+void lsw1_mc_title_left(void);
 volatile s32 lsw1_gs_sel;            /* 0 LSW1 (left), 1 LSW II (right) */
 static float gs_fade, gs_t, gs_focus[2];
 static s32 gs_cursor;                /* menu 2's row when the chooser opened (kept while choosing) */
+static float gs_bright, gs_ng_time;  /* #175: what the commit sets for the hub, as it was before; put back by Back */
+static s32 gs_entry, gs_ng_flag;
 static u32 gs_scene[2];
 static u32 gs_spec[2][4] __attribute__((aligned(16)));
 volatile s32 lsw1_gs_logos;          /* bit k: logo k loaded (tests) */
@@ -120,6 +131,7 @@ void lsw1_gs_leave(void)                 /* the title is being left (lsw1_flow.c
         gs_scene[k] = 0; gs_spec[k][2] = 0;
     }
     lsw1_gs_logos = 0; lsw1_gs_state = 0; gs_fade = 0.0f;
+    lsw1_mc_title_left();
 }
 
 /* area 194 init (area): lsw1_area_table record 194 +0x14 */
@@ -163,6 +175,7 @@ static NOINL void draw_logo(int k)
 void lsw1_gs_title_draw(u32 a0, u32 a1, u32 a2, u32 a3)
 {
     float fade = GAMEGS_title_fade;
+    if (lsw1_gs_state == 3 && in_title()) return;    /* #88: the chosen game's autosave notice is shown on black */
     if (gs_fade > 0.0f) GAMEGS_title_fade = fade * (1.0f - gs_fade);
     call3((void *)GAMEGS_title_draw, a0, a1, a2, a3);
     GAMEGS_title_fade = fade;
@@ -201,7 +214,7 @@ void lsw1_gs_menu_draw(u8 *menu)
     GAMEGS_menu_alpha = row;
     GAMEGS_menu2_draw(menu);
     GAMEGS_menu_alpha = alpha;
-    if (!in_title()) return;
+    if (!in_title() || lsw1_gs_state == 3) return;     /* #88: no names under the notice */
     row = (s32)(128.0f * gs_fade);
     label(0, (s32)(row * (lsw1_gs_tune[4] + (1.0f - lsw1_gs_tune[4]) * gs_focus[0])));
     label(1, (s32)(row * (lsw1_gs_tune[4] + (1.0f - lsw1_gs_tune[4]) * gs_focus[1])));
@@ -209,12 +222,24 @@ void lsw1_gs_menu_draw(u8 *menu)
 
 static void sfx(u8 *menu, const char *name) { *(volatile s32 *)(menu + 0x50) = GAMEGS_sfx_id(name); }
 
+static void gs_start(s32 sel)        /* into the chosen game's hub */
+{
+    if (sel) GAME_next_level = AREA_CANTINA;
+    else lsw1_flow_start_diner();
+}
+
 /* word 0x24a6b4: menu 2 update (menu) */
 void lsw1_gs_menu_update(u8 *menu)
 {
     int k;
+    if (lsw1_gs_state == 3) {                         /* #88: the autosave notice of the chosen game is closed */
+        if (GAMEMC_menu_depth > gs_notice_depth) return;
+        lsw1_gs_state = 2; gs_start(lsw1_gs_sel);
+        return;
+    }
     if (lsw1_gs_state == 0) {
-        s32 before = GAME_next_level, was_load = GAMEGS_load_done != 0;
+        s32 before = GAME_next_level, was_load = GAMEGS_load_done != 0, entry = GAMEGS_hub_entry, ng_flag = GAMEGS_newgame_flag;
+        float bright = GAMEGS_menu_bright, ng_time = GAMEGS_newgame_time;
         gs_fade = approach(gs_fade, 0.0f, 4.0f);
         GAMEGS_menu2_update(menu);
         if (before == -1 && GAME_next_level == AREA_CANTINA && in_title()) {
@@ -223,6 +248,7 @@ void lsw1_gs_menu_update(u8 *menu)
             lsw1_gs_sel = (was_load && (lsw1_save_shop[1] & LSW1_LAST_GAME_LSW2)) ? 1 : 0;
             gs_focus[0] = lsw1_gs_sel == 0; gs_focus[1] = lsw1_gs_sel == 1;
             gs_cursor = *(volatile s32 *)(menu + 0x34);
+            gs_bright = bright; gs_entry = entry; gs_ng_flag = ng_flag; gs_ng_time = ng_time;
         }
         return;
     }
@@ -238,14 +264,24 @@ void lsw1_gs_menu_update(u8 *menu)
             sfx(menu, "MenuSelect");
             lsw1_gs_state = 2;
             GAMEGS_newgame_b = 0;                    /* as Back does (the stock update zeroes it before use anyway) */
-            if (sel) { lsw1_save_shop[1] |= LSW1_LAST_GAME_LSW2; GAME_next_level = AREA_CANTINA; }
-            else { lsw1_save_shop[1] &= ~LSW1_LAST_GAME_LSW2; lsw1_flow_start_diner(); }
+            if (sel) lsw1_save_shop[1] |= LSW1_LAST_GAME_LSW2;
+            else lsw1_save_shop[1] &= ~LSW1_LAST_GAME_LSW2;
+            /* #88: the save flow's "Autosave will now use the Memory Stick" notice, held back until now, with the chosen
+             * game's icon; the hub loads once it is closed */
+            if ((gs_notice_depth = lsw1_mc_notice_open(!sel)) >= 0) { lsw1_gs_state = 3; return; }
+            gs_start(sel);
             return;
         }
         if (*(volatile s32 *)(menu + 0x6c)) {
             sfx(menu, "MenuBack");
             lsw1_gs_state = 0;
             GAMEGS_newgame_a = 0; GAMEGS_newgame_b = 0;
+            /* #175: the commit is taken back, so is what it set for the hub: Load's commit dims menu 2 and the title logo
+             * to 0 (0x10efd4), and only menu 2's opening fades them in again, so the title stayed black; both set the hub
+             * entry 2, New Game its start flag (0x10f420..0x10f428), which a Load Game after Back would carry into the hub */
+            GAMEGS_menu_bright = gs_bright; GAMEGS_hub_entry = gs_entry;
+            GAMEGS_newgame_flag = gs_ng_flag; GAMEGS_newgame_time = gs_ng_time;
+            lsw1_mc_title_left();     /* #88: a held notice is dropped (the next New Game / Load Game raises it again if the stock flow asks) */
             return;
         }
         if (w & (4 | 1)) sel = 0;

@@ -1605,6 +1605,122 @@ Negotiations (area 199) played no music; sound effects were fine.
   Saucer model with its five actions, no chair standing, a jump with the sabre away hovers with the chair, the double
   jump plays jump2, a jump with the sabre out has no hover and no chair.
 
+## Darth Vader B: the walkway traps, the restart and Anakin's route (issue #168; 2026-12-18)
+
+- **Reported:** Darth Vader's second area (L1Vader_B, area 317) could not be finished: the walkway fell away, Anakin
+  stood still, and the area restarted over and over.
+- **The traps (type-26 Force records, PSP mask 0x2000).** They need no button: a Jedi within reach starts them (PSP
+  chooser 0x1714e8, from the Jedi update 0x185ce8: reach = static +40, squared; LSW1 0x27e6b0 / 0x27f4f0: reach =
+  static +48, the v0xb .for "speed" float, default 100). The record then finishes on its own (0x1a4bdc) and the plates
+  drop. forcefile.py gave every record reach 10.0, so the walkway plates (dummy_boob4/8/10/12, LSW1 reach 1.2-1.8)
+  started from the start of the area. **Fix:** `convert()` gives a type-26 record LSW1's own reach when it is below
+  `T26_DEFAULT` (90; LSW1's default is 100, set values are under 62). TT's own conversion (LSW2 PSP vader_b.for) also
+  keeps short reaches, measured again (1.0-1.4), and keeps LSW1's timers (f3[2], record +0x5c: boob12 20.4 s,
+  dummy_1 1.7 s). Four records in other levels now reach 58-62 (gungan_a dummy5/6, kamino_e bar_autocube, gungan_c
+  mtt_exp_9a).
+- **The restart.** LSW1 restarts the area when a player dies in Darth Vader's level (0x25abb8, level 18); the PSP does
+  the same for the port's level (0x1341b4, level 31), through the area init 0x1149cc, which resets the Force records
+  (0x1a7ea0, called at 0x114c7c and 0x115064). The port's door-trigger state (lsw1_cmds.c) outlived the restart: the
+  door trigger stayed done and its pads and door latched, GoToDoorTrigger ended at once, and the walkway never unfolded
+  again. **Fix:** `l1_area_reinit` (hooks_cmds.txt, wrap PRE of both calls) clears the triggers, the AIs' pad state,
+  the stay-open list, and lsw1_obsfx's play-once marks (`lsw1_obsfx_reinit` restores the +0x77 a W_ONCE entry zeroed).
+- **Anakin's route (party.scp Part2, `GoToLocator "name" "Wait2"`).** The .ai2 node PLAT1_B, on the walkway past the
+  door, rides on obstacle object `door_1` (loader 0xd446c: a node can name an object, 0x15808, and keeps an offset from
+  it). Each frame the PSP (0xd63fc) disables a node whose object is not visible (instance +0xb8 bit 2; flag +43 bit 4)
+  and enables it again when it is; LSW1 does the same (0x20e328, 0x114e00). When the walkway finishes unfolding, chain
+  3 (`door_1` 3,1, `door_1a` 3,2) hides door_1 and shows door_1a (0x18ddd0), so the walkway node was off from then on,
+  Anakin had no route, and GoToLocator never moved him. TT's own vader_b.ai2 (format version 17; LSW1's is 0x0e)
+  differs from LSW1's mainly in this node: attached to door_1a (flags 6: starts disabled until door_1a shows) and moved
+  onto door_1a's floor (x -36.61 -> -36.03), with its link lengths recomputed; the rest is small locator adjustments
+  (CELL moved by about 0.01-0.02). Of TT's eight other conversions of LSW1 .ai2 files (maul_a/b/d/e/f, vader_a/c),
+  none changes a node that matters (maul_d only starts four button_plat_2 nodes enabled; the update disables them on
+  the first frame while the object is hidden). **Fix:** lsw1_install.py `AI2_FROM_LSW2` installs TT's vader_b.ai2 for
+  L1Vader_B.
+- **Elsewhere:** other LSW1 .ai2 nodes riding on a chain step that a later step hides: Negotiations_A LIFT1_B/LIFT2_B
+  (lift_01_stat / lift_02_stat, chain 3/4 step 1), Factory_E NODE_B/NODE_D (spin1/spin2, chains 25/26 step 1),
+  Factory_G OBIWAN (force_c4, chain 6 step 1). LSW1's chain switch 0x291ea0 hides the other steps' parts too (all
+  but those marked `,trigger` / `,anim_trigger`, part bits 0x18) and its node update disables them the same way, so
+  those behave as in LSW1. Vader_B's walkway is the one TT had to change.
+- **Not changed:** TT's other Vader_B script edits (party.scp Part1 rewritten, level.scp `ObstacleAtStart "coveroff"`).
+  LSW1's Part1 and level.scp run as in LSW1 here (door, steam puzzle and arm puzzle all finish with the AI).
+- **The boob12 timer:** Anakin starts dummy_boob12 when he uses tap_2 (he stands 0.13 from it); 20.4 s later its
+  plates, which include the power-cell spot, drop. Doing the cells and the arm in that time is the level's own pace
+  (LSW1's and TT's data agree); a player who waits falls with him and the area restarts.
+- **Test:** `check_vader_168.py` (lane vader168): the traps stay put at the start; after a restart Anakin reaches the
+  door pad again and the door opens; he walks to Wait2; with player 1 holding the Force on tap_1 he uses tap_2 and the
+  steam puzzle completes (Part3); with player 1 on cell_1 he moves to Part4.
+
+## Game select: LSW1 goes straight into the Diner (issue #155; 2026-12-18)
+
+- **Reported:** after LSW1 is chosen on the title's game select (#138), the Cantina shows briefly before the Diner: its
+  picture, its music and LSW2's character icons.
+- **Cause:** #138 loaded the Cantina first and entered the Diner from its first frame with players, because a load
+  straight from the title brought up area 59 without players. The level change code (0xf6d94..0xf6e40) raises the "set up
+  the new level's party" flag (gp-0x498c) only in free play (gp-0x6534) and only after a game area (gp-0x660c, 0 on the
+  title), so the Diner's area load 0x127ae8 never called the party set-up 0x117b20.
+- **Fix:** `lsw1_flow_start_diner` (lsw1_flow.c) now goes from the title to the Diner directly: `fr_diner_enter()` turns
+  FR's free play on, as the Cantina's pause entry does; the flag is raised as that code would (`GAME_party_new`, new in
+  game_syms_flow.txt); LSW1's new-game pair Qui-Gon Jinn and Obi-Wan Kenobi goes to the players' slots and to the load
+  through the ret_party wrap (#34) before the HUD first draws, and the flag is raised after the party set-up. The
+  Cantina step (`gs_diner_now`) is gone.
+- **Back on the title after a game:** the quit to the title (0x146730) sets gp-0x660c, so the engine's own branch runs
+  for the change into the title (it raises the flag and writes -1 to the old players' +0xf22). The title's area load
+  then clears gp-0x660c (0xf60ec in the main loop), so title -> Diner goes the port's way, as on a first boot.
+- **Test:** `build/test/check_gamesel_155.py`: New Game -> game select -> LSW1, sampling the engine's current and next
+  area until the Diner has its players. Only the title (194) and the Diner (59) appear; the players and the HUD party are
+  Qui-Gon and Obi-Wan. The old build fails it (the Cantina, 176, between). Then back to the title (next level 194 and
+  gp-0x660c 1, as the quit to the title 0x146730 sets them; gp-0x660c is 0 again once the title has loaded) and the
+  same again; when #88's autosave notice opens after the choice (a save on the memory stick), the test closes it.
+  PASS, 11 of 11, with and without a save.
+
+## LSW1's autosave icon, and the autosave notice after the game select (issue #88; 2026-12-18)
+
+- **Asked:** LSW1's own autosave icon, the Yoda head, in Dexter's Diner and LSW1's levels, LSW2's Vader helmet in LSW2's
+  levels and the Cantina. With it: the "Autosave will now use the Memory Stick" notice after the game is
+  chosen and before its hub loads, so it already shows that game's icon.
+- **How LSW2 draws it:** LSW2 loads stuff/ps2_bits once at boot (0xf59ec: jal 0x31650 into the boot pool, scene word
+  gp-0x67f0 0x25c078, never freed). At every area load 0x110b5c finds the HUD's objects (table 0x24acd8) into the area's
+  block (area +0x1148); slot 6 (+0x60) is "mem_card", taken from that scene word. The saving icon (0x143bc4 -> 0x13d6d8)
+  and the notice (menu 0x3f2, callback 0x13d6cc) draw that slot.
+- **Icon:** `lsw1_install.py install_memcard_icon` converts LSW1's stuff/ps2_bits.gsc (its "mem_card" is the Yoda head)
+  with the level scenes' converter into stuff/lsw1/ps2_bits_l1.psc, from the player's disc. `src/lsw1_memcard.c` loads it
+  right after LSW2's at boot, into the same boot pool. While an LSW1 area or the Diner is on (lsw1_flow.c, the test #121's
+  sounds use) the scene word is LSW1's, elsewhere LSW2's; when it changes for the area already loaded, slot 6 is looked
+  up again as 0x110b5c does (0x15808, +0xe, 0x15f78).
+- **The notice:** the title's save flows open it (menu 0x3f2): Load Game (0x3f4 -> 0x3f2, when autosave is on and the
+  save's slot becomes the autosave slot), and New Game when the stock flow asks for it (seen with a save on the memory
+  stick, after a game). So it came before the game select (#138) and always with the helmet. When New Game clears the
+  slot (0xc33a8) instead, the notice comes with the first save, in the game, where the icon is now the game's own. On the
+  title the four openings of 0x3f2 (0xc53e4 / 0xc5c48 / 0xc5e10 / 0xc60bc) are held back (`lsw1_mc_notice`); after a game
+  is chosen `lsw1_gamesel.c` opens the notice with that game's icon (state 3), on black (the title and the game select are
+  not drawn meanwhile), and starts the hub once it is closed (the
+  menu depth 0x25b988 is back). Back on the game select drops the held notice (`lsw1_mc_title_left`): whichever flow runs
+  next (New Game or Load Game) raises it again if the stock flow asks for it.
+- **Test:** `build/test/check_memcard_88.py`: shop_save.py leaves a save; then Load Game, LSW1 and LSW II: the notice is
+  held back while choosing, opens after the choice with the chosen game's scene in the title's slot, closing it loads
+  the Diner / the Cantina, and there the slot and the scene word are the game's; a third run presses Back on the game
+  select and the held notice is dropped. PASS, 14 of 14. Window captures (to look
+  at only, env SHOTDIR): Yoda's head under LSW1's notice, Vader's helmet under LSW II's.
+
+## Game select: Back returns to the title menu (issue #175; 2026-12-18)
+
+- **Symptom:** Circle (Back) on the game select left a black screen, most visibly after Load Game.
+- **Cause:** the game select opens when menu 2's stock update commits New Game or Load Game (next level 0xb0), and it
+  took back only the next level. Load's commit also sets menu 2's brightness to 0 (`GAMEGS_menu_bright` 0x25df94,
+  gp-0x48d4, at 0x10efd4). The title logo draw (0x118fa8) and the list's rows (0x10c1a4) are multiplied by it, and only
+  menu 2's opening fades it in again (0x10c558, then +2/s at 0x10f018 while gp-0x48d0 is 1). So after Back the list was
+  on top and working, but drawn black. Both commits also set gp-0x675c (`GAMEGS_hub_entry`) to 2 for the next level's
+  start (read at 0x101154 / 0x1012f0 / 0x10132c, cleared at 0x10152c). New Game's commit (0x10f404..0x10f428, which runs
+  before the select opens) also sets its start flag gp-0x65e8 (`GAMEGS_newgame_flag`) to 1 and its timer gp-0x65e4 to 0.
+  Levels skip parts of their logic while that flag is set, so a Load Game after Back would have carried it into the hub.
+- **Fix (`lsw1_gamesel.c`):** before the stock update, the four values are read. When the commit opens the chooser they
+  are kept, and Back puts them back. Everything else the commits do is redone by the next commit (0x11004c, 0xffa58,
+  0x126cf8) or only sets options / volumes from the save.
+- **Test:** `build/test/check_gamesel_175.py`: shop_save.py leaves a save; Load Game -> select -> Back, and New Game ->
+  select -> Back: the title menu (record 28) on top, brightness 1, gp-0x675c 0, gp-0x65e8 0; then Load Game opens the
+  select again, and New Game again (from its row) with LSW1 reaches the Diner with two players. PASS, 14 of 14; the
+  build before the fix fails 3 (Load: brightness 0, gp-0x675c 2; New Game: gp-0x675c 2).
+
 ## The Diner's pause menu: Quit asks "Quit Game?", "Mos Eisley Cantina" goes at once (issue #162; 2026-12-18)
 
 - **Was (#37):** both entries opened the confirm (menu 9) "Exit to Mos Eisley Cantina?", and its Yes loaded the Cantina.

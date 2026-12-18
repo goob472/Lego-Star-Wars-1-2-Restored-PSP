@@ -53,7 +53,7 @@ def read_lsw1(d):
         if v >= 0xf: r.b(); r.b()
         if v >= 0x10: r.b(); r.b()
         if v >= 0xa: e['dir'] = (r.f(), r.f(), r.f())
-        if v >= 0xb: e['speed'] = r.f()   # static +48 (0x2b847c), default 100.0: LSW1's reach for type 26 (chooser 0x27f4f0), not mapped
+        if v >= 0xb: e['speed'] = r.f()   # static +48 (0x2b847c), default 100.0: LSW1's reach for type 26 (chooser 0x27f4f0) -> static +40 (T26_DEFAULT)
         if v >= 0xc: e['b11'] = r.b()
         if v >= 0xd: e['fd'] = r.f()     # build piles: 1.0 normal; 0.0 = starts built, blown apart by the Force
         if v >= 0x11: r.f()
@@ -111,8 +111,17 @@ FLAG_SET = {'maul_a': {b'engine_1b': {3: 1, 5: 1}, b'engine_2b': {3: 1, 5: 1}}}
 # to be 3.0 / 10.0 on every record, which lost LSW1's longer reaches: Maul_A's bridge pile (4.8-5.3) could not be built
 # from across its gap (#117). So +36 = max(LSW1 reach, 3.0): only reaches longer than the old 3.0 are taken from LSW1
 # (Maul_A bridge_d / mid, Retake_B form_a*, Kamino_C turrets, Factory_B mini_tube, ...). +40 keeps 10.0 (TT's value for
-# LSW1's 100 default). FLOAT_SET: TT's own hand-tuned value where it matters for a level we convert.
+# LSW1's 100 default) except on type 26 (T26_DEFAULT). FLOAT_SET: TT's own hand-tuned value where it matters for a level we convert.
 FLOAT_SET = {'maul_a': {b'bridge_d2': (6.0732421875, 8.9453125)}}
+# Type 26 (mask 0x2000) starts by itself: both Force choosers start it, button or not, as soon as the player is within its
+# reach (LSW1 0x27f4f0-0x27f57c sets +0x20 |= 0x1002; PSP 0x172084-0x1721a4, called from the Jedi update 0x185ce8, sets
+# |= 0x2, then 0x1a4bdc finishes it after its timer). That reach is LSW1's v0xb float squared and the PSP's static +40
+# squared. +40 was 10.0 on every record, so a trigger LSW1 gives a short reach went off from 10 away: the Vader_B walkway
+# plates (dummy_boob4/8/10/12, reach 1.2-1.8) all fell into the lava within about 20 s of the start, wherever the players
+# were, and the way to the steam puzzle was gone (#168). Mines, podrace posts, Cruiser_D and Gunship_A triggers lost theirs
+# the same way. LSW1's reach is kept; its default (100, and the 90+ values that stand for it) stays 10.0, as in TT's own
+# conversions of Vader A/B/C, where every 100 is 10.0 and every shorter reach stays near LSW1's.
+T26_DEFAULT = 90.0
 
 
 def convert(d, area=None):
@@ -172,6 +181,7 @@ def convert(d, area=None):
         dx, dy, dz = e['dir']; ln = (dx * dx + dy * dy + dz * dz) ** .5
         dx, dy, dz = (dx / ln, dy / ln, dz / ln) if ln > 1e-6 and e['speed'] > 0.0 else (0.0, 1.0, 0.0)
         f0, f1 = min(max(e['reach'], 3.0), 100.0), 10.0
+        if mask == 0x2000 and 0.0 < e['speed'] < T26_DEFAULT: f1 = e['speed']
         f0, f1 = FLOAT_SET.get((area or '').lower(), {}).get(e['name'].lower(), (f0, f1))
         out += struct.pack('<7fBfB', f0, f1, 1.0, dx, dy, dz, 0.0, 0, 0.0, 1)
     return bytes(out), len(recs)

@@ -105,6 +105,22 @@ def install_save_icon(put):
     print('save icon: LSW1+2 (%d bytes)' % xmb_art.SAVE_ICON_SIZE)
 
 
+def install_memcard_icon(put, out):
+    """#88: stuff/lsw1/ps2_bits_l1.psc = LSW1's stuff/ps2_bits.gsc (its "mem_card": the Yoda head, LSW1's autosave icon) as a
+    PSP scene, from the player's disc, with the level scenes' converter. src/lsw1_memcard.c loads it beside LSW2's at boot."""
+    import install_lsw1_levels as I
+    gsc = lsw1_src('stuff/ps2_bits.gsc')
+    if not os.path.exists(gsc): raise SystemExit('no %s: LSW1 extract incomplete' % gsc)
+    tmp = os.path.join(out, 'psc', 'ps2_bits_l1.psc')
+    os.makedirs(os.path.dirname(tmp), exist_ok=True)
+    psc, st = I.gen_psc((gsc, tmp))
+    if st.startswith('error'): raise SystemExit('ps2_bits_l1.psc: ' + st)
+    data = open(psc, 'rb').read()
+    if b'mem_card\0' not in data: raise SystemExit('ps2_bits_l1.psc: no mem_card object')
+    put('stuff/lsw1/ps2_bits_l1.psc', data)
+    print('autosave icon: LSW1 Yoda (%d bytes, %s)' % (len(data), st))
+
+
 def arg(argv, name, default=None, multi=False):
     if name not in argv: return [] if multi else default
     i = argv.index(name); out = []
@@ -426,6 +442,7 @@ def main():
                     d = open(f, 'rb').read()
                     if b.endswith(('.scp', '.txt')): d = script_words(hrepl(fix_scp(d) if b.endswith('.scp') else fix(d)))
                     d = scp_patch(an, b, d)
+                    if b == rn + '.ai2': d = ai2_from_lsw2(an, d)
                     put('%s/ai/%s' % (rdir, b), d); have.add(b)
                 for f in sorted(glob.glob(p['chap'] + '/ai/*')):      # chapter-level scripts as fallback
                     b = os.path.basename(f).lower()
@@ -564,6 +581,7 @@ def main():
 
     if not only: install_titles(put)            # the title screen (#138)
     if not only: install_save_icon(put)         # the save data icon (#139)
+    if not only: install_memcard_icon(put, out) # LSW1's autosave icon (#88)
 
     # ---- checks + outputs -------------------------------------------------------------------------------------------
     lsw2_files = set()
@@ -737,6 +755,27 @@ def scp_patch(area, name, d):
         d, n = re.subn(rx, rep, d)
         if n != 1: raise SystemExit('script patch %s/%s: %d matches for %r' % (area, name, n, rx))
     return d
+
+
+# Per-area AI maps (.ai2) taken from TT's own PSP port of the same LSW1 area (LSW2 PSP disc, work/lsw2psp), #168.
+# vader_b: TT's file (format version 17) differs from LSW1's mainly in one node, plus small locator adjustments (CELL
+# moved by about 0.01-0.02) and a few link lengths. PLAT1_B, the walkway node past the door, rides on obstacle object
+# "door_1" in LSW1; TT attaches it to "door_1a" (flags 6: starts disabled), moved onto door_1a's floor, and recomputes
+# its two link lengths. The PSP (0xd63fc) disables a node whose object is not visible (instance +0xb8 bit 2), and when
+# the walkway finishes unfolding, chain 3 hides door_1 and shows door_1a (0x18ddd0). With LSW1's node, the walkway node
+# is off from then on, the partner has no route past the door, and GoToLocator "Wait2" (party.scp Part2) never moves
+# him. TT's eight other LSW1 area maps (maul_a/b/d/e/f, vader_a/c, maul_b's maul_.ai2) differ from LSW1's in no node
+# that matters, so they stay LSW1's.
+AI2_FROM_LSW2 = {
+    'vader_b': 'work/lsw2psp/levels/vader/vader_b/ai/vader_b.ai2',
+}
+
+
+def ai2_from_lsw2(area, d):
+    f = AI2_FROM_LSW2.get(area)
+    if not f: return d
+    if not os.path.isfile(f): raise SystemExit('%s missing (LSW2 PSP extract): needed for %s.ai2' % (f, area))
+    return open(f, 'rb').read()
 
 
 def script_words(d):

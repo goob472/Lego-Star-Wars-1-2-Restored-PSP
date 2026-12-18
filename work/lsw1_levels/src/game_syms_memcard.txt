@@ -1,0 +1,5 @@
+# lsw1_memcard.c (#88)
+GAMEMC_scene           0x0025c078   # gp-0x67f0: the "mem_card" scene (stuff\ps2_bits), loaded at boot 0xf59ec; drawn by 0x1e6cc0 / 0x1e6f5c
+GAMEMC_pool_cur        0x0025c094   # gp-0x67d4: pool cursor (boot pool at 0xf59ec)
+GAMEMC_pool_end        0x0025c098   # gp-0x67d0: pool end
+GAMEMC_menu_depth      0x0025b988   # menu stack depth: 0xc2738 (push) +1, 0xc29fc (pop) -1

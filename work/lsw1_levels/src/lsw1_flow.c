@@ -146,6 +146,7 @@ void lsw1_sm_labels(int on);
 void lsw1_grid_area(void);                     /* lsw1_grid2.c */
 void lsw1_moves_side(int lsw1);                 /* lsw1_moves.c: LSW1's or LSW2's movement values */
 void lsw1_sfxset_area(int lsw1);                /* lsw1_sfxset.c: LSW1's or LSW2's sound settings (#121) */
+void lsw1_mc_side(int lsw1);                    /* lsw1_memcard.c: LSW1's or LSW2's autosave icon (#88) */
 void lsw1_fx_start(void); void lsw1_fx_frame(void);                /* lsw1_fx.c: effects only LSW1's code plays */
 void lsw1_obsfx_start(u8 *area); void lsw1_obsfx_frame(void); void lsw1_vent_frame(void);   /* lsw1_obsfx.c: sounds of doors and lifts */
 void lsw1_entry_cut_frame(void);   /* lsw1_setpiece.c: area-entry cuts (#153) */
@@ -168,6 +169,7 @@ static s32 player_char(int i)
 
 /* The play areas flown or driven (Podrace B/C/A, Gunship_A/B, Dogfight_A): the players there ARE the vehicles. */
 static int area_is_vehicle(int area) { return (area >= 224 && area <= 226) || area == 265 || area == 266 || area == 268; }
+extern volatile s32 GAME_party_new;   /* 0x0025dedc gp-0x498c: the area load sets up the party (0x127ae8) */
 extern s16 GAME_status_party[2]; /* 0x00253b1c: the pair a status screen arrived with (0x1475cc) */
 extern s32 GAME_hub_chars[2];   /* 0x0024a4b0: the player's own hub pair (kept in the save); the engine builds the Cantina party from it (0x10006c) */
 
@@ -252,37 +254,27 @@ void lsw1_ret_party_pre(u32 *regs)
     ret_party = 0;
 }
 
-/* #138: the title's game select picked LSW1 (lsw1_gamesel.c): into Dexter's Diner, the way the Cantina's pause entry
- * "Dexter's Diner" goes there (lsw1_pausediner.c: fr_diner_enter() from the hub), so the load into the Diner is the
- * tested hub -> Diner one (#42's loading-screen fix, the hub's level number, the Diner's own start). A load straight
- * from the title (previous level none) brought up area 59 without its players. So the title loads the Cantina as for
- * LSW II, and on its first frame with players (lsw1_autohint_pre, per frame) the Diner is entered from there, with
- * LSW1's own new-game pair: LSW1 starts every game with character types 3 and 4 as its hub pair (new game 0x23a298:
+/* #138 / #155: the title's game select picked LSW1 (lsw1_gamesel.c): straight into Dexter's Diner, the first area loaded.
+ * #138 went by way of the Cantina (its picture, music and LSW2 party icons showed first, #155), because a load from the
+ * title brought up area 59 without its players: the level change (0xf6d94..0xf6e40) raises the "set up the new level's
+ * party" flag (gp-0x498c) only in free play (gp-0x6534) and only after a game area (gp-0x660c, still 0 on the title), so
+ * the Diner's load 0x127ae8 never called the party set-up. Here fr_diner_enter() turns FR's free play on (as the Cantina's
+ * pause entry does) and the flag is raised as that code would, so the load sets the party up itself, and with LSW1's own
+ * new-game pair through the ret_party wrap (#34): LSW1 starts every game with character types 3 and 4 as its hub pair (new game 0x23a298:
  * 0x35f910 = 3, 0x35f914 = 4), Qui-Gon Jinn and Obi-Wan Kenobi, by the names LSW1's level files use (lsw1_char_id
- * resolves them as the levels do). The pair goes to the Diner's load as after an LSW1 level (ret_party, #34). */
-static s32 gs_diner_pending;
+ * resolves them as the levels do). The slots get the pair too before the HUD first draws. */
 void lsw1_flow_start_diner(void)
 {
-    gs_diner_pending = 1;
-    GAME_next_level = AREA_CANTINA;
-}
-static void gs_diner_now(void)
-{
     s32 c1 = lsw1_char_id("quigonjinn"), c2 = lsw1_char_id("obiwankenobi");
-    u8 *area = GAME_cur_area;
-    if (!area || bh_on()) { gs_diner_pending = 0; return; }
-    if (*(volatile s32 *)(area + 0x11c) != AREA_CANTINA) {
-        if (*(volatile s32 *)(area + 0x11c) != AREA_TITLES) gs_diner_pending = 0;   /* somewhere else: dropped */
-        return;
-    }
-    if (GAME_next_level != -1 || !GAME_players[0]) return;   /* the Cantina's first frame with its players */
-    gs_diner_pending = 0;
+    if (bh_on()) { GAME_next_level = AREA_CANTINA; return; }   /* not the LSW1 port's flow: the stock hub, as before #155 */
     if (c1 < 0 || c2 < 0) { c1 = GAME_hub_chars[0]; c2 = GAME_hub_chars[1]; }
     last_c1 = c1; last_c2 = c2; ret_level = -1;
-    fr_diner_enter();
+    fr_diner_enter();                                   /* FR on, GAME_next_level = the Diner */
     GAME_slot_char[0] = (s16)c1; GAME_slot_char[1] = (s16)c2;
     GAME_party_setup(c1, c2, LVL_MOSEISLEY, -1, 1);
     GAME_status_party[0] = (s16)c1; GAME_status_party[1] = (s16)c2;
+    GAME_party_new = 1;      /* the Diner's load sets up the party (0x127ae8). Also after a game: the quit to the title sets
+                              * gp-0x660c, but the title's own load clears it (0xf60ec), so title -> Diner always comes here */
     ret_party = 1;
 }
 
@@ -524,7 +516,6 @@ void lsw1_autohint_pre(u32 *regs)
 {
     u8 *area = GAME_cur_area, *rec;
     (void)regs; hint_rec = 0;
-    if (gs_diner_pending) gs_diner_now();          /* #138: LSW1 chosen on the title (lsw1_flow_start_diner) */
     if (lsw1_test_hit) {      /* only onto a live character, from a current player or nobody: a hit left over across an
                                * area change would land on a freed character (seen: Vader_C's ending, windowed) */
         u8 *c = (u8 *)lsw1_test_hit, *by = (u8 *)lsw1_test_hit_by; lsw1_test_hit = 0;
@@ -544,7 +535,7 @@ void lsw1_autohint_pre(u32 *regs)
         lsw1_obsfx_frame(); lsw1_fx_frame(); lsw1_vent_frame(); lsw1_entry_cut_frame();
     }
     lsw1_hubnum_frame(area);
-    if (area) lsw1_sfxset_area(sfx_lsw1(area));   /* #121: no-op unless the area's game changed */
+    if (area) { lsw1_sfxset_area(sfx_lsw1(area)); lsw1_mc_side(sfx_lsw1(area)); }   /* #121 sounds, #88 save icon */
     if (!lsw1_autohint_off || !area || bh_on()) return;
     if (ctx_level < 0 && !diner_now(area)) return;
     rec = *(u8 *volatile *)(area + 0x130);
@@ -770,6 +761,7 @@ void lsw1_area_start_hook(u32 *regs)
     lsw1_grid_area();                   /* the character grid shows the page of this game */
     lsw1_sm_labels(ctx_level >= 0);      /* text 55 / 56 = LSW1's hub strings inside an LSW1 level only */
     lsw1_sfxset_area(sfx_lsw1((u8 *)regs[R_S6]));   /* #121: before the area starts any sound (loops keep what they start with) */
+    lsw1_mc_side(sfx_lsw1((u8 *)regs[R_S6]));       /* #88: the autosave icon of this area's game */
 }
 
 int lsw1_diner_is_now(void) { return GAME_cur_area && diner_now(GAME_cur_area); }
