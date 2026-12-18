@@ -4,8 +4,8 @@
  * the right, the selected one bright and slightly larger, the other dimmed, each with its name below (texts 814
  * "LEGO Star Wars", and "LEGO Star Wars II", which is the same in all five game languages: text 20 held it, but #139
  * makes 20 the save title "LEGO Star Wars I+II"). Left/right (or up/down) choose, confirm starts the game in its hub:
- * LSW1 in Dexter's Diner (area 59; lsw1_flow_start_diner goes there by way of the Cantina, as the Cantina's pause entry
- * does, with LSW1's new-game pair Qui-Gon and Obi-Wan), LSW II in the Mos Eisley Cantina (area 0xb0, the stock way).
+ * LSW1 in Dexter's Diner (area 59, the first area loaded: lsw1_flow_start_diner turns free play on as the Cantina's pause entry
+ * does and loads it with LSW1's new-game pair Qui-Gon and Obi-Wan, #155), LSW II in the Mos Eisley Cantina (area 0xb0, the stock way).
  * Back returns to the New Game / Load Game list.
  * Highlighted first: LSW1 after New Game; after Load Game the game that save was last in (LSW1_LAST_GAME_LSW2, kept in
  * the LSW1 save block and set by lsw1_flow.c at every hub change).

@@ -22,5 +22,6 @@ GAME_surface_tab       0x002533b8   # terrain surface types, 32 x {f32, u16, u16
 GAME_hint_cur          0x0025c6fc   # gp-0x616c active hint record pointer (+0 s16 text id), 0 = none (0x140bac sets, 0x14095c clears)
 GAME_hub_chars         0x0024a4b0   # s32[2] the hub pair (save 0x36ec80/84; 0x10006c builds the Cantina party from it)
 GAME_status_party      0x00253b1c   # s16[2] pair a status screen arrived with (0x1475cc saves, 0xf58e0 restores on leaving)
+GAME_party_new         0x0025dedc   # gp-0x498c: "set up the new level's party", raised at a level change in free play (0xf6e40), read by the area load 0x127ae8 (#155)
 GAME_crawl_cont        0x0025e0ec   # gp-0x477c: set when a level has loaded (0x12ed88), cleared in the hub (0x12fe94); while set the crawl drawer skips the episode lines (0x1591d0)
 GAME_gold_fade         0x0025e148   # gp-0x4720: the hub gold brick counter's slide-in; 0x142f40 draws the counter (0x143bac) while it is over 0

@@ -7,7 +7,7 @@
  * starts to open or close, moves, or (gadgets) comes to rest. LSW2's own areas are never touched. */
 #include "bh.h"
 #include "bh_abi.h"
-typedef struct { u8 *obs; s16 open, open1, close, anim; u16 word; u8 door, small, panel, state, going, live, all, held, was; } obsfx;
+typedef struct { u8 *obs; s16 open, open1, close, anim; u16 word; u8 door, small, panel, state, going, live, all, held, was, m77; } obsfx;
 enum { W_RELOCK = 1, W_NOCAM = 2, W_COMPLETE = 4, W_SURFACE = 8, W_GROUND = 16, W_NORMAL = 32, W_DROIDTRIG = 64, W_ONCE = 128, W_TRIGPLAY = 256 };
 enum { NONE = -1, MUTE = -2, MAXOBS = 256 };
 static obsfx tab[MAXOBS]; static int ntab, fresh;
@@ -317,12 +317,31 @@ static void once(obsfx *e)
 {
     u8 *o = e->obs; bh_args a = BH_ARGS0; bh_ret r;
     if (e->was || !GAMEO_triggers_done(o)) return;
-    e->was = 1; *(volatile u8 *)(o + 0x77) = 0;
+    e->was = 1; e->m77 = *(volatile u8 *)(o + 0x77); *(volatile u8 *)(o + 0x77) = 0;
     if (!*(u8 *volatile *)(o + 0x30)) return;
     a.i[0] = *(volatile u32 *)(o + 0x30); a.i[1] = 1; a.i[2] = 0;
     a.f[0] = *(volatile float *)(o + 0x44); a.f[1] = *(volatile float *)(o + 0x48);
     a.f[2] = *(volatile float *)(o + 0x4c); a.f[3] = *(volatile float *)(o + 0x50);
     bh_call((void *)GAMEO_cam_shot, &a, &r);
+}
+/* area restart (lsw1_cmds.c l1_area_reinit): the Force records are reset, so a W_ONCE / W_TRIGPLAY gadget plays again once its
+ * triggers are done again, as after LSW1's obstacle reset. Only obstacles of this area's list: the table still holds the last
+ * area's until lsw1_obsfx_start. */
+void lsw1_obsfx_reinit(u8 *area)
+{
+    int i, k, cnt; u8 **list;
+    if (!area) return;
+    cnt = *(volatile s32 *)(area + 0x1cc); list = *(u8 ***)(area + 0x250);
+    if (cnt < 0 || cnt > MAXOBS || !list) return;
+    for (i = 0; i < ntab; i++) {
+        obsfx *e = &tab[i];
+        if (!(e->word & (W_ONCE | W_TRIGPLAY)) || !e->was) continue;
+        for (k = 0; k < cnt && list[k] != e->obs; k++) ;
+        if (k == cnt) continue;
+        if ((e->word & W_ONCE) && e->m77) *(volatile u8 *)(e->obs + 0x77) = e->m77;
+        e->was = 0; e->m77 = 0;
+    }
+    fresh = 1;                     /* the restart puts doors and gadgets back: no sounds for that, as on a new area */
 }
 /* #160: first frame its triggers are done. At state 0 the gizmo update plays it itself (0x18c510); at state 2 it never would,
  * so it is played here (0x188408(0, obstacle, 1, 0), as mode 5 does at 0x18c5c4). Once only, as LSW1 marks it played. */

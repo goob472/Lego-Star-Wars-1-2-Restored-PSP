@@ -415,6 +415,33 @@ static void stay_frame(void)            /* a listed obstacle closed by anything 
     }
 }
 
+/* Area (re)init: wrap PRE of both `jal 0x1a7ea0` (Force records reset) in the engine's area init 0x1149cc, which runs on every
+ * area load and on every restart after a death (LSW1 restarts Darth Vader's areas on any player's death, 0x25abb8 level 18;
+ * podrace, set pieces and vehicles restart too). A restart keeps the area and its obstacle list, so l1_bind kept the state of
+ * the run before: a door trigger finished then stayed done, its pads and door latched (LSW1's reset clears that latch,
+ * 0x2963b8 / 0x292280), GoToDoorTrigger ended at once and the door never opened again. Vader_B (#168): after the first death
+ * Anakin stood at the start (GoToDoorTrigger / SmashPot), the door stayed shut with both pads pressed, and the start plates
+ * dropped him into the lava again and again. Cleared here as on a new area: triggers, the AIs' pad state, the stayopen list
+ * and lsw1_obsfx's play-once marks. */
+void lsw1_obsfx_reinit(u8 *area);
+void l1_area_reinit(u32 *regs)
+{
+    int i, k;
+    l1_bind();
+    for (i = 0; i < g_ndt; i++) {
+        l1_dt *t = dt_at(i);
+        if (t->latched) {
+            t->latched = 0; *(volatile u8 *)(t->door + 0x76) = t->m_door;
+            for (k = 0; k < t->def->npads; k++) if (t->pad[k]) *(volatile u8 *)(t->pad[k] + 0x76) = t->m_pad[k];
+        }
+        t->done = 0;
+        for (k = 0; k < DT_MAXPAD; k++) t->resv[k] = 0.0f;
+    }
+    memset(g_ai, 0, sizeof g_ai);
+    stay_sync(); stay_n = 0;
+    lsw1_obsfx_reinit((u8 *)regs[4]);
+}
+
 /* test hook (inert unless a memory-only test writes a char pointer here): kill it exactly like the Kill action */
 extern void GAMEL1_char_kill(u8 *c, s32 how);
 static volatile u32 l1_test_kill;
