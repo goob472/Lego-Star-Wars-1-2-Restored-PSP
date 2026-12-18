@@ -39,7 +39,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
 | 1 | Battle over Coruscant | Dogfight_A | ✅ Complete | — | goob472 | 6 fixed issues ([list](#episode-iii-chapter-1-battle-over-coruscant)). No open issues. |
-| 2 | Chancellor in Peril | Cruiser_A, B, C, D, E, F, G | ✅ Complete | Not played yet | goob472 | Open, not blocking: [#156](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/156) (the door after Dooku won't open; being fixed) |
+| 2 | Chancellor in Peril | Cruiser_A, B, C, D, E, F, G | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-2-chancellor-in-peril)). Open, not blocking: [#157](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/157) (Dooku's hair invisible in his entrance cutscene, low), [#158](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/158) (yellow-green patch on Anakin's hair, low) |
 | 3 | General Grievous | Grievous_A | | | | |
 | 4 | Defense of Kashyyyk | Kashyyyk_A, B, C, D | | | | |
 | 5 | Ruin of the Jedi | Temple_A, B, C | | | | |
@@ -132,3 +132,7 @@ Only issues about the chapter's own levels (areas, characters, objects, cutscene
 - [#128](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/128) Battle over Coruscant: the ship's name shows as "?"
 - [#142](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/142) Battle over Coruscant: the blue thruster glow is at the wrong angle and doesn't connect to the rear of the ship
 - [#143](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/143) Battle over Coruscant: flying outside the original 4:3 bounds breaks the track; check other 4:3 areas (low)
+
+### Episode III, chapter 2: Chancellor in Peril
+
+- [#156](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/156) Chancellor in Peril: the door after Dooku won't open (OpenDoor "stayopen" is ignored) (high priority)
