@@ -897,6 +897,15 @@ extern float *volatile GAMEL1V_respawn_pos[8];
 s8 l1v_invert_y;                    /* LSW1 option byte 0x547924 "reverse up/down" (PSP option address unknown: 0) */
 typedef struct { u16 yaw; u16 bank; float catchup, eng; s8 placed; } l1v_mvs;   /* +0x1042, veh+0x7a6, veh+0x720, 0x369210/4 */
 l1v_mvs l1v_mv[2];
+/* the ship's facing. LSW1 fires from the gun locators (0x283800), so its shots go where the ship points. The PSP's shot
+ * direction 0x16399c takes the facing +0x6a (+0x68 with the vehicle flag or chardef +0x9c & 0x80), which its own mover
+ * 0x17e524 sets to the stick angle (+0x68 turns after it):
+ * with only the drawn yaw +0x28a set, the ship looked ahead but shot where the stick pointed. All three as the spawn
+ * 0x1b45e8 writes them; this runs right after the PSP mover (l1v_move_post), so the shot reads ours. */
+static void mv_face(u8 *c, u16 yaw)
+{
+    *(volatile u16 *)(c + 0x68) = yaw; *(volatile u16 *)(c + 0x6a) = yaw; *(volatile u16 *)(c + 0x28a) = yaw;
+}
 
 __attribute__((noinline)) static void mv_rotx(float *v, s32 a)          /* LSW1 0x10a0c8 */
 { float c = MV_COS(a), s = MV_SIN(a), y = v[1], z = v[2]; v[1] = y * c - z * s; v[2] = y * s + z * c; }
@@ -1064,7 +1073,7 @@ __attribute__((noinline)) static void mv_dogfight(u8 *c, int slot, u8 *socks)   
         float h = l1v_sqrt(m[8] * m[8] + m[10] * m[10]);
         *(volatile s16 *)(c + 0x28c) = l1v_atan(m[1], m[5]);          /* rail roll: right.y = sin, up.y = cos (x cos pitch) */
         *(volatile s16 *)(c + 0x288) = (s16)-l1v_atan(m[9], h);
-        *(volatile s16 *)(c + 0x28a) = l1v_atan(m[8], m[10]);
+        mv_face(c, (u16)l1v_atan(m[8], m[10]));
         *(volatile u8 *)(c + 0xf30) = 3;
     }
     *(volatile u16 *)(c + 0xd4e) = s->bank;
@@ -1106,7 +1115,7 @@ __attribute__((noinline)) static void mv_gunship_in(u8 *c, int slot)            
     L1V_CF(c, 0x78) += (f[0] - L1V_CF(c, 0x78)) * a;               /* x / z only: y is the hover (0x2702f8) */
     L1V_CF(c, 0x80) += (f[2] - L1V_CF(c, 0x80)) * a;
     s->yaw = mv_seek(8.0f, s->yaw, yaw);
-    *(volatile u16 *)(c + 0x28a) = s->yaw;
+    mv_face(c, s->yaw);
     *(volatile u16 *)(c + 0x288) = mv_seek(8.0f, *(volatile u16 *)(c + 0x288), 0);
     s->bank = mv_seek(8.0f, s->bank, (u32)(s32)(x * (float)((30 << 16) / 360)));   /* 0x3690b0 = 30 */
 }
@@ -1140,7 +1149,7 @@ __attribute__((noinline)) static void mv_circle(u8 *c, int slot, u8 *socks)     
     sock = *(u8 *volatile *)socks + MV_IDX(c) * 0xf8;
     yaw = (u16)(MV_U16(c, 0x666) + (u16)-0x4000);                   /* + sock move_angle -90 (gunship_b.txt) */
     s->yaw = mv_seek(8.0f, s->yaw, yaw);
-    *(volatile u16 *)(c + 0x28a) = s->yaw;
+    mv_face(c, s->yaw);
     s->bank = mv_seek(8.0f, s->bank, (u32)(s32)(x * (float)((30 << 16) / 360)));
     f[0] = f[1] = f[2] = 0.0f;
     if (0.0f < mag) f[0] = x * mag;
@@ -1279,6 +1288,21 @@ extern char GAMEL1V_raycast_fn[], GAMEL1V_cam_param_fn[], GAMEL1V_emit_fn[], GAM
  * falls (the h = 0 gravity call does it), otherwise veh+0x734 = h and vy eases to (y - (g + h)) * gravity / 3 at
  * rate 8 (0x28ffa8). PSP: PRE on 0x1031e4's own hover/gravity call (h = 0), a0 = char. */
 #define L1V_NOGROUND 1000000.0f
+/* fire rate of the player ships: the XWing class 0x1778b4 passes 0.15 s (0x177a24) to the fire routine 0x174a94; LSW1 fires
+ * every 0.3 s while the button is held (gunship 0x28d1e8, Episode III starfighters 0x28b450; a press fires at once in both).
+ * Wrapped call 0x177a38: a0 = the character, f12 = the rate. */
+void l1v_fire_rate(u32 *regs)
+{
+    u8 *c = (u8 *)regs[4], *area = GAME_cur_area;
+    s32 id;
+    union { float f; u32 u; } r;
+    if (!area || !c) return;
+    id = *(volatile s32 *)(area + 0x11c);
+    if (id != 265 && id != 266 && id != 268) return;
+    if (c != L1V_PLAYER(0) && c != L1V_PLAYER(1)) return;
+    r.f = 0.3f; regs[34 + 12] = r.u;
+}
+
 void l1v_grav_pre(u32 *regs)
 {
     u8 *c = (u8 *)regs[4], *area = GAME_cur_area, *p1, *p2, *cd;

@@ -69,6 +69,13 @@ CLASS = {
 # ICON_N entries (LSW2's, 0x24acd8) by a pair {name, name1} per ship icon. Two of the ships are LSW2 table entries
 # (209 republicgunship, 216 jedistarfighter_yellow_ep3) that LSW2 never uses and that have no icon there.
 ICON_N = 0x220
+# LSW2 entries LSW1's levels drive as player ships (Gunship_A/B P1, Dogfight_A P1): class callbacks of entry 31 (XWing)
+SHIP_CLASS, SHIP_CLASS_FROM = {'republicgunship', 'jedistarfighter_yellow_ep3'}, 31
+# name under the player's portrait in the pause HUD (0x142f40) for LSW1's player ships, LSW2's own lines for them (its minikit
+# vehicle names): 588 "Republic Gunship", 593 "Jedi Starfighter (Episode III)". LSW1's table has none for these (-1) and LSW1's
+# HUD draws no names; the PSP's drew its "?" placeholder (#128, #135). Text id +0 is read for names only, never for menus.
+SHIP_NAME = {'republicgunship': 588, 'republicgunship_green': 588, 'jedistarfighter_yellow_ep3': 593,
+             'jedistarfighter_red_ep3': 593}
 SHIP_ICON = {n.lower(): ICON_N + 2 * i for i, (_, n) in enumerate(mk_ship_icons.ICONS)}
 # Playable LSW1-only characters keep their template's text id and icon (darthsidious = theemperor: same person;
 # a "Darth Sidious" text id needs a new text line, see notes/C.md).
@@ -318,8 +325,15 @@ def main(boot_path, out_dir, refresh=False):
     for k in range(N2):
         ic = SHIP_ICON.get(t[k]['name'].lower())
         if ic is not None and t[k]['w'][15] >> 16 != 0xffff: sys.exit('gen_chars: %s already has an icon' % t[k]['name'])
-        c.append('  {{ %s }},' % ', '.join(boot.words_c(TAB + k * ESZ, W, {} if ic is None else
-                 {15: '(void *)0x%xu' % (t[k]['w'][15] & 0xffff | ic << 16)})))
+        ov = {} if ic is None else {15: '(void *)0x%xu' % (t[k]['w'][15] & 0xffff | ic << 16)}
+        if t[k]['name'].lower() in SHIP_CLASS:
+            # LSW1's player ships that are LSW2 entries without a class (+0x14/+0x18 = 0: the engine's default 0x17da08,
+            # which never fires): the X-Wing's class, as LSW1's own copies of them (template 31) already have (#135)
+            if t[k]['w'][5] or t[k]['w'][6]: sys.exit('gen_chars: %s already has class callbacks' % t[k]['name'])
+            xw = boot.words_c(TAB + SHIP_CLASS_FROM * ESZ, W)
+            ov[5], ov[6] = xw[5], xw[6]
+        if t[k]['name'].lower() in SHIP_NAME: ov[0] = '(void *)0x%xu' % SHIP_NAME[t[k]['name'].lower()]
+        c.append('  {{ %s }},' % ', '.join(boot.words_c(TAB + k * ESZ, W, ov)))
     for e in allnew:
         cid = e['id']
         ov = {2: 's%d_f' % cid, 3: 's%d_n' % cid} if strs[cid] else {}
@@ -330,10 +344,11 @@ def main(boot_path, out_dir, refresh=False):
         elif e['kind'] == 'copy':
             if tw[5] == 0: sys.exit('gen_chars: copy ref %d %s has no class callbacks' % (tp, t[tp]['name']))
         elif e['kind'] == 'placeholder' or (e['name'].lower() not in KEEP_IDENTITY and TEMPLATE[e['cls']][1]):
-            ov[0] = '(void *)0xffffffffu'                                   # no name text: never in a menu
+            ov[0] = '(void *)0xffffffffu'                                   # no name text (+0 is read for names only)
             ov[15] = '(void *)0x%xu' % ((tw[15] & 0xffff) | 0xffff0000)      # icon index (hi16 of +0x3c) = -1
         if e['name'].lower() in SHIP_ICON:
             ov[15] = '(void *)0x%xu' % (tw[15] & 0xffff | SHIP_ICON[e['name'].lower()] << 16)
+        if e['name'].lower() in SHIP_NAME: ov[0] = '(void *)0x%xu' % SHIP_NAME[e['name'].lower()]
         what = {'copy': 'LSW1 copy of %d %s, words of %d %s' % (e.get('lsw2_id', -1), e.get('lsw2_name'), tp, t[tp]['name']),
                 'placeholder': 'UNUSED placeholder (0xff = none)'}.get(e['kind'], 'template %d %s' % (tp, t[tp]['name']))
         c.append('  {{ %s }},  /* %d %s (%s) */' % (', '.join(boot.words_c(TAB + tp * ESZ, W, ov)), cid, e['name'], what))

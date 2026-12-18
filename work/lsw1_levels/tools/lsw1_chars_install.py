@@ -132,6 +132,19 @@ def vehicle_sounds(reg, lsw2):
     print('  vehicle sounds: %d characters' % n)
 
 
+# LSW1's player ships fire from their class update (gunship 0x28cf98 fire block 0x28d14c, Episode III starfighters 0x28b330),
+# which the .txt line big_vehicle does not switch on. On the PSP the ships run the X-Wing class (0x1778b4; gen_chars.py gives
+# it to 209 and 216 too), and that fires only with can_fire (+4 & 0x10000000, tested at 0x1779fc). The Episode III starfighters
+# have it through blaster (0x193300); both gunships have neither (#135). LSW2 never uses its own gunship entry.
+def ship_fire(reg):
+    for name in ('republicgunship', 'republicgunship_green'):
+        if name not in reg: raise SystemExit('ship_fire: no %s in the registry' % name)
+        data = reg[name]['data']; nl = b'\r\n' if b'\r\n' in data else b'\n'     # the file's own line ending
+        words = {l.strip().lower() for l in data.decode('latin-1').splitlines()}
+        if 'can_fire' not in words: reg[name] = dict(reg[name], data=b'can_fire' + nl + data)
+    print('  ship fire: can_fire for both gunships')
+
+
 def install_copies(copies, out, pairs):
     """E1: LSW1 models for the LSW1 copies (see the docstring). Writes <out>/files/chars/..., adds the archive
     pairs, and rewrites chars\\charstxt.fpk = install_lsw1_native's registry + the copies. Returns
@@ -215,6 +228,7 @@ def install_copies(copies, out, pairs):
     before = {k: f['data'] for k, f in reg.items()}
     yoda_hover(reg, put, pairs, files_dir, D, idx, fpk)
     vehicle_sounds(reg, {f['name'].lower() for f in fpk.read(open('work/lsw2psp/chars/charstxt.fpk', 'rb').read())['files']})
+    ship_fire(reg)
     # the game takes the values from charstxt.fpk but reads the animation list from the .txt file itself: keep both equal
     for k, f in reg.items():
         if f['data'] == before.get(k): continue

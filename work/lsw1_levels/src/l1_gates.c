@@ -6,7 +6,7 @@
 #define G_TEMPLE_C  0x04   /* lsw1_look.c lsw1_pal_pre/post: area 291 only */
 #define G_VEHICLE   0x08   /* lsw1_pod.c in_race() (pl_of, partner_of, l1pod_move_pre, unseen_scrape): the race area
                             * g_area, one of 224-226; unseen_scrape also 265; lsw1_vehicle.c l1v_move_post /
-                            * l1v_grav_pre: 265, 266, 268 */
+                            * l1v_grav_pre / l1v_fire_rate: 265, 266, 268 */
 const unsigned char l1_gate_area[1024] = {
     [274] = G_CRUISER_E,
     [262] = G_JEDI_B,
