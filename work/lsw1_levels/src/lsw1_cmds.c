@@ -367,6 +367,54 @@ void l1_door_rights(u32 *regs)   /* hooks 0xfac58 / 0x1b473c, right after sw a0,
     *(volatile u32 *)(c + 0xf04) &= ~1u;
 }
 
+/* ---------------- OpenDoor "stayopen" (#156) ----------------
+ * LSW1's OpenDoor (0x2cca98) passes "stayopen" to the open (0x2935a8), which sets obstacle flag 0x20 (0x293840): a door
+ * with range= then stays open with nobody near it. The PSP's OpenDoor (0x1c3b40) reads the word and passes it on, but its
+ * open (0x188408) never uses it; the range-door update (0x18c0f4) closes the door once its open time +0x54 has run out
+ * (OpenDoor and every re-open by contact set it to +0x58, 0 for most) with nobody within range. Cruiser_C's door_1
+ * (range 1.3) opened after Dooku and shut again at once, and the players cannot get that close to it; 20 range doors and
+ * pads in LSW1's scripts are opened this way. In LSW1's levels the engine's OpenDoor / CloseDoor actions are wrapped
+ * (l1cmd_acts_pre, thunks in lsw1_cmds_thunks.S): OpenDoor with "stayopen" lists the obstacle, CloseDoor (or any
+ * close: state 0) takes it off, and a listed one has its open time kept up (at once and every frame). The list
+ * is per area visit (LSW1's flag lives in the obstacle, which an area load rebuilds). */
+void *l1_open_door_orig, *l1_close_door_orig;           /* the engine's handlers, called by the thunks */
+extern char l1a_open_door_w[], l1a_close_door_w[];
+#define L1_STAY_MAX 16
+static u8 *stay_g[L1_STAY_MAX]; static u8 stay_age[L1_STAY_MAX]; static int stay_n;
+static u8 *stay_area, *stay_list; static s32 stay_id = -1;
+static void stay_sync(void)             /* keyed as l1_bind: area, id and its obstacle array (+0x250) */
+{
+    u8 *a = GAME_cur_area, *l = a ? *(u8 *volatile *)(a + 0x250) : 0; s32 id = a ? *(volatile s32 *)(a + 0x11c) : -1;
+    if (a != stay_area || id != stay_id || l != stay_list) { stay_area = a; stay_id = id; stay_list = l; stay_n = 0; }
+}
+static void stay_drop(int i) { stay_n--; stay_g[i] = stay_g[stay_n]; stay_age[i] = stay_age[stay_n]; }
+void l1_door_post(char **argv, int argc, int first, int open)   /* after the engine's OpenDoor / CloseDoor */
+{
+    const char *name = 0; int i, stay = 0; u8 *g;
+    if (!first || lsw1_flow_ctx() < 0 || !GAME_cur_area || argc <= 0) return;
+    if (open) {
+        for (i = 0; i < argc; i++) { if (GAMEL1_stricmp(argv[i], "stayopen") == 0) stay = 1; else name = argv[i]; }
+        if (!stay) return;                                  /* LSW1 0x293828: a plain open leaves 0x20 as it is */
+    } else name = argv[0];                                  /* CloseDoor (0x1c3b0c) takes argv[0] */
+    if (!name || !(g = GAMEL1_gizmo_find(GAME_cur_area, name))) return;
+    stay_sync();
+    for (i = 0; i < stay_n; i++) if (stay_g[i] == g) { stay_drop(i); break; }
+    if (!open || stay_n >= L1_STAY_MAX) return;
+    stay_g[stay_n] = g; stay_age[stay_n] = 0; stay_n++;
+    *(volatile float *)(g + 0x54) = 1.0e9f;     /* now: the obstacle update (0x18b1f4) runs before l1cmd_frame */
+}
+static void stay_frame(void)            /* a listed obstacle closed by anything else (state 0) leaves the list, as LSW1
+                                         * clears 0x20 on a close; 30 frames' grace while it starts to open */
+{
+    int i;
+    stay_sync();
+    for (i = 0; i < stay_n; i++) {
+        if (stay_age[i] < 30) stay_age[i]++;
+        else if (*(volatile s32 *)(stay_g[i] + 0x24) == 0) { stay_drop(i--); continue; }
+        *(volatile float *)(stay_g[i] + 0x54) = 1.0e9f;
+    }
+}
+
 /* test hook (inert unless a memory-only test writes a char pointer here): kill it exactly like the Kill action */
 extern void GAMEL1_char_kill(u8 *c, s32 how);
 static volatile u32 l1_test_kill;
@@ -379,6 +427,7 @@ void l1cmd_frame(void)
     dt_frame(dt);
     l1p_blowsteps_frame();   /* chain steps of blown-up type 25/26 objects (lsw1_puzzles.c) */
     l1cmd2_frame();     /* ForceFreeze hold/release (lsw1_cmds2.c) */
+    stay_frame();       /* OpenDoor "stayopen" (#156) */
 }
 
 /* ---------------- table registration (wrap PRE) ---------------- */
@@ -428,7 +477,15 @@ void l1cmd_acts_pre(u32 *regs)
 {
     const l2_act *src = (const l2_act *)regs[4]; int n = 0, k;
     if (!src) return;
-    while (src[n].name && n < NACT - N_NEW - 1) { g_act[n] = src[n]; n++; }
+    while (src[n].name && n < NACT - N_NEW - 1) {
+        g_act[n] = src[n];
+        if (GAMEL1_stricmp(src[n].name, "OpenDoor") == 0 && src[n].fn != (void *)l1a_open_door_w) {
+            l1_open_door_orig = src[n].fn; g_act[n].fn = (void *)l1a_open_door_w;
+        } else if (GAMEL1_stricmp(src[n].name, "CloseDoor") == 0 && src[n].fn != (void *)l1a_close_door_w) {
+            l1_close_door_orig = src[n].fn; g_act[n].fn = (void *)l1a_close_door_w;
+        }
+        n++;
+    }
     for (k = 0; k < NX(x_act); k++) g_act[n++] = x_act[k];
     n = l1cmd2_add_acts(g_act, n, NACT - 1);
     g_act[n].name = 0; g_act[n].fn = 0;
