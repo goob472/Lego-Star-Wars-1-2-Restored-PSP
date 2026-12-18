@@ -39,7 +39,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
 | 1 | Battle over Coruscant | Dogfight_A | ✅ Complete | — | goob472 | 6 fixed issues ([list](#episode-iii-chapter-1-battle-over-coruscant)). No open issues. |
-| 2 | Chancellor in Peril | Cruiser_A, B, C, D, E, F, G | | | | |
+| 2 | Chancellor in Peril | Cruiser_A, B, C, D, E, F, G | ✅ Complete | Not played yet | goob472 | Open, not blocking: [#156](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/156) (the door after Dooku won't open; being fixed) |
 | 3 | General Grievous | Grievous_A | | | | |
 | 4 | Defense of Kashyyyk | Kashyyyk_A, B, C, D | | | | |
 | 5 | Ruin of the Jedi | Temple_A, B, C | | | | |
