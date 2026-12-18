@@ -1521,3 +1521,19 @@ Negotiations (area 199) played no music; sound effects were fine.
   Dooku fight has his sabre out (run 1.66), the Diner has it away. LSW1's values are on in the Diner too.
 - **Test:** `build/test/check_yoda_136.py`: Kashyyyk_A with Yoda as player 1 (sabre away 0.144, sabre out 1.66), then the Diner by the pause menu (LSW1's values on, both effects loaded and found by
   lsw1_fx.c). PASS, 7 of 7; yoda_hover.py 282 still PASS.
+
+## Game select: LSW1 goes straight into the Diner (issue #155; 2026-12-18)
+
+- **Reported:** after LSW1 is chosen on the title's game select (#138), the Cantina shows briefly before the Diner: its
+  picture, its music and LSW2's character icons.
+- **Cause:** #138 loaded the Cantina first and entered the Diner from its first frame with players, because a load
+  straight from the title brought up area 59 without players. The level change code (0xf6d94..0xf6e40) raises the "set up
+  the new level's party" flag (gp-0x498c) only in free play (gp-0x6534) and only after a game area (gp-0x660c, 0 on the
+  title), so the Diner's area load 0x127ae8 never called the party set-up 0x117b20.
+- **Fix:** `lsw1_flow_start_diner` (lsw1_flow.c) now goes from the title to the Diner directly: `fr_diner_enter()` turns
+  FR's free play on, as the Cantina's pause entry does; the flag is raised as that code would (`GAME_party_new`, new in
+  game_syms_flow.txt); LSW1's new-game pair Qui-Gon Jinn and Obi-Wan Kenobi goes to the players' slots and to the load
+  through the ret_party wrap (#34) before the HUD first draws. The Cantina step (`gs_diner_now`) is gone.
+- **Test:** `build/test/check_gamesel_155.py`: New Game -> game select -> LSW1, sampling the engine's current and next
+  area until the Diner has its players. Only the title (194) and the Diner (59) appear; the players and the HUD party are
+  Qui-Gon and Obi-Wan. The old build fails it (the Cantina, 176, between). PASS, 5 of 5.
