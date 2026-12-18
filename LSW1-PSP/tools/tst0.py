@@ -40,6 +40,12 @@ def decode_ps2(tex):
         (w,h),pd=ups[0]   # used to become a grey placeholder; re-palettise it (exact while it has <= 256 colours)
         if w*h*4!=len(pd) or w*h==0 or (w,h)!=(struct.unpack_from('<H',tex['desc'],0)[0],struct.unpack_from('<I',tex['desc'],4)[0]): return None
         px=[_rgba_from_ps2(pd[i*4:i*4+4]) for i in range(w*h)]; pal=sorted(set(px))
+        sh=0
+        while len(pal)>256 and sh<4:   # more colours than a palette holds (Dogfight_A's 8x128 atmosphere ramp, 327, #131):
+            sh+=1; grp={}                # drop low bits per channel until it fits, each texel taking its group's mean
+            for c in px: grp.setdefault(tuple(v>>sh for v in c),[]).append(c)
+            mean={k:tuple((sum(c[j] for c in g)+len(g)//2)//len(g) for j in range(4)) for k,g in grp.items()}
+            px=[mean[tuple(v>>sh for v in c)] for c in px]; pal=sorted(set(px))
         if len(pal)>256: return None
         bpp=4 if len(pal)<=16 else 8; ix={c:k for k,c in enumerate(pal)}
         return {'w':w,'h':h,'bpp':bpp,'idx':[ix[c] for c in px],'clut':pal}

@@ -238,6 +238,36 @@ def ge_rec(buf, rtype, cmd, target_label=None):
     return at
 
 
+# Backdrop pieces that start hidden and that the level's intro cut shows for good: LSW1's cut start 0x178268 / per-frame
+# 0x1781cc show them by the cut's object flags (0x114e50) and nothing hides them again (0x178340 does not), so they stay
+# shown for the whole level. Dogfight_A: the quarter of the planet / cloud / star dome that layers 15-18 leave open
+# (ep3_battleovercoruscant_intro objects; the death cut looked into it: #131). Drawn static and shown, special hidden.
+SHOWN_BY_INTRO = {'dogfight_a.gsc': {b'star_bit', b'planet_bit', b'cloud_bit', b'hue_bit'}}
+BACKDROP_EDGE = 500.0      # world units: Dogfight_A's planet / cloud layers have 1886-4026; level geometry stays far below
+
+
+def _cut_names(src_path, _cache={}):
+    """lowercased words of the LSW1 cut files (cut/*.cut beside levels/) that play in this scene: a special named there
+    is moved by a cutscene. A cut plays in the scene its name carries: ep3_cruiser_outro1 in cruiser_outro1, the death
+    cut ep3_dogfight_die in dogfight_a (the stem without its _a.._z area letter)."""
+    if not src_path: return None
+    import re
+    p = src_path.replace(chr(92), '/'); k = p.lower().rfind('/levels/')
+    if k < 0: return None
+    root = os.path.join(p[:k], 'cut')
+    if not os.path.isdir(root): return None          # cuts unknown: convert nothing
+    stem = os.path.basename(p).lower()[:-4]
+    stem = re.sub(r'_[a-z]$', '', stem)
+    key = (root, stem)
+    if key not in _cache:
+        words = set()
+        for f in os.listdir(root):
+            if f.lower().endswith('.cut') and stem in f.lower():
+                words.update(w.lower() for w in re.findall(rb'[A-Za-z0-9_]{3,}', open(os.path.join(root, f), 'rb').read()))
+        _cache[key] = words
+    return _cache[key]
+
+
 def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
     gen.clones = []
     gen.direct = scene is not None               # a ready scene (ghg2phg's character models): no depth_layers
@@ -374,6 +404,47 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
             specs.append(dict(m=struct.unpack_from('<16f', gsc_bytes, r), tail=struct.unpack_from('<4I', gsc_bytes, r + 64)))
         bound, _ = anim_plan(gsc_bytes, keep_names)
         for spc in specs: spc['bind'] = spc['tail'][0] in bound
+    # Space / sky backdrops built as specials (#131, Battle over Coruscant: the planet and cloud layers, triangle edges
+    # 1886-4026 units, flags 0x2d): the special draw loop (BOOT 0x14350 -> 0x137e4 -> 0x33600) never calls the engine's
+    # guard-band clipper (0x3ed4c, static pass 0x13bc8 only), and the PSP GE drops a triangle that crosses the near plane
+    # whole (refine.py), so the layers under the camera left black holes; the PS2 VU clipped them. A shown special with
+    # backdrop-sized triangles (an edge over BACKDROP_EDGE) that nothing animates or binds is drawn as a static instance
+    # instead (clip bit, t48 = 7), and its special record starts hidden so it is not drawn twice. Left alone: the
+    # camera-centred sky ("parallax"), and specials a cutscene playing in the scene moves by name (LSW1 cut/*.cut: the
+    # planets of the intros, Cruiser outro 1's copy of this backdrop).
+    gen.static_backdrops = []
+    if specs and 'NTBL' in c and os.environ.get('GEN_BACKDROP_STATIC', '1') == '1':
+        import re
+        np0 = c['NTBL'][0]
+        for spc in specs:
+            ii, no = spc['tail'][0], spc['tail'][1]
+            if ii >= len(insts) or spc.get('bind'): continue
+            ins = insts[ii]
+            nm = gsc_bytes[np0 + 0xc + no:gsc_bytes.index(b'\x00', np0 + 0xc + no)].lower()
+            dome = nm in SHOWN_BY_INTRO.get(name.lower(), ())
+            if dome and ins['flags'] & 0x20 and not ins.get('anim'):
+                ins['flags'] = (ins['flags'] & ~0x20) | 1; spc['static'] = True
+                # the PSP cut player binds cut objects to specials by exact name (0x4a568 -> 0x15808 / 0x532c) and shows
+                # them (0x4b84c, 0x45cd0): its name becomes the empty string that ends it in NTBL, so the intro binds
+                # nothing and no second, unclipped copy is drawn (an unbound cut object is skipped: 0x4485c is a stub)
+                spc['name_off'] = no + len(nm)
+                gen.static_backdrops.append((ii, nm.decode('latin-1'), 'shown by the intro')); continue
+            if not ins['flags'] & 0x20 or not ins['flags'] & 1 or ins.get('anim'): continue
+            cw = _cut_names(src_path)
+            if cw is None: break
+            # a cut names a special without its numbering too (ep2_droidfactory_intro2 "planet" = factory_intro2 "planet1")
+            if nm in keep_names or nm.startswith(b'door') or nm == b'parallax' or nm in cw or re.sub(rb'\d+$', b'', nm) in cw: continue
+            m = ins['m']; sc = max(math.sqrt(sum(m[4 * r + k] ** 2 for k in range(3))) for r in range(3))
+            edge = 0.0
+            for pi in obj_parts[ins['obj']]:
+                for st in parts[pi]['strips']:
+                    for j in range(1, len(st)):
+                        edge = max(edge, math.dist(st[j - 1][:3], st[j][:3]))
+                        if j >= 2: edge = max(edge, math.dist(st[j - 2][:3], st[j][:3]))
+            if edge * sc <= BACKDROP_EDGE: continue
+            ins['flags'] &= ~0x20; spc['static'] = True
+            gen.static_backdrops.append((ii, nm.decode('latin-1'), round(edge * sc)))
+        if gen.static_backdrops: print('  backdrops drawn static (clipped): ' + ', '.join('%d %s (%s)' % (i, n, ('edge %d' % e) if isinstance(e, int) else e) for i, n, e in gen.static_backdrops))
     gen.matfix = {}
     if os.environ.get('GEN_MATFIX_PASSES', '1') == '1': matfix_passes(gsc_bytes, c, mats, parts, obj_parts)   # MATFIX
     gen.clones = [(mi, M['src'], M['group']) for mi, M in enumerate(mats) if 'src' in M]
@@ -1062,6 +1133,39 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         raise SystemExit('gen_disp: %s: SCENE_SKIP_DRAWS entries match no draw: %s' % (name, sorted(miss)))
     lim = int(os.environ.get('GEN_MAX_DRAWS', '0'))
     if lim: draws = draws[:lim]
+    # Static backdrop domes (gen.static_backdrops) draw like a sky box. Their layers lie 300-1700 units apart at 7000-10000
+    # from the camera, where one step of the PSP's 16-bit depth is ~1800-3000 units (near 0.5): the PS2's deep buffer
+    # orders them, the PSP's ties, and the star sphere (drawn last of them) painted its dark texture over the atmosphere
+    # and planet in patches that moved with the camera (#131). Materials used by these instances only: depth writes off
+    # (GE 0xe7 ZMSK, the depth test stays on, so nearer geometry drawn earlier still covers them and later geometry still
+    # draws over them), first in their group. Opaque layers go farthest first (mean world distance of their vertices from
+    # the play area, the mean position of the scene's other instances: the star sphere, then the planet); blended layers
+    # keep LSW1's order (a shell like the atmosphere spans near and far, so its mean distance says nothing). A material's
+    # pass clones (matfix_passes, 'src') stay right after it.
+    gen.sky_mats = set()
+    if getattr(gen, 'static_backdrops', None):
+        sky_ii = {i for i, _n, _e in gen.static_backdrops}
+        def _wv(ins, v):
+            m = ins['m']; return [v[0] * m[k] + v[1] * m[4 + k] + v[2] * m[8 + k] + m[12 + k] for k in range(3)]
+        base_of = lambda mi: mats[mi].get('src', mi)
+        used_sky, used_other = {}, set()
+        for ii, ins in enumerate(insts):
+            for pi in obj_parts[ins['obj']]:
+                b_ = base_of(parts[pi]['mat'])
+                if ii in sky_ii: used_sky.setdefault(b_, []).append((ins, pi))
+                else: used_other.add(b_)
+        sky = {b_: ip for b_, ip in used_sky.items() if b_ not in used_other}
+        if sky:
+            pts = {b_: [_wv(ins, v) for ins, pi in ip for st in parts[pi]['strips'] for v in st[::4]] for b_, ip in sky.items()}
+            oth = [ins['m'][12:15] for ii, ins in enumerate(insts) if ii not in sky_ii] or [[0.0, 0.0, 0.0]]
+            cen = [sum(q[k] for q in oth) / len(oth) for k in range(3)]
+            dist = {b_: sum(math.dist(q, cen) for q in v) / max(1, len(v)) for b_, v in pts.items()}
+            key = lambda b_: (1, mats[b_].get('ord', b_), b_) if mats[b_].get('blend') else (0, -dist[b_], b_)
+            for r, b_ in enumerate(sorted(sky, key=key)):
+                for mi in range(len(mats)):
+                    if base_of(mi) == b_:
+                        mats[mi]['ord'] = -1000 + 2 * r + (0 if mi == b_ else 1); gen.sky_mats.add(mi)
+            print('  sky materials (no depth write; in draw order within their group): ' + ', '.join('%d (group %s, blend %s, %d)' % (b_, mats[b_]['group'], mats[b_].get('blend'), dist[b_]) for b_ in sorted(sky, key=key)))
     groups = sorted(set(m['group'] for m in mats))
     mat_order = [mi for gid in groups for mi in sorted((m for m in range(nmat) if mats[m]['group'] == gid),
                                                        key=lambda m: (mats[m].get('ord', m), m))]
@@ -1231,7 +1335,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         for k in range(3): B.f32(cen[k])
         B.f32(math.sqrt(sum(h * h for h in half)))
         B.ptr(('instent', ent_first[ii]) if ii < nlog else None)   # entry pointer; the index below is the instance (TT: bonus_a, moseisley_a)
-        if spc['tail'][1] is not None: name_fixes.append((B.here(), spc['tail'][1]))
+        if spc['tail'][1] is not None: name_fixes.append((B.here(), spc.get('name_off', spc['tail'][1])))
         B.u32(0)
         # IABL index: LSW1's IABL (version 0) has one record per animated instance (INST tail word 2 != 0),
         # in instance order; the loader (BOOT 0x25b78) turns this index into a pointer and binds the record.
@@ -1241,6 +1345,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         # (tail word 1 bit 0): blowup debris, build pieces and templates start hidden (Negotiations A's barrel pieces,
         # door_bit*), as TT's own LSW2 scenes do (flags 4 for their deb_* / wall_bit* specials). GEN_SPECIAL_VIS=0: all shown.
         vis = ii >= nlog or linsts[ii]['flags'] & 1 or os.environ.get('GEN_SPECIAL_VIS', '1') != '1'
+        if spc.get('static'): vis = False                         # drawn by the static pass (backdrops, see gen)
         B.u32(6 if vis else 4); B.ptr(('specslot', i)); B.u32(ii); B.i32(ia); B.u32(0); B.u32(0)
     hval(0x6c, len(specs)); hptr(0x70, 'specials')
     for i in range(len(specs)): B.labels[('specslot', i)] = B.here(); B.u32(0)
@@ -1363,6 +1468,8 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
                 and not any((w >> 24) == 0xc9 for w in pre_)
                 and any(max(v[5][:3]) > 0x80 for s_ in p['strips'] for v in s_)):
             rgb1x = True; pre_ = [0xc9010100] + list(pre_); post_ = list(post_) + [0xc9000100]
+        if p['mat'] in gen.sky_mats:                 # sky box layer: no depth write (see gen.sky_mats), the engine's on after
+            pre_ = list(pre_) + [0xe7000001]; post_ = [0xe7000000] + list(post_)
         blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex, pre_, post_, rgb1x=rgb1x)
         put_mesh(pi, blk, org)
 
