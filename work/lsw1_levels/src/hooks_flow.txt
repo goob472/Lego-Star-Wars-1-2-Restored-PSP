@@ -85,6 +85,7 @@ wrap 0x00014228 lsw1_scenesnap_pre,lsw1_scenesnap_post   # scene draw 0x140c0 sn
 wrap 0x00015078 lsw1_static_lights_pre,-   # static lists 0x14b58 -> 0x367d4(ctx, global set): LSW1 areas take the scene snapshot instead (lsw1_flow.c)
 wrap 0x0004092c lsw1_object_lights_pre,-   # primitive begin 0x40828 -> 0x367d4(ctx, global set), first branch: the same (#20, lsw1_flow.c)
 wrap 0x00040964 lsw1_object_lights_pre,-   # primitive begin 0x40828, second branch: its 0x26cc0 caller drew the Diner door signs' lit faces with the HUD's RGB set (#20 / #29)
+hook 0x00013208 lsw1_relight_hook           # deferred drawer 0x13124, `lw a0,128(s2) ; addu a1,a1,s5`: every material of the area gets the scene's lights (#123)
 wrap 0x000e70d0 lsw1_chardraw_pre,lsw1_chardraw_post   # character draw 0xe6580: its model (0xe2a10), lit by its own set (#164, lsw1_flow.c)
 wrap 0x000e70f0 lsw1_chardraw_pre,lsw1_chardraw_post   # ... (0x2e92c)
 wrap 0x000e72a0 lsw1_chardraw_pre,lsw1_chardraw_post   # ... its mirror image (0x2e92c): a static list outside these that still sees the set they left takes the scene's

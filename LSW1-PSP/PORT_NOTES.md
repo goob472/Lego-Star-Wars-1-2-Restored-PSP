@@ -840,6 +840,25 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
 - **Test:** `scene_lights.py` (frame dumps in the Diner and Negotiations C: no lit draw with the default set; FIX=0:
   2177 / 1226 / 38 / 18 lit 3D draws with the default set). `ge_dump.py` reads the dumps.
 
+## Level parts flash with the character on Triangle (issue #123; 2026-12-18)
+- **Report:** while the name and icon flash, parts of the level change colour too (Factory_D's machines and platforms).
+- **Cause (GE frame dumps):** the flash multiplies player 1's lights (0x1d4c5c). The deferred drawer 0x13124 goes through
+  the materials by number and gives the scene's lights only to the first one after another scene's (s6 = the set given
+  last). The GE runs the materials by pass, in another order: Factory_D's material 22 (560 draws at the door to Factory_E)
+  comes after the characters there, with no lights of its own, and kept the last character's. Always, not only during
+  the flash: the calm machines were lit blue from the side by the character's second light.
+- **Fix** (`lsw1_flow.c`, hook 0x13208): in LSW1's areas and the Diner s6 = 0 for every material, so each one gets the
+  scene's lights. These parts therefore also look a little different when nothing flashes: the area's light only, as the
+  scenery around them. `lsw1_relight = 0` turns it off.
+- LSW2's own levels run the same drawer and are left as they are; not checked there.
+- **With #164:** that fix sends the scene's lights again at the end of every queue a character used; this one covers the
+  area's own geometry, drawn at the end of the frame. The flash is in the part of the light set that #164 replaces, so
+  it does not carry it over.
+- **Test:** `check_flash_123.py` (frame dumps before and during the flash, until a dump catches it: it blinks): with both
+  fixes the character's 209 draws flash, none of the 16072 scenery draws does, and they keep one light set (5/5, three
+  runs). `control`, both fixes off: 560 scenery draws a frame flash with it (2/5). `scene_lights.py` (#20, #29) passed
+  before the merge with #164.
+
 ## Force glow beside build groups (issue #28; 2026-12-14)
 
 - **Seen:** the blue Force glow of a build group sat off the group: on the floor beside Negotiations C's hangar gates,
