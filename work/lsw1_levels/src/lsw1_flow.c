@@ -766,6 +766,18 @@ void lsw1_static_lights_pre(u32 *regs)
  * lsw1_object_lit = 0 turns only this off (scene_lights.py FIX=0). */
 volatile s32 lsw1_object_lit = 1;
 void lsw1_object_lights_pre(u32 *regs) { if (lsw1_object_lit) lsw1_static_lights_pre(regs); }
+/* #123: the deferred drawer 0x13124 goes through the materials by number and gives the scene's lights (0x13264: 0x367d4)
+ * only to the first one after another scene's (s6 = the light set given last). The GE runs the materials in another order,
+ * by pass: some of the area's come after the characters there, with no lights of their own, and were lit with the last
+ * character's - steady, or flashing with it on Triangle (0x1d4c5c, x 1.4-2.0 while +0xc90 runs). Factory_D: material 22,
+ * the machines and platforms. LSW1 lights them with the area's lights. So here each material gets the scene's lights:
+ * s6 = 0 before the test. lsw1_relight = 0 turns it off (check_flash_123.py). */
+volatile s32 lsw1_relight = 1;
+void lsw1_relight_hook(u32 *regs)
+{
+    u8 *area = GAME_cur_area;
+    if (lsw1_relight && area && area == scene_state_area) regs[R_S6] = 0;
+}
 void lsw1_scenelights_pre(u32 *regs)
 {
     u8 *area = GAME_cur_area, *set = (u8 *)regs[W_A0], *rtl, *r;
