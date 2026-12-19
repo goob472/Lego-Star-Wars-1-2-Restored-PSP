@@ -22,8 +22,8 @@ TOOL_DIRS = ['tools', 'LSW1-PSP/tools', 'work/lsw1_levels/tools', 'work/diner/to
 for _d in TOOL_DIRS:
     _p = os.path.join(CODE, *_d.split('/'))
     if _p not in sys.path: sys.path.append(_p)
-if FROZEN:                                        # bundled third-party tools (FFmpeg: GPL, atracdenc: LGPL; see bin/)
-    for exe, var in ((('vag2wav', 'FFMPEG'), ('atracdenc', 'ATRACDENC')) if sys.platform == 'darwin' else      # tools/mac
+if FROZEN:                                        # bundled third-party tools (FFmpeg: GPL, on the Mac LGPL; atracdenc: LGPL; see bin/)
+    for exe, var in ((('vag2wav', 'FFMPEG'), ('atracdenc', 'ATRACDENC'), ('ffmpeg', 'FFMPEG_MOVIE')) if sys.platform == 'darwin' else      # tools/mac
                      (('ffmpeg.exe', 'FFMPEG'), ('atracdenc.exe', 'ATRACDENC'))):
         p = os.path.join(BUNDLE, 'bin', exe)
         if os.path.isfile(p): os.environ.setdefault(var, p)

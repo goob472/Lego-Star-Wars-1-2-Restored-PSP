@@ -8,7 +8,8 @@ app starts those without unpacking. Bundled:
           and its LSW2 mod data installer/data/main.js) and tools/release_data (EBOOT delta)
   bin/    ffmpeg.exe (GPL; LICENSE + SOURCE.txt) and atracdenc.exe (LGPL-2.1; LICENSE) for the LSW1 audio
 On a Mac the same command builds dist/LSW1-2-Restored-PSP-Setup-macOS/Setup.app (+ zip); use tools/mac/build_setup_mac.sh, which prepares
-everything. bin/ then holds vag2wav (ours, replaces FFmpeg) and atracdenc, both from tools/mac/build_tools.sh.
+everything. bin/ then holds vag2wav (ours, replaces FFmpeg for the audio), atracdenc and a small FFmpeg (LGPL; for the XMB
+background), all from tools/mac/build_tools.sh.
 No game data: tools/release_data and main.js hold only our code/bytes (audited by make_release_data.py/audit_data.py).
 """
 import os, shutil, subprocess, sys, zipfile
@@ -38,8 +39,9 @@ def stage():
         d = os.path.join(code, rel); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(os.path.join(PROJ, rel), d)
     shutil.copytree(os.path.join(HERE, 'release_data'), os.path.join(code, 'tools', 'release_data'))
     b = os.path.join(STAGE, 'bin'); os.makedirs(b)
-    if MAC:                                       # the two programs themselves: --add-binary in main(), so that they are signed as code
+    if MAC:                                       # the programs themselves: --add-binary in main(), so that they are signed as code
         shutil.copy2(os.path.join(HERE, 'mac', 'vag2wav.c'), os.path.join(b, 'vag2wav-SOURCE.c'))
+        for n in ('ffmpeg-LICENSE.txt', 'ffmpeg-SOURCE.txt'): shutil.copy2(os.path.join(PROJ, 'build_setup', 'mac', 'bin', n), b)
     else:
         shutil.copy2(os.path.join(FFMPEG_DIR, 'bin', 'ffmpeg.exe'), b)
         shutil.copy2(os.path.join(FFMPEG_DIR, 'LICENSE.txt'), os.path.join(b, 'ffmpeg-LICENSE.txt'))
@@ -98,7 +100,8 @@ def main():
            '--hidden-import', 'numpy', '--hidden-import', 'PIL.Image', '--hidden-import', 'mkiso', '--hidden-import', 'discimg', '--hidden-import', 'lzma', '--collect-submodules', 'numpy',
            '--paths', os.path.join(code, 'LSW1-PSP', 'tools'), '--paths', os.path.join(code, 'tools'),   # LSW1-PSP first: full_build needs ITS ttdat (class TTDat); tools/ttdat.py is the installer repo's script, run as a file
            ] + (['--osx-bundle-identifier', 'io.github.lsw12-restored-psp.setup', '--add-binary', os.path.join(mac, 'vag2wav') + sep + 'bin',
-                 '--add-binary', os.path.join(mac, 'atracdenc') + sep + 'bin'] if MAC else []) \
+                 '--add-binary', os.path.join(mac, 'atracdenc') + sep + 'bin',
+                 '--add-binary', os.path.join(mac, 'ffmpeg') + sep + 'bin'] if MAC else []) \
         + (['--hidden-import', 'compression.zstd'] if sys.version_info >= (3, 14) else []) \
         + [os.path.join(HERE, 'setup_app.py')]                       # discimg's CHD codecs: lzma, zstd (#19)
     print(' '.join(cmd), flush=True)

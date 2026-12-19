@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the two helper programs of the macOS Setup: atracdenc (our patched copy, LGPL) and vag2wav.
+# Build the helper programs of the macOS Setup: atracdenc (our patched copy, LGPL), vag2wav and, on a Mac, a small FFmpeg (LGPL).
 #   on the Mac:            sh tools/mac/build_tools.sh OUTDIR            (Xcode command line tools: xcode-select --install)
 #   compile check anywhere: CC="zig cc -target aarch64-macos" CXX="zig c++ -target aarch64-macos" sh tools/mac/build_tools.sh OUTDIR
 # Same sources, order and options as tools/atracdenc_build/build_zig.sh; -ffp-contract=off everywhere, because Apple Silicon would
@@ -16,3 +16,23 @@ for f in $CS; do $CC -O2 -std=c11 -ffp-contract=off $INC $DEF -c $f -o "$OBJ/$(e
 for f in $CXXS; do $CXX -O2 -std=c++17 -ffp-contract=off $INC $DEF -c $f -o "$OBJ/$(echo $f | tr / _).o"; done
 $CXX "$OBJ"/*.o -o "$OUT/atracdenc"; rm -rf "$OBJ"
 echo "built $OUT/vag2wav and $OUT/atracdenc"
+[ "$(uname -s)" = Darwin ] || exit 0
+
+# FFmpeg, unmodified and only what the XMB background needs (LSW1-PSP/tools/xmb_art.py: one frame of LSW1's MPEG-2 intro movie as a
+# PNG; mpegvideo is how FFmpeg recognises the movie's video stream). No GPL or nonfree parts, no libraries outside macOS itself.
+FV=9.1; FSHA=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+FURL="https://ffmpeg.org/releases/ffmpeg-$FV.tar.xz"
+FCONF="--disable-everything --disable-autodetect --disable-doc --disable-debug --disable-network --disable-programs --enable-ffmpeg --enable-zlib --enable-protocol=file,pipe --enable-demuxer=mpegps,mpegvideo --enable-parser=mpegvideo --enable-decoder=mpeg2video --enable-filter=scale --enable-encoder=png --enable-muxer=image2pipe"
+if [ ! -f "$OUT/ffmpeg" ] || ! grep -qF -- "$FSHA $FCONF" "$OUT/ffmpeg-SOURCE.txt" 2>/dev/null; then
+    T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT              # FFmpeg cannot be built in a folder with a space in its path
+    curl -fsSL "$FURL" -o "$T/ffmpeg.tar.xz"
+    echo "$FSHA  $T/ffmpeg.tar.xz" | shasum -a 256 -c - >/dev/null || { echo "ffmpeg-$FV.tar.xz: wrong checksum"; exit 1; }
+    tar -xf "$T/ffmpeg.tar.xz" -C "$T"; cd "$T/ffmpeg-$FV"
+    ./configure $FCONF --extra-cflags=-mmacosx-version-min=12.0 --extra-ldflags=-mmacosx-version-min=12.0 >"$T/log" 2>&1 \
+        && make -j"$(sysctl -n hw.ncpu)" ffmpeg >>"$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
+    cp ffmpeg "$OUT/ffmpeg"; cp COPYING.LGPLv2.1 "$OUT/ffmpeg-LICENSE.txt"
+    { echo "ffmpeg is an unmodified FFmpeg $FV (LGPL 2.1 or later; see ffmpeg-LICENSE.txt)."
+      echo "Source: $FURL"; echo "Built for macOS 12.0 and later by tools/mac/build_tools.sh; source SHA-256 and configure options:"
+      echo "$FSHA $FCONF"; } > "$OUT/ffmpeg-SOURCE.txt"
+    echo "built $OUT/ffmpeg"
+fi

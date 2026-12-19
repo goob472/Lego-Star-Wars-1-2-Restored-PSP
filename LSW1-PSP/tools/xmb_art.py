@@ -73,14 +73,13 @@ LSW1_FRAME_ROWS = (45, 403)     # the picture inside the movie's letterbox (640x
 
 
 def find_ffmpeg():
-    """an FFmpeg that can decode the PS2 movie (MPEG-2): $FFMPEG if it is one, the Windows build's own, or one on
-    PATH; None if there is none (the Mac app bundles vag2wav, not FFmpeg: its builds keep the disc's PIC1 unless an
-    FFmpeg is on PATH)"""
+    """an FFmpeg that can decode the PS2 movie (MPEG-2): $FFMPEG_MOVIE (the Mac app's own; its $FFMPEG is vag2wav),
+    $FFMPEG if it is one, the Windows or Mac checkout's own, or one on PATH; None if there is none"""
     import shutil
     here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    for c in (os.environ.get('FFMPEG'),
+    for c in (os.environ.get('FFMPEG_MOVIE'), os.environ.get('FFMPEG'),
               os.path.join(here, 'tools', 'downloads', 'ffmpeg', 'ffmpeg-n9.1-latest-win64-gpl-9.1', 'bin', 'ffmpeg.exe'),
-              shutil.which('ffmpeg')):
+              os.path.join(here, 'build_setup', 'mac', 'bin', 'ffmpeg'), shutil.which('ffmpeg')):
         if c and os.path.isfile(c) and os.path.basename(c).lower().startswith('ffmpeg'): return c
     return None
 

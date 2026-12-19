@@ -64,7 +64,7 @@ copies by hand. The repository never holds game data.
 | Python 3.14.7 (Windows: `tools/venv`) | Python 3.14 **with tkinter**; `pip install numpy==2.5.5 pillow==13.0.0 websocket-client==1.9.2 capstone==5.0.9 pyinstaller==6.22.3` |
 | Zig 0.17.1 (compiles our PSP code) | the `aarch64-macos` download of exactly **0.17.1**, unpacked as `tools/zig-aarch64-macos-0.17.1`. `inject.py`, `pc_run_all.py` and `full_build.py` already look there |
 | PPSSPP 1.20.4 | PPSSPP 2.0, built from source at tag `v2.0` with `tools/ppsspp/ppsspp_2.0_lsw.patch`: `PPSSPPHeadless` for the tests, `PPSSPPSDL` (windowed) for play tests and `PPSSPP_WINDOW=1` tests (since 2026-12-16; the 1.20.4 build, section 4, is retired) |
-| FFmpeg | not needed: `tools/mac/vag2wav.c` replaces it |
+| FFmpeg | audio: not needed, `tools/mac/vag2wav.c` replaces it; XMB background: `tools/mac/build_tools.sh` builds a small one |
 | `atracdenc.exe` | `sh tools/mac/build_tools.sh build_setup/mac/bin` |
 | Xcode | only the command line tools: `xcode-select --install` |
 | Ghidra, JDK | only for new reverse engineering; the decompiled code is already in `work/dump_*` |
@@ -162,8 +162,9 @@ still gets faster. Suggested commands: `quick` (what the last change touches, a 
 
 ### Prepared on the PC
 - `tools/mac/build_setup_mac.sh`: **one command on the Mac**; result `dist/LSW1-2-Restored-PSP-Setup-macOS/Setup.app` and a zip.
-- `tools/mac/build_tools.sh`: builds the two helpers. Compiled for Apple Silicon on the PC as a check (valid arm64 programs), never run.
-- `tools/mac/vag2wav.c`: replaces FFmpeg. Gives the same samples as FFmpeg for all 121 stereo tracks (`check_vag2wav.py`).
+- `tools/mac/build_tools.sh`: builds the helpers: atracdenc, vag2wav and a small FFmpeg 9.1 (LGPL; source from ffmpeg.org, checksum pinned; it reads
+  one frame of LSW1's intro movie for the XMB background). The first build needs the network.
+- `tools/mac/vag2wav.c`: replaces FFmpeg for the audio. Gives the same samples as FFmpeg for all 121 stereo tracks (`check_vag2wav.py`).
 - `build_setup.py`, `setup_app.py`, `full_build.py`, `cutaudio.py`, `inject.py`, `pc_run_all.py` know macOS; Windows behaviour unchanged.
 - File lists are sorted the Windows way where the order could choose between two files of the same name.
 
