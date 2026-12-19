@@ -1881,3 +1881,29 @@ Negotiations (area 199) played no music; sound effects were fine.
   - Still running afterwards.
   PASS, 10 of 10. Screenshots of both passes were looked at: with the fix the floor and the chair's rim bend gently under
   the chair, with no dark or hard edge.
+
+## Anakin's (Episode III) hair: a yellow-green patch on the crown (issue #158; 2026-12-18)
+- **Report:** in Cruiser_C (and in the Diner) the crown of Anakin's hairpiece shows a yellow-green patch with jagged
+  brown edges; Obi-Wan's hair is even.
+- **Cause:** his hairpiece is two halves: a textured one (the strands; average texel 103, 52, 5) and a plain one whose
+  material is the same brown (0.396, 0.196, 0 = 101, 50, 0). On the PS2 light goes up to 2.0 on both. The PSP clamps
+  light x material at 1.0, and TT's PSP files give textured materials the colour 1.0: the textured half stops at the
+  texture's own brown while the plain half goes on taking the light's tint (Cruiser_C's lights are teal and add up to
+  more than 1). Obi-Wan (Episode III) has one plain material, so nothing can differ. LSW2's own model has the fault too
+  (Cruiser_C draws it, character 91); so has LSW1's (the Diner's `L1anakin_jedi`).
+- **Fix:** `lsw1_hairlight.c` (hook 0xe4a48, the character loader's only call): the textured materials of the hairpieces
+  made this way get the PS2's colour scale (0.5) and the GE's texture colour doubling (TFUNC 0xc9010100, the material
+  builder's second argument, 0x37430), as the scenery has (LIT2X). Light then reaches 2.0 on both halves. The whole piece
+  takes the room's tint, as his face and clothes do.
+- **Which models:** the 368 character models were searched for a hairpiece whose textured and plain materials have about
+  the same colour and share vertices along a seam: Anakin (`anakin_jedi`), young Boba Fett, LSW1's
+  `obiwankenobi_jedimaster` and generic Jedi (`bob`), Padme (`padme`, `padmeclawed`, `padmeuptheduff`,
+  `padmeuptheduff_mustafar`, LSW1's `padmebattle` and `padmegeo`), Qui-Gon (`quigonjinn`) and Leia (LSW1's
+  `princessleia`, `babyleia`), in LSW2's and LSW1's versions where both are split. Leia's two colours are further apart
+  (95, 60, 23 and 102, 51, 0), so a faint seam can remain. Only their textured hair materials change.
+- **Not covered:** the same split on parts that are not hair (faces, clone helmets, Zam Wesell's headgear, droids,
+  vehicles).
+- **Test:** `check_hair_158.py`: in Cruiser_C the two textured hair materials are doubled, the plain one and two other
+  textured materials are as TT made them (6/6; on a build without the fix the two hair checks fail). The other models
+  were checked in their files only (same code, other material numbers).
+- Not compared with a PS2: the 2.0 light range is from the PS2 capture noted under LIT2X.
