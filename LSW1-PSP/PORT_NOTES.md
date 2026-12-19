@@ -1820,3 +1820,23 @@ Negotiations (area 199) played no music; sound effects were fine.
   a set with the sabre's green (the bug). With it on, 0 of 196 do, while 48 inside character draws still hold it. PASS, 4
   of 4. It does not cover the queue re-send: the test cannot stand Yoda on a lowered bridge. That was checked in a
   playtest (decks no longer green; Yoda and Chewbacca still lit by the sabre).
+
+## Kashyyyk_C: battle droids arrive in crates again (issue #166; 2026-12-18)
+
+- **Was:** in Defense of Kashyyyk (Kashyyyk_C) the battle droids appeared out of nowhere, often in plain view.
+- **LSW1:** Kashyyyk_C has no cut scene (LSW1's per-area cut scene lists). Its two battle droid commanders
+  (`ai/commander_left.scp` / `commander_right.scp`, placed by `kashyyyk_c.ai2`) call in troops whenever fewer than 8
+  baddies are left: `CreateCreatures` groups of 2-3 at locators Left1-5 / Right1-5 with `crate_height=3 crate_delay=1`.
+  For every droid made, LSW1 0x2c2444 calls 0x257e38, which drops a crate (model `crate`, `stuff/things.gsc`) from 3 units
+  above the droid, one more second of delay per droid. The droid starts powered down for 3 s (`attack.scp`). Maul_D's
+  commanders use the same scripts.
+- **Port:** LSW2 runs the same scripts with the same code (0x1cd834 -> 0x132ddc, object type 0x313 as LSW1's). Its crate
+  is icon list entry 518 (`{1, "crate"}`, slot +0x2060 of the area's model list, area +0x1148). LSW2's `things.psc` has no
+  `crate`, so the slot stayed empty and 0x132ddc returned at once: the droids were made at the locators with no crate.
+  The spawn rules themselves (locators, counts, the commanders' trigger) were already LSW1's.
+- **Fix:** `mk_weapons.py` adds LSW1's `crate` to `stuff/icons/lsw1_extras.psc` (loaded with every LSW1 level, its last
+  icon list entry). `lsw1_extras.c` `lsw1_crate_pre`, a wrap of the call at 0x1cd834, copies that entry into entry 518 in
+  LSW1 areas when 518 is empty. `lsw1_crate_on = 0` turns it off.
+- **Test:** `build/test/check_crate_166.py`: two boots into Kashyyyk_C, breakpoints on 0x132ddc and on the return of its
+  object spawn (0x132f04). Off: 6 crate calls, 0 crates. On: 6 calls, 6 crates. PASS, 2 of 2. Only Kashyyyk_C was
+  run; Maul_D shares the scripts and the area gate.
