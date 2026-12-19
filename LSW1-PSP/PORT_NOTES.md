@@ -1721,6 +1721,24 @@ Negotiations (area 199) played no music; sound effects were fine.
   select again, and New Game again (from its row) with LSW1 reaches the Diner with two players. PASS, 14 of 14; the
   build before the fix fails 3 (Load: brightness 0, gp-0x675c 2; New Game: gp-0x675c 2).
 
+## Factory_D: the bucket scene played again on every return (issue #122; 2026-12-18)
+- **Report:** Factory Fight, the doorway at (52.3, 1.0, -10.7) in Factory_D (door_5, to Factory_E and back) plays the
+  bucket animation with its camera.
+- **What it is:** no cut file: the gadgets of target_a1 / target_a2 (pot_shot1 / pot_shot2 and the bucket pot_a) with
+  their camera_spline shot1_cam / shot2_cam, 3.5 s. The door starts nothing; coming back into Factory_D did.
+- **Cause:** both games save one bit per obstacle when an area is left and put those obstacles at their end on the way in.
+  LSW1 saves a gadget once it was started (0x292708, mark +0x23). The PSP (0x188b24, test 0x188ab4) wants it at rest, and
+  these two hold pot_a, which a chain keeps moving: not saved (bits 0x88 on leaving, gadgets 1 and 2 missing). The target
+  still counted as hit, so mode 5 played the gadget again, camera included. Since #160 a second way: a gadget that was
+  saved came back at state 2 with its triggers done, which `trigplay` took for one never played.
+- **Fix** (`lsw1_obsfx.c`, LSW1 areas, gadgets started by ,trigger objects outside a chain): hook 0x188bb4 counts a played
+  one as played in the area save; one put back at its end (+0x8b bit 0x10) is marked played and held at mode 0. Timed
+  reset_anims gadgets (#23) are left out. The same rule serves every LSW1 area, not only Factory_D.
+- **Test:** `check_factory_bucket_122.py`: target 1 hit, out and back (no camera, gadget at its end, target 2 still
+  works), target 2 hit, out and back (9/9; with the save rule switched off, `control`, 3/9). `check_vader_168.py` 5/5.
+  The trips are warps between the two areas, not walks through the door. `check_levers.py` (#23) does not finish: player 1
+  does not reach three of the six levers, with or without this change.
+
 ## The Diner's pause menu: Quit asks "Quit Game?", "Mos Eisley Cantina" goes at once (issue #162; 2026-12-18)
 
 - **Was (#37):** both entries opened the confirm (menu 9) "Exit to Mos Eisley Cantina?", and its Yes loaded the Cantina.
