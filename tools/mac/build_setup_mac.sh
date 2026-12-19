@@ -1,5 +1,5 @@
 #!/bin/sh
-# One command on an Apple Silicon Mac:  sh tools/mac/build_setup_mac.sh   ->  dist/LSW1-2-Restored-PSP-Setup-mac/Setup.app + .zip
+# One command on an Apple Silicon Mac:  sh tools/mac/build_setup_mac.sh   ->  dist/LSW1-2-Restored-PSP-Setup-macOS/Setup.app + .zip
 # Needs: Xcode command line tools (xcode-select --install) and Python 3.14 with tkinter (python.org installer, or
 #        brew install python@3.14 python-tk@3.14). PYTHON=/path/to/python3.14 picks another one.
 set -e

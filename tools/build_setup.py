@@ -1,13 +1,13 @@
 r"""Package the Windows Setup (tools/setup_app.py + tools/full_build.py) with PyInstaller.
 
-    tools\venv\Scripts\python.exe tools\build_setup.py          -> dist\LSW1-2-Restored-PSP-Setup\Setup.exe (+ zip)
+    tools\venv\Scripts\python.exe tools\build_setup.py          -> dist\LSW1-2-Restored-PSP-Setup-windows\Setup.exe (+ zip)
 
 One-folder build: Setup.exe starts itself again for every build script and multiprocessing worker, and a one-folder
 app starts those without unpacking. Bundled:
   code/   our build scripts, laid out like the project (full_build.CODE + CODE_FILES + the installer repo's delta/ttdat
           and its LSW2 mod data installer/data/main.js) and tools/release_data (EBOOT delta)
   bin/    ffmpeg.exe (GPL; LICENSE + SOURCE.txt) and atracdenc.exe (LGPL-2.1; LICENSE) for the LSW1 audio
-On a Mac the same command builds dist/LSW1-2-Restored-PSP-Setup-mac/Setup.app (+ zip); use tools/mac/build_setup_mac.sh, which prepares
+On a Mac the same command builds dist/LSW1-2-Restored-PSP-Setup-macOS/Setup.app (+ zip); use tools/mac/build_setup_mac.sh, which prepares
 everything. bin/ then holds vag2wav (ours, replaces FFmpeg) and atracdenc, both from tools/mac/build_tools.sh.
 No game data: tools/release_data and main.js hold only our code/bytes (audited by make_release_data.py/audit_data.py).
 """
@@ -17,7 +17,7 @@ sys.path.insert(0, HERE)
 import full_build as FB                              # noqa: E402
 
 MAC = sys.platform == 'darwin'
-DIST = os.path.join(PROJ, 'dist'); NAME = 'LSW1-2-Restored-PSP-Setup' + ('-mac' if MAC else '')
+DIST = os.path.join(PROJ, 'dist'); NAME = 'LSW1-2-Restored-PSP-Setup' + ('-macOS' if MAC else '-windows')
 STAGE = os.path.join(PROJ, 'build_setup', 'stage')
 FFMPEG_DIR = os.path.join(PROJ, 'tools', 'downloads', 'ffmpeg', 'ffmpeg-n9.1-latest-win64-gpl-9.1')
 ATRAC = os.path.join(PROJ, 'tools', 'atracdenc_build')

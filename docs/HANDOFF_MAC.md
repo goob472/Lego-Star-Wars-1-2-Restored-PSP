@@ -161,7 +161,7 @@ still gets faster. Suggested commands: `quick` (what the last change touches, a 
 ## 5. Setup for the Mac
 
 ### Prepared on the PC
-- `tools/mac/build_setup_mac.sh`: **one command on the Mac**; result `dist/LSW1-2-Restored-PSP-Setup-mac/Setup.app` and a zip.
+- `tools/mac/build_setup_mac.sh`: **one command on the Mac**; result `dist/LSW1-2-Restored-PSP-Setup-macOS/Setup.app` and a zip.
 - `tools/mac/build_tools.sh`: builds the two helpers. Compiled for Apple Silicon on the PC as a check (valid arm64 programs), never run.
 - `tools/mac/vag2wav.c`: replaces FFmpeg. Gives the same samples as FFmpeg for all 121 stereo tracks (`check_vag2wav.py`).
 - `build_setup.py`, `setup_app.py`, `full_build.py`, `cutaudio.py`, `inject.py`, `pc_run_all.py` know macOS; Windows behaviour unchanged.
