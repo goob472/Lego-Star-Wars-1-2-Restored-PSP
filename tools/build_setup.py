@@ -102,7 +102,7 @@ def main():
            '--specpath', os.path.join(PROJ, 'build_setup'),
            '--add-data', code + sep + 'code', '--add-data', b + sep + 'bin',
            '--add-data', os.path.join(STAGE, 'licenses') + sep + 'licenses',
-           '--hidden-import', 'numpy', '--hidden-import', 'PIL.Image', '--hidden-import', 'mkiso', '--hidden-import', 'discimg', '--hidden-import', 'discid', '--hidden-import', 'setup_ui', '--hidden-import', 'setup_legal', '--hidden-import', 'lzma', '--collect-submodules', 'numpy',
+           '--hidden-import', 'numpy', '--hidden-import', 'PIL.Image', '--hidden-import', 'mkiso', '--hidden-import', 'discimg', '--hidden-import', 'discid', '--hidden-import', 'prxlayout', '--hidden-import', 'pspelf', '--hidden-import', 'setup_ui', '--hidden-import', 'setup_legal', '--hidden-import', 'lzma', '--collect-submodules', 'numpy',
            '--exclude-module', 'setuptools', '--exclude-module', 'tkinter',                                                                 # the window is Qt (tools/setup_ui.py)
            '--paths', os.path.join(code, 'LSW1-PSP', 'tools'), '--paths', os.path.join(code, 'tools'),   # LSW1-PSP first: full_build needs ITS ttdat (class TTDat); tools/ttdat.py is the installer repo's script, run as a file
            ] + (['--osx-bundle-identifier', 'io.github.lsw12-restored-psp.setup', '--add-binary', os.path.join(mac, 'vag2wav') + sep + 'bin',

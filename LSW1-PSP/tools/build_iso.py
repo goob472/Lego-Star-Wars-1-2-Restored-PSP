@@ -42,8 +42,10 @@ def date7():
     t = time.gmtime(); return bytes([t.tm_year - 1900, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec, 0])
 
 
-def dirrec(name, extent, size, isdir, d):
+def dirrec(name, extent, size, isdir, d, xa=True):
+    # the CD-XA field: the PSP's disc driver needs the zeros after the name (tools/mkiso.py, #12)
     r = bytearray(33) + name + (b'\0' if len(name) % 2 == 0 else b'')
+    if xa: r += b'\0\0\0\0' + (b'\x8d' if isdir else b'\x0d') + b'\x55XA' + bytes(6)
     r[0] = len(r); r[2:10] = both32(extent); r[10:18] = both32(size); r[18:25] = d
     r[25] = 2 if isdir else 0; r[28:32] = both16(1); r[32] = len(name)
     return bytes(r)
@@ -96,7 +98,7 @@ def main(src='build/textest', orig='isos/lsw2_psp.iso', out='build/LSW1_PSP.iso'
 
     def dir_size(n):
         size = 0
-        for rl in [34, 34] + [len(dirrec(c.name, 0, 0, c.isdir, dt)) for c in n.children]:
+        for rl in [48, 48] + [len(dirrec(c.name, 0, 0, c.isdir, dt)) for c in n.children]:
             if size % SEC + rl > SEC: size += SEC - size % SEC
             size += rl
         return secs(size) * SEC
@@ -145,7 +147,7 @@ def main(src='build/textest', orig='isos/lsw2_psp.iso', out='build/LSW1_PSP.iso'
     pvd[80:88] = both32(total); pvd[132:140] = both32(pt_len)
     struct.pack_into('<I', pvd, 140, lpt); struct.pack_into('<I', pvd, 144, 0)
     struct.pack_into('>I', pvd, 148, mpt); struct.pack_into('>I', pvd, 152, 0)
-    pvd[156:190] = dirrec(b'\0', root.extent, root.size, True, dt)
+    pvd[156:190] = dirrec(b'\0', root.extent, root.size, True, dt, xa=False)
     term = bytearray(SEC); term[0] = 255; term[1:7] = b'CD001\1'
 
     with open(out, 'wb') as o:

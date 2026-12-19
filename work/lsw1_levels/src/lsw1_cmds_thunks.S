@@ -2,26 +2,27 @@
 # cond eval: a0 aictx, a1 inst, a2 creature, a3 arg, t0 resolved -> f0   => impl(resolved, creature)
 # action:    f12 dt, a0 aictx, a1 inst, a2 creature, a3 argv, t0 argc, t1 first -> v0 (1 = done)
 #            => impl(creature, argv, argc, first)
+# Frames are multiples of 16: the game reads its stack 16 bytes at a time, and a PSP stops at an address that is not (#12)
         .set noreorder
         .section .text.l1thunks,"ax",@progbits
         .p2align 2              # 4, not .text's default 16: lld fills alignment gaps with sigrie (Allegrex lacks it)
         .macro COND name, impl
         .globl \name
         .type \name,@function
-\name:  addiu $sp, $sp, -24
+\name:  addiu $sp, $sp, -32
         sw    $ra, 20($sp)
         move  $a0, $t0
         jal   \impl
         move  $a1, $a2
         lw    $ra, 20($sp)
         jr    $ra
-        addiu $sp, $sp, 24
+        addiu $sp, $sp, 32
         .size \name, .-\name
         .endm
         .macro ACT name, impl
         .globl \name
         .type \name,@function
-\name:  addiu $sp, $sp, -24
+\name:  addiu $sp, $sp, -32
         sw    $ra, 20($sp)
         move  $a0, $a2
         move  $a1, $a3
@@ -30,7 +31,7 @@
         move  $a3, $t1
         lw    $ra, 20($sp)
         jr    $ra
-        addiu $sp, $sp, 24
+        addiu $sp, $sp, 32
         .size \name, .-\name
         .endm
         COND l1c_gz_active,    l1c_gz_active_c

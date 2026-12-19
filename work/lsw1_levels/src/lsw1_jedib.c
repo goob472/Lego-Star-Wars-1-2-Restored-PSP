@@ -224,7 +224,7 @@ static int jb_valid(float r, float *p, s32 yaw, u8 *loc)
             float *c = (float *)(l + i * 0x58);                     /* LSW1 stride 0x3c, PSP 0x58 (0xdd2ac) */
             if (c[3] != 0.0f) {
                 float R = c[3] + 1.0f, dx = p[0] - c[0], dz = p[2] - c[2], d2 = dx * dx + dz * dz;
-                if (d2 < R * R) { float f = R / jb_sqrt(d2); p[0] = c[0] + dx * f; p[2] = c[2] + dz * f; break; }
+                if (d2 < R * R) { float f = 0.0f < d2 ? R / jb_sqrt(d2) : 0.0f; p[0] = c[0] + dx * f; p[2] = c[2] + dz * f; break; }
             }
         }
     }

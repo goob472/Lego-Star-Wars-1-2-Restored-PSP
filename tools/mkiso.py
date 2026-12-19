@@ -1,11 +1,13 @@
 r"""Make a PSP UMD-style ISO9660 image from a game folder (UMD_DATA.BIN + PSP_GAME/...), and verify one.
 
     python tools/mkiso.py make FOLDER OUT.iso [--volid NAME]
-    python tools/mkiso.py verify OUT.iso FOLDER          (reads the image back and compares every file's SHA-256)
+    python tools/mkiso.py verify OUT.iso FOLDER          (reads the image back: every file's SHA-256, and opens each the PSP's way)
 
 Plain ISO9660 (2048-byte sectors, one primary volume descriptor, no Joliet), as UMD dumps are: file names keep
 their case and carry no ';1' version, the system identifier is "PSP GAME". Files are stored in one extent each
-(every PSP file is < 4 GiB). Pure Python, no dependencies (bundled into Setup.exe).
+(every PSP file is < 4 GiB). Every directory record ends with the 14-byte CD-XA field UMDs have. The PSP needs it: its disc
+driver (isofs.prx) compares names as zero-terminated text, and that field starts with zeros. Without it a name with an
+odd number of letters runs into the next record, so EBOOT.BIN is "not found" (80010002, #12). PPSSPP uses the stored length. Pure Python, no dependencies (bundled into Setup.exe).
 """
 import hashlib
 import os
@@ -31,11 +33,12 @@ def vol_date(t):
     return time.strftime('%Y%m%d%H%M%S', g).encode() + b'00' + b'\0'
 
 
-def record(name, lba, size, isdir, t):
+def record(name, lba, size, isdir, t, xa=True):
     n = len(name)
-    ln = 33 + n + (1 - n % 2)          # padding byte after an even-length name
+    xa = b'\0\0\0\0' + (b'\x8d' if isdir else b'\x0d') + b'\x55XA' + bytes(6) if xa else b''
+    ln = 33 + n + (1 - n % 2) + len(xa)          # padding byte after an even-length name
     r = bytes([ln, 0]) + both32(lba) + both32(size) + dir_date(t) + bytes([2 if isdir else 0, 0, 0]) + both16(1)
-    r += bytes([n]) + name + (b'\0' if n % 2 == 0 else b'')
+    r += bytes([n]) + name + (b'\0' if n % 2 == 0 else b'') + xa
     assert len(r) == ln
     return r
 
@@ -50,6 +53,14 @@ class Node:
 SKIP = {'.lsw_full_build', '.pc_run_all_created'}     # build markers in the game folder: not part of the disc
 
 
+NAME_OK = set('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.')     # isofs.prx refuses any other path
+
+
+def psp_name(path):
+    """Can the PSP open this path at all? (A file the game never opens may have another name.)"""
+    return all(len(n) < 32 and set(n) <= NAME_OK for n in path.split('/'))
+
+
 def scan(folder):
     root = Node(b'\0', folder, True)
     def walk(n):
@@ -57,7 +68,7 @@ def scan(folder):
             if n is root and e in SKIP: continue
             p = os.path.join(n.path, e)
             k = Node(e.encode('ascii'), p, os.path.isdir(p), n)
-            if len(k.name) > 255 - 33: raise SystemExit('name too long: ' + p)
+            if len(k.name) > 200: raise SystemExit('name too long: ' + p)
             n.kids.append(k)
             if k.isdir: walk(k)
     walk(root)
@@ -122,11 +133,16 @@ def make(folder, out, volid='LSW2_RESTORED'):
     pvd[8:40] = pad('PSP GAME', 32); pvd[40:72] = pad(volid, 32)
     pvd[80:88] = both32(total); pvd[120:124] = both16(1); pvd[124:128] = both16(1); pvd[128:132] = both16(SECTOR)
     pvd[132:140] = both32(ptsize); pvd[140:144] = struct.pack('<I', pt_l); pvd[148:152] = struct.pack('>I', pt_m)
-    pvd[156:190] = record(b'\0', root.lba, root.size, True, now)
+    pvd[156:190] = record(b'\0', root.lba, root.size, True, now, xa=False)
     pvd[190:318] = pad('', 128); pvd[318:446] = pad('', 128); pvd[446:574] = pad('', 128)
     pvd[574:702] = pad('', 128); pvd[702:739] = pad('', 37); pvd[739:776] = pad('', 37); pvd[776:813] = pad('', 37)
     d17 = vol_date(now); z17 = b'0' * 16 + b'\0'
     pvd[813:830] = d17; pvd[830:847] = d17; pvd[847:864] = z17; pvd[864:881] = z17; pvd[881] = 1
+    umd = next((k.path for k in root.kids if k.name == b'UMD_DATA.BIN'), None)
+    if umd:                                    # the disc's id, as on a UMD: the driver tells discs apart by it
+        with open(umd, 'rb') as i: b = i.read(32)
+        pvd[883:883 + len(b)] = b
+    pvd[1024:1032] = b'CD-XA001'
     term = bytearray(SECTOR); term[0:7] = b'\xffCD001\x01'
     tmp = out + '.part'
     with open(tmp, 'wb') as o:
@@ -173,6 +189,29 @@ def read_tree(iso):
     return f, out
 
 
+def psp_open(f, path):
+    """The sector isofs.prx would open for path, or None (after uofw src/kd/isofs: path table, then a text compare with each
+    record of the directory, read 4096 bytes at a time)."""
+    def rd(lba, n): f.seek(lba * SECTOR); return f.read(n)
+    if not psp_name(path): return None
+    pvd = rd(16, SECTOR); tsize, = struct.unpack_from('<I', pvd, 132); tab = rd(struct.unpack_from('<I', pvd, 140)[0], secs(tsize) * SECTOR)
+    dirs, p = [], 0                            # (name, sector, parent)
+    while p < tsize:
+        n = tab[p]; lba, par = struct.unpack_from('<IH', tab, p + 2); dirs.append((tab[p + 8:p + 8 + n], lba, par)); p += 8 + n + n % 2
+    *way, name = path.encode('ascii').split(b'/'); cur = 1
+    for d in way:
+        cur = next((k + 1 for k, (nm, _, par) in enumerate(dirs) if k and nm == d and par == cur), None)
+        if cur is None: return None
+    lba = dirs[cur - 1][1]; size, = struct.unpack_from('<I', rd(lba, SECTOR), 10)
+    for at in range(0, size, 2 * SECTOR):
+        b = rd(lba + at // SECTOR, min(2 * SECTOR, size - at)) + b'\0'; p = 0
+        while p < len(b) - 1:
+            if not b[p]: p += 1; continue
+            if b[p + 33] > 1 and b[p + 33:b.index(b'\0', p + 33)] == name: return struct.unpack_from('<I', b, p + 2)[0]
+            p += b[p]
+    return None
+
+
 def verify(iso, folder):
     f, tree = read_tree(iso)
     want = {}
@@ -182,9 +221,12 @@ def verify(iso, folder):
             if dp == folder and n in SKIP: continue
             want[os.path.relpath(p, folder).replace(os.sep, '/')] = p
     bad = sorted(set(want) ^ set(tree))
+    odd = sorted(r for r in want if not psp_name(r))             # not the game's: nothing in it has such a name
+    if odd: print('note: a PSP cannot open files with these names: %s' % ', '.join(odd[:10]))
     for rel, p in sorted(want.items()):
         if rel not in tree: continue
         lba, size = tree[rel]
+        if psp_name(rel) and psp_open(f, rel) != lba: bad.append(rel + ' (a PSP would not find it)'); continue
         if size != os.path.getsize(p): bad.append(rel + ' (size)'); continue
         h1, h2 = hashlib.sha256(), hashlib.sha256(); f.seek(lba * SECTOR); left = size
         with open(p, 'rb') as i:

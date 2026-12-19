@@ -100,9 +100,27 @@ set pieces and level endings.
 ## Requirements
 
 The mod needs a PSP-2000, PSP-3000 or PSP Go with extra memory enabled in the custom firmware. The PSP-1000 is not
-supported. It also runs in PPSSPP: use PPSSPP 2.0 or newer. With PPSSPP 1.20.4's hardware renderers (Vulkan, OpenGL) on
-the Mac, some characters' shiny second layer flickers (C-3PO, TC-14 and others; see issue #62). PPSSPP 2.0 on the Mac and
-PPSSPP on Windows draw them correctly.
+supported. See [On a real PSP](#on-a-real-psp) for the setting. It also runs in PPSSPP: use PPSSPP 2.0 or newer. With
+PPSSPP 1.20.4's hardware renderers (Vulkan, OpenGL) on the Mac, some characters' shiny second layer
+flickers (C-3PO, TC-14 and others; see issue #62). PPSSPP 2.0 on the Mac and PPSSPP on Windows draw them correctly.
+
+### On a real PSP
+
+1. Copy the `.iso` to the `ISO` folder of the memory stick.
+2. Turn on extra memory in the custom firmware. The game asks for it, but the firmwares do not read that request from an
+   `.iso`, so it has to be set by hand:
+   - **ARK-4:** set "Use Extra Memory" in the settings. To turn it on for this game only, add the line
+     `ULUS10155, highmem, on` to `SETTINGS.TXT` in the ARK-4 folder (`/PSP/SAVEDATA/ARK_01234/`).
+   - **ME / LME:** recovery menu, "Unlock Extra Memory"; turn "Inferno ISO Cache" off.
+   - **PRO:** recovery menu, "Force High Memory Layout"; turn "Inferno & NP9660 Use ISO Cache" off. It is on by default and
+     keeps its data in the same extra memory, so with both on the game stops at a black screen and the PSP turns off.
+
+   While it is off, the game only shows "THIS GAME NEEDS EXTRA MEMORY".
+
+An `.iso` made with version 0.7.2 or older does not start on a real PSP: it stops with error 80010002
+([issue #12](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/12)). Make a new one with the current
+version. It is confirmed to start and run on a PSP-2000 with 6.61 PRO-C Infinity (PRO's Inferno driver, settings as above).
+Other models and firmwares, and a playthrough of every level on a real PSP, are still to be tested.
 
 ## Supported game versions
 
@@ -203,7 +221,7 @@ condition that kept Jedi Battle from progressing to door collision, special visi
 it is fixed now (among them the Vader duel ending, locked doors that opened by themselves, objects LSW1 hides at the
 start, the Droid Factory conveyor, pressure pads and area restarts); the list and the state of every item are in
 [work/lsw1_levels/REVIEW_2026-12-12.md](work/lsw1_levels/REVIEW_2026-12-12.md). Testing is
-by automated checks in PPSSPP plus play tests: nobody has played it through from start to finish, and it
-has not been run on a real PSP. The current state and known limits are in
+by automated checks in PPSSPP plus play tests: nobody has played it through from start to finish, and on a
+real PSP only the start is confirmed so far (PSP-2000). The current state and known limits are in
 [work/lsw1_levels/STATUS.md](work/lsw1_levels/STATUS.md). To build a test copy and help with testing, see
 [SETUP.md](SETUP.md).

@@ -1,0 +1,5 @@
+GAME_sceDisplaySetMode        0x002186d0   # the game's import stubs, for the message without extra memory (bh_power.c)
+GAME_sceDisplaySetFrameBuf    0x002186e0
+GAME_sceCtrlReadBufferPositive 0x00218700
+GAME_sceKernelMaxFreeMemSize  0x00218868
+GAME_sceKernelExitGame        0x00218900

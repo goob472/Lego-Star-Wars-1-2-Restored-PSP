@@ -1382,7 +1382,7 @@ static void kb2_ball_frame(u8 *p)
     m = GAMEL1B_special_matrix(kb2_ball[i]);
     for (k = 0; k < 16; k++) ((float *)p)[k] = m[k];
     if (KB2_SLOT_AGE(p) < 1.0f) for (k = 0; k < 3; k++) vel[k] = kb2_zero[k];
-    else { float s = 1.0f / GAME_dt; for (k = 0; k < 3; k++) vel[k] = (pos[k] - kb2_prev[i][k]) * s; }
+    else { float s = 0.0f < GAME_dt ? 1.0f / GAME_dt : 0.0f; for (k = 0; k < 3; k++) vel[k] = (pos[k] - kb2_prev[i][k]) * s; }
     a = kb2_anim[i];
     if (1.0f < KB2_ANIM_TIME(a) && (KB2_ANIM_FLAGS(a) & 1) == 0) GAMEL1B_proj_kill(p, 0);
     if (KB2_SLOT_FLAGS(p) & 1) GAMEL1B_play_sfx("Kas_BoulderLoop", pos);
