@@ -1798,9 +1798,15 @@ Negotiations (area 199) played no music; sound effects were fine.
   made this way get the PS2's colour scale (0.5) and the GE's texture colour doubling (TFUNC 0xc9010100, the material
   builder's second argument, 0x37430), as the scenery has (LIT2X). Light then reaches 2.0 on both halves. The whole piece
   takes the room's tint, as his face and clothes do.
-- **Which models:** every character model of both games was searched for a hairpiece with a textured and a plain material
-  of the same colour: `anakin_jedi` and `bobafett_boy` (LSW2's and LSW1's), LSW1's `anakin_vader`,
-  `obiwankenobi_jedimaster` and the generic Jedi (`bob`). Their other materials, and all other characters, are unchanged.
+- **Which models:** the 368 character models were searched for a hairpiece whose textured and plain materials have about
+  the same colour and share vertices along a seam: Anakin (`anakin_jedi`), young Boba Fett, LSW1's
+  `obiwankenobi_jedimaster` and generic Jedi (`bob`), Padme (`padme`, `padmeclawed`, `padmeuptheduff`,
+  `padmeuptheduff_mustafar`, LSW1's `padmebattle` and `padmegeo`), Qui-Gon (`quigonjinn`) and Leia (LSW1's
+  `princessleia`, `babyleia`), in LSW2's and LSW1's versions where both are split. Leia's two colours are further apart
+  (95, 60, 23 and 102, 51, 0), so a faint seam can remain. Only their textured hair materials change.
+- **Not covered:** the same split on parts that are not hair (faces, clone helmets, Zam Wesell's headgear, droids,
+  vehicles).
 - **Test:** `check_hair_158.py`: in Cruiser_C the two textured hair materials are doubled, the plain one and two other
-  textured materials are as TT made them (6/6; on a build without the fix the two hair checks fail).
+  textured materials are as TT made them (6/6; on a build without the fix the two hair checks fail). The other models
+  were checked in their files only (same code, other material numbers).
 - Not compared with a PS2: the 2.0 light range is from the PS2 capture noted under LIT2X.

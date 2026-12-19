@@ -13,11 +13,22 @@ extern void GAMEHL_mat_build(u32 mat, const s32 *doubled);
 static const struct { const char *name; u8 nmat, mat[4]; } HL[] = {    /* the textured materials of the split hairpieces */
     { "anakin_jedi", 20, { 13, 15, 0xff, 0xff } },                     /* LSW2's own model */
     { "l1anakin_jedi", 20, { 12, 14, 0xff, 0xff } },
-    { "l1anakin_vader", 12, { 6, 0xff, 0xff, 0xff } },
     { "l1obiwankenobi_jedimaster", 20, { 13, 15, 0xff, 0xff } },
     { "bobafett_boy", 14, { 5, 7, 0xff, 0xff } },                      /* LSW2's own model */
     { "l1bobafett_boy", 20, { 15, 17, 0xff, 0xff } },
     { "bob", 29, { 11, 13, 15, 17 } },                                 /* LSW1's generic Jedi */
+    { "padme", 18, { 12, 13, 0xff, 0xff } },                           /* LSW2's own model */
+    { "l1padme", 18, { 0, 1, 0xff, 0xff } },
+    { "padmeclawed", 22, { 13, 15, 0xff, 0xff } },                     /* LSW2's own model */
+    { "l1padmeclawed", 22, { 0, 2, 0xff, 0xff } },
+    { "l1padmebattle", 22, { 0, 2, 0xff, 0xff } },
+    { "l1padmegeo", 24, { 0, 2, 0xff, 0xff } },
+    { "padmeuptheduff", 17, { 0, 2, 0xff, 0xff } },
+    { "padmeuptheduff_mustafar", 21, { 0, 2, 0xff, 0xff } },
+    { "quigonjinn", 15, { 11, 12, 0xff, 0xff } },                      /* LSW2's own model */
+    { "l1quigonjinn", 15, { 13, 14, 0xff, 0xff } },
+    { "l1princessleia", 12, { 5, 7, 8, 0xff } },
+    { "babyleia", 15, { 1, 3, 4, 0xff } },
 };
 #define HL_N ((int)(sizeof(HL) / sizeof(HL[0])))
 
