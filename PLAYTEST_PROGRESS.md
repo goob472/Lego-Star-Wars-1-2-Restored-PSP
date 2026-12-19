@@ -29,7 +29,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
 | 1 | Discovery on Kamino | Kamino_A, C, D, E, F | ✅ Complete | Not played yet | goob472 | 6 fixed issues and 1 other fix ([list](#episode-ii-chapter-1-discovery-on-kamino)). No open issues. |
-| 2 | Factory Fight | Factory_A, B, D, E, F, G | ✅ Complete | Not played yet | goob472 | 2 fixed issues ([list](#episode-ii-chapter-2-factory-fight)). Open, not blocking: [#122](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/122) (wrong cutscene at an entrance) |
+| 2 | Factory Fight | Factory_A, B, D, E, F, G | ✅ Complete | Not played yet | goob472 | 3 fixed issues ([list](#episode-ii-chapter-2-factory-fight)). |
 | 3 | Jedi Battle | Jedi_B | ✅ Complete | Not played yet | goob472 | 3 fixed issues ([list](#episode-ii-chapter-3-jedi-battle)). Open, not blocking: [#134](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/134) (arena camera loses the fighters) |
 | 4 | Gunship Cavalry | Gunship_A, B | ✅ Complete | — | goob472 | 1 fixed issue ([list](#episode-ii-chapter-4-gunship-cavalry)). Some visual issues remain. |
 | 5 | Count Dooku | L1Dooku_B, C | ✅ Complete | Not played yet | goob472 | No issues noticed. |
@@ -39,7 +39,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
 | 1 | Battle over Coruscant | Dogfight_A | ✅ Complete | — | goob472 | 6 fixed issues ([list](#episode-iii-chapter-1-battle-over-coruscant)). No open issues. |
-| 2 | Chancellor in Peril | Cruiser_A, B, C, D, E, F, G | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-2-chancellor-in-peril)). Open, not blocking: [#157](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/157) (Dooku's hair invisible in his entrance cutscene, low), [#158](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/158) (yellow-green patch on Anakin's hair, low) |
+| 2 | Chancellor in Peril | Cruiser_A, B, C, D, E, F, G | ✅ Complete | Not played yet | goob472 | 3 fixed issues ([list](#episode-iii-chapter-2-chancellor-in-peril)). |
 | 3 | General Grievous | Grievous_A | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-3-general-grievous)). Open, not blocking: [#159](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/159) (Force highlight for the rubble is under the platform, low) |
 | 4 | Defense of Kashyyyk | Kashyyyk_A, B, C, D | ✅ Complete | Not played yet | goob472 | 4 fixed issues ([list](#episode-iii-chapter-4-defense-of-kashyyyk)). Open, not blocking: [#165](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/165) (Wookiee floats on the vehicle after Triangle) |
 | 5 | Ruin of the Jedi | Temple_A, B, C | ✅ Complete | Not played yet | goob472 | Open, not blocking: [#167](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/167) (a Force lever isn't blocked by the red forcefield in Temple_B; check forcefield behavior against LSW1) |
@@ -192,6 +192,7 @@ Only issues about the chapter's own levels (areas, characters, objects, cutscene
 
 - [#119](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/119) Factory Fight: the door between the first and second areas opens and closes extremely fast
 - [#120](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/120) Factory Fight cutscene: Padmé's silver ship has texture glitches and invisible, missing textures
+- [#122](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/122) Factory Fight (Factory_D): an entrance plays the wrong cutscene on entering the area
 
 ### Episode II, chapter 3: Jedi Battle
 
@@ -215,6 +216,8 @@ Only issues about the chapter's own levels (areas, characters, objects, cutscene
 ### Episode III, chapter 2: Chancellor in Peril
 
 - [#156](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/156) Chancellor in Peril: the door after Dooku won't open (OpenDoor "stayopen" is ignored) (high priority)
+- [#157](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/157) Chancellor in Peril: Dooku's hair is invisible in his entrance cutscene
+- [#158](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/158) Anakin (Ep III): yellow-green glitch patch on the top of his hair
 
 ### Episode III, chapter 3: General Grievous
 
