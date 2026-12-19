@@ -43,11 +43,15 @@ try:
         f.wait_frames(4)
     f.teleport(52.3, 1.0, -10.4, hold=0.4); f.wait_frames(90)
     ch0, sc0 = lights()
-    f.press('triangle'); flash = set(); seen = Counter(); scn = Counter(); n = 0
-    for k in range(5):
-        f.wait_frames(6); ch, sc = lights(); n += sum(sc.values())
-        new = set(ch) - set(ch0) - set(sc0)            # sets the characters have only now: the flash
-        flash |= new; seen.update({s: ch[s] for s in new}); scn.update(sc)
+    flash = set(); seen = Counter(); scn = Counter(); n = 0
+    for press in range(4):                             # the flash blinks: a press's few dumps can all miss it
+        f.press('triangle')
+        for k in range(7):
+            f.wait_frames(4); ch, sc = lights(); n += sum(sc.values())
+            new = set(ch) - set(ch0) - set(sc0)        # sets the characters have only now: the flash
+            flash |= new; seen.update({s: ch[s] for s in new}); scn.update(sc)
+        if flash: break
+        f.wait_frames(60)
     bad = sum(v for s, v in scn.items() if s in flash)
     check('scenery is lit here', sum(sc0.values()) > 1000, draws=sum(sc0.values()))
     check('no scenery with a character\'s set before Triangle', not set(sc0) & set(ch0), shared=sum(sc0[s] for s in set(sc0) & set(ch0)))
