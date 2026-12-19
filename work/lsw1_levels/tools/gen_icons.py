@@ -1,5 +1,5 @@
 """Icon / HUD model name list {type, name}[0x220] at 0x24acd8 -> lsw1_icon_table with LSW1's six ship icons and the
-five weapon models of its extras (mk_weapons.py) added.
+five weapon models of its extras and the droids' crate (mk_weapons.py) added.
 usage: gen_icons.py BOOT.BIN OUT_DIR   (build step; src/moves_icons.txt retargets the references, post_icons.py raises
 the counts). Type 2 = "the character's own icon scene", as LSW2's ship icons; every icon is a pair {name, name1}."""
 import os, sys
@@ -19,7 +19,7 @@ def main():
     for n, who in mk_ship_icons.ICONS: c += ['  { (void *)2u, "%s" }, { (void *)2u, "%s1" },   /* %s */' % (n, n, who)]
     c += ['  { (void *)2u, "%s" },   /* %s */' % (n, 'lsw1_extras.c') for n in mk_weapons.MODELS]
     open(os.path.join(out, 'lsw1_icon_table.c'), 'w').write('\n'.join(c + ['};', '']))
-    print('gen_icons: %d + %d icon list entries' % (N, 2 * len(mk_ship_icons.ICONS)))
+    print('gen_icons: %d + %d + %d icon list entries' % (N, 2 * len(mk_ship_icons.ICONS), len(mk_weapons.MODELS)))
 
 
 if __name__ == '__main__': main()
