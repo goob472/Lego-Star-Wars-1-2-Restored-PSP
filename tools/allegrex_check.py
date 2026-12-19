@@ -1,7 +1,8 @@
 #!/usr/bin/env python
 """allegrex_check.py - verify that machine code only uses opcodes the PSP CPU (Allegrex) really implements.
 
-Tables derived from PPSSPP Core/MIPS/MIPSTables.cpp (tableImmediate / tableSpecial / tableSpecial2 / tableSpecial3 /
+This file is under the GNU General Public License, version 2 or later (tools/licenses/gpl-2.0.txt), because its
+tables are derived from PPSSPP (Copyright (c) the PPSSPP Project), Core/MIPS/MIPSTables.cpp (tableImmediate / tableSpecial / tableSpecial2 / tableSpecial3 /
 tableRegImm / tableCop1*).  Deliberately STRICTER than the hardware: VFPU, COP0/COP2, traps (teq/tne/break, which the
 compiler emits for div-by-zero checks), 'mul' (SPECIAL2 0x02 does NOT exist on Allegrex), double-precision FPU (fmt D),
 lwc2/swc2, ldc1/sdc1 are all rejected.  Allowed beyond MIPS II: movz/movn/clz/clo/max/min/madd/msub, ext/ins/seb/seh/

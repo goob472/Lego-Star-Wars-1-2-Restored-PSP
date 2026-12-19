@@ -13,6 +13,7 @@ copies of three discs: disc images or folders they were extracted to.
 
 Each option also takes a disc image instead of a folder. The build reads the files it needs from the image into its
 work folder, removes them after a complete build, and never changes the image. No extra tools are needed.
+`python tools/discid.py PATH...` tells which release a disc is and whether the build supports it.
 
 | Image | Format |
 |---|---|

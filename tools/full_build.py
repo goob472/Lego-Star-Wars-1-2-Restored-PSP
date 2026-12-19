@@ -12,7 +12,7 @@ Each disc is an extracted folder (the same ones the web installer took) or a dis
   --lsw1-ps2  LEGO Star Wars PS2 (SLUS-21083): SLUS_210.83 + GAME.DAT
 
 Stages (each writes <work>/stage_<name>.done; a rerun skips finished stages unless --stage restarts there):
-  A discs      check the disc files (size + SHA-256 of the small files the build depends on)
+  A discs      check each disc's serial and version (tools/discid.py), then the disc files (size + SHA-256 of the small files the build depends on)
   B base       LSW2 base mod = the released 1.0.0-rc.1 build (BH, net, ...): pspdat.dat/PARAM.SFO from deltas
   C extract    unpack what the converters read (LSW2 PSP archive, LSW1 GAME.DAT + ELF, LSW2 PS2 characters)
   ...          (Diner, audio, LSW1 levels, assemble, HD: added stage by stage, each verified against the dev build)
@@ -116,6 +116,12 @@ def find(root, rel):
     return cur
 
 
+def inside(path, top):
+    """True if path is the folder top or lies in it."""
+    a, b = (os.path.normcase(os.path.realpath(p)) for p in (path, top))
+    return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
+
+
 class Build:
     def __init__(self, a, log=print, progress=None):
         self.a = a; self.log = log; self.progress = progress or (lambda frac, text: None)
@@ -146,6 +152,15 @@ class Build:
         return p.stdout
 
     # ---------------------------------------------------------------- A discs
+    def check_release(self, k):
+        """#185: the disc's serial and version first, so that another release gets a clear message."""
+        import discid
+        p = self.images.get(k, self.discs[k])
+        if not os.path.exists(p): raise BuildError('missing disc folder or image: %s' % DISCS[k]['title'])
+        d = discid.identify(p, k)
+        if d.error: raise BuildError('%s\n%s' % (d.error, p))
+        self.log('disc: %s %s (%s)' % (d.serial, 'version ' + d.version if d.version else '(version not given)', d.region))
+
     def check_disc(self, k, root, need_all=True):
         """The disc's files: present, size, and SHA-256 where DISCS has one (need_all=False: only those with one)."""
         d = DISCS[k]
@@ -162,6 +177,7 @@ class Build:
     def st_discs(self):
         res = {}
         for k, d in DISCS.items():
+            if k not in self.images: self.check_release(k)      # an image: read_images did
             self.check_disc(k, self.discs[k]); res[k] = 'ok'; self.log('OK  ' + d['title'])
         return res
 
@@ -183,6 +199,7 @@ class Build:
                 old = None
             if os.path.isdir(dest) and old == key:
                 self.log('disc image already read: %s' % img); continue
+            self.check_release(k)
             if os.path.exists(mark): os.remove(mark)
             if os.path.isdir(dest): shutil.rmtree(dest, onerror=rm_readonly)
             small = list(d['files'])
@@ -519,8 +536,9 @@ class Build:
         def ign(d, names):
             rd = os.path.relpath(d, psp).replace(os.sep, '/').lower()
             return [n for n in names if ('%s/%s' % (rd, n.lower())).lstrip('./') in skip]
-        shutil.copytree(psp, out, ignore=ign)
-        open(os.path.join(out, '.lsw_full_build'), 'w').write('created by tools/full_build.py %s\n' % time.ctime())
+        os.makedirs(out)                                  # the marker first: a copy that was cut short is still known as ours
+        with open(os.path.join(out, '.lsw_full_build'), 'w') as f: f.write('created by tools/full_build.py %s\n' % time.ctime())
+        shutil.copytree(psp, out, ignore=ign, dirs_exist_ok=True)
         eb = self.final_eboot()
         if getattr(self.a, 'hd', False): eb = self.hd_eboot(eb)
         sysdir = os.path.dirname(find(psp, 'PSP_GAME/SYSDIR/BOOT.BIN')).replace(psp, out)
@@ -570,6 +588,9 @@ class Build:
 
     # ---------------------------------------------------------------- driver
     def go(self):
+        for k, d in self.discs.items():                   # the assemble stage copies the PSP disc: never into itself
+            for p in (self.work, os.path.abspath(self.a.out)):
+                if k not in self.images and inside(p, d): raise BuildError('%s is inside the disc folder %s. Choose another place.' % (p, d))
         os.makedirs(self.root, exist_ok=True)
         # The converters read about 90 experiment switches from the environment (GEN_*, MS_*, CHAR_*, HUB_*, LSW1_*,
         # ...); a leftover shell variable would silently change the game. Every one that is set goes into the log.

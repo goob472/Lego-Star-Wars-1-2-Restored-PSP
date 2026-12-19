@@ -8,3 +8,4 @@ pywin32; sys_platform == "win32"
 capstone
 # Optional: packaging the Windows Setup (tools/build_setup.py)
 pyinstaller
+PySide6-Essentials==6.12.1   # the Setup window (tools/setup_ui.py), the same on Windows and macOS
