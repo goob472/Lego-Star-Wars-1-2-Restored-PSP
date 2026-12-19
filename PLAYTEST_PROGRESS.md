@@ -41,7 +41,7 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 | 1 | Battle over Coruscant | Dogfight_A | ✅ Complete | — | goob472 | 6 fixed issues ([list](#episode-iii-chapter-1-battle-over-coruscant)). No open issues. |
 | 2 | Chancellor in Peril | Cruiser_A, B, C, D, E, F, G | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-2-chancellor-in-peril)). Open, not blocking: [#157](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/157) (Dooku's hair invisible in his entrance cutscene, low), [#158](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/158) (yellow-green patch on Anakin's hair, low) |
 | 3 | General Grievous | Grievous_A | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-3-general-grievous)). Open, not blocking: [#159](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/159) (Force highlight for the rubble is under the platform, low) |
-| 4 | Defense of Kashyyyk | Kashyyyk_A, B, C, D | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-4-defense-of-kashyyyk)). Open, not blocking: [#164](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/164) (Yoda's lightsaber effect turns the bridge far too green), [#165](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/165) (Wookiee floats on the vehicle after Triangle), [#166](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/166) (droids spawn erratically in Kashyyyk_C; check missing cutscenes), [#170](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/170) (no dust under Yoda's hover chair, low) |
+| 4 | Defense of Kashyyyk | Kashyyyk_A, B, C, D | ✅ Complete | Not played yet | goob472 | 4 fixed issues ([list](#episode-iii-chapter-4-defense-of-kashyyyk)). Open, not blocking: [#165](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/165) (Wookiee floats on the vehicle after Triangle) |
 | 5 | Ruin of the Jedi | Temple_A, B, C | ✅ Complete | Not played yet | goob472 | Open, not blocking: [#167](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/167) (a Force lever isn't blocked by the red forcefield in Temple_B; check forcefield behavior against LSW1) |
 | 6 | Darth Vader | L1Vader_A, B, C | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-6-darth-vader)). Open, not blocking: [#173](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/173) (Anakin stands inside the breakable pot on the door pad, low) |
 
@@ -223,6 +223,9 @@ Only issues about the chapter's own levels (areas, characters, objects, cutscene
 ### Episode III, chapter 4: Defense of Kashyyyk
 
 - [#163](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/163) Defense of Kashyyyk: Yoda's hover chair shows as a player character that can be tagged, instead of a vehicle Yoda uses
+- [#164](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/164) Defense of Kashyyyk (Kashyyyk_A): Yoda's green lightsaber effect turns the bridge far too green
+- [#166](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/166) Defense of Kashyyyk (Kashyyyk_C): droids spawn erratically and appear in the middle of the player's view; match LSW1 spawning and check for missing cutscenes
+- [#170](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/170) Defense of Kashyyyk: no dust under Yoda's hover chair (low)
 
 ### Episode III, chapter 6: Darth Vader
 

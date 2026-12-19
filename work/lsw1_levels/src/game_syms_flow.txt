@@ -34,3 +34,4 @@ GAMEHI_intro_on        0x0025cfc4   # gp-0x58a4 = 1 after the fly-in starts (0x1
 GAMEHI_intro_c8a4      0x0025c8a4   # gp-0x5fc4: one of the Cantina block's "show it" conditions (0x12e690)
 GAMEHI_from_game       0x0025c25c   # gp-0x660c: another (0x12e684); set by the quit to the title (0x146748), exit_to 0x10ac90 (0x10accc: a level's quit, the Diner's Cantina entry) and 0x148ac0; each area load clears it (0xf60ec)
 GAME_gold_fade         0x0025e148   # gp-0x4720: the hub gold brick counter's slide-in; 0x142f40 draws the counter (0x143bac) while it is over 0
+GAMEF_set_lights       0x000367d4   # 0x367d4(ctx, set): sends the set's changed lights to the GE (#164)

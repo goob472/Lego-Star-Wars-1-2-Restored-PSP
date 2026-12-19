@@ -132,7 +132,27 @@ void lsw1_extras_level(int lv)                /* from the level load hook 0x127b
     lsw1_chars_models[X_SLOT] = r.v0;
 }
 
-#define EX_MODEL(x) (LSW1_WEAPON_ICON + (x) - 1)      /* icon list entry, gen_icons.py: mug, brush, bigger, classic, silly */
+#define EX_MODEL(x) (LSW1_WEAPON_ICON + (x) - 1)      /* icon list entry, gen_icons.py: mug, brush, bigger, classic, silly, crate */
+
+/* #166: droids called in by a script's CreateCreatures "crate_height=" (Kashyyyk_C and Maul_D's battle droid commanders:
+ * crate_height=3, crate_delay=1) arrive in a crate, LSW1 0x2c2444 -> 0x257e38: the crate (model "crate", LSW1's
+ * stuff\things.gsc) drops from that height over the new droid, which waits powered down inside it. LSW2's CreateCreatures
+ * does the same (0x1cd834 -> 0x132ddc), but its "crate" is icon list entry 518 (type 1, slot +0x2060 of the area's model
+ * list), which LSW2's things scene does not have: the call returned at once and the droids just appeared, in view.
+ * The crate comes with the extras' models (mk_weapons.py, its last entry); in LSW1's areas this wrap of the call gives
+ * entry 518 that model when it has none. lsw1_crate_on = 0 turns it off (check_crate_166.py A/B). */
+#define CRATE_ENTRY 518
+volatile s32 lsw1_crate_on = 1;
+void lsw1_crate_pre(u32 *regs)
+{
+    u8 *area = GAME_cur_area, *ic;
+    int k;
+    (void)regs;
+    if (!lsw1_crate_on || !area || *(volatile s32 *)(area + 0x11c) < LSW1_FIRST_AREA) return;
+    ic = *(u8 *volatile *)(area + 0x1148);
+    if (!ic || *(volatile u32 *)(ic + CRATE_ENTRY * 16 + 8) || !*(volatile u32 *)(ic + EX_MODEL(6) * 16 + 8)) return;
+    for (k = 0; k < 16; k += 4) *(volatile u32 *)(ic + CRATE_ENTRY * 16 + k) = *(volatile u32 *)(ic + EX_MODEL(6) * 16 + k);
+}
 static int model_ready(int e)
 {
     u8 *ic = *(u8 *volatile *)(GAME_cur_area + 0x1148);

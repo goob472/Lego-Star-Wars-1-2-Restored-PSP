@@ -1,0 +1,6 @@
+GAMED_part_layer       0x0006fef4   # draws the particle lists of one layer: (key, layer); the frame calls layers 1 (0xf4fa4), 0 and 4
+GAMED_part_key         0x0025c004   # u32 (gp-26724): the frame passes it xor $s1 as 0x6fef4's first argument
+GAMED_layer_list       0x002efdc0   # particle lists by layer (type +0x2f1; kind 7 types get layer 2 when loaded, 0x993d4); the code's 0x95548 is in segment 1 (+0x25a878)
+GAMED_bump             0x0025d934   # (gp-20276) -> the cursor of the block 0x415c0 writes its vertices and its draw into
+GAMED_view             0x0023bfb0   # float[16] world -> camera (row vectors; 0x214e4 returns it)
+GAMED_proj             0x0023bff0   # float[16] camera -> clip (row vectors), next to it

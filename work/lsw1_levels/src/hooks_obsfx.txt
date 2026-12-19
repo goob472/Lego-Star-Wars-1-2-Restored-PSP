@@ -3,3 +3,4 @@ wrap 0x00189aec lsw1_obsfx_parse,-
 # LSW1's enemy scripts in LSW1 areas
 wrap 0x000c939c lsw1_script_name,-
 wrap 0x00170838 lsw1_obs_panel,-       # panel action 0x1704c4: after unlocking, jal 0x188408 opens the door
+wrap 0x00188bb4 lsw1_obs_saved_pre,lsw1_obs_saved_post   # #122 area save 0x188b24: jal 0x188ab4(obstacle) -> saved as played

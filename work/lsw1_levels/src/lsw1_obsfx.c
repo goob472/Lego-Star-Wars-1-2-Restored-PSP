@@ -290,6 +290,33 @@ static void complete(u8 *obs)
             if (GAMEO_same(sp + 0xc, o)) { *(volatile u16 *)(sp + 0x20) = (*(volatile u16 *)(sp + 0x20) & 0xefff) | 0x100; break; }
     }
 }
+/* #122 a trigger gadget (W_ONCE / W_TRIGPLAY) that was played stays played when its area is entered again. LSW1 saves one bit
+ * per obstacle with the area when it is left: a gadget's played mark (0x292708: +0x23, set by 0x2948b0 as it starts), and
+ * puts it back at its end on the way in, mark set, with no play and no camera shot (0x292458 -> 0x294b68). The PSP does the
+ * same (0x188b24 -> 0x18853c at 0x1887ec, which also sets +0x8b bit 0x10), but its test 0x188ab4 wants the gadget at rest
+ * (state 2). Factory_D's target gadgets hold pot_a, the bucket, which a chain keeps moving: never saved, so on every return
+ * the target still counted as hit, the gadget at state 0 played again and its camera (shot1_cam / shot2_cam, 3.5 s) ran.
+ * A saved one came back at state 2 with its triggers done, which #160 (trigplay) took for one that was never played. */
+static int timed(u8 *obs) { int i; for (i = 0; i < rs_n; i++) if (rs[i].obs == obs) return 1; return 0; }    /* reset_anims (#23) */
+static u8 *sv_obs;
+void lsw1_obs_saved_pre(u32 *regs) { sv_obs = (u8 *)regs[W_A0]; }         /* wrap 0x188bb4: jal 0x188ab4(obstacle) in the area save */
+void lsw1_obs_saved_post(u32 *regs)
+{
+    int i;
+    if (regs[W_V0] || !GAMEO_area || *(volatile s32 *)(GAMEO_area + 0x11c) < 197) return;
+    for (i = 0; i < ntab; i++)
+        if (tab[i].obs == sv_obs) {
+            if (tab[i].live && (tab[i].word & (W_ONCE | W_TRIGPLAY)) && tab[i].was && !timed(sv_obs)) regs[W_V0] = 1;
+            return;
+        }
+}
+static void returned(obsfx *e)                         /* put back at its end by 0x1887ec: played; nothing starts it any more */
+{
+    u8 *o = e->obs;
+    if (e->was || !(*(volatile u8 *)(o + 0x8b) & 0x10) || timed(o)) return;
+    e->was = 1;
+    if (*(volatile u8 *)(o + 0x77)) { e->m77 = *(volatile u8 *)(o + 0x77); *(volatile u8 *)(o + 0x77) = 0; }
+}
 /* obstacle words LSW2 does not have; LSW1 areas only */
 static void words(obsfx *e)
 {
@@ -307,6 +334,7 @@ static void words(obsfx *e)
     if ((e->word & W_NORMAL) && !locked) { *(volatile u8 *)(obs + 0x77) = 3; *(volatile u8 *)(obs + 0x76) = 1; }   /* unlocked: opens by range, shuts again */
     if (e->word & W_COMPLETE) { if (state && !e->was) complete(obs); e->was = state != 0; }
     if (e->word & W_DROIDTRIG) droidtrig(obs);         /* #107 (lsw1_obsfx_start) */
+    if (e->word & (W_ONCE | W_TRIGPLAY)) returned(e);  /* #122 */
     if (e->word & W_ONCE) once(e);                     /* #104 (lsw1_obsfx_start) */
     if (e->word & W_TRIGPLAY) trigplay(e);             /* #160 (lsw1_obsfx_start) */
 }
@@ -338,7 +366,7 @@ void lsw1_obsfx_reinit(u8 *area)
         if (!(e->word & (W_ONCE | W_TRIGPLAY)) || !e->was) continue;
         for (k = 0; k < cnt && list[k] != e->obs; k++) ;
         if (k == cnt) continue;
-        if ((e->word & W_ONCE) && e->m77) *(volatile u8 *)(e->obs + 0x77) = e->m77;
+        if (e->m77) *(volatile u8 *)(e->obs + 0x77) = e->m77;
         e->was = 0; e->m77 = 0;
     }
     fresh = 1;                     /* the restart puts doors and gadgets back: no sounds for that, as on a new area */

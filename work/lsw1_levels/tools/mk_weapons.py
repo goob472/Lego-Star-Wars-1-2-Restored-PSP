@@ -1,13 +1,14 @@
 r"""LSW1's five weapon stand-in models for the extras Tea cups, Brushes, Big / Classic / Silly Blasters as one small PSP scene
-(stuff\icons\lsw1_extras.psc), used by lsw1_install.py; src/lsw1_extras.c loads it with every LSW1 level.
+(stuff\icons\lsw1_extras.psc), used by lsw1_install.py; src/lsw1_extras.c loads it with every LSW1 level. It also holds
+LSW1's "crate", the crate droids are dropped in (CreateCreatures "crate_height=", #166; lsw1_extras.c lsw1_crate_pre).
 
-LSW1 keeps them in stuff\things.gsc (ELF model list 0x35fdb0, entries 0x25..0x29). Here that scene is cut down to the five
-specials (their objects, materials and textures, renumbered) and goes through the normal scene converter.
+LSW1 keeps them in stuff\things.gsc (ELF model list 0x35fdb0, entries 0x25..0x29). Here that scene is cut down to MODELS
+(the five specials and the crate) (their objects, materials and textures, renumbered) and goes through the normal scene converter.
 
 usage (check only): python mk_weapons.py THINGS.gsc OUT.psc      (cwd LSW1-PSP)"""
 import os, struct, sys
 TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'LSW1-PSP', 'tools')
-MODELS = ['mug', 'brush', 'blaster_bigger', 'blaster_classic', 'blaster_silly']      # order = src/lsw1_extras.c EX_MODEL
+MODELS = ['mug', 'brush', 'blaster_bigger', 'blaster_classic', 'blaster_silly', 'crate']   # order = src/lsw1_extras.c EX_MODEL; crate: #166
 
 
 def subset(g):

@@ -5,7 +5,8 @@ draws after the characters took that set (Factory_D's machines and moving platfo
 lights (src/lsw1_flow.c, lsw1_relight_hook). Factory_D, area 256, at the machines beside the door to Factory_E.
 The area's lit parts have float positions in the GE's vertex type (0x1a2), the characters' 16-bit ones (0x122, 0x322 ...).
   tools\\venv\\Scripts\\python.exe work\\lsw1_levels\\build\\test\\check_flash_123.py [control]
-  control: the fix is switched off in memory; the test must then fail
+  control: the fix and #164's (the scene's lights sent again after a character, lsw1_char_lit) are switched off in memory;
+           the test must then fail
 """
 import os, sys, base64
 from collections import Counter
@@ -34,7 +35,7 @@ def lights():
 
 
 try:
-    if 'control' in sys.argv: f.write_u32(G(S['lsw1_relight']), 0)
+    if 'control' in sys.argv: f.write_u32(G(S['lsw1_relight']), 0); f.write_u32(G(S['lsw1_char_lit']), 0)
     f.write_u32(G(S['from_diner']), next(l['id'] for l in C.man['levels'] if AREA in l['areas']))
     for k in range(1200):
         if k % 240 == 0 and lt.area(f) != AREA: f.write_u32(lt.NEXT_LEVEL, AREA)

@@ -723,6 +723,15 @@ static u8 scene_state[0x1a0] __attribute__((aligned(16)));
 static u8 scene_lights[SL_HI - SL_LO] __attribute__((aligned(4)));
 static s16 scene_light_id;
 static u8 *scene_state_area; static u8 *scene_snap_src; static u32 snap_serial;
+static s32 char_drawing;                        /* #164: inside a character's model draws (below) */
+static u8 *char_gl;                             /* the global light set, as the static lists see it */
+static u32 char_left[(SL_HI - SL_LO) / 4];      /* the lights the last character's draw left in it */
+static s32 char_left_ok;
+enum { CHAR_CTX = 16 };
+static u8 *char_ctx[CHAR_CTX];                  /* the material queues its own set was sent into (0x367d4's a0) */
+static s32 char_nctx;
+extern char GAMEF_set_lights[];                 /* 0x000367d4(ctx, set): sends the set's changed parts (game_syms_flow.txt); through
+                                                 * bh_call: its 0x36380 keeps a quad on the stack (sv.q), sp must be 16-aligned */
 void lsw1_scenesnap_pre(u32 *regs) { scene_snap_src = (u8 *)regs[W_A0]; }
 void lsw1_scenesnap_post(u32 *regs)
 {
@@ -735,6 +744,9 @@ void lsw1_scenesnap_post(u32 *regs)
      * count, so an object last set from the global (0x3e60c: the HUD's default RGB set) kept that light list when the
      * specials (0x13124) asked for the snapshot - the hall's sign caps drew lilac. Fresh ids each frame make every
      * object take the scene set on its first use. */
+    if (area != scene_state_area) char_left_ok = 0;                  /* #164: another area's character set */
+    char_drawing = 0;                               /* never inside a character draw: a lost count cannot stay */
+    char_nctx = 0;
     snap_serial++;
     *(volatile u32 *)(scene_snap_src + 0x20) = 0x7e000000u | (snap_serial & 0xffff);
     *(volatile s16 *)(scene_snap_src + 0x24) = (s16)(0x7000 | (snap_serial & 0x7ff));
@@ -742,16 +754,28 @@ void lsw1_scenesnap_post(u32 *regs)
     scene_light_id = (s16)(0x7800 | (snap_serial & 0x7ff));     /* our light list: an id of its own */
     scene_state_area = area;
 }
-void lsw1_static_lights_pre(u32 *regs)
+/* #164: a character's draw (0xe6580: its light callback through gp-0x69a0 +0x34 at 0xe708c, then its model through
+ * 0xe2a10 / 0x2e92c at 0xe70d0 / 0xe70f0, and its mirror image through 0x2e92c at 0xe72a0) makes the character's own
+ * light set current in the global and leaves it there. Engine-lit level objects drawn after it (static lists, 0x15078)
+ * were lit with that LEFTOVER set: in Kashyyyk_A, Yoda's set with his sabre's green point light (the dynamic light's
+ * colour 0.12 / 0.75 / 0.06, taken into his set as a directional light) - the rope bridges' decks drawn bright green,
+ * uniformly, whatever their distance from the sabre (GE frame dump: 1392 of one frame's static-list draws with the
+ * global at Yoda's set). LSW1 lights these objects with the area's flagged lights only. So the three model draws'
+ * wraps count the character draw: inside it a static list keeps the character's set (the default set still takes the
+ * scene's); when it ends, the lights it left in the global are recorded (char_left), and a static list outside it that
+ * sees exactly those lights takes the scene's instead, as the default set does. That is not enough: level objects that
+ * send no set of their own draw with the lights the GE last got (live GE dump, Yoda on a Kashyyyk_A bridge: 0x367d4
+ * sent his set at the sabre's green, then the deck's draws followed with no light command). The draws go
+ * into one queue per material (0x14b58: the material's +0x278, a chain of command blocks; the frame links the queues
+ * one after another, 0x11288), and GE state carries from one queue into the next: the deck's queue ran after two of
+ * Yoda's (his parts' materials) and sent no lights of its own. So when the character's draw ends, the scene's set is
+ * sent again at the end of every queue the character sent its own set into (0x367d4 appends a block of light commands
+ * to the queue; the queue's own record, ctx + 8, holds the character's set, so the scene's is not skipped): the queue
+ * after it in the GE starts from the scene's lights. lsw1_char_lit = 0 turns only this off. */
+/* the global set gl, lit by the scene's lights: into scene_state */
+static void scene_set(u8 *gl)
 {
-    u8 *area = GAME_cur_area, *gl = (u8 *)regs[W_A1];
-    float *g = (float *)gl;
     int k;
-    if (!lsw1_scene_lit || !area || area != scene_state_area || !g) return;
-    if (!(*(volatile s32 *)(area + 0x11c) >= LSW1_FIRST_AREA || diner_now(area))) return;
-    /* only while the global holds the engine's default set (ambient 0.5, lights (1, .5, .5) (.5, 1, .5) (.5, .5, 1)):
-     * nothing was made current for this draw. A character's own set (made current by its draw) is kept. */
-    if (g[0x38 / 4] != 0.5f || g[0x3c / 4] != 0.5f || g[0x40 / 4] != 0.5f || g[0x68 / 4] != 1.0f || g[0x6c / 4] != 0.5f || g[0x78 / 4] != 1.0f) return;
     for (k = 0; k < 0x1a0; k += 4) *(u32 *)(scene_state + k) = *(volatile u32 *)(gl + k);       /* the live state ... */
     for (k = 0; k < SL_HI - SL_LO; k += 4) *(u32 *)(scene_state + SL_LO + k) = *(u32 *)(scene_lights + k);   /* ... lit by the scene */
     /* a count of our own: follows the global's changes (fade, fog) and changes every frame (0x36270 resets the global's to -1
@@ -760,6 +784,61 @@ void lsw1_static_lights_pre(u32 *regs)
     *(s16 *)(scene_state + 0x24) = scene_light_id;
     *(u32 *)(scene_state + 0x34) = 0; *(u32 *)(scene_state + 0x104) = 0;   /* cached GE lists: rebuilt in this frame's memory */
     *(u32 *)(scene_state + 0x164) = 0; *(u32 *)(scene_state + 0x17c) = 0;
+}
+volatile s32 lsw1_char_lit = 1;
+void lsw1_chardraw_pre(u32 *regs) { (void)regs; char_drawing++; }
+void lsw1_chardraw_post(u32 *regs)
+{
+    u8 *area = GAME_cur_area;
+    int k;
+    (void)regs;
+    if (char_drawing > 0 && --char_drawing == 0 && char_gl) {         /* what the draw left behind */
+        for (k = 0; k < SL_HI - SL_LO; k += 4) char_left[k / 4] = *(volatile u32 *)(char_gl + SL_LO + k);
+        char_left_ok = 1;
+        /* ... and in the GE: the scene's lights sent again, for the level objects that follow */
+        if (char_nctx && lsw1_char_lit && lsw1_scene_lit && area && area == scene_state_area
+            && (*(volatile s32 *)(area + 0x11c) >= LSW1_FIRST_AREA || diner_now(area))) {
+            scene_set(char_gl);
+            for (k = 0; k < char_nctx; k++) {               /* the queue's record holds the character's set: sent */
+                bh_args a = BH_ARGS0; bh_ret r;
+                u8 *rec = *(u8 *volatile *)(char_ctx[k] + 8);
+                if (rec) *(volatile u32 *)(rec + 0x20) = *(u32 *)(scene_state + 0x20) ^ 0x80000000u;   /* never the same count */
+                a.i[0] = (u32)char_ctx[k]; a.i[1] = (u32)scene_state;
+                bh_call((void *)GAMEF_set_lights, &a, &r);
+            }
+        }
+    }
+    if (!char_drawing) char_nctx = 0;
+}
+static void char_queue(u8 *ctx)
+{
+    int k;
+    if (!ctx) return;
+    for (k = 0; k < char_nctx; k++) if (char_ctx[k] == ctx) return;
+    if (char_nctx < CHAR_CTX) char_ctx[char_nctx++] = ctx;
+}
+void lsw1_static_lights_pre(u32 *regs)
+{
+    u8 *area = GAME_cur_area, *gl = (u8 *)regs[W_A1];
+    float *g = (float *)gl;
+    int k, dflt, left;
+    if (!lsw1_scene_lit || !area || area != scene_state_area || !g) return;
+    if (!(*(volatile s32 *)(area + 0x11c) >= LSW1_FIRST_AREA || diner_now(area))) return;
+    /* the global holds the engine's default set (ambient 0.5, lights (1, .5, .5) (.5, 1, .5) (.5, .5, 1)): nothing was
+     * made current for this draw */
+    dflt = g[0x38 / 4] == 0.5f && g[0x3c / 4] == 0.5f && g[0x40 / 4] == 0.5f && g[0x68 / 4] == 1.0f && g[0x6c / 4] == 0.5f && g[0x78 / 4] == 1.0f;
+    left = 0;
+    if (lsw1_char_lit) {
+        if (char_drawing) {                                             /* a character's model: its own set, kept */
+            char_gl = gl;
+            if (!dflt) { char_queue((u8 *)regs[W_A0]); return; }
+        } else {                                                        /* the set the last character's draw left */
+            left = char_left_ok;
+            for (k = 0; left && k < SL_HI - SL_LO; k += 4) left = char_left[k / 4] == *(volatile u32 *)(gl + SL_LO + k);
+        }
+    } else if (char_drawing) char_gl = gl;
+    if (!dflt && !left) return;
+    scene_set(gl);
     regs[W_A1] = (u32)scene_state;
 }
 /* #20 / #29: the primitive begin 0x40828's two light calls (0x4092c / 0x40964), the same rule as the static lists.

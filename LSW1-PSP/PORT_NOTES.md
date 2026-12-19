@@ -1736,6 +1736,24 @@ Negotiations (area 199) played no music; sound effects were fine.
   select again, and New Game again (from its row) with LSW1 reaches the Diner with two players. PASS, 14 of 14; the
   build before the fix fails 3 (Load: brightness 0, gp-0x675c 2; New Game: gp-0x675c 2).
 
+## Factory_D: the bucket scene played again on every return (issue #122; 2026-12-18)
+- **Report:** Factory Fight, the doorway at (52.3, 1.0, -10.7) in Factory_D (door_5, to Factory_E and back) plays the
+  bucket animation with its camera.
+- **What it is:** no cut file: the gadgets of target_a1 / target_a2 (pot_shot1 / pot_shot2 and the bucket pot_a) with
+  their camera_spline shot1_cam / shot2_cam, 3.5 s. The door starts nothing; coming back into Factory_D did.
+- **Cause:** both games save one bit per obstacle when an area is left and put those obstacles at their end on the way in.
+  LSW1 saves a gadget once it was started (0x292708, mark +0x23). The PSP (0x188b24, test 0x188ab4) wants it at rest, and
+  these two hold pot_a, which a chain keeps moving: not saved (bits 0x88 on leaving, gadgets 1 and 2 missing). The target
+  still counted as hit, so mode 5 played the gadget again, camera included. Since #160 a second way: a gadget that was
+  saved came back at state 2 with its triggers done, which `trigplay` took for one never played.
+- **Fix** (`lsw1_obsfx.c`, LSW1 areas, gadgets started by ,trigger objects outside a chain): hook 0x188bb4 counts a played
+  one as played in the area save; one put back at its end (+0x8b bit 0x10) is marked played and held at mode 0. Timed
+  reset_anims gadgets (#23) are left out. The same rule serves every LSW1 area, not only Factory_D.
+- **Test:** `check_factory_bucket_122.py`: target 1 hit, out and back (no camera, gadget at its end, target 2 still
+  works), target 2 hit, out and back (9/9; with the save rule switched off, `control`, 3/9). `check_vader_168.py` 5/5.
+  The trips are warps between the two areas, not walks through the door. `check_levers.py` (#23) does not finish: player 1
+  does not reach three of the six levers, with or without this change.
+
 ## The Diner's pause menu: Quit asks "Quit Game?", "Mos Eisley Cantina" goes at once (issue #162; 2026-12-18)
 
 - **Was (#37):** both entries opened the confirm (menu 9) "Exit to Mos Eisley Cantina?", and its Yes loaded the Cantina.
@@ -1789,6 +1807,19 @@ Negotiations (area 199) played no music; sound effects were fine.
   PASS, 9 of 9. The build before the fix has no fly-in call for the Diner. `pd_cantina.py` 16 of 16, `fr_pause.py 20`
   PASS, `check_gamesel_155.py` 11 of 11.
 
+## Dooku's hair in his entrance cutscene (issue #157; 2026-12-18)
+- **Report:** in `ep3_cruiser_enterdooku` (Cruiser_C, on entry) Count Dooku has no hair; in the fight he has.
+- **Cause:** a cutscene actor's animation can carry a part mask (track 12, value at +0x2c, read by 0x47bfc; -1 = the
+  character's default layers). Dooku's is 5 (parts 0 and 2). LSW1's model has the hair inside the body layers (parts
+  1-4); LSW2's, which the port draws, has it as part 5 (`hair_layer=5`), which LSW1's mask does not name.
+- **Fix:** `l1_cuthair.c` (hook 0x19faec, the cutscene's part list call, LSW1's levels only): a mask that names body
+  layers only (at least one of 1-4, none above 4) also gets the character's hair layer (settings +0x113).
+- **Survey of LSW1's 100 cutscenes** (11 without a readable actor record): the same rule applies to Anakin in
+  `ep3_darthvader_outro2` (mask 2) and Padme in `ep2_droidfactory_outro` (21). Anakin as a boy (masks 35, 515) is left
+  alone: LSW1 has his hair and helmet as layers of their own and the masks choose between them.
+- **Test:** `check_dooku_hair_157.py`: the cutscene plays, every draw changed is Dooku's, 5 -> 0x25, nothing after it (4/4).
+  A warp keeps "next area" set on the area's second frame, so the test gives the entry cutscene code that frame again.
+
 ## The "+" of the LSW1+2 logo is one shape (issue #171; 2026-12-18)
 
 - **Was:** `title.py combined_image` makes the plus from two bars cut from LSW2's "II"; each kept its darker edge where they
@@ -1799,3 +1830,126 @@ Negotiations (area 199) played no music; sound effects were fine.
 - A plus of another size (not seen) is left as made, with a line in the install log.
 - **Checked:** the result equals the hand-edited picture in all six title scenes (English, Danish, French, German,
   Italian, Spanish); the ICON0.PNG in a save written by the game equals the built save icon.
+
+## Kashyyyk_A: Yoda's lightsabre no longer turns the rope bridges green (issue #164; 2026-12-18)
+
+- **Was:** with Yoda's sabre out (swinging, or held by the AI partner), the bridge decks in Kashyyyk_A were drawn bright
+  green from end to end, however far they were from the sabre.
+- **Cause:** a character's draw (0xe6580: its light callback through gp-0x69a0 +0x34 at 0xe708c, then its model through
+  0xe2a10 / 0x2e92c at 0xe70d0 / 0xe70f0, and its mirror image through 0x2e92c at 0xe72a0) makes its own light set
+  current in the global set and leaves it there. Engine-lit level objects drawn after it (static lists, 0x367d4 at
+  0x15078) were lit with that leftover set. The sabre is a point light in the dynamic list (type 2, colour 0.12 / 0.75 /
+  0.06, not flagged for the scene), and the character lookup (0xaa178 with t0 = -1) takes it into the set as a
+  directional light. A flat deck under one directional light is one even colour. In one frame of a swing, 1392
+  static-list draws ran with Yoda's set. Characters drawn after Yoda left their own sets the same way (no green, but not
+  the scene's lights either).
+- **Fix (`lsw1_flow.c`, `hooks_flow.txt`):** the three model draws are wrapped (`lsw1_chardraw_pre` / `_post`). Inside
+  them a static list keeps the character's set (the engine's default set still takes the scene's, as before). When the
+  draw ends, the lights it left in the global are recorded (`char_left`). Outside a character draw, a static list that
+  sees exactly those lights takes the scene snapshot, as it already does for the default set. Like that rule it applies
+  in LSW1 areas only, so every LSW1 level gets it. Characters keep their own sets, the sabre's light included (Yoda and
+  Chewbacca next to him still pick up green). The count is reset by every scene draw, and the record is dropped on an
+  area change. `lsw1_char_lit = 0` turns the fix off.
+- **That was not enough on the bridges themselves:** a playtest on a lowered bridge still showed the decks green. A GE
+  frame dump of that frame showed why. Draws go into one queue per material (0x14b58: the material's +0x278, a chain of
+  command blocks; the frame links the queues one after another at 0x11288). The GE state carries from one queue into the
+  next, and the deck's queue sent no lights of its own. Two of Yoda's queues (his parts' materials) ran just before it,
+  each ending on his set with the sabre's green. So when a character's draw ends, `lsw1_chardraw_post` sends the scene's
+  set again (0x367d4, through `bh_call`: its 0x36380 keeps a quad on the stack) at the end of every queue the character
+  sent its own set into. Each queue keeps its own record of the last set sent (ctx + 8), so the scene's set is not
+  skipped; the record's count is also made unlike the scene set's, so the send happens on every frame. The queue run
+  after any of the character's queues then starts from the scene's lights.
+- **Not covered:** model draws outside 0xe6580 (0x19f848's calls at 0x1a002c / 0x1a0054 / 0x1a067c, cut scene
+  characters) and other light-set users (0x1d46xx-0x1d4axx, 0x1fd7f4) can still leave their set behind.
+- **Test:** `build/test/check_sabre_light_164.py`: Kashyyyk_A, Yoda swings, a CPU breakpoint on every static list's light
+  call (0x367d4 returning to 0x15080) for a while, twice. With the fix off, 12 of 152 calls outside a character draw get
+  a set with the sabre's green (the bug). With it on, 0 of 196 do, while 48 inside character draws still hold it. PASS, 4
+  of 4. It does not cover the queue re-send: the test cannot stand Yoda on a lowered bridge. That was checked in a
+  playtest (decks no longer green; Yoda and Chewbacca still lit by the sabre).
+
+## Kashyyyk_C: battle droids arrive in crates again (issue #166; 2026-12-18)
+
+- **Was:** in Defense of Kashyyyk (Kashyyyk_C) the battle droids appeared out of nowhere, often in plain view.
+- **LSW1:** Kashyyyk_C has no cut scene (LSW1's per-area cut scene lists). Its two battle droid commanders
+  (`ai/commander_left.scp` / `commander_right.scp`, placed by `kashyyyk_c.ai2`) call in troops whenever fewer than 8
+  baddies are left: `CreateCreatures` groups of 2-3 at locators Left1-5 / Right1-5 with `crate_height=3 crate_delay=1`.
+  For every droid made, LSW1 0x2c2444 calls 0x257e38, which drops a crate (model `crate`, `stuff/things.gsc`) from 3 units
+  above the droid, one more second of delay per droid. The droid starts powered down for 3 s (`attack.scp`). Maul_D's
+  commanders use the same scripts.
+- **Port:** LSW2 runs the same scripts with the same code (0x1cd834 -> 0x132ddc, object type 0x313 as LSW1's). Its crate
+  is icon list entry 518 (`{1, "crate"}`, slot +0x2060 of the area's model list, area +0x1148). LSW2's `things.psc` has no
+  `crate`, so the slot stayed empty and 0x132ddc returned at once: the droids were made at the locators with no crate.
+  The spawn rules themselves (locators, counts, the commanders' trigger) were already LSW1's.
+- **Fix:** `mk_weapons.py` adds LSW1's `crate` to `stuff/icons/lsw1_extras.psc` (loaded with every LSW1 level, its last
+  icon list entry). `lsw1_extras.c` `lsw1_crate_pre`, a wrap of the call at 0x1cd834, copies that entry into entry 518 in
+  LSW1 areas when 518 is empty. `lsw1_crate_on = 0` turns it off.
+- **Test:** `build/test/check_crate_166.py`: two boots into Kashyyyk_C, breakpoints on 0x132ddc and on the return of its
+  object spawn (0x132f04). Off: 6 crate calls, 0 crates. On: 6 calls, 6 crates. PASS, 2 of 2. Only Kashyyyk_C was
+  run; Maul_D shares the scripts and the area gate.
+
+## Kashyyyk_A: the shimmer under Yoda's hover chair (issue #170; 2026-12-18)
+
+- **Was:** nothing under Yoda's chair while he hovers. The particles (YODA_HOVER_01) were made, moved and aged, about 25
+  at a time, but never drawn.
+- **LSW1:** YODA_HOVER_01 is a distortion particle: kind 7 (type byte +0x2a in the `.ptl`, +0x2e loaded), whose alpha
+  gradient is its distortion ("Distortion Grad" in LSW1's editor, 0x1cc4a4). Kind 7 types draw in layer 2 (0x1d2b84).
+  0x1a8990 copies the whole picture (0x160010), then draws layer 2 from it (0x1a5710(0, 2)) with its renderer 0x14faf8 in
+  mode 4 (0x1a5b6c). GenoGun and MINI_01 are kind 7 too. No LSW2 PSP `.ptl` has a kind 7 type.
+- **Port:** LSW2's engine has the same pieces: its loader gives kind 7 types layer 2 (0x993d4) and its renderer has the
+  mode 4 branch (0x70340). But the frame never draws layer 2 (0xf4c3c calls 0x6fef4 with layers 1, 0 and 4 only). Drawn
+  in layer 1, mode 4 has no picture to draw from and makes a grey cloud. As kind 0 the particles glow white.
+- **Fix:** `src/lsw1_distort.c`:
+  - After layer 1 (a wrap of 0xf4fa4), the frame also draws layer 2, but only while every type in it is kind 7: a type
+    whose file says layer 2 (the loader reads +0x2f1 from `.ptl` version 17 on, 0x993a0) was never drawn by LSW2 and
+    stays so. Its particles still go through LSW2's own code, which sets their spawning, movement, size and alpha.
+  - Each quad 0x415c0 writes for one of them (wrap of 0x7038c) is taken back out of the list: its draw becomes a NOP. The
+    fix keeps the quad's centre, size and alpha, projected with the frame's camera (0x23bfb0) and projection (0x23bff0).
+  - The section that draws the 3D picture gets the engine's copy, as the Podrace blur's does (`lsw1_blur.c`). In place of
+    0x426cc, the part of the picture under the particles goes into the free block at the end of video memory, at most
+    224 x 272 at 16 bits, and only if 0x426cc's block is that one. The block's other columns held another picture in
+    Kashyyyk_A (likely a stale engine copy; the material path at 0x374bc can sample this block).
+  - Each particle is then drawn from that copy as a fan of 8 triangles. The rim samples the picture where it is, at
+    alpha 0. The centre samples it from a point that circles around it, up to 0.3 of the radius, at alpha up to 0.8, both
+    set by the particle's alpha. That bends what is behind the particle, slowly moving, with no edge.
+  - Depth is tested but not written, and dithering is off (many fans over one pixel would add it many times).
+  - A particle too big for the copy (one very near the camera) is left out, so it does not crowd out the rest. One at the
+    picture's edge is still drawn, cut by the scissor.
+  - `lsw1_distort_on = 0` turns it off.
+- **Not LSW1's:** the shape of the bend is ours. LSW1's comes from its VU1 program, which is not read here. Each
+  particle's circling starts from its position, so a fast-moving one would jitter (the hover dust is slow). GenoGun and
+  MINI_01 get the same treatment but were not looked at. In the Podrace, while the blur owns the copy, kind 7 particles
+  are taken out of the list and not drawn.
+- **Test:** `build/test/check_distort_170.py` loads Kashyyyk_A (Yoda is player 1) and makes him hover twice:
+  - Off: no particle taken, no fan in the GE list.
+  - On: 23 taken and 28 fans (counted in different frames), each textured from the free block with depth tested, near
+    the bottom middle of the picture, drawn after the copy into the free block and back on the picture. 0x415c0's own
+    quads for them are not drawn: the same number of its draws (type 0x19e) as with the fix off.
+  - Still running afterwards.
+  PASS, 10 of 10. Screenshots of both passes were looked at: with the fix the floor and the chair's rim bend gently under
+  the chair, with no dark or hard edge.
+
+## Anakin's (Episode III) hair: a yellow-green patch on the crown (issue #158; 2026-12-18)
+- **Report:** in Cruiser_C (and in the Diner) the crown of Anakin's hairpiece shows a yellow-green patch with jagged
+  brown edges; Obi-Wan's hair is even.
+- **Cause:** his hairpiece is two halves: a textured one (the strands; average texel 103, 52, 5) and a plain one whose
+  material is the same brown (0.396, 0.196, 0 = 101, 50, 0). On the PS2 light goes up to 2.0 on both. The PSP clamps
+  light x material at 1.0, and TT's PSP files give textured materials the colour 1.0: the textured half stops at the
+  texture's own brown while the plain half goes on taking the light's tint (Cruiser_C's lights are teal and add up to
+  more than 1). Obi-Wan (Episode III) has one plain material, so nothing can differ. LSW2's own model has the fault too
+  (Cruiser_C draws it, character 91); so has LSW1's (the Diner's `L1anakin_jedi`).
+- **Fix:** `lsw1_hairlight.c` (hook 0xe4a48, the character loader's only call): the textured materials of the hairpieces
+  made this way get the PS2's colour scale (0.5) and the GE's texture colour doubling (TFUNC 0xc9010100, the material
+  builder's second argument, 0x37430), as the scenery has (LIT2X). Light then reaches 2.0 on both halves. The whole piece
+  takes the room's tint, as his face and clothes do.
+- **Which models:** the 368 character models were searched for a hairpiece whose textured and plain materials have about
+  the same colour and share vertices along a seam: Anakin (`anakin_jedi`), young Boba Fett, LSW1's
+  `obiwankenobi_jedimaster` and generic Jedi (`bob`), Padme (`padme`, `padmeclawed`, `padmeuptheduff`,
+  `padmeuptheduff_mustafar`, LSW1's `padmebattle` and `padmegeo`), Qui-Gon (`quigonjinn`) and Leia (LSW1's
+  `princessleia`, `babyleia`), in LSW2's and LSW1's versions where both are split. Leia's two colours are further apart
+  (95, 60, 23 and 102, 51, 0), so a faint seam can remain. Only their textured hair materials change.
+- **Not covered:** the same split on parts that are not hair (faces, clone helmets, Zam Wesell's headgear, droids,
+  vehicles).
+- **Test:** `check_hair_158.py`: in Cruiser_C the two textured hair materials are doubled, the plain one and two other
+  textured materials are as TT made them (6/6; on a build without the fix the two hair checks fail). The other models
+  were checked in their files only (same code, other material numbers).
+- Not compared with a PS2: the 2.0 light range is from the PS2 capture noted under LIT2X.
