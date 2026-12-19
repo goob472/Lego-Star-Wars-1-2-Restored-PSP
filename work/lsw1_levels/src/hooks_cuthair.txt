@@ -1,0 +1,2 @@
+# The hair of a cutscene actor whose LSW1 part mask names body layers only (l1_cuthair.c, #157).
+wrap 0x0019faec l1ch_pre,-   # cutscene character 0x19f848: jal 0xe1de0(character type, list, mask)
