@@ -1774,6 +1774,19 @@ Negotiations (area 199) played no music; sound effects were fine.
   PASS, 9 of 9. The build before the fix has no fly-in call for the Diner. `pd_cantina.py` 16 of 16, `fr_pause.py 20`
   PASS, `check_gamesel_155.py` 11 of 11.
 
+## Dooku's hair in his entrance cutscene (issue #157; 2026-12-18)
+- **Report:** in `ep3_cruiser_enterdooku` (Cruiser_C, on entry) Count Dooku has no hair; in the fight he has.
+- **Cause:** a cutscene actor's animation can carry a part mask (track 12, value at +0x2c, read by 0x47bfc; -1 = the
+  character's default layers). Dooku's is 5 (parts 0 and 2). LSW1's model has the hair inside the body layers (parts
+  1-4); LSW2's, which the port draws, has it as part 5 (`hair_layer=5`), which LSW1's mask does not name.
+- **Fix:** `l1_cuthair.c` (hook 0x19faec, the cutscene's part list call, LSW1's levels only): a mask that names body
+  layers only (at least one of 1-4, none above 4) also gets the character's hair layer (settings +0x113).
+- **Survey of LSW1's 100 cutscenes** (11 without a readable actor record): the same rule applies to Anakin in
+  `ep3_darthvader_outro2` (mask 2) and Padme in `ep2_droidfactory_outro` (21). Anakin as a boy (masks 35, 515) is left
+  alone: LSW1 has his hair and helmet as layers of their own and the masks choose between them.
+- **Test:** `check_dooku_hair_157.py`: the cutscene plays, every draw changed is Dooku's, 5 -> 0x25, nothing after it (4/4).
+  A warp keeps "next area" set on the area's second frame, so the test gives the entry cutscene code that frame again.
+
 ## The "+" of the LSW1+2 logo is one shape (issue #171; 2026-12-18)
 
 - **Was:** `title.py combined_image` makes the plus from two bars cut from LSW2's "II"; each kept its darker edge where they
