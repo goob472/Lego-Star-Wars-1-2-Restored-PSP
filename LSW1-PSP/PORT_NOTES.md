@@ -1784,3 +1784,23 @@ Negotiations (area 199) played no music; sound effects were fine.
 - A plus of another size (not seen) is left as made, with a line in the install log.
 - **Checked:** the result equals the hand-edited picture in all six title scenes (English, Danish, French, German,
   Italian, Spanish); the ICON0.PNG in a save written by the game equals the built save icon.
+
+## Anakin's (Episode III) hair: a yellow-green patch on the crown (issue #158; 2026-12-18)
+- **Report:** in Cruiser_C (and in the Diner) the crown of Anakin's hairpiece shows a yellow-green patch with jagged
+  brown edges; Obi-Wan's hair is even.
+- **Cause:** his hairpiece is two halves: a textured one (the strands; average texel 103, 52, 5) and a plain one whose
+  material is the same brown (0.396, 0.196, 0 = 101, 50, 0). On the PS2 light goes up to 2.0 on both. The PSP clamps
+  light x material at 1.0, and TT's PSP files give textured materials the colour 1.0: the textured half stops at the
+  texture's own brown while the plain half goes on taking the light's tint (Cruiser_C's lights are teal and add up to
+  more than 1). Obi-Wan (Episode III) has one plain material, so nothing can differ. LSW2's own model has the fault too
+  (Cruiser_C draws it, character 91); so has LSW1's (the Diner's `L1anakin_jedi`).
+- **Fix:** `lsw1_hairlight.c` (hook 0xe4a48, the character loader's only call): the textured materials of the hairpieces
+  made this way get the PS2's colour scale (0.5) and the GE's texture colour doubling (TFUNC 0xc9010100, the material
+  builder's second argument, 0x37430), as the scenery has (LIT2X). Light then reaches 2.0 on both halves. The whole piece
+  takes the room's tint, as his face and clothes do.
+- **Which models:** every character model of both games was searched for a hairpiece with a textured and a plain material
+  of the same colour: `anakin_jedi` and `bobafett_boy` (LSW2's and LSW1's), LSW1's `anakin_vader`,
+  `obiwankenobi_jedimaster` and the generic Jedi (`bob`). Their other materials, and all other characters, are unchanged.
+- **Test:** `check_hair_158.py`: in Cruiser_C the two textured hair materials are doubled, the plain one and two other
+  textured materials are as TT made them (6/6; on a build without the fix the two hair checks fail).
+- Not compared with a PS2: the 2.0 light range is from the PS2 capture noted under LIT2X.

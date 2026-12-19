@@ -1,0 +1,2 @@
+# Hairpieces of two materials (lsw1_hairlight.c, #158). Read from BOOT.BIN.
+GAMEHL_mat_build     0x0002de04   # (material, flag *): rebuild its GE list; *flag != 0: TFUNC colour doubling (0x37430)

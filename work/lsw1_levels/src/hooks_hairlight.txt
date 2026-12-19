@@ -1,0 +1,2 @@
+# Hairpieces of two materials under one light (lsw1_hairlight.c, #158): the character model loader's only call.
+wrap 0x000e4a48 l1hl_pre,l1hl_post    # 0xe4698: jal 0x3224c(path, heap, end) -> v0 = the loaded model
