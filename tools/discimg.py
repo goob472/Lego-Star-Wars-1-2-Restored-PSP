@@ -648,6 +648,13 @@ class Image:
 
     def size(self, rel): return sum(n for _, n in self.lookup(rel)[1])
 
+    def read(self, rel, limit):
+        """The first bytes (up to limit) of a small file, e.g. SYSTEM.CNF."""
+        try:
+            _, ext = self.lookup(rel); lba, n = ext[0]; n = min(n, limit)
+            return self.sec.read(lba, (n + SECTOR - 1) // SECTOR)[:n]
+        except DAMAGE as e: raise _damaged(self.path, e)
+
     def read_to(self, rel, dest, progress=None):
         """Write the file to dest in 1 MB runs; progress(bytes) after each run."""
         try: self._read_to(rel, dest, progress)

@@ -4,7 +4,8 @@ A mod for the PSP version of *LEGO Star Wars II: The Original Trilogy* (USA, ULU
 that the PSP version lost compared to the PS2 version, fixes ad hoc co-op, and ports the levels of the first game,
 *LEGO Star Wars: The Video Game* (PS2), into the LSW2 PSP engine.
 
-This is an unofficial fan project. It is not affiliated with or endorsed by TT Games, LEGO, Lucasfilm or Sony.
+This is an unofficial fan project. It is not affiliated with or endorsed by Traveller's Tales, TT Games, the LEGO Group,
+Lucasfilm, Sony or any other company connected with the games (see [License and legal](#license-and-legal)).
 
 **This repository contains no game data.** It holds only our own source code, build and conversion tools, test
 scripts and notes. To build the mod you need your own dumps of the discs (see [Building](#building)).
@@ -105,7 +106,8 @@ PPSSPP on Windows draw them correctly.
 
 ## Supported game versions
 
-The build is tested with these three discs, all USA releases (NTSC). Other regions and revisions are not tested yet;
+The build is tested with these three discs, all USA releases (NTSC). The Setup reads each disc's serial and version, and
+refuses any other release with a message that names it. Other regions and revisions are not tested yet;
 [issue #185](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/185) lists them all.
 
 | Game | Platform | Region | Serial | Version |
@@ -153,19 +155,39 @@ runs in PPSSPP or on a PSP with custom firmware.
 
 ## License and legal
 
-The code and documentation of this project are under the [MIT License](LICENSE). The project is a collaboration with
-the author of [LSW1-PSP](https://github.com/Wheels56/LSW1-PSP); both repositories use MIT so code can move between them
-([discussion](https://github.com/Wheels56/LSW1-PSP/issues/1)). The MIT License does not cover the third-party material
-listed below, which keeps its own terms, nor the games, which belong to their owners.
+**The original games.** *LEGO Star Wars: The Video Game* (2005) and *LEGO Star Wars II: The Original Trilogy* (2006) were
+developed by Traveller's Tales. The first was published by Eidos with Giant Interactive Entertainment, the second by
+LucasArts and TT Games Publishing. Star Wars, LucasArts and all related characters, names and images are the property of
+Lucasfilm Ltd. (© and ™ Lucasfilm Ltd. All rights reserved). The original Star Wars music was composed by John Williams and
+belongs to its respective rights holders. LEGO, the LEGO logo and the Minifigure are
+trademarks and copyrights of the LEGO Group (© The LEGO Group). PlayStation, PS2 and PSP are trademarks of Sony
+Interactive Entertainment Inc. All content of the games belongs to its copyright holders; this project claims no rights in
+it and uses the names only to say which games it works with.
 
-LEGO, Star Wars and the games are the property of their owners. This repository contains no game files or
-assets, apart from the screenshots on this page, which show the mod running. The reverse engineering notes
-describe how the games work; files made from game data or game code are created locally by the tools and are not
-committed.
+**No affiliation.** This project is made by fans and is free of charge. It is not affiliated with, sponsored by, approved by
+or endorsed by any of these companies, their successors or any other company connected with the games.
 
-Third-party material: the opcode table in `tools/allegrex_check.py` is derived from PPSSPP (GPL 2.0 or later);
-`tools/atracdenc/atracdenc-0.2.3-lsw.patch` is a patch for atracdenc (LGPL 2.1); the `LSW1-PSP/` folder comes from
-the LSW1-PSP project credited above.
+**No game data.** This repository and the Setup contain no game files or assets, apart from the screenshots on this page,
+which show the mod running. The reverse engineering notes describe how the games work; files made from game data or game
+code are created locally by the tools and are not committed.
+
+**The game you build.** Use only discs that you own. The finished game holds copyrighted content from them, so it is for your
+own use: do not share, upload or sell it. The rules for copying and modifying games you own differ between countries, and
+following them is up to you. Nothing here gives you permission from the copyright holders.
+
+**This project's code.** The code and documentation of this project are under the [MIT License](LICENSE). The project is a
+collaboration with the author of [LSW1-PSP](https://github.com/Wheels56/LSW1-PSP), where the `LSW1-PSP/` folder comes from;
+both agreed to use MIT so code can move between the projects
+([discussion](https://github.com/Wheels56/LSW1-PSP/issues/1)). The MIT License does not cover the games or the third-party
+material below, which keeps its own terms.
+
+**Third-party material in this repository.** `tools/allegrex_check.py` has an opcode table derived from PPSSPP and is under the
+GPL, version 2 or later, and so are the PPSSPP patches in `tools/ppsspp/`; `tools/atracdenc_build/` is atracdenc with this project's changes (LGPL 2.1), and
+`tools/atracdenc/atracdenc-0.2.3-lsw.patch` is those changes alone.
+
+**Third-party software in the Setup.** Qt and PySide6 (LGPL 3), FFmpeg (LGPL on macOS, GPL on Windows), atracdenc, Python, NumPy,
+Pillow, Zstandard and the PyInstaller start program. The Setup shows every license and where to get the source code under
+"Legal and licenses" at the bottom left; the same texts are in its `licenses` folder and come from `tools/setup_legal.py`.
 
 ## Contributing
 

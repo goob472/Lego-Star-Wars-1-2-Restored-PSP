@@ -61,7 +61,7 @@ copies by hand. The repository never holds game data.
 
 | On Windows | On the Mac |
 |---|---|
-| Python 3.14.7 (Windows: `tools/venv`) | Python 3.14 **with tkinter**; `pip install numpy==2.5.5 pillow==13.0.0 websocket-client==1.9.2 capstone==5.0.9 pyinstaller==6.22.3` |
+| Python 3.14.7 (Windows: `tools/venv`) | Python 3.14; `pip install numpy==2.5.5 pillow==13.0.0 websocket-client==1.9.2 capstone==5.0.9 pyinstaller==6.22.3 PySide6-Essentials==6.12.1` |
 | Zig 0.17.1 (compiles our PSP code) | the `aarch64-macos` download of exactly **0.17.1**, unpacked as `tools/zig-aarch64-macos-0.17.1`. `inject.py`, `pc_run_all.py` and `full_build.py` already look there |
 | PPSSPP 1.20.4 | PPSSPP 2.0, built from source at tag `v2.0` with `tools/ppsspp/ppsspp_2.0_lsw.patch`: `PPSSPPHeadless` for the tests, `PPSSPPSDL` (windowed) for play tests and `PPSSPP_WINDOW=1` tests (since 2026-12-16; the 1.20.4 build, section 4, is retired) |
 | FFmpeg | audio: not needed, `tools/mac/vag2wav.c` replaces it; XMB background: `tools/mac/build_tools.sh` builds a small one |
@@ -173,8 +173,8 @@ sh tools/mac/build_setup_mac.sh
 ```
 
 ### It must offer the same as Setup.exe
-Window with the three disc folders and Browse buttons, output folder, optional PS2 HD textures, optional ISO, progress bar, log, clear
-errors for a wrong disc, resuming after an interruption, `--cli`, no game data inside, licence files.
+The same window (`tools/setup_ui.py`): the three discs by drag and drop or Browse, a save folder for the finished .iso, optional PS2 HD
+textures, a progress bar with a one-line log, clear errors for a wrong disc, resuming after an interruption, `--cli`, no game data inside, licence files.
 
 ### Check, in this order
 1. `Setup.app/Contents/MacOS/Setup --cli --lsw2-psp "LEGO Star Wars II - PSP" --lsw2-ps2 "LEGO Star Wars II - PS2" --lsw1-ps2 "LEGO Star Wars 1 - PS2" --out OUT --work WORK --iso`
@@ -189,7 +189,10 @@ errors for a wrong disc, resuming after an interruption, `--cli`, no game data i
 ### Likely trouble
 - **Workers:** the build starts itself again for each script (`setup_app.run_script`) and for multiprocessing (`mp_child_main`,
   `freeze_support`). If the sound step hangs, look there first. Child processes may also flash in the Dock.
-- **Inside the .app** nothing may be written; the default output is therefore the home folder.
+- **The window** is `tools/setup_ui.py` (Qt through PySide6), one file for both systems: change the look there, never per system. After a
+  change run `python tools/check_setup_ui.py --shots DIR` on both and compare the pictures (and
+  with `docs/setup_window.png`); only the system font and window frame may differ.
+- **Inside the .app** nothing may be written. The window presets no save folder; the player picks one.
 - **Gatekeeper:** without a paid Apple developer certificate the app is only ad-hoc signed. After a download, macOS blocks it until the
   player allows it under System Settings > Privacy & Security > Open Anyway. Say so in the readme. Signing and notarising properly needs
   the owner's own Apple developer account: the owner's decision.
