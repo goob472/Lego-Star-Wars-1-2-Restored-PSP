@@ -1784,3 +1784,39 @@ Negotiations (area 199) played no music; sound effects were fine.
 - A plus of another size (not seen) is left as made, with a line in the install log.
 - **Checked:** the result equals the hand-edited picture in all six title scenes (English, Danish, French, German,
   Italian, Spanish); the ICON0.PNG in a save written by the game equals the built save icon.
+
+## Kashyyyk_A: Yoda's lightsabre no longer turns the rope bridges green (issue #164; 2026-12-18)
+
+- **Was:** with Yoda's sabre out (swinging, or held by the AI partner), the bridge decks in Kashyyyk_A were drawn bright
+  green from end to end, however far they were from the sabre.
+- **Cause:** a character's draw (0xe6580: its light callback through gp-0x69a0 +0x34 at 0xe708c, then its model through
+  0xe2a10 / 0x2e92c at 0xe70d0 / 0xe70f0, and its mirror image through 0x2e92c at 0xe72a0) makes its own light set
+  current in the global set and leaves it there. Engine-lit level objects drawn after it (static lists, 0x367d4 at
+  0x15078) were lit with that leftover set. The sabre is a point light in the dynamic list (type 2, colour 0.12 / 0.75 /
+  0.06, not flagged for the scene), and the character lookup (0xaa178 with t0 = -1) takes it into the set as a
+  directional light. A flat deck under one directional light is one even colour. In one frame of a swing, 1392
+  static-list draws ran with Yoda's set. Characters drawn after Yoda left their own sets the same way (no green, but not
+  the scene's lights either).
+- **Fix (`lsw1_flow.c`, `hooks_flow.txt`):** the three model draws are wrapped (`lsw1_chardraw_pre` / `_post`). Inside
+  them a static list keeps the character's set (the engine's default set still takes the scene's, as before). When the
+  draw ends, the lights it left in the global are recorded (`char_left`). Outside a character draw, a static list that
+  sees exactly those lights takes the scene snapshot, as it already does for the default set. Like that rule it applies
+  in LSW1 areas only, so every LSW1 level gets it. Characters keep their own sets, the sabre's light included (Yoda and
+  Chewbacca next to him still pick up green). The count is reset by every scene draw, and the record is dropped on an
+  area change. `lsw1_char_lit = 0` turns the fix off.
+- **That was not enough on the bridges themselves:** a playtest on a lowered bridge still showed the decks green. A GE
+  frame dump of that frame showed why. Draws go into one queue per material (0x14b58: the material's +0x278, a chain of
+  command blocks; the frame links the queues one after another at 0x11288). The GE state carries from one queue into the
+  next, and the deck's queue sent no lights of its own. Two of Yoda's queues (his parts' materials) ran just before it,
+  each ending on his set with the sabre's green. So when a character's draw ends, `lsw1_chardraw_post` sends the scene's
+  set again (0x367d4, through `bh_call`: its 0x36380 keeps a quad on the stack) at the end of every queue the character
+  sent its own set into. Each queue keeps its own record of the last set sent (ctx + 8), so the scene's set is not
+  skipped; the record's count is also made unlike the scene set's, so the send happens on every frame. The queue run
+  after any of the character's queues then starts from the scene's lights.
+- **Not covered:** model draws outside 0xe6580 (0x19f848's calls at 0x1a002c / 0x1a0054 / 0x1a067c, cut scene
+  characters) and other light-set users (0x1d46xx-0x1d4axx, 0x1fd7f4) can still leave their set behind.
+- **Test:** `build/test/check_sabre_light_164.py`: Kashyyyk_A, Yoda swings, a CPU breakpoint on every static list's light
+  call (0x367d4 returning to 0x15080) for a while, twice. With the fix off, 12 of 152 calls outside a character draw get
+  a set with the sabre's green (the bug). With it on, 0 of 196 do, while 48 inside character draws still hold it. PASS, 4
+  of 4. It does not cover the queue re-send: the test cannot stand Yoda on a lowered bridge. That was checked in a
+  playtest (decks no longer green; Yoda and Chewbacca still lit by the sabre).
