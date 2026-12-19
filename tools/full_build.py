@@ -69,7 +69,7 @@ VARIANT_STAGES = STAGES[STAGES.index('hd'):]   # redone when --hd changes
 CODE = ['LSW1-PSP/tools', 'work/diner/tools', 'work/diner/src', 'work/diner/build_diner.sh', 'work/lsw1_levels/tools',
         'work/lsw1_levels/src', 'work/lsw1_levels/build_lsw1.sh', 'work/bh_src', 'work/net_src', 'tools/rt',
         'work/hd_tex/tools', 'work/hubmod/levels/map/map/ai/hubpark.scp']
-CODE_FILES = ['tools/inject.py', 'tools/ttdat.py', 'tools/sfo.py', 'tools/pspelf.py', 'tools/apply_msfix.py',
+CODE_FILES = ['tools/inject.py', 'tools/prxlayout.py', 'tools/ttdat.py', 'tools/sfo.py', 'tools/pspelf.py', 'tools/apply_msfix.py',
               'tools/apply_power.py', 'tools/allegrex_check.py', 'tools/mipsdis.py', 'tools/build_pspdat.py',
               'tools/harness/splines.py',   # make_night_area.py (area C's end of area D's door back)
               'work/lsw1_levels/build/chars_lsw1.json']   # stable LSW1 character ids (gen_chars writes it once; never regenerate)
@@ -541,9 +541,12 @@ class Build:
         shutil.copytree(psp, out, ignore=ign, dirs_exist_ok=True)
         eb = self.final_eboot()
         if getattr(self.a, 'hd', False): eb = self.hd_eboot(eb)
+        import prxlayout                                  # the layout a real PSP can load, checked against its loader (#12)
+        try: eb = prxlayout.final(eb)
+        except ValueError as e: raise BuildError('EBOOT.BIN: %s' % e)
         sysdir = os.path.dirname(find(psp, 'PSP_GAME/SYSDIR/BOOT.BIN')).replace(psp, out)
         for n in ('EBOOT.BIN', 'BOOT.BIN'): open(os.path.join(sysdir, n), 'wb').write(eb)
-        import sfo, xmb_art
+        import sfo, xmb_art, mkiso
         open(os.path.join(out, 'PSP_GAME', 'PARAM.SFO'), 'wb').write(
             sfo.set_str(open(os.path.join(self.work, 'base', 'PARAM.SFO'), 'rb').read(), 'TITLE', XMB_TITLE))
         L1 = os.path.join(self.root, 'LSW1-PSP', 'work')
@@ -571,6 +574,7 @@ class Build:
                 seen[k.replace(os.sep, '/').replace(chr(92), '/')] = v                        # later list wins (same as pc_run_all)
         for k, v in sorted(seen.items()):
             if not os.path.isfile(v): raise BuildError('audio source missing: %s (%s)' % (v, k))
+            if not mkiso.psp_name(k): raise BuildError('a PSP cannot open a file with this name: %s' % k)
             d = os.path.join(usr, *k.split('/')); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copyfile(v, d); n += 1
         return dict(eboot=hashlib.sha256(eb).hexdigest()[:12], pspdat=sha256(os.path.join(usr, 'pspdat.dat'))[:12], audio=n)
 

@@ -98,8 +98,9 @@ def pick_lsw2(f):
     if _GS is None:
         S = {l.split()[1]: int(l.split()[0], 16) for l in open(fast.SYMBOLS) if len(l.split()) == 2}
         _GS = (S['lsw1_gs_state'], S['lsw1_gs_sel']) if 'lsw1_gs_state' in S else ()
-    if _GS and f.read_u32(_GS[0]) == 1 and f.read_u32(_GS[1]) != 1:
-        f.press("right"); f.wait_frames(30)
+    for _ in range(6):                         # the screen ignores the buttons for its first 0.3 s: until the choice has moved
+        if not (_GS and f.read_u32(_GS[0]) == 1 and f.read_u32(_GS[1]) != 1): break
+        f.press("right"); f.wait_frames(20)
 
 def stage_newgame():
     f = attach()

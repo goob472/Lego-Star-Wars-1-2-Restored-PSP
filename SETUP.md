@@ -88,8 +88,9 @@ Files made from game data are created by the build and are never committed. One 
 
 Open `OUTDIR` in PPSSPP 2.0 or newer (used for testing; with 1.20.4's hardware renderers on the Mac some characters
 flicker, see the README). For a real PSP (PSP-2000, 3000 or Go with extra memory
-enabled; the PSP-1000 is not supported) build with `--iso` and copy the ISO to `ms0:/ISO`. A run on a real PSP has
-not been tested yet.
+enabled; the PSP-1000 is not supported) build with `--iso` and copy the ISO to `ms0:/ISO`. The README says how to turn the
+extra memory on ("On a real PSP"). The build checks that a PSP can open every file of the ISO (`tools/mkiso.py`) and load
+its EBOOT.BIN (`tools/prxlayout.py`); it starts and runs on a PSP-2000, a playthrough there is still to be done.
 For ad hoc co-op in PPSSPP, both players need a build from the same commit.
 
 ## 5. Reverse engineering references (only needed to work on ports)

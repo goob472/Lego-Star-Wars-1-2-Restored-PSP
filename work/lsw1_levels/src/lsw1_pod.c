@@ -437,7 +437,7 @@ NOINL static void pod_update(l1pod_slot *s)
         for (k = 0; k < 3; k++) { s->last[k] = s->vel[k] * GAME_dt; s->pos[k] += s->last[k]; }
         pod_orient(s, s->last, dist / 5.0f);
     } else if (dist != 0.0f) {
-        float frac = R.elapsed / R.laptime, v = s->speed;
+        float frac = 0.0f < R.laptime ? R.elapsed / R.laptime : 1.0f, v = s->speed;
         if (1.0f < frac) frac = 1.0f;
         if (g_area == A_B && l1pod_lap == 1) {
             v *= 1.0050251f;

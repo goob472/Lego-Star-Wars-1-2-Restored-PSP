@@ -12,6 +12,6 @@ bh_power_stubs:
 bh_pwr_stub_regcb:          /* NID 0x04B7766E scePowerRegisterCallback(slot, cbid) */
     jr $ra
     nop
-bh_pwr_stub_setclock:       /* NID 0x737486F2 scePowerSetClockFrequency(cpu, ram, bus) */
+bh_pwr_stub_setclock:       /* NID 0x469989AD scePowerSetClockFrequency(pll, cpu, bus) */
     jr $ra
     nop

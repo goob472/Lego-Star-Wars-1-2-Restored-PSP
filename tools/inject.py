@@ -96,6 +96,7 @@ RT_DIR = os.path.join(HERE, 'rt')
 CFLAGS = ['-target', 'mipsel-freestanding-none', '-mcpu=mips2', '-msingle-float', '-Os',
           '-ffreestanding', '-fno-builtin', '-nostdlib', '-fno-pic', '-mno-abicalls', '-G0', '-mgpopt', '-mno-check-zero-division',
           '-ffunction-sections', '-fdata-sections', '-fno-stack-protector', '-fno-unwind-tables',
+          '-mstack-alignment=16',      # the game uses lv.q/sv.q on its stack: a PSP stops if sp is not a multiple of 16
           '-fno-asynchronous-unwind-tables', '-fno-ident', '-fno-jump-tables', '-Wall', '-Werror=implicit-function-declaration',
           '-Wdouble-promotion',
           # game code (0x5a3ac etc.) clobbers $f21-$f31 without saving them: never allocate odd FP regs
@@ -670,6 +671,10 @@ def main():
             print('  UNSUPPORTED opcode at 0x%x: %08x %s  (%s)' % (ad, w, m.dis(w, ad), why))
         if bad:
             die('compiler output uses opcodes the Allegrex lacks (%d, see above)' % len(bad))
+        odd = [4 * i + text_rng[0] for i in range((text_rng[1] - text_rng[0]) // 4)
+               if u32(blob, text_rng[0] + 4 * i) >> 16 == 0x27bd and u32(blob, text_rng[0] + 4 * i) & 15]
+        if odd:                                  # addiu sp, sp, N: every frame, ours in C and in .S, keeps sp 16-aligned
+            die('stack frame that is not a multiple of 16 at blob+0x%x (%d in all)' % (odd[0], len(odd)))
         gp = [(text_rng[0] + 4 * i) for i in range((text_rng[1] - text_rng[0]) // 4) if uses_gp(struct.unpack_from('<I', blob, text_rng[0] + 4 * i)[0])]
         if gp:
             die('compiled code touches $gp at blob+0x%x ... (gp must never be used/clobbered; -G0 -mno-abicalls expected)' % gp[0])

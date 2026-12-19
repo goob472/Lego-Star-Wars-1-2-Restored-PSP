@@ -2,20 +2,21 @@
 # cond eval: a0 aictx, a1 inst, a2 creature, a3 arg, t0 resolved -> f0   => impl(resolved, creature)
 # action:    f12 dt, a0 aictx, a1 inst, a2 creature, a3 argv, t0 argc, t1 first -> v0 (1 = done)
 #            => impl(creature, argv, argc, first, inst)   (5th arg on the stack at 16(sp), o32)
+# Frames are multiples of 16: the game reads its stack 16 bytes at a time, and a PSP stops at an address that is not (#12)
         .set noreorder
         .section .text.l1cmd2,"ax",@progbits
         .p2align 2              # never .text's 16: lld pads with sigrie (Allegrex lacks it)
         .macro COND2 name, impl
         .globl \name
         .type \name,@function
-\name:  addiu $sp, $sp, -24
+\name:  addiu $sp, $sp, -32
         sw    $ra, 20($sp)
         move  $a0, $t0
         jal   \impl
         move  $a1, $a2
         lw    $ra, 20($sp)
         jr    $ra
-        addiu $sp, $sp, 24
+        addiu $sp, $sp, 32
         .size \name, .-\name
         .endm
         .macro ACT2 name, impl
@@ -37,7 +38,7 @@
 # IAm: impl(aictx, creature, arg, resolved) - the argument is needed as well (LSW1 0x2c6c80)
         .globl l1c2_iam
         .type l1c2_iam,@function
-l1c2_iam: addiu $sp, $sp, -24
+l1c2_iam: addiu $sp, $sp, -32
         sw    $ra, 20($sp)
         move  $a1, $a2
         move  $a2, $a3
@@ -45,7 +46,7 @@ l1c2_iam: addiu $sp, $sp, -24
         move  $a3, $t0
         lw    $ra, 20($sp)
         jr    $ra
-        addiu $sp, $sp, 24
+        addiu $sp, $sp, 32
         .size l1c2_iam, .-l1c2_iam
         COND2 l1c2_using_ff,       l1c2_using_ff_c
         COND2 l1c2_stuck,          l1c2_stuck_c

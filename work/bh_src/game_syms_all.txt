@@ -162,3 +162,9 @@ GAME_opt_update          0x0010b3e0   # original menu-6 (Options) update callbac
 GAME_load_replay_chars   0x000ffa58   # void (void): called by the save loader 0x10dca0 right after the block load
 GAME_net_coop_active     0x003ace34   # u32 co-op session running (FUN_00209094 returns it)
 GAME_net_pdp_send        0x0005561c   # PdpSend wrapper (sock, data, len, mac*, port in t0)
+# ---- game_syms_power.txt
+GAME_sceDisplaySetMode        0x002186d0   # the game's import stubs, for the message without extra memory (bh_power.c)
+GAME_sceDisplaySetFrameBuf    0x002186e0
+GAME_sceCtrlReadBufferPositive 0x00218700
+GAME_sceKernelMaxFreeMemSize  0x00218868
+GAME_sceKernelExitGame        0x00218900

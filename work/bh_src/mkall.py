@@ -1,3 +1,5 @@
+# NOTE: the list below is older than hooks_all.txt (no power, sitters, crowd, ...): running this would drop their hooks,
+# the PSP start-up fixes among them (hooks_power.txt, #12). Edit hooks_all.txt and the module's file together instead.
 # regenerate hooks_all.txt and game_syms_all.txt from the per-module files (integrator tool)
 import glob
 mods=['coexist','flow','winlose','gates','hud','chars','menu']
