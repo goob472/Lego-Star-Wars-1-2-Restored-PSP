@@ -103,6 +103,17 @@ supported. It also runs in PPSSPP: use PPSSPP 2.0 or newer. With PPSSPP 1.20.4's
 the Mac, some characters' shiny second layer flickers (C-3PO, TC-14 and others; see issue #62). PPSSPP 2.0 on the Mac and
 PPSSPP on Windows draw them correctly.
 
+## Supported game versions
+
+The build is tested with these three discs, all USA releases (NTSC). Other regions and revisions are not tested yet;
+[issue #185](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/185) lists them all.
+
+| Game | Platform | Region | Serial | Version |
+|---|---|---|---|---|
+| LEGO Star Wars II: The Original Trilogy | PSP | USA | ULUS-10155 | 1.01 |
+| LEGO Star Wars II: The Original Trilogy | PS2 | USA | SLUS-21409 | 1.01 |
+| LEGO Star Wars: The Video Game | PS2 | USA | SLUS-21083 | 1.01 |
+
 ## Building
 
 You need your own discs (LSW2 PSP ULUS-10155, LSW2 PS2 SLUS-21409, LSW1 PS2 SLUS-21083) and a few free tools. Each
