@@ -105,7 +105,8 @@ PPSSPP on Windows draw them correctly.
 
 ## Supported game versions
 
-The build is tested with these three discs, all USA releases (NTSC). Other regions and revisions are not tested yet;
+The build is tested with these three discs, all USA releases (NTSC). The Setup reads each disc's serial and version, and
+refuses any other release with a message that names it. Other regions and revisions are not tested yet;
 [issue #185](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/185) lists them all.
 
 | Game | Platform | Region | Serial | Version |
