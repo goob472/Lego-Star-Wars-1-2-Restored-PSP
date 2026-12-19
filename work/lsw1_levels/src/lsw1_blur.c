@@ -33,6 +33,7 @@ static s32 bl_sec = -1;
 static float bl_speed, bl_cx = 320.0f, bl_cy = 160.0f, bl_a, bl_right[3], bl_pos[3];
 static s32 bl_seen;                                         /* the last frame's camera is known */
 float lsw1_blur_alpha(void) { return bl_a; }
+int lsw1_distort_draw(u32 *regs);
 
 /* the values of this frame: s, the centre of the zoom in LSW1's 640x448 picture, how strong */
 static __attribute__((noinline)) float blur_slope(void)     /* screen height (of 448) of a point 200 ahead at the first player's height */
@@ -112,7 +113,7 @@ static u32 *texture(u32 *l, int fmt, u32 off, int hlog)
 void lsw1_blur_draw(u32 *regs)
 {
     u8 *gu; u32 *l, at; vtx *v; int k, a, fmt = GAMEB_bits == 16 ? 1 : 3;
-    if (bl_sec < 0 || (s32)regs[19] != bl_sec) return;
+    if (bl_sec < 0 || (s32)regs[19] != bl_sec) { lsw1_distort_draw(regs); return; }   /* else LSW1's distortion particles' copy (lsw1_distort.c) */
     bl_sec = -1; regs[W_SKIP] = 1; regs[18] = 0;
     bl_flip ^= 1; v = (vtx *)((u32)bl_buf[bl_flip] | 0x40000000); at = (u32)bl_buf[bl_flip];
     blur_vertices(v);

@@ -1,0 +1,2 @@
+wrap 0x000f4fa4 -,lsw1_distort_frame                                  # 0x6fef4(key, 1) in the frame: then layer 2, LSW1's distortion particles (#170, lsw1_distort.c)
+wrap 0x0007038c lsw1_distort_quads_pre,lsw1_distort_quads_post      # jal 0x415c0 in 0x6fef4's kind 7 branch: its quads, taken out of the list

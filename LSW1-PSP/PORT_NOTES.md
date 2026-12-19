@@ -1840,3 +1840,44 @@ Negotiations (area 199) played no music; sound effects were fine.
 - **Test:** `build/test/check_crate_166.py`: two boots into Kashyyyk_C, breakpoints on 0x132ddc and on the return of its
   object spawn (0x132f04). Off: 6 crate calls, 0 crates. On: 6 calls, 6 crates. PASS, 2 of 2. Only Kashyyyk_C was
   run; Maul_D shares the scripts and the area gate.
+
+## Kashyyyk_A: the shimmer under Yoda's hover chair (issue #170; 2026-12-18)
+
+- **Was:** nothing under Yoda's chair while he hovers. The particles (YODA_HOVER_01) were made, moved and aged, about 25
+  at a time, but never drawn.
+- **LSW1:** YODA_HOVER_01 is a distortion particle: kind 7 (type byte +0x2a in the `.ptl`, +0x2e loaded), whose alpha
+  gradient is its distortion ("Distortion Grad" in LSW1's editor, 0x1cc4a4). Kind 7 types draw in layer 2 (0x1d2b84).
+  0x1a8990 copies the whole picture (0x160010), then draws layer 2 from it (0x1a5710(0, 2)) with its renderer 0x14faf8 in
+  mode 4 (0x1a5b6c). GenoGun and MINI_01 are kind 7 too. No LSW2 PSP `.ptl` has a kind 7 type.
+- **Port:** LSW2's engine has the same pieces: its loader gives kind 7 types layer 2 (0x993d4) and its renderer has the
+  mode 4 branch (0x70340). But the frame never draws layer 2 (0xf4c3c calls 0x6fef4 with layers 1, 0 and 4 only). Drawn
+  in layer 1, mode 4 has no picture to draw from and makes a grey cloud. As kind 0 the particles glow white.
+- **Fix:** `src/lsw1_distort.c`:
+  - After layer 1 (a wrap of 0xf4fa4), the frame also draws layer 2, but only while every type in it is kind 7: a type
+    whose file says layer 2 (the loader reads +0x2f1 from `.ptl` version 17 on, 0x993a0) was never drawn by LSW2 and
+    stays so. Its particles still go through LSW2's own code, which sets their spawning, movement, size and alpha.
+  - Each quad 0x415c0 writes for one of them (wrap of 0x7038c) is taken back out of the list: its draw becomes a NOP. The
+    fix keeps the quad's centre, size and alpha, projected with the frame's camera (0x23bfb0) and projection (0x23bff0).
+  - The section that draws the 3D picture gets the engine's copy, as the Podrace blur's does (`lsw1_blur.c`). In place of
+    0x426cc, the part of the picture under the particles goes into the free block at the end of video memory, at most
+    224 x 272 at 16 bits, and only if 0x426cc's block is that one. The block's other columns held another picture in
+    Kashyyyk_A (likely a stale engine copy; the material path at 0x374bc can sample this block).
+  - Each particle is then drawn from that copy as a fan of 8 triangles. The rim samples the picture where it is, at
+    alpha 0. The centre samples it from a point that circles around it, up to 0.3 of the radius, at alpha up to 0.8, both
+    set by the particle's alpha. That bends what is behind the particle, slowly moving, with no edge.
+  - Depth is tested but not written, and dithering is off (many fans over one pixel would add it many times).
+  - A particle too big for the copy (one very near the camera) is left out, so it does not crowd out the rest. One at the
+    picture's edge is still drawn, cut by the scissor.
+  - `lsw1_distort_on = 0` turns it off.
+- **Not LSW1's:** the shape of the bend is ours. LSW1's comes from its VU1 program, which is not read here. Each
+  particle's circling starts from its position, so a fast-moving one would jitter (the hover dust is slow). GenoGun and
+  MINI_01 get the same treatment but were not looked at. In the Podrace, while the blur owns the copy, kind 7 particles
+  are taken out of the list and not drawn.
+- **Test:** `build/test/check_distort_170.py` loads Kashyyyk_A (Yoda is player 1) and makes him hover twice:
+  - Off: no particle taken, no fan in the GE list.
+  - On: 23 taken and 28 fans (counted in different frames), each textured from the free block with depth tested, near
+    the bottom middle of the picture, drawn after the copy into the free block and back on the picture. 0x415c0's own
+    quads for them are not drawn: the same number of its draws (type 0x19e) as with the fix off.
+  - Still running afterwards.
+  PASS, 10 of 10. Screenshots of both passes were looked at: with the fix the floor and the chair's rim bend gently under
+  the chair, with no dark or hard edge.
