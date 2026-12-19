@@ -1,7 +1,7 @@
 # LSW1 and LSW2 playtest progress
 
 Each chapter of LSW1 and of LSW2 is played start to finish on the port, cutscenes included, in Story and in Free Play, until it is fully playable in both.
-Update a row as each chapter is played; Story and Free Play are marked separately. The LSW1 chapters come first, then LSW2's levels, boss fights and the restored Bounty Hunter missions.
+Update a row as each chapter is played; Story and Free Play are marked separately. Each status cell has two lines: **PPSSPP** (emulator) and **PSP 2000** (real hardware, tested on a PSP-2000). The LSW1 chapters come first, then LSW2's levels, boss fights and the restored Bounty Hunter missions.
 
 **Status key**
 
@@ -17,39 +17,39 @@ Update a row as each chapter is played; Story and Free Play are marked separatel
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Negotiations | Negotiations_A, B, C | ✅ Complete | Not played yet | goob472 | 14 fixed issues ([list](#episode-i-chapter-1-negotiations)). Open, not blocking: [#85](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/85) (TC-14 on the D-pad), [#41](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/41) (power droids and studs, low), [#149](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/149) (no near clip line in Negotiations_A, doors may z-fight) |
-| 2 | Invasion of Naboo | Gungan_A, B, C, E | ✅ Complete | Not played yet | goob472 | 5 fixed issues ([list](#episode-i-chapter-2-invasion-of-naboo)) |
-| 3 | Escape from Naboo | Rescue_A, B, C, E | ✅ Complete | ✅ Complete | goob472 | 5 fixed issues ([list](#episode-i-chapter-3-escape-from-naboo)). No open issues. |
-| 4 | Mos Espa Podrace | PodRace_B, C, A | ✅ Complete | — | goob472 | Open, not blocking: [#111](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/111) (camera position between lap parts, low) |
-| 5 | Retake Theed Palace | Retake_A, B, D, E, F, G | ✅ Complete | Not played yet | goob472 | 4 fixed issues ([list](#episode-i-chapter-5-retake-theed-palace)). Open, not blocking: [#116](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/116) (AI party behaviour at the buttons), [#150](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/150) (depth ranks follow animated parts, Retake_D gate) |
-| 6 | Darth Maul | L1Maul_A, B, D, E, F | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-i-chapter-6-darth-maul)). The Episode I ending cutscene played with no noticeable visual issues and the credits rolled properly. Open, not blocking: [#129](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/129) (Maul doesn't make a platform jump in L1Maul_B) |
+| 1 | Negotiations | Negotiations_A, B, C | PPSSPP: ✅ Complete<br>PSP 2000: ✅ Complete | PPSSPP: Not played yet<br>PSP 2000: | goob472 | 14 fixed issues ([list](#episode-i-chapter-1-negotiations)). Open, not blocking: [#190](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/190) (real PSP-2000: combat music does not play or switch over from the ambient track; other levels not checked yet), [#85](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/85) (TC-14 on the D-pad), [#41](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/41) (power droids and studs, low), [#149](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/149) (no near clip line in Negotiations_A, doors may z-fight) |
+| 2 | Invasion of Naboo | Gungan_A, B, C, E | PPSSPP: ✅ Complete<br>PSP 2000: | PPSSPP: Not played yet<br>PSP 2000: | goob472 | 5 fixed issues ([list](#episode-i-chapter-2-invasion-of-naboo)) |
+| 3 | Escape from Naboo | Rescue_A, B, C, E | PPSSPP: ✅ Complete<br>PSP 2000: | PPSSPP: ✅ Complete<br>PSP 2000: | goob472 | 5 fixed issues ([list](#episode-i-chapter-3-escape-from-naboo)). No open issues. |
+| 4 | Mos Espa Podrace | PodRace_B, C, A | PPSSPP: ✅ Complete<br>PSP 2000: | — | goob472 | Open, not blocking: [#111](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/111) (camera position between lap parts, low) |
+| 5 | Retake Theed Palace | Retake_A, B, D, E, F, G | PPSSPP: ✅ Complete<br>PSP 2000: | PPSSPP: Not played yet<br>PSP 2000: | goob472 | 4 fixed issues ([list](#episode-i-chapter-5-retake-theed-palace)). Open, not blocking: [#116](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/116) (AI party behaviour at the buttons), [#150](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/150) (depth ranks follow animated parts, Retake_D gate) |
+| 6 | Darth Maul | L1Maul_A, B, D, E, F | PPSSPP: ✅ Complete<br>PSP 2000: | PPSSPP: Not played yet<br>PSP 2000: | goob472 | 1 fixed issue ([list](#episode-i-chapter-6-darth-maul)). The Episode I ending cutscene played with no noticeable visual issues and the credits rolled properly. Open, not blocking: [#129](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/129) (Maul doesn't make a platform jump in L1Maul_B) |
 
 ## Episode II: Attack of the Clones
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | ✅ Complete | Not played yet | goob472 | 6 fixed issues and 1 other fix ([list](#episode-ii-chapter-1-discovery-on-kamino)). No open issues. |
-| 2 | Factory Fight | Factory_A, B, D, E, F, G | ✅ Complete | Not played yet | goob472 | 3 fixed issues ([list](#episode-ii-chapter-2-factory-fight)). |
-| 3 | Jedi Battle | Jedi_B | ✅ Complete | Not played yet | goob472 | 3 fixed issues ([list](#episode-ii-chapter-3-jedi-battle)). Open, not blocking: [#134](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/134) (arena camera loses the fighters) |
-| 4 | Gunship Cavalry | Gunship_A, B | ✅ Complete | — | goob472 | 1 fixed issue ([list](#episode-ii-chapter-4-gunship-cavalry)). Some visual issues remain. |
-| 5 | Count Dooku | L1Dooku_B, C | ✅ Complete | Not played yet | goob472 | No issues noticed. |
+| 1 | Discovery on Kamino | Kamino_A, C, D, E, F | PPSSPP: ✅ Complete<br>PSP 2000: | PPSSPP: Not played yet<br>PSP 2000: | goob472 | 6 fixed issues and 1 other fix ([list](#episode-ii-chapter-1-discovery-on-kamino)). No open issues. |
+| 2 | Factory Fight | Factory_A, B, D, E, F, G | PPSSPP: ✅ Complete<br>PSP 2000: | PPSSPP: Not played yet<br>PSP 2000: | goob472 | 3 fixed issues ([list](#episode-ii-chapter-2-factory-fight)). |
+| 3 | Jedi Battle | Jedi_B | PPSSPP: ✅ Complete<br>PSP 2000: | PPSSPP: Not played yet<br>PSP 2000: | goob472 | 3 fixed issues ([list](#episode-ii-chapter-3-jedi-battle)). Open, not blocking: [#134](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/134) (arena camera loses the fighters) |
+| 4 | Gunship Cavalry | Gunship_A, B | PPSSPP: ✅ Complete<br>PSP 2000: | — | goob472 | 1 fixed issue ([list](#episode-ii-chapter-4-gunship-cavalry)). Some visual issues remain. |
+| 5 | Count Dooku | L1Dooku_B, C | PPSSPP: ✅ Complete<br>PSP 2000: | PPSSPP: Not played yet<br>PSP 2000: | goob472 | No issues noticed. |
 
 ## Episode III: Revenge of the Sith
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Battle over Coruscant | Dogfight_A | ✅ Complete | — | goob472 | 6 fixed issues ([list](#episode-iii-chapter-1-battle-over-coruscant)). No open issues. |
-| 2 | Chancellor in Peril | Cruiser_A, B, C, D, E, F, G | ✅ Complete | Not played yet | goob472 | 3 fixed issues ([list](#episode-iii-chapter-2-chancellor-in-peril)). |
-| 3 | General Grievous | Grievous_A | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-3-general-grievous)). Open, not blocking: [#159](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/159) (Force highlight for the rubble is under the platform, low) |
-| 4 | Defense of Kashyyyk | Kashyyyk_A, B, C, D | ✅ Complete | Not played yet | goob472 | 4 fixed issues ([list](#episode-iii-chapter-4-defense-of-kashyyyk)). Open, not blocking: [#165](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/165) (Wookiee floats on the vehicle after Triangle) |
-| 5 | Ruin of the Jedi | Temple_A, B, C | ✅ Complete | Not played yet | goob472 | Open, not blocking: [#167](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/167) (a Force lever isn't blocked by the red forcefield in Temple_B; check forcefield behavior against LSW1) |
-| 6 | Darth Vader | L1Vader_A, B, C | ✅ Complete | Not played yet | goob472 | 1 fixed issue ([list](#episode-iii-chapter-6-darth-vader)). Open, not blocking: [#173](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/173) (Anakin stands inside the breakable pot on the door pad, low) |
+| 1 | Battle over Coruscant | Dogfight_A | PPSSPP: ✅ Complete<br>PSP 2000: | — | goob472 | 6 fixed issues ([list](#episode-iii-chapter-1-battle-over-coruscant)). No open issues. |
+| 2 | Chancellor in Peril | Cruiser_A, B, C, D, E, F, G | PPSSPP: ✅ Complete<br>PSP 2000: | PPSSPP: Not played yet<br>PSP 2000: | goob472 | 3 fixed issues ([list](#episode-iii-chapter-2-chancellor-in-peril)). |
+| 3 | General Grievous | Grievous_A | PPSSPP: ✅ Complete<br>PSP 2000: | PPSSPP: Not played yet<br>PSP 2000: | goob472 | 1 fixed issue ([list](#episode-iii-chapter-3-general-grievous)). Open, not blocking: [#159](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/159) (Force highlight for the rubble is under the platform, low) |
+| 4 | Defense of Kashyyyk | Kashyyyk_A, B, C, D | PPSSPP: ✅ Complete<br>PSP 2000: | PPSSPP: Not played yet<br>PSP 2000: | goob472 | 4 fixed issues ([list](#episode-iii-chapter-4-defense-of-kashyyyk)). Open, not blocking: [#165](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/165) (Wookiee floats on the vehicle after Triangle) |
+| 5 | Ruin of the Jedi | Temple_A, B, C | PPSSPP: ✅ Complete<br>PSP 2000: | PPSSPP: Not played yet<br>PSP 2000: | goob472 | Open, not blocking: [#167](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/167) (a Force lever isn't blocked by the red forcefield in Temple_B; check forcefield behavior against LSW1) |
+| 6 | Darth Vader | L1Vader_A, B, C | PPSSPP: ✅ Complete<br>PSP 2000: | PPSSPP: Not played yet<br>PSP 2000: | goob472 | 1 fixed issue ([list](#episode-iii-chapter-6-darth-vader)). Open, not blocking: [#173](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/173) (Anakin stands inside the breakable pot on the door pad, low) |
 
 ## Bonus (LSW1)
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Bonus levels | L1Bonus_A, Bonus_B | | | | |
+| 1 | Bonus levels | L1Bonus_A, Bonus_B | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
 
 ## LSW2 levels
 
@@ -59,45 +59,45 @@ The original LSW II levels, restored in the port. Area names are the game's own 
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Secret Plans | Blockaderunner_A, B, C, D | | | | |
-| 2 | Through the Jundland Wastes | Tatooine_A, B, C, D, E | | | | |
-| 3 | Mos Eisley Spaceport | Moseisley_A, B, C, D, E | | | | |
-| 4 | Rescue the Princess | Deathstarrescue_A, B, C, D, E | | | | |
-| 5 | Death Star Escape | Deathstarescape_A, B, C, D | | | | |
-| 6 | Rebel Attack | Deathstarbattle_A, B, C, D | | | | |
+| 1 | Secret Plans | Blockaderunner_A, B, C, D | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 2 | Through the Jundland Wastes | Tatooine_A, B, C, D, E | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 3 | Mos Eisley Spaceport | Moseisley_A, B, C, D, E | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 4 | Rescue the Princess | Deathstarrescue_A, B, C, D, E | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 5 | Death Star Escape | Deathstarescape_A, B, C, D | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 6 | Rebel Attack | Deathstarbattle_A, B, C, D | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
 
 ### Episode V: The Empire Strikes Back
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Hoth Battle | Hothbattle_A, B, C, D, E | | | | |
-| 2 | Escape from Echo Base | Hothescape_A, B, C, D | | | | |
-| 3 | Falcon Flight | Asteroidchase_A, B, C, D | | | | |
-| 4 | Dagobah | Dagobah_A, B, C, D, E | | | | |
-| 5 | Cloud City Trap | Cloudcitytrap_A, B, C | | | | |
-| 6 | Betrayal over Bespin | Cloudcityescape_A, B, C | | | | |
+| 1 | Hoth Battle | Hothbattle_A, B, C, D, E | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 2 | Escape from Echo Base | Hothescape_A, B, C, D | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 3 | Falcon Flight | Asteroidchase_A, B, C, D | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 4 | Dagobah | Dagobah_A, B, C, D, E | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 5 | Cloud City Trap | Cloudcitytrap_A, B, C | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 6 | Betrayal over Bespin | Cloudcityescape_A, B, C | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
 
 ### Episode VI: Return of the Jedi
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Jabba's Palace | Jabbaspalace_A, B, D, E | | | | |
-| 2 | The Great Pit of Carkoon | Sarlaccpit_A, B, C | | | | |
-| 3 | Speeder Showdown | Speederchase_A | | | | |
-| 4 | The Battle of Endor | Endorbattle_A, B, C, D | | | | |
-| 5 | Jedi Destiny | Emperorfight_A, B | | | | |
-| 6 | Into the Death Star | Deathstar2battle_A, B, C, D, E, F, G | | | | |
+| 1 | Jabba's Palace | Jabbaspalace_A, B, D, E | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 2 | The Great Pit of Carkoon | Sarlaccpit_A, B, C | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 3 | Speeder Showdown | Speederchase_A | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 4 | The Battle of Endor | Endorbattle_A, B, C, D | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 5 | Jedi Destiny | Emperorfight_A, B | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 6 | Into the Death Star | Deathstar2battle_A, B, C, D, E, F, G | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
 
 ### Bonus (LSW2)
 
 | # | Chapter | Areas | Story | Free Play | Tested by | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Episode IV character bonus | E4characterbonus_A | | | | |
-| 2 | Episode IV vehicle bonus | E4vehiclebonus_A | | | | |
-| 3 | Episode V character bonus | E5characterbonus_A | | | | |
-| 4 | Episode V vehicle bonus | E5vehiclebonus_A | | | | |
-| 5 | Episode VI character bonus | E6characterbonus_A | | | | |
-| 6 | Episode VI vehicle bonus | E6vehiclebonus_A | | | | |
+| 1 | Episode IV character bonus | E4characterbonus_A | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 2 | Episode IV vehicle bonus | E4vehiclebonus_A | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 3 | Episode V character bonus | E5characterbonus_A | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 4 | Episode V vehicle bonus | E5vehiclebonus_A | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 5 | Episode VI character bonus | E6characterbonus_A | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
+| 6 | Episode VI vehicle bonus | E6vehiclebonus_A | PPSSPP: <br>PSP 2000: | PPSSPP: <br>PSP 2000: | | |
 
 ## LSW2 boss fights
 
@@ -105,13 +105,13 @@ The areas where LSW II runs a boss script, found from the game's AI script files
 
 | Boss | Chapter | Area | Status | Tested by | Notes |
 |---|---|---|---|---|---|
-| Darth Vader | Secret Plans | Blockaderunner_B | | | |
-| Darth Vader | Dagobah | Dagobah_D | | | |
-| Darth Vader | Cloud City Trap | Cloudcitytrap_A, B, C | | | |
-| Boba Fett | Betrayal over Bespin | Cloudcityescape_A | | | |
-| Rancor | Jabba's Palace | Jabbaspalace_E | | | |
-| Boba Fett | The Great Pit of Carkoon | Sarlaccpit_A | | | |
-| Emperor | Jedi Destiny | Emperorfight_A, B | | | |
+| Darth Vader | Secret Plans | Blockaderunner_B | PPSSPP: <br>PSP 2000: | | |
+| Darth Vader | Dagobah | Dagobah_D | PPSSPP: <br>PSP 2000: | | |
+| Darth Vader | Cloud City Trap | Cloudcitytrap_A, B, C | PPSSPP: <br>PSP 2000: | | |
+| Boba Fett | Betrayal over Bespin | Cloudcityescape_A | PPSSPP: <br>PSP 2000: | | |
+| Rancor | Jabba's Palace | Jabbaspalace_E | PPSSPP: <br>PSP 2000: | | |
+| Boba Fett | The Great Pit of Carkoon | Sarlaccpit_A | PPSSPP: <br>PSP 2000: | | |
+| Emperor | Jedi Destiny | Emperorfight_A, B | PPSSPP: <br>PSP 2000: | | |
 
 ## Restored Bounty Hunter missions
 
@@ -119,16 +119,16 @@ The ten Bounty Hunter missions from the PS2 version, restored in the port and st
 
 | # | Mission | Status | Tested by | Notes |
 |---|---|---|---|---|
-| 1 | Mission 1: R2-D2 | | | |
-| 2 | Mission 2: Obi-Wan Kenobi | | | |
-| 3 | Mission 3: Chewbacca | | | |
-| 4 | Mission 4: Princess Leia | | | |
-| 5 | Mission 5: Admiral Ackbar | | | |
-| 6 | Mission 6: Yoda | | | |
-| 7 | Mission 7: C-3PO | | | |
-| 8 | Mission 8: Lando Calrissian | | | |
-| 9 | Mission 9: Luke Skywalker | | | |
-| 10 | Mission 10: Han Solo | | | |
+| 1 | Mission 1: R2-D2 | PPSSPP: <br>PSP 2000: | | |
+| 2 | Mission 2: Obi-Wan Kenobi | PPSSPP: <br>PSP 2000: | | |
+| 3 | Mission 3: Chewbacca | PPSSPP: <br>PSP 2000: | | |
+| 4 | Mission 4: Princess Leia | PPSSPP: <br>PSP 2000: | | |
+| 5 | Mission 5: Admiral Ackbar | PPSSPP: <br>PSP 2000: | | |
+| 6 | Mission 6: Yoda | PPSSPP: <br>PSP 2000: | | |
+| 7 | Mission 7: C-3PO | PPSSPP: <br>PSP 2000: | | |
+| 8 | Mission 8: Lando Calrissian | PPSSPP: <br>PSP 2000: | | |
+| 9 | Mission 9: Luke Skywalker | PPSSPP: <br>PSP 2000: | | |
+| 10 | Mission 10: Han Solo | PPSSPP: <br>PSP 2000: | | |
 
 ## Issues fixed during playtesting
 
