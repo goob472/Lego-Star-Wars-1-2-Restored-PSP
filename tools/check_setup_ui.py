@@ -109,7 +109,15 @@ def main():
         r = contrast(U.C[fg], U.C[bg]); check('contrast %s on %s at least %d:1' % (fg, bg, least), r >= least, round(r, 2))
 
     iso = U.ISO; save = os.path.join(top, 'save'); os.makedirs(save); open(os.path.join(save, 'holiday.jpg'), 'wb').close()
-    w = window(); shot(w, '1_start'); check('Install is off without discs', not w.go.isEnabled())
+    w = window(); d = w.show_legal(); app.processEvents(); got = {n: t for n, _, t in d.items}
+    check('Legal and licenses: a modal window with a real text for every part', d.isModal() and d.text.toPlainText().startswith('AN UNOFFICIAL FAN PROJECT')
+          and all(len(t) > 1000 for t in got.values()), {n: len(t) for n, t in got.items()})
+    for n, must in (('About this project', ('not affiliated', "Traveller's Tales", 'Lucasfilm Ltd.', 'The LEGO Group', 'Sony Interactive', 'LucasArts and TT Games Publishing', 'for your own use', 'Wheels56', 'MIT License', 'WITHOUT WARRANTY')), ('Qt and PySide6', ('LESSER GENERAL PUBLIC LICENSE', 'Source code:', 'TERMS AND CONDITIONS', 'PCRE2', 'HarfBuzz', 'FreeType', 'md4c', 'libpng', 'WebP', 'UNICODE LICENSE V3', 'LCS/Telegraphics')),
+                    ('FFmpeg', ('Source: https://', 'GENERAL PUBLIC LICENSE')), ('atracdenc', ('changes made by this project', 'LESSER GENERAL PUBLIC', 'Mark Borgerding', 'Daniil Cherednik', 'Todd C. Miller', 'NetBSD')), ('Python', ('PYTHON SOFTWARE FOUNDATION LICENSE VERSION 2', 'OpenSSL', 'libmpdec')),
+                    ('NumPy', ('NumPy Developers',)), ('Pillow', ('Secret Labs', 'LIBPNG')), ('Zstandard', ('Meta Platforms',)), ('PPSSPP table', ('version 2 or later', 'allegrex_check.py', 'TERMS AND CONDITIONS')), ('PyInstaller', ('Bootloader Exception',))):
+        check('licence text: %s' % n, not [m for m in must if m.lower() not in got.get(n, '').lower()], [m for m in must if m.lower() not in got.get(n, '').lower()])
+    shot(d, '11_legal'); d.list.setCurrentRow(1); check('choosing a part shows its text', 'PySide6' in d.text.toPlainText()[:200]); d.close()
+    shot(w, '1_start'); b = w.legal.mapTo(w, w.legal.rect().center()); check('the link is in a thin footer at the bottom left', b.x() < 120 and b.y() > w.height() - 36 and w.footer.height() <= 36, (b, w.footer.height())); check('Install is off without discs', not w.go.isEnabled())
     check('the file name has the version', iso == 'LSW1-2 Restored PSP v%s.iso' % U.VERSION, iso)
     check('the window names every disc image format it reads', all(x in U.FORMATS for x in U.discimg.EXTS), U.FORMATS)
     check('no folder is chosen at the start', w.out == '' and 'Choose a folder' in w.outline.text(), w.outline.text())

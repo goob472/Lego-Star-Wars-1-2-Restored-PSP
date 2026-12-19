@@ -24,11 +24,12 @@ from types import SimpleNamespace
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl, QVariantAnimation, Signal
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QPainter, QPen
-from PySide6.QtWidgets import (QAbstractButton, QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QMenu, QMessageBox,
-                               QProgressBar, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QMenu,
+                               QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
 
 import discid
 import discimg
+import setup_legal
 
 TITLE = 'LEGO Star Wars I+II Restored PSP'
 VERSION = '0.7.3'                    # this Setup's release: set it to the release tag (without the v) before building one
@@ -81,6 +82,18 @@ QMenu::item { padding: 9px 22px; border-radius: 5px; }
 QMenu::item:selected { background: %(accent)s; color: %(on_accent)s; }
 QToolTip { background: %(raised)s; color: %(text)s; border: 1px solid %(outline)s; padding: 4px; }
 QMessageBox { background: %(card)s; }
+#footer { border: none; border-top: 1px solid %(line)s; }
+#link { background: transparent; border: 1px solid transparent; border-radius: 4px; padding: 0 4px; min-height: 22px; font-size: 12px; font-weight: 400; color: %(muted)s; text-decoration: underline; }
+#link:hover { color: %(accent)s; }
+#link:focus { border: 1px solid %(accent)s; padding: 0 4px; min-height: 22px; }
+QDialog { background: %(bg)s; }
+QListWidget, QPlainTextEdit { background: %(card)s; border: 1px solid %(line)s; border-radius: 8px; selection-background-color: %(accent)s; selection-color: %(on_accent)s; }
+QListWidget:focus, QPlainTextEdit:focus { border: 1px solid %(accent)s; }
+QListWidget { padding: 6px; outline: 0; }
+QListWidget::item { padding: 9px 10px; border-radius: 6px; }
+QListWidget::item:hover { background: %(raised)s; }
+QListWidget::item:selected { background: %(accent)s; color: %(on_accent)s; }
+QPlainTextEdit { font-size: 13px; padding: 10px; }
 """ % C
 FORMATS = 'Supported disc images: .iso, .img, .cso, .chd, or .cue with .bin'      # discimg.EXTS in words
 ORDER = ('lsw2_psp', 'lsw2_ps2', 'lsw1_ps2')
@@ -250,6 +263,20 @@ class DiscRow(Card):
         self.line.setToolTip(path); self.btn.setText('Change…' if self.ok else 'Browse…'); restyle(self, bad=state == 'error')
 
 
+class Legal(QDialog):
+    """"Legal and licenses": the list of what the Setup is made of, and the whole text of the one selected."""
+    def __init__(self, parent):
+        super().__init__(parent); self.setWindowTitle('Legal and licenses'); self.setWindowModality(Qt.WindowModality.ApplicationModal)
+        v = QVBoxLayout(self); v.setContentsMargins(22, 20, 22, 18); v.setSpacing(14); v.addWidget(label('Legal and licenses', 'title'))
+        h = QHBoxLayout(); h.setSpacing(12); v.addLayout(h, 1); self.items = setup_legal.load()      # text only, no web links to follow: addresses can be copied
+        self.list = QListWidget(); self.list.setFixedWidth(264); self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); self.list.setAccessibleName('Parts of Setup'); self.list.addItems(['%s  ·  %s' % e[:2] for e in self.items])
+        self.text = QPlainTextEdit(); self.text.setReadOnly(True); self.text.setAccessibleName('License text')
+        self.text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.TextSelectableByKeyboard)
+        h.addWidget(self.list); h.addWidget(self.text, 1); self.list.currentRowChanged.connect(lambda i: self.text.setPlainText(self.items[i][2])); self.list.setCurrentRow(0)
+        foot = QHBoxLayout(); v.addLayout(foot); foot.addStretch(1); b = QPushButton('Close'); b.setDefault(True); b.clicked.connect(self.accept); foot.addWidget(b)
+        a = parent.area(); self.resize(min(850, a.width() - 20), min(600, a.height() - 40))
+
+
 class Window(QWidget):
     identified = Signal(str, object, int, object)       # path, slot or None, job, discid.Disc
     logged = Signal(str)
@@ -263,7 +290,7 @@ class Window(QWidget):
         both = QVBoxLayout(self); both.setContentsMargins(0, 0, 0, 0); both.setSpacing(0); self.scroll = QScrollArea(); self.body = QWidget(); self.body.setObjectName('window')
         self.scroll.setFrameShape(QFrame.Shape.NoFrame); self.scroll.setWidgetResizable(True); self.scroll.setWidget(self.body); self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); both.addWidget(self.scroll, 1)
-        v = QVBoxLayout(self.body); v.setContentsMargins(28, 24, 28, 4); v.setSpacing(10); self.lower = QVBoxLayout(); self.lower.setContentsMargins(28, 6, 28, 24)
+        v = QVBoxLayout(self.body); v.setContentsMargins(28, 24, 28, 4); v.setSpacing(10); self.lower = QVBoxLayout(); self.lower.setContentsMargins(28, 6, 28, 18)
         self.lower.setSpacing(10); both.addLayout(self.lower)
         v.addWidget(label(TITLE, 'title'))
         sub = QVBoxLayout(); sub.setSpacing(4); v.addLayout(sub)
@@ -291,10 +318,13 @@ class Window(QWidget):
         prog.addLayout(line); prog.addWidget(self.bar); prog.addStretch(1)
         self.go = QPushButton('Install'); self.go.setObjectName('install'); self.go.clicked.connect(self.start); foot.addWidget(self.go); self.lower.addWidget(self.foot)
 
+        self.footer = QFrame(); self.footer.setObjectName('footer'); f = QHBoxLayout(self.footer); f.setContentsMargins(22, 4, 28, 5); self.legal = QPushButton('Legal and licenses')
+        self.legal.setObjectName('link'); self.legal.setCursor(Qt.CursorShape.PointingHandCursor); self.legal.clicked.connect(self.show_legal); f.addWidget(self.legal); f.addStretch(1)
+        both.addWidget(self.footer)
         self.hint = DropHint(self); self.held = (None, [])
         self.identified.connect(self.on_identified); self.logged.connect(self.on_log); self.progressed.connect(self.on_progress); self.finished.connect(self.on_finished)
         self.clock = QTimer(self); self.clock.timeout.connect(self.tick); self.logfile = None
-        self.setMinimumSize(680, 440); self.grown = 0; self.fitting = False; QApplication.instance().focusChanged.connect(self.show_focus); self.resize(740, min(675, self.room())); self.set_out('')
+        self.setMinimumSize(680, 440); self.grown = 0; self.fitting = False; QApplication.instance().focusChanged.connect(self.show_focus); self.resize(740, min(700, self.room())); self.set_out('')
 
     # ---------------------------------------------------------------- discs
     def choose(self, row, image):
@@ -482,7 +512,7 @@ class Window(QWidget):
         size the player gave it stays."""
         if self.isMaximized() or self.isFullScreen() or (gone and not self.grown): return
         for l in (self.body.layout(), self.lower): l.activate()
-        need = self.body.layout().totalHeightForWidth(self.width()) + self.lower.totalHeightForWidth(self.width()); was = self.height() - self.grown
+        need = self.body.layout().totalHeightForWidth(self.width()) + self.lower.totalHeightForWidth(self.width()) + self.footer.sizeHint().height(); was = self.height() - self.grown
         h = max(was, min(need, self.room()))
         if h == self.height(): return
         self.fitting = True; self.resize(self.width(), h); self.fitting = False; self.grown = h - was
@@ -498,6 +528,9 @@ class Window(QWidget):
     def room(self):
         """The height this screen has for the window, without its title bar."""
         return self.area().height() - 40
+
+    def show_legal(self):
+        d = Legal(self); d.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose); d.show(); return d
 
     def show_focus(self, old, new):
         if new is not None and self.body.isAncestorOf(new): self.scroll.ensureWidgetVisible(new)    # Qt does not when it comes from outside
