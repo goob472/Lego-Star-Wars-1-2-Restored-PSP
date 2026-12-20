@@ -123,8 +123,14 @@ void lsw1_grid_post(u32 *regs)         /* the menu closes: the next one opens an
     (void)regs;
     if (GAMEG_state != 0 && GAMEG_state != 1) state_was = -1;
 }
-/* wrap 0x0010e840 (jal 0x1553a0, the menu's drawing): the page's name between the names and the grid */
-static volatile float title_y = -0.045f, title_size = 0.5f;
+/* wrap 0x0010e840 (jal 0x1553a0, the menu's drawing): the page's name between the names and the grid.
+ * The grid has 20 per row and is centred on the same line, so a short page starts lower. #118: on such a page
+ * (at most 3 rows: LSW1's) the name goes lower too, under a name that wraps onto a second line (e.g. "Obi-Wan
+ * Kenobi (Jedi Master)"); with more rows (LSW II's, 6) the grid leaves room only at the old height. */
+#define GRID_COLS      20
+#define TITLE_Y_HIGH   (-0.045f)
+#define TITLE_Y_LOW    (-0.17f)
+static volatile float title_y = TITLE_Y_HIGH, title_size = 0.5f;
 static const float title_alpha = 1.0f;
 static char title[64];
 static char *add(char *d, const char *s) { while (*s) *d++ = *s++; *d = 0; return d; }
@@ -136,6 +142,7 @@ void lsw1_grid_draw(u32 *regs)
     l[0] = r[0] = 0;
     GAMEG_button("[TOGGLERIGHT]", l); GAMEG_button("[TOGGLELEFT]", r);      /* the game's pictures are the other way round */
     d = add(title, l); d = add(d, lsw1_grid_page ? "  LEGO Star Wars  " : "  LEGO Star Wars II  "); add(d, r);
+    title_y = (GAMEG_list.count + GRID_COLS - 1) / GRID_COLS <= 3 ? TITLE_Y_LOW : TITLE_Y_HIGH;
     lsw1_put_text(title, &title_y, &title_size, &title_alpha);
 }
 /* wrap 0x00155ed0 (jal 0xff92c): the party flies out of the grid when the game starts; those of the other page have no place in
