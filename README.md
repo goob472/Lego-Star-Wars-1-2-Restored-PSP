@@ -111,15 +111,19 @@ flickers (C-3PO, TC-14 and others; see issue #62). PPSSPP 2.0 on the Mac and PPS
    `.iso`, so it has to be set by hand:
    - **ARK-4:** set "Use Extra Memory" in the settings. To turn it on for this game only, add the line
      `ULUS10155, highmem, on` to `SETTINGS.TXT` in the ARK-4 folder (`/PSP/SAVEDATA/ARK_01234/`).
-   - **ME / LME:** recovery menu, "Unlock Extra Memory"; turn "Inferno ISO Cache" off.
-   - **PRO:** recovery menu, "Force High Memory Layout"; turn "Inferno & NP9660 Use ISO Cache" off. It is on by default and
-     keeps its data in the same extra memory, so with both on the game stops at a black screen and the PSP turns off.
+   - **ME / LME:** recovery menu, "Unlock Extra Memory".
+   - **PRO:** recovery menu, "Force High Memory Layout".
 
-   While it is off, the game only shows "THIS GAME NEEDS EXTRA MEMORY".
+   Without it, the game only shows "THIS GAME NEEDS EXTRA MEMORY".
+3. **Turn the ISO cache off** in the custom firmware's recovery menu:
+   - **PRO:** "Inferno & NP9660 Use ISO Cache". It is on by default.
+   - **ME / LME:** "Inferno ISO Cache" (a precaution, not tested).
+
+   With it on, a PSP-2000 with PRO stays at a black screen and then turns off.
 
 An `.iso` made with version 0.7.2 or older does not start on a real PSP: it stops with error 80010002
 ([issue #12](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/12)). Make a new one with the current
-version. It is confirmed to start and run on a PSP-2000 with 6.61 PRO-C Infinity (PRO's Inferno driver, settings as above).
+version. It is confirmed to start and run on a PSP-2000 with 6.61 PRO-C Infinity (UMD ISO mode Inferno, settings as above).
 Other models and firmwares, and a playthrough of every level on a real PSP, are still to be tested.
 
 ## Supported game versions
