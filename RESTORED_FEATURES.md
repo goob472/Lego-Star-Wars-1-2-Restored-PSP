@@ -29,3 +29,16 @@ parts ship in LSW1 but do not work there, and which this port completes.
 - **Code:** `work/lsw1_levels/src/lsw1_fsparkle_opt.c`, through the `opt_extra_*` rows in `work/net_src/net_delay.c`
   (first proposed in PR #44). To remove it, delete `lsw1_fsparkle_opt.c`, `hooks_fsparkle_opt.txt` and
   `game_syms_fsparkle_opt.txt`; with no extra rows the Options menu is as before.
+
+## Start skips the credits (end of an episode, LSW1 and LSW2)
+
+- **In the original:** the credits after an episode run their full length (LSW2 PSP: 360 seconds; the port's LSW1
+  credits: 120). LSW2 PSP's credits screen already ends early on one input of its menu (the same path as the timer
+  running out), but Start does nothing there.
+- **In this port:** an addition (#130). Start ends the credits through that same path: the fade out, then the same next
+  step as when the credits end on their own (Dexter's Diner after an LSW1 ending, the Cantina after LSW2's), so the
+  ending's saves and unlocks are unchanged.
+- **Scope:** Start is ignored for the first 3 seconds of the credits, and only a new press counts, so a Start still
+  held or pressed during the cut-scene before does not skip them.
+- **Code:** `lsw1_credits_update()` in `work/lsw1_levels/src/lsw1_credits.c` (`word 0x0024a890` in `hooks_credits.txt`).
+  To remove it, delete that function and the `word` line.

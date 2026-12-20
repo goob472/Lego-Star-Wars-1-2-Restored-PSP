@@ -1,3 +1,6 @@
 # LSW1 credits (lsw1_credits.c)
 GAMECR_music           0x00254b80   # s16[3] stream index of Ep4/5/6_EndCredits, filled at boot by 0xf58e0, read by 0x15b018 in area 0xc3
 GAMECR_length          0x0025cc20   # float 360.0: credits length in seconds, read by 0x10e854 and the scroll 0x1916b8
+GAMECR_update          0x0010e854   # (menu) menu 19 (credits) update: timer, fade, ends early when menu+0x44 & 0x10
+GAMECR_timer           0x0025dfac   # float gp-0x48bc: seconds into the credits, compared with GAMECR_length
+GAMECR_pads            0x0036d080   # pad of each player, stride 0x60; +0x78 = buttons pressed this frame

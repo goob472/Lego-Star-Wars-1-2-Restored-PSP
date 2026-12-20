@@ -8,6 +8,7 @@
  *                                    0x15b018 with index 0x25cc24); the stock entry is put back for LSW2's credits.
  *   lsw1_credits_path                wrap of the `jal 0x4278` (file open) in the list loader 0x191328. */
 #include "bh.h"
+#include "bh_abi.h"
 
 extern s32  GAMEPM_find(const char *name, void *tab, s32 n);     /* 0x15a52c name -> stream index (-1 = none) */
 extern void *volatile GAMEPM_table;                              /* 0x25ded8 stream table (music.txt)         */
@@ -42,4 +43,31 @@ void lsw1_credits_path(u32 *regs)      /* a0 = path buffer (256 bytes on the cal
     if (!lsw1_credits_on) return;
     for (i = 0; i < (int)sizeof path; i++) p[i] = path[i];
     lsw1_credits_loads++;
+}
+
+/* #130: Start skips the credits (LSW1's and LSW2's), a deliberate addition (RESTORED_FEATURES.md).
+ * word 0x0024a890: menu 19 (the credits) update callback, was 0x10e854. That update already ends the credits early
+ * when bit 0x10 of the menu's input word (+0x44) is set, on the same path as the timer reaching the length (the fade
+ * out, then the area's own next step: the Diner or the hub, with everything the ending saved). Start sets that bit.
+ * It is ignored for the first CR_SKIP_AFTER seconds, so a Start still pressed from the cut-scene before does nothing,
+ * and only a new press counts (pad +0x78: buttons pressed this frame). */
+#define CR_SKIP_AFTER 3.0f
+#define PAD_START     0x800
+void GAMECR_update(void);                                        /* 0x10e854 (menu): game ABI, through bh_call (saves every register) */
+extern volatile float GAMECR_timer;                              /* 0x25dfac seconds into the credits */
+extern u8 *volatile GAMECR_pads[];                               /* 0x36d080 stride 0x60 */
+volatile s32 lsw1_credits_skipped;                               /* test: times Start ended the credits */
+
+void lsw1_credits_update(u8 *menu)
+{
+    u8 *pad = GAMECR_pads[0];
+    if (menu && pad && GAMECR_timer >= CR_SKIP_AFTER && (*(volatile u32 *)(pad + 0x78) & PAD_START)) {
+        *(volatile u32 *)(menu + 0x44) |= 0x10;
+        lsw1_credits_skipped++;
+    }
+    {
+        bh_args a = BH_ARGS0; bh_ret r;
+        a.i[0] = (u32)menu;
+        bh_call((void *)GAMECR_update, &a, &r);
+    }
 }
