@@ -162,13 +162,13 @@ def main():
     check('every reason is the right one', all(any(os.path.basename(p) + ': ' + why in a for a in x.alerts) for p, why in ((empty, 'This folder is empty'), (bads['notes.txt'], 'This file type'),
           (bads['discs.zip'], 'This is a compressed'), (bads['blank.iso'], 'This file is empty'), (bads['fake.iso'], 'This is not a disc image, or it is damaged'))), x.alerts)
     seen = set(); wait(lambda: seen.add(x.notice.row.contentsMargins().left()), .6); check('the red panel shakes and comes to rest', len(seen) > 4 and x.notice.row.contentsMargins().left() == 16 and x.notice.pos() == at, seen); shot(x, '9_alert')
-    x.alerts.insert(0, 'long.iso: ' + 'A long reason. ' * 12); x.alert(junk, 'This folder is empty.'); app.processEvents()   # a panel taller than the room left
-    seen_all = lambda w, *c: all(k.isVisible() and k.visibleRegion().boundingRect().height() == k.height() for k in c)
+    x.alerts.insert(0, 'long.iso: ' + 'A long reason. ' * 18); x.alert(junk, 'This folder is empty.'); app.processEvents()   # a panel taller than the room left
+    seen_all = lambda *c: all(k.isVisible() and k.visibleRegion().boundingRect().height() == k.height() for k in c)
     if x.need() <= x.room():
         check('the window grew to fit the message', x.grown > 0 and not x.scroll.verticalScrollBar().isVisible(), (x.height(), x.grown))
     else:                                            # a low screen (1080p at 200%): as tall as it may be, the message and Install in full view
-        check('on a low screen the window is as tall as the screen allows, the message and Install in view', x.height() == max(x.minimumHeight(), x.room()) and seen_all(x, x.notice, x.go),
-              (x.height(), x.room()))
+        check('on a low screen the window is as tall as the screen allows, the message and Install in view', x.height() == max(x.minimumHeight(), x.room()) and seen_all(x.notice, x.go)
+              and x.note.height() >= x.note.heightForWidth(x.note.width()), (x.height(), x.room(), x.note.height(), x.note.heightForWidth(x.note.width())))
     tall = x.height() - x.grown
     x.note_btn.click(); check('OK closes the red panel and the window goes back to its size', not x.notice.isVisible() and x.height() == tall and x.grown == 0, x.height())
     y = window(); y.area = lambda: U.QRect(0, 0, 1280, 840); y.move(100, 140); [y.alert(p, 'This folder is empty.') for p in all_bad]; app.processEvents()
@@ -178,7 +178,7 @@ def main():
     y.outbtn.setFocus(); y.show_focus(y.go, y.outbtn); app.processEvents(); r = y.outbtn.visibleRegion().boundingRect(); check('a control that gets the focus is scrolled into view', r.height() == y.outbtn.height(), r)
     z = window(); z.room = lambda: 476; z.on_screen(); z.resize(740, 476); app.processEvents()      # 1080p at 200%: 476 points for the window
     check('on a low screen (1080p at 200%) the discs, the folder and Install fit without scrolling', z.compact and not z.scroll.verticalScrollBar().isVisible()
-          and seen_all(z, z.outbtn, z.go, *[r.btn for r in z.rows.values()]), (z.need(), z.scroll.verticalScrollBar().isVisible())); shot(z, '1_low_screen_start'); z.close()
+          and seen_all(z.outbtn, z.go, *[r.btn for r in z.rows.values()]), (z.need(), z.scroll.verticalScrollBar().isVisible())); shot(z, '1_low_screen_start'); z.close()
     y = window(); y.room = lambda: 560; y.resize(740, 560)                                  # a low screen, with every message at once
     for i, (s, e) in enumerate((('lsw1_ps2', 'SLES-53194'), ('lsw2_ps2', 'SLES-54221'), ('lsw2_psp', 'ULES-00479'))):
         q = os.path.join(top, 'k_%s.iso' % e); y.on_identified(q, None, i + 1, discid.identify(q)); wait(lambda: False, .05)

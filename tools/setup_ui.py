@@ -330,8 +330,8 @@ class Window(QWidget):
         self.identified.connect(self.on_identified); self.logged.connect(self.on_log); self.progressed.connect(self.on_progress); self.finished.connect(self.on_finished)
         self.clock = QTimer(self); self.clock.timeout.connect(self.tick); self.logfile = None
         self.setMinimumSize(680, 440); self.grown = 0; self.fitting = False; QApplication.instance().focusChanged.connect(self.show_focus)
-        self.compact = None; self.set_compact(False); self.full = self.need(); self.set_compact(self.full > self.room())     # the height it needs at the normal spacing
-        self.resize(740, min(700, self.room())); self.set_out('')
+        self.resize(740, min(700, self.room())); self.compact = None; self.set_compact(False)
+        self.full = self.need(); self.set_compact(self.full > self.room()); self.set_out('')       # full: the height it needs at the normal spacing
 
     def gap(self, v, h): s = QSpacerItem(0, h, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed); v.addSpacerItem(s); self.gaps.append((s, h))
 
@@ -552,12 +552,26 @@ class Window(QWidget):
     def showEvent(self, e):
         super().showEvent(e)
         h = self.windowHandle()
-        if h and not getattr(self, 'watching', False): self.watching = True; h.screenChanged.connect(lambda _: self.on_screen())
+        if h and not getattr(self, 'watching', False):
+            self.watching = True; h.screenChanged.connect(self.watch_screen); self.watch_screen(h.screen())
+
+    def watch_screen(self, screen):
+        """Follow the screen the window is on: moved to another one, or this one's usable area changed (its scaling, the
+        taskbar)."""
+        old = getattr(self, 'watched', None)
+        if old is not None:
+            try: old.availableGeometryChanged.disconnect(self.on_area)
+            except (RuntimeError, TypeError): pass
+        self.watched = screen
+        if screen is not None: screen.availableGeometryChanged.connect(self.on_area)
+        if old is not None: self.on_screen()
+
+    def on_area(self, _=None): self.on_screen()
 
     def on_screen(self):
-        """Moved to another screen (or its scaling changed): the spacing for that screen, and no taller than it."""
+        """The screen changed: the spacing for it, and no taller than it (a maximized or full-screen window is left as it is)."""
         self.set_compact(self.full > self.room())
-        if self.height() > self.room(): self.fitting = True; self.resize(self.width(), max(self.minimumHeight(), self.room())); self.fitting = False
+        if self.height() > self.room() and not (self.isMaximized() or self.isFullScreen()): self.resize(self.width(), max(self.minimumHeight(), self.room()))
 
     def area(self): return (self.screen() or QApplication.primaryScreen()).availableGeometry()
 
