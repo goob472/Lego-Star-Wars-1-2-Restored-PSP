@@ -122,6 +122,21 @@ def inside(path, top):
     return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
 
 
+OS_CLUTTER = ('.DS_Store', 'Thumbs.db', 'desktop.ini')   # files the file browsers add to a folder by themselves
+
+
+def check_out(out):
+    """The game folder (--out) is deleted and rewritten by the assemble stage, so it must be new, empty or one this
+    script made (it holds the .lsw_full_build marker). Checked before the first stage runs (#186) and again at assemble."""
+    if os.path.islink(out): raise BuildError('%s is a link. --out needs a real folder for the game: give a new folder name.' % out)
+    if not os.path.exists(out): return
+    if not os.path.isdir(out): raise BuildError('%s is a file. --out needs a folder for the game: give a new folder name.' % out)
+    if os.path.isfile(os.path.join(out, '.lsw_full_build')): return
+    if not [n for n in os.listdir(out) if n not in OS_CLUTTER]: return   # a folder made in Finder or Explorer counts as empty
+    raise BuildError('%s already has files in it that this build did not make, and the build would delete them. '
+                     'Give --out a new folder name (it is created), or an empty folder.' % out)
+
+
 class Build:
     def __init__(self, a, log=print, progress=None):
         self.a = a; self.log = log; self.progress = progress or (lambda frac, text: None)
@@ -529,9 +544,8 @@ class Build:
         disc's own (with no FFmpeg to read the movie the disc's PIC1.PNG stays); no PIC0, as on the disc; SND0.AT3 stays. The
         firmware UPDATE folder is left as on the disc (like the released installer)."""
         out = os.path.abspath(self.a.out); psp = self.discs['lsw2_psp']
-        if os.path.exists(out):
-            if not os.path.isfile(os.path.join(out, '.lsw_full_build')): raise BuildError('%s exists and is not ours' % out)
-            shutil.rmtree(out, onerror=rm_readonly)   # files copied from the disc keep its read-only flag on Windows
+        check_out(out)
+        if os.path.exists(out): shutil.rmtree(out, onerror=rm_readonly)   # files copied from the disc keep its read-only flag on Windows
         skip = {'psp_game/sysdir/eboot.bin', 'psp_game/sysdir/boot.bin', 'psp_game/param.sfo', 'psp_game/usrdir/pspdat.dat'}
         def ign(d, names):
             rd = os.path.relpath(d, psp).replace(os.sep, '/').lower()
@@ -602,6 +616,7 @@ class Build:
         if exp: self.log('NOTE: build switches set in the environment: %s' % ', '.join('%s=%s' % (k, os.environ[k]) for k in exp))
         start = STAGES.index(self.a.stage) if self.a.stage else 0
         stop = STAGES.index(self.a.until) if self.a.until else len(STAGES) - 1
+        if stop >= STAGES.index('assemble'): check_out(os.path.abspath(self.a.out))   # #186: now, not after the long stages
         redo = False
         for i, st in enumerate(STAGES[:stop + 1]):
             if not redo and self.done(st) and (self.a.stage is None or i < start): continue   # finished: skip unless restarted
