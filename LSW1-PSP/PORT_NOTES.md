@@ -2279,3 +2279,10 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **Before the fix** `check_door_start.py` found `field2`, `r4_door4`, `r2_door_06` and Factory_A's `door_1` open.
 - **Not a fault:** Kamino_C's `jangofield01` is open at the start in LSW1 too: level.scp opens it, jangofett.scp shuts it.
 - **Test:** `check_door_start.py`. Not tested: a real PSP, a comparison with a PS2.
+
+## The clone walker's hit points (issue #204; 2026-12-22)
+- LSW1's clone walker (Kashyyyk_B and _D) has `hit_points=10`, LSW2's entry 5, and a hit takes the same off in both games
+  (LSW1 0x25bcc0, PSP 0x137694). `lsw1_moves_side` sets 10 in LSW1's levels and 5 in LSW2's (parameters +0xf4).
+- Other shared characters whose values differ (jawa, imperialofficer, speeder_land, wookieflyer, slave1) are no enemies or
+  playable characters in LSW1's levels.
+- **Test:** `check_walker_165.py` (the #204 lines). Not tested: a real PSP.
