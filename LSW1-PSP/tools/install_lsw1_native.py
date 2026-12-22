@@ -51,6 +51,7 @@ def main(only):
     l1_anims = {os.path.basename(d).lower(): {os.path.basename(x)[:-4].lower() for x in glob.glob(d + '/*.ani')}
                 for d in glob.glob(SRC + '/*')}
     amap, actions = anim_actions.tt_map(tt_txt, l1_anims)
+    poses = anim_actions.script_poses('work/lsw1/levels')   # names LSW1's scripts play by name (#182)
     no_action = {}
 
     def put(arc, data, force=False):
@@ -140,7 +141,7 @@ def main(only):
         put(arcdir + '/' + name.lower() + '.phg', b)
         import char_lod_txt   # swapdist lines as LSW1's keyword handlers leave them (PSP handlers differ)
         ttxt, _, miss = anim_actions.add(char_lod_txt.fix(open(txt, 'rb').read().decode('latin-1')),
-                                         [os.path.basename(x)[:-4] for x in anims], amap, actions)
+                                         [os.path.basename(x)[:-4] for x in anims], amap, actions, poses)
         if miss: no_action[name] = miss
         tdata = ttxt.encode('latin-1')
         put(arcdir + '/' + name.lower() + '.txt', tdata)

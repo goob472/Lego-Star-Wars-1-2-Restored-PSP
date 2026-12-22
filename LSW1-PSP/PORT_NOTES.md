@@ -1957,3 +1957,102 @@ Negotiations (area 199) played no music; sound effects were fine.
   textured materials are as TT made them (6/6; on a build without the fix the two hair checks fail). The other models
   were checked in their files only (same code, other material numbers).
 - Not compared with a PS2: the 2.0 light range is from the PS2 capture noted under LIT2X.
+
+## Yoda's sabre-out spins, and LSW1 animations the LSW2 .txt files never declare (issue #182; 2026-12-21)
+
+- **Reported:** Yoda's lightsabre-out moves: the spinning, twirling jumps of LSW1 may be missing; check every character
+  for special animations the import skips.
+- **Yoda, measured (headless, Kashyyyk_A):** sabre out, moving played LSW2's "run" file (tiptoe2), jump a plain jump,
+  double jump jump2; no spin ever played. LSW1's jump routine 0x277d18 is PSP's 0x16ea4c; Yoda's update calls it with
+  the sabre out with flags 0x18 (0x28913c). Flag 0x10 (PSP 0x20): moving on the ground with no jump pressed he hops
+  (0x279164, PSP 0x16ffb8) with spin, spin2 or spin3 at random (+0x7d0 = PSP +0xd6f, 1..3, 0x279514 / 0x17021c); LSW1's
+  animation choice 0x286338 plays his class slots 4 / 26 / 33 (spin, spin2, spin3), PSP sets the actions run / run2 /
+  run3, which LSW2's yoda.txt gives those files. No flag 1 (the jump count starts again at each jump, 0x279550) and no
+  flag 2 (backflip, 0x2793cc; his class has none). The port ran him through LSW2's Jedi call (0x185ef0, flags 0x1b): no
+  spins, LSW2's backflip. `lsw1_yoda_jump` (src/lsw1_moves.c) now passes, with the sabre out, LSW1's flags in PSP's
+  numbering plus PSP's own 0x10 (its Jedi double jump, which gives jump2): 0x1b -> 0x38. On the ground LSW1 plays tiptoe
+  at any speed (0x289320, class slot 5; he has no run file): `lsw1_yoda_anim` gives tiptoe for tiptoe2. Measured with
+  the flags written into memory: moving with the sabre out he hops with run / run2 / run3 (+0xd6f 1..3), jump pressed is
+  a plain jump, double jump jump2, no backflip.
+- **Every character:** the class tables of the LSW1 ELF (0x40-byte entries {name, s16 slot}, the 85 classes) compared with
+  the .txt each LSW1 copy reads (LSW2's, through txt_file). LSW2's engine loads only declared animations (#68), and the
+  script command OverrideAnimation "to=<name>" (0xd1cb0) looks the name up among the loaded ones (0xe1b20); a name with no
+  block finds nothing and the character keeps its own animation. Missing, and now added (`class_anims`,
+  work/lsw1_levels/tools/lsw1_chars_install.py; LSW2's file where its pack has it, TT shipped them undeclared, else
+  LSW1's .ani where LSW1's skeleton has LSW2's bones in LSW2's order):
+  - poses LSW1's scripts name: battle droids powereddownidle (Negotiations_A, Maul_A, Maul_D, Kashyyyk_C) and sit
+    (Negotiations_B), TiedUp for Obi-Wan, Anakin and Padme (Jedi_B), Obi-Wan captive (Factory_G), Anakin NoHandIdle
+    (Dooku_C), Palpatine struggleinchair (Cruiser_C), Panaka and the guards sittingunderguard (Retake_G), the PK droid
+    runCarry (Negotiations_A). TT gave none an action: they take a free extra_ action (the engine plays those for
+    Grievous only). The LSW1-only characters get the same through `anim_actions.add` (Kaminoan dance, Kamino_C).
+  - animations the class code plays, with TT's own action: takehit (Maul, Dooku, Grievous), Qui-Gon's swipebehind
+    (weaponback), Obi-Wan's sabreidle (weaponidle). (The Geonosian's and Jango's are there: LSW2's .txt declares them,
+    Jango's land is his thrusterland.)
+- **Same move, LSW2's own animation kept:** Vader's swipebehind and usetheforce_onehand (weaponback, force2), the
+  stormtrooper's zipup (his grapple "up"), the Rebel trooper's and Leia's gunoutidle and idlefire (gunidle, gunshoot).
+  The Kashyyyk_A wookies' sittingunderguard is not in LSW1's Wookie class either (LSW1 shows none).
+- **Retargeted onto the LSW2 skeleton** (no LSW2 version; `LSW1-PSP/tools/ani_retarget.py`, called by `class_anims`):
+  the stormtrooper's walkbackwards (action walkbackwards), the Rebel trooper's forcepushed (pushed), Leia's idle2
+  (idle2, type=idle as in LSW1 and LSW2's own idle2 blocks). No .bsa (LSW2 ships 453 animations without one).
+  - Format of a version 2 .ani (LSW1's, still played by the PSP): header 0x24 (+0x10 bone count, +0x18 / +0x1c / +0x20
+    tagged pointers to the records, the channel flags, the bone flags), 9 channel words per bone (tx ty tz rx ry rz sx sy
+    sz, a float or a tagged pointer = file tag + offset + 0x20), 9 channel flag bytes per bone (0 constant, 1 float keys,
+    2 quantized keys; the engine goes by these, PSP 0x1b13c -> 0x1a9b8, table 0x21bb48), a flag byte per bone, the key
+    blocks. Float keys (0x1ab74): time, 1 / time to the next key, value, slope (frame = time - 1). Quantized keys
+    (0x1ae48): slope scale, value scale, then s16 q, s8 slope, u8 frame; value = q * value scale, slope = slope byte *
+    slope scale per frame. Both are Hermite curves with per-frame slopes and end with one bit per frame with a key and
+    a u16 per 32 frames (keys before it). Bone flags: 0x01 a rotation is not zero, 0x02 on every bone of LSW1's files,
+    0x20 the rest rotation J applies (set on exactly the bones whose J is not the identity).
+  - Engine pose (PSP 0x1afa4): local = E * J * T (row vectors), E = Rx * Ry * Rz of the channels (0xf8b8), J the
+    skeleton record's 3x3 (0xf9e4 = E * J, checked by running it in the emulator on test matrices), T the translation.
+  - LSW2's skeletons: legs under upperTorso (LSW1: the root), elbowLength between elbow and hand (a 6.5 degree rest
+    turn), weapon bones under the hands, a visor (Rebel trooper); the head (and Leia's hair) has another rest rotation
+    (a quarter / half turn); LSW1's helmet and Leia's fourth hair bone are gone.
+  - Each bone keeps LSW1's movement relative to its rest pose: E2 = C * E1 * C^-1 with C = the LSW2 rest rotation times
+    the LSW1 one transposed. Constant rotations are turned exactly; an axis permutation that keeps the order, or one
+    moving axis, moves the channel with its sign (key blocks kept); otherwise the bone is resampled at every frame into
+    new float key blocks, slopes taken from the turned curve (the head; the hands). Translations keep their offset from
+    the rest pose (legs less upperTorso's constant, hands measured from the end of elbowLength; a quantized block that
+    needs an offset is rewritten as float keys at the same frames). Inserted bones stay at rest. Left as is: a keyed
+    translation under the turned elbowLength keeps its axes (the stormtrooper's right hand: off by its distance from
+    rest times 6.5 degrees).
+  - Checks: every LSW1 .ani retargeted onto its own skeleton comes out byte for byte (105 files; 12 of another bone
+    count are refused). Posing both skeletons every half frame with a key reader of its own (LSW1 file on LSW1's, new
+    file on LSW2's): every bone turns and moves away from its rest pose alike, within 0.5 degrees (Leia's right hand;
+    the rest within 0.2) and 0.0003 units (Leia's hair differs by its own rest positions, 0.02). In the game (Bonus_A)
+    Leia plays idle2 with her head, hair and arms in place.
+- **Young Anakin's / young Boba's jump into and out of a vent:** LSW1's vent state 0x12 (0x2757a0, only their class
+  0x28b5e8 runs it) plays class slot 48 (jumpdowntube / bobIn) standing at the entrance for its length, hides the
+  character 2.0 s, then slot 49 (jumpoutoftube / bobOut) at the far end (+0x7c6 1 / 2 / 3, picker 0x28b938). The PSP's
+  vent state 0x0f (0x1823ac) plays the action in +0xd42 in every phase (state flags 0x253eaa[0xf] = 0xb3, bit 0x10),
+  crawl (30) set at 0x182ad4; its walks wait for that action to play and last the segment over the animation's root
+  speed (0x160224), 1.0 s for one that stays in place. TT shipped the files and left the blocks commented out (action
+  in / out). Now declared (`class_anims`; young Boba's "in" is his crawl, so bobIn takes a free extra_ one) and
+  `lsw1_vent_in` / `lsw1_vent_out` (src/lsw1_moves.c, hooks 0x182ad4 / 0x182824) put the character's jump-in action
+  in +0xd42 when the walk in starts and the jump-out one when the walk out starts, found by name as OverrideAnimation
+  does (0xe1b20); a character without them keeps the crawl; LSW1's levels and the Diner only. Measured (Retake_D,
+  young Anakin, `build/test/check_vent_182.py`): walk in jumpdowntube about 0.67 s (LSW1: its 22 frames, 0.73 s),
+  hidden 2.0 s, walk out jumpoutoftube about 1.0 s (30 frames), back to state -1; the same with the jump-in under an
+  extra_ action (124), as young Boba's bobIn has.
+- **Never played in LSW1:** rununderguard (slot 33) is stored only at 0x28647c, for spin type 3 (+0x7d0), which only
+  jump flag 0x10 sets (0x279548); the royal guard's update calls the jump routine with no flags (0x287c58). walkcarry
+  (PK droid slot 26): its picker 0x28ab60 calls the movement picker with a2 = 0 (0x28ad44), and slot 26 needs a2 set
+  (0x283630). No script names either (Negotiations_A's pkdroid.scp overrides run with runCarry only; Retake_G's guards
+  get sittingunderguard). Nothing to recreate.
+- **Yoda's hover chair in the Diner:** the Diner's guests are loaded one model at a time (`lsw1_crowd_load`, src/
+  lsw1_crowd.c), and nothing added the Saucer, the model of his chair, with a Yoda guest: tagged, he hovered without it.
+  LSW1's list builder 0x240f10 adds the Saucer wherever Yoda's model is loaded; now a Yoda guest brings it too
+  (`lsw1_chair_needed`, src/lsw1_moves.c). The party's Yoda already had it (`lsw1_models_pre`, src/lsw1_d3.c).
+- **Jar Jar's double jump, and the LSW1 copies' number tests:** LSW2's engine already does LSW1's Jar Jar double jump
+  (flags 9 from his update 0x186780 = LSW1 0x289a04; in the air 0x16fd34: up to the jump2 apex params+0x3c, action jump3
+  = his doublejump, landing land3 = doublejumpland), but only for number 94. `tools/post_baseid.py` makes such tests read
+  the base number (+0xf64) so the LSW1 copies (free play, the Diner: L1jarjarbinks 307) pass them; its search for the
+  compared constant goes back in a straight line and missed four whose constant is loaded before a branch: 0x16fe10 and
+  0x16fed8 (94: the copy got the single-jump apex and LSW2's generic lunge, action 0x1f with no animation of his) and
+  0x1701d4 / 0x1702a8 (55: the Grievous copy's two-arm jump and jump2, extra_jump / extra_jump2). They are now in
+  `BRANCH_CONST` (each load is compared and overwritten right after, read by hand), with a fifth: 0x17fdd4 compares with
+  Yoda (5, s0 set in the delay slot at 0x17f294) and his ghost (222), which take 1.0 at sp+36 (0x17fe58) where the others
+  take (+0x230 - +0x18c) / +0x1f0; LSW1's Yoda copy missed it. `lsw1_jjmask_post` (the AI's DBLJUMP links, #96) also takes
+  the copy's name. Measured in the Diner (`build/test/check_diner_182.py`): the tagged copy plays jump3 then land3.
+  Other LSW1 jump and land slots were checked the same way (Maul's doublejump, the Jedi's jump2 / backflip, Grievous'
+  landings and air jump, R2's hover, the Geonosian's hover / flyforward / hoverShoot): reached by LSW2's own paths.

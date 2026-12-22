@@ -18,6 +18,11 @@ CONST_OK = {(0x1374dc, 0x137508), (0x159e28, 0x159e68), (0x159dcc, 0x159dd0), (0
 # range tests, jump tables by number (0xfdbc0: what a hit does to each character) and two functions that take a number
 SWITCH = {0x0fc44c, 0x0fdbc0, 0x1342d4, 0x15ef84, 0x16d12c, 0x174b5c, 0x174c38, 0x175bc8, 0x1770a8, 0x177594, 0x178fb4, 0x17fea0,
           0x17feac, 0x17feb8, 0x17fecc, 0x17fee0, 0x17fef4, 0x180b98, 0x1dd708, 0x0f8d10, 0x165110}
+# compared with a number loaded before a branch, which const_of (a straight line back) does not see; the load is
+# overwritten on every path right after (read by hand, #182): Jar Jar's double jump (94: the jump2 apex at 0x16fe10, jump3
+# instead of the lunge at 0x16fed8), Grievous' two-arm jump and jump2 (55: 0x1701d4, 0x1702a8) and Yoda (5, s0 from the
+# delay slot at 0x17f294, or 222 his ghost: 1.0 at sp+36 instead of (+0x230 - +0x18c) / +0x1f0, at 0x17fdd4)
+BRANCH_CONST = {0x16fe10, 0x16fed8, 0x1701d4, 0x1702a8, 0x17fdd4}
 # the number is an argument later on: (load, use) -> the instructions that fetch the real number again
 RELOAD = {(0x1646e0, 0x164774): [(0x164700, 4, 18), (0x164744, 4, 18), (0x164760, 4, 18), (0x164768, 4, 18)],   # `lh a1,0xd42(s)` right
           (0x17447c, 0x17453c): [(0x1744cc, 4, 16), (0x174510, 4, 16), (0x174528, 4, 16), (0x174530, 4, 16)],   # after `sh a1`: spare
@@ -139,7 +144,7 @@ def patches(img, ids):
         w = img.w(v)
         if w >> 26 != 0x21 or w & 0xffff != F_ID: continue
         reg = w >> 16 & 31
-        if v in SWITCH: out[v] = w & 0xffff0000 | F_BASE; continue
+        if v in SWITCH or v in BRANCH_CONST: out[v] = w & 0xffff0000 | F_BASE; continue
         u = follow(img, v, reg)
         if u is None: left.append('%06x not followed' % v); continue
         consts, other, again = [], [], []

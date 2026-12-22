@@ -116,6 +116,110 @@ def yoda_hover(reg, put, pairs, files_dir, D, idx, fpk):
     print('  yoda hover: %d animations' % len(YODA_HOVER))
 
 
+# LSW1 animations the copies' LSW2 .txt files never declare (#182). Copies (and LSW2's entries in LSW1's Story levels) read
+# their animations from LSW2's .txt, so an animation of the LSW1 class (SLUS class tables, entries {name, slot}, 0x1fde40)
+# that LSW2's .txt has no block for is never loaded. Two kinds matter:
+#  - poses LSW1's level scripts put on by name (OverrideAnimation "to=<name>", anim_actions.script_poses): the droids
+#    powered down (Negotiations_A, Maul_A / Maul_D, Kashyyyk_C) or sitting (Negotiations_B), the Jedi and Padme tied up
+#    (Jedi_B), Obi-Wan captive (Factory_G), Anakin with no hand (Dooku_C), Palpatine in his chair (Cruiser_C), the Naboo
+#    guards under guard (Retake_G), the PK droid carrying (Negotiations_A). They take a free extra_ action.
+#  - animations LSW1's class code plays whose LSW2 action (TT's own map, anim_actions.tt_map) the .txt lacks: the bosses'
+#    takehit, Qui-Gon's swipe behind, Obi-Wan's sabre idle, young Anakin's and young Boba's jumps into and out of a vent
+#    (LSW1 class slots 48 / 49 in the vent state; TT left the blocks commented out, action "in" / "out"; young Boba's
+#    "in" is his crawl, so his bobin takes a free extra_ one). src/lsw1_moves.c lsw1_vent_in / _out plays them.
+#    (The Geonosian's and Jango's are there: LSW2's .txt declares them, Jango's land is his thrusterland.)
+# The file is LSW2's own where its pack has it (TT shipped these, undeclared), else LSW1's .ani: as it is where the LSW1
+# skeleton has LSW2's bones in LSW2's order (as Yoda's hover animations), else retargeted onto the LSW2 skeleton
+# (LSW1-PSP/tools/ani_retarget.py; no .bsa, LSW2 ships many animations without one): the stormtrooper walking backwards
+# (LSW1 class slot walkbackwards), the Rebel trooper pushed by the Force, Leia's second idle. Where LSW2 already has its
+# own animation for the move, that one stays: Vader's swipe behind and one-hand force (weaponback, force2), the
+# stormtrooper's zip up (his grapple up), the Rebel trooper's and Leia's gun idle and idle fire (gunidle, gunshoot).
+# (LSW2 .txt, animation, LSW2 action or None = a free extra_ one, LSW1 folder of the .ani when LSW2's files lack it
+#  [, LSW1 skeleton to retarget from])
+CLASS_ANIMS = [
+    ('obiwankenobi', 'tiedup', None, None), ('obiwankenobi', 'captive', None, None),
+    ('obiwankenobi', 'sabreidle', 'weaponidle', None),
+    ('padme', 'tiedup', None, None),
+    ('anakin_jedi', 'tiedup', None, 'anakin'), ('anakin_jedi', 'nohandidle', None, 'anakin'),
+    ('palpatine', 'struggleinchair', None, None),
+    ('captainpanaka', 'sittingunderguard', None, None), ('royalguard', 'sittingunderguard', None, 'royalguard'),
+    ('battledroid', 'powereddownidle', None, 'battledroid'), ('battledroid', 'sit', None, 'battledroid'),
+    ('pkdroid', 'runcarry', None, 'pkdroid'),
+    ('darthmaul', 'takehit', 'takehit', None), ('grievous', 'takehit', 'takehit', None),
+    ('countdooku', 'takehit', 'takehit', 'countdooku'),
+    ('quigonjinn', 'swipebehind', 'weaponback', None),
+    ('stormtrooper', 'walkbackwards', 'walkbackwards', 'clone', 'stormtrooper'),
+    ('rebelscum', 'forcepushed', 'pushed', 'royalguard', 'rebelscum'),
+    ('princessleia', 'idle2', 'idle2', 'padme', 'princessleia'),
+    ('anakin_boy', 'jumpdowntube', 'in', None), ('anakin_boy', 'jumpoutoftube', 'out', None),
+    ('bobafett_boy', 'bobin', None, None), ('bobafett_boy', 'bobout', 'out', None),
+]
+
+
+def class_anims(reg, put, pairs, files_dir, D, idx, fpk):
+    import re, glob, anim_actions, ani_retarget
+    nl = chr(13) + chr(10)
+    nxt = lambda k: (re.findall(r'(?i)txt_file\s*=\s*"([^"]+)"', reg[k]['data'].decode('latin-1')) or [None])[0]
+
+    def final(k):
+        for _ in range(6):
+            n = nxt(k)
+            if not n or n.lower() not in reg: return k
+            k = n.lower()
+        return k
+
+    def lsw1_opts(folder, anim, first=None):
+        """the settings of LSW1's own block for the animation (its .txt in that folder, first= tried first), action
+        lines left out"""
+        txts = sorted(glob.glob('work/lsw1/chars/%s/*.txt' % folder))
+        if first: txts.sort(key=lambda t: os.path.basename(t).lower() != first + '.txt')
+        for t in txts:
+            m = re.search(r'(?is)anim_start\s*=\s*"%s"(.*?)anim_end' % re.escape(anim), open(t, 'rb').read().decode('latin-1'))
+            if m: return [l.strip() for l in m.group(1).splitlines() if l.strip() and not l.strip().lower().startswith('action')]
+        return []
+    added = 0
+    for tk, anim, act, l1, *rt in CLASS_ANIMS:
+        rt = rt[0] if rt else None
+        if tk not in reg or final(tk) != tk: raise SystemExit('class_anims: %s is not an LSW2 .txt of its own' % tk)
+        txt = reg[tk]['data'].decode('latin-1'); used = anim_actions.declared(txt)
+        if re.search(r'(?is)anim_start\s*=\s*"%s"\s*[\r\n]+\s*action\s*=' % re.escape(anim), txt): continue
+        act = act or anim_actions.free_extra(used)
+        if not act or act.lower() in used: raise SystemExit('class_anims: %s %s: action %s is taken' % (tk, anim, act))
+        folder = reg[tk]['name'].split(BS)[1]
+        if l1:
+            src = 'work/lsw1/chars/%s/%s' % (l1, anim)
+            data = open(src + '.ani', 'rb').read()
+            if rt:
+                rd = lambda p: open(p, 'rb').read()
+                data = ani_retarget.retarget(data, rd('work/lsw1/chars/%s/%s.ghg' % (l1, rt)),
+                                             rd('work/lsw2ps2/chars/%s/%s.ghg' % (folder.lower(), tk)))
+            put('chars/%s/%s.an3' % (folder.lower(), anim), data)
+            if not rt and os.path.exists(src + '.bsa'):
+                put('chars/%s/%s.bsa' % (folder.lower(), anim), open(src + '.bsa', 'rb').read())
+        else:
+            i = idx.get('chars/%s/%s.an3' % (folder.lower(), anim))
+            if i is None: raise SystemExit('class_anims: LSW2 has no chars/%s/%s.an3' % (folder, anim))
+            data = D.read(i)
+        # every pack whose entry reads this .txt (the entry itself, LSW2 entries with txt_file= to it, the LSW1 copies)
+        for k, f in reg.items():
+            if final(k) != tk: continue
+            kf = f['name'].split(BS)[1]
+            arc = BS.join(('chars', kf, k + '.fpk')).lower()
+            if arc in pairs: raw = open(pairs[arc], 'rb').read()
+            elif arc.replace(BS, '/') in idx: raw = D.raw(idx[arc.replace(BS, '/')])
+            else: continue                                  # no pack: the engine reads the loose files (Grievous)
+            old = fpk.read(raw); pf = old['files'][0]['name'].split(BS)[1]
+            if any(e['name'].split(BS)[-1].lower() == anim + '.an3' for e in old['files']): continue
+            ent = [dict(name=e['name'], data=e['data']) for e in old['files']] + [dict(name=BS.join(('chars', pf, anim + '.an3')), data=data)]
+            ent.sort(key=lambda e: e['name'].upper(), reverse=True)
+            p = os.path.join(files_dir, 'chars', kf.lower(), k + '.fpk'); os.makedirs(os.path.dirname(p), exist_ok=True)
+            open(p, 'wb').write(fpk.write(ent, old['x'])); pairs[arc] = os.path.abspath(p)
+        opts = lsw1_opts(l1 or folder.lower(), anim, rt)
+        block = 'anim_start="%s"' % anim + nl + 'action="%s"' % act + nl + ''.join(o + nl for o in opts) + 'anim_end' + nl + nl
+        reg[tk] = dict(reg[tk], data=(txt.rstrip() + nl + nl + block).encode('latin-1')); added += 1
+    print('  LSW1 class animations: %d added to LSW2 .txt files' % added)
+
+
 # Yoda's hover chair (#163, src/lsw1_moves.c lsw1_yoda_chair): LSW1 draws the Saucer's model with Yoda's animation state
 # while he plays one of the Saucer's five animations (its class list 0x3512d8), so its animations take Yoda's actions above.
 # The settings are those of LSW1's saucer.txt (hoveridle / hoverland have no file and stay without an action, as before).
@@ -253,6 +357,7 @@ def install_copies(copies, out, pairs):
         done[out_name] = dict(template=tname, lsw1=gpath, bones=info.get('bones'), live=info.get('live'))
     before = {k: f['data'] for k, f in reg.items()}
     yoda_hover(reg, put, pairs, files_dir, D, idx, fpk)
+    class_anims(reg, put, pairs, files_dir, D, idx, fpk)
     saucer_hover(reg)
     vehicle_sounds(reg, {f['name'].lower() for f in fpk.read(open('work/lsw2psp/chars/charstxt.fpk', 'rb').read())['files']})
     ship_fire(reg)

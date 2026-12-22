@@ -17,7 +17,13 @@ typedef unsigned char u8; typedef signed char s8; typedef short s16; typedef uns
 #define CU16(c, o) (*(volatile u16 *)((c) + (o)))
 #define C32(c, o) (*(volatile u32 *)((c) + (o)))
 #define CF(c, o)  (*(volatile float *)((c) + (o)))
-enum { W_A0 = 4, W_A1 = 5, W_A2 = 6, W_S0 = 16, W_S1 = 17, W_S4 = 20, W_T0 = 8, W_F12 = 34 + 12, W_SKIP = 67 };
+enum { W_A0 = 4, W_A1 = 5, W_A2 = 6, W_S0 = 16, W_S1 = 17, W_S3 = 19, W_S4 = 20, W_T0 = 8, W_F12 = 34 + 12, W_SKIP = 67 };
+#ifndef W_A3
+#define W_A3 7                                  /* register indices of a wrap (work/bh_src/bh.h) */
+#define W_T1 9
+#define W_T2 10
+#define W_T3 11
+#endif
 
 extern u8 *volatile GAMEM_chardb;                       /* 0x25bec8: +0x20 table, 0x48 bytes per character */
 extern void GAMEM_hover(u8 *c, int jump, int attack);   /* 0x1764ec */
@@ -130,11 +136,22 @@ static __attribute__((noinline)) void leap(u8 *c, u32 speed_bits, int reset)    
 }
 #define F_2_0 0x40000000u   /* LSW1 0x369120 */
 #define F_3_1 0x40466666u   /* LSW1 0x36911c */
+/* LSW1 Yoda's flags for the jump routine (#182). LSW1's routine 0x277d18 is PSP's 0x16ea4c; its flags a3: 1 counts jumps over
+ * one jump (else the count starts again, 0x279550 = PSP 0x170280), 2 backflip (0x2793cc = 0x17012c), 8 jump in the air;
+ * the Jedi pass 0xb (0x288470), PSP's 0x1b (0x185ef0, 0x10 LSW2's own: the Jedi double jump 0x16fdd8). Yoda with the sabre
+ * out passes 0x18 (0x28913c): no 1, no 2 (his class has no backflip), and 0x10, PSP's 0x20, the spin: moving on the ground
+ * with no jump pressed he hops (0x279164 = PSP 0x16ffb8) with spin, spin2 or spin3 at random (0x279514 = 0x17021c: +0x7d0
+ * = PSP +0xd6f, 1..3; LSW1's choice 0x286338 plays his class slots 4 / 26 / 33, PSP sets the actions run / run2 / run3,
+ * which LSW2's yoda.txt gives those three files). PSP's own 0x10 stays (the Jedi double jump 0x16fdd8: his jump2, as
+ * LSW1's 0x279020 under its flag 8). PSP's routine has all of it; LSW2 passes 0x20 for no one. Before, his
+ * sabre-out moves were LSW2's Jedi ones: no spins, a backflip LSW1 has not got. */
+#define YODA_JUMP_FLAGS(a3) (((a3) & ~3u) | 0x20u)
 /* wrap 0x185ef4 (jal 0x16ea4c, the jump routine of the Jedi update 0x185ce8): a0 char, a1 jump pressed, t0 attack pressed */
 void lsw1_yoda_jump(u32 *regs)
 {
     u8 *c = (u8 *)regs[W_A0]; int jump = regs[W_A1] != 0, st;
-    if (!yoda(c) || !hover_mode(c)) return;
+    if (!yoda(c)) return;
+    if (!hover_mode(c)) { regs[W_A3] = YODA_JUMP_FLAGS(regs[W_A3]); return; }
     regs[W_SKIP] = 1; st = CS8(c, 0xd7d);
     if (jump && st == 0 && !C8(c, 0x291) && !(C32(c, 0xd54) & 0x80000000u) && C16(c, 0xd42) == 0x4b && CF(c, 0x7c) > -1.25f) { leap(c, F_2_0, 1); return; }
     if (jump && st == 0x14 && !C8(c, 0x45) && CF(c, 8) < 18.0f && GAMEM_anim(c + 8, 0x4a, 1, 0)) { leap(c, F_3_1, 0); return; }
@@ -166,6 +183,10 @@ void lsw1_yoda_anim(u32 *regs)
      * ground, as 0x286338 (state 0 is in the air): a leap low in hoverin can still have it set for its first frame. */
     else if (st == 0 && C16(c, 0xd42) == -1 && !sabre_out(c) && C8(c, 0xd64) >= 2 && C8(c, 0xd65) == 0
              && !(CU16(c, 0xd58) & 1)) C16(c, 0x4e) = 9;
+    /* on the ground LSW1 moves him with tiptoe at any speed, sabre out or away (0x289320: class slot 5 while moving, 0x289664);
+     * his class has no run file. LSW2's yoda.txt gives its "run" file action tiptoe2 (0x41), which PSP plays with the sabre
+     * out (#182) */
+    else if (st == -1 && C16(c, 0x4e) == 0x41) C16(c, 0x4e) = 4;
 }
 #define NOINL_M __attribute__((noinline))
 /* wraps 0xe6d50 / 0x1dd3c (jal 0x1d724, the blend of two animations: a0 skeleton (+0x7c bone count), a1 / a2 sampled at
@@ -184,12 +205,6 @@ void lsw1_yoda_anim(u32 *regs)
  * jumped to the second, half-way up Yoda's double jump out of hoverin (#163). */
 #define AN3_LSW2 0x414e4934u
 #define MIX_BONES 128
-#ifndef W_A3
-#define W_A3 7                                  /* register indices of a wrap (work/bh_src/bh.h) */
-#define W_T1 9
-#define W_T2 10
-#define W_T3 11
-#endif
 extern void GAMEM_blend(void);                          /* 0x1d724 */
 static float mix_buf[MIX_BONES * 16] __attribute__((aligned(16)));
 static NOINL_M float mix_len(const float *v) { float x = v[0] * v[0] + v[1] * v[1] + v[2] * v[2], r; __asm__("sqrt.s %0,%1" : "=f"(r) : "f"(x)); return r; }
@@ -291,6 +306,15 @@ int lsw1_chair_for(volatile s16 *l, int n)
     for (i = 0; i < n; i++) if (l[2 * i] >= 0 && base_of(l[2 * i]) == 5) return s;
     return -1;
 }
+/* The same for the Diner's guests (lsw1_crowd.c), loaded one model at a time: the Saucer's number while a Yoda's model is
+ * loaded and the Saucer's is not, else -1. */
+int lsw1_chair_needed(void)
+{
+    int s = saucer(), id; u8 *sys = GAMEM_chardb; volatile s16 *t;
+    if (s < 0 || !sys || !(t = (volatile s16 *)C32(sys, 0x1c)) || t[s] >= 0) return -1;
+    for (id = 0; id < LSW1_CHARS_TOTAL; id++) if (t[id] >= 0 && base_of(id) == 5) return s;
+    return -1;
+}
 static int chair_has(u8 *mdl, int a) { return CHAIR_ACT(a) && C32((u8 *)C32(mdl, 0xc), 4 * a) != 0; }
 static int chair_slot(u8 *c, int take)
 {
@@ -353,4 +377,35 @@ void lsw1_stick_tilt_pre(u32 *regs)
     if (t >= 1.0f) t = 1.0f;
     else __asm__("sqrt.s %0, %1" : "=f"(t) : "f"(t));    /* the FPU's own square root (no libm here) */
     if (t > v[2]) v[2] = t;
+}
+
+/* ------------------------------------------------------------------------------------- vents: jump in, jump out (#182) */
+/* LSW1's vent state 0x12 (0x2757a0, young Anakin and young Boba only) plays class slot 48 (jumpdowntube / bobIn) standing at
+ * the entrance for its length (+0x7c6 = 1), hides the character for 2.0 s while it moves to the far end (+0x7c6 = 2), then
+ * plays slot 49 (jumpoutoftube / bobOut) there for its length (+0x7c6 = 3; picker 0x28b938). The PSP's vent state 0x0f
+ * (0x1823ac) plays the action in +0xd42 in every phase (state flags 0x253eaa[0xf] = 0xb3, bit 0x10: +0x4e = +0xd42), crawl
+ * (30) as set at 0x182ad4. Its walks wait for that action to play (0x182534) and last the segment over the animation's
+ * root speed (0x160224, 0xe24ac), 1.0 s for an animation that stays in place. So +0xd42 becomes the character's jump-in
+ * animation when the walk in starts and its jump-out one when the walk out starts (0x182824, before 0x160224 times it).
+ * The names are looked up as OverrideAnimation does (0xe1b20: the loaded animations at +0x64 -> +0x10, 68 bytes each,
+ * name and action); a character without them keeps its crawl. Only in LSW1's levels and the Diner. */
+static int lower(int ch) { return ch >= 'A' && ch <= 'Z' ? ch + 32 : ch; }
+static int same(const char *a, const char *b) { while (*a && lower(*a) == lower(*b)) a++, b++; return !*a && !*b; }
+static int named_action(u8 *c, const char *a, const char *b)
+{
+    u8 *set = *(u8 *volatile *)(c + 0x64), *e;
+    if (!set || !(e = *(u8 *volatile *)(set + 0x10))) return -1;
+    for (; *(const char *volatile *)e; e += 68)
+        if (same(*(const char *volatile *)e, a) || same(*(const char *volatile *)e, b)) return C16(e, 4);
+    return -1;
+}
+void lsw1_vent_in(u32 *regs)        /* 0x182ad4: sh a0,0xd42(s3) ; sb zero,0xd73(s3)  (a0 = 0x1e crawl) */
+{
+    int a;
+    if (lsw1_moves_on && (a = named_action((u8 *)regs[W_S3], "jumpdowntube", "bobin")) >= 0) regs[W_A0] = a;
+}
+void lsw1_vent_out(u32 *regs)       /* 0x182824: sb zero,0xd73(s3) ; addiu a1,sp,28  (the far end: walk out next) */
+{
+    int a;
+    if (lsw1_moves_on && (a = named_action((u8 *)regs[W_S3], "jumpoutoftube", "bobout")) >= 0) C16((u8 *)regs[W_S3], 0xd42) = a;
 }

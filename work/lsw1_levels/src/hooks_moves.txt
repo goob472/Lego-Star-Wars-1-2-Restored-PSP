@@ -16,3 +16,6 @@ wrap 0x000e6d50 lsw1_anim_mix,-
 wrap 0x0001dd3c lsw1_anim_mix,-
 # stick tilt (#25): the distance from the centre, as the PS2 pad reaches on a diagonal
 wrap 0x00102d98 lsw1_stick_tilt_pre,-     # 0x102650: jal 0xacc4 rotating (0, 0, max|axis|) onto the stick
+# vents (#182): young Anakin's / young Boba's jump into and out of the vent instead of the crawl
+hook 0x00182ad4 lsw1_vent_in        # sh a0,0xd42(s3) ; sb zero,0xd73(s3)
+hook 0x00182824 lsw1_vent_out       # sb zero,0xd73(s3) ; addiu a1,sp,28

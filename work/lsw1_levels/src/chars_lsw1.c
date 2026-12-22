@@ -307,6 +307,7 @@ void lsw1_jjmask_post(u32 *regs)
     d = *(u8 *volatile *)(c + 0x64);
     if (!d || !(n = *(const char *volatile *)(d + 8))) return;
     {   static const char jj[] = "jarjarbinks"; int i;
+        if ((n[0] | 0x20) == 'l' && n[1] == '1') n += 2;      /* the LSW1 copy (L1jarjarbinks, gen_chars.py) too */
         for (i = 0; jj[i]; i++) if ((n[i] | 0x20) != jj[i]) return;
         if (n[i]) return; }
     *(volatile u32 *)(c + 0x48c) |= 0x2;

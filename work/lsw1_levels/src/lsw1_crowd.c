@@ -121,22 +121,30 @@ static NOINL void mark_here(u8 *here)
 /* With the level's models just loaded (lsw1_d3.c, POST of 0x127d1c): LSW1 0x2307c8, all at once. Models have
  * their own pool (the level's; areas load into another one), so LSW1's limit of 1 MB can be used as it is. */
 int lsw1_crowd_loaded;
+int lsw1_chair_needed(void);                    /* lsw1_moves.c: the Saucer's number while a Yoda needs it, else -1 */
+static void load_model(int id)
+{
+    static s16 list[4]; bh_args a = BH_ARGS0; bh_ret r;
+    list[0] = (s16)id; list[1] = 1; list[2] = -1; list[3] = 0;
+    GAMEW_models_add = 1;
+    a.i[0] = (u32)list; a.i[1] = 0; a.i[2] = (u32)&GAME_pool_cur; a.i[3] = GAME_pool_end; a.i[4] = 1;
+    bh_call((void *)GAMEW_load_models, &a, &r);
+}
 void lsw1_crowd_load(void)
 {
-    static s16 list[4]; int id, n, pick;
+    int id, n, pick;
     lsw1_crowd_loaded = 0;
     while (GAME_pool_end - GAME_pool_cur > 0x100000u && GAMEW_charsys[4] + 1 < GAMEW_charsys[1]) {
-        bh_args a = BH_ARGS0; bh_ret r;
         for (n = 0, id = LSW1_CHARS_FIRST; id < LSW1_CHARS_TOTAL; id++) if (guest(id) && !loaded(id)) n++;
         if (!n) break;
         pick = (int)(GAMEW_rand() * (u32)n >> 16);
         for (id = LSW1_CHARS_FIRST; id < LSW1_CHARS_TOTAL; id++) if (guest(id) && !loaded(id) && pick-- == 0) break;
-        list[0] = (s16)id; list[1] = 1; list[2] = -1; list[3] = 0;
-        GAMEW_models_add = 1;
-        a.i[0] = (u32)list; a.i[1] = 0; a.i[2] = (u32)&GAME_pool_cur; a.i[3] = GAME_pool_end; a.i[4] = 1;
-        bh_call((void *)GAMEW_load_models, &a, &r);
+        load_model(id);
         if (!loaded(id)) break;
         lsw1_crowd_loaded++;
+        /* a Yoda guest brings the Saucer, the model of his hover chair (LSW1's list builder 0x240f10 adds it with him);
+         * past the 1 MB check like LSW1's list: a small model, and the loader is given the pool's end */
+        if ((id = lsw1_chair_needed()) >= 0 && GAMEW_charsys[4] + 1 < GAMEW_charsys[1]) load_model(id);
     }
 }
 
