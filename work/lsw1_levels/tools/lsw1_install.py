@@ -578,6 +578,8 @@ def main():
         dptl, eng = ptlfile.add_engine(dptl, 'map_e', os.path.join('work', 'lsw1'))
         put('levels/episode_iv/ending/episode4ending_a/episode4ending_a.ptl', dptl)
         print('diner: effects %s' % ', '.join(eng))
+        # Its Force objects again (#167): a Diner archive built earlier has them all skip the line-of-sight test.
+        put('levels/episode_iv/ending/episode4ending_a/episode4ending_a.for', forcefile.convert(open(I.HUB_SRC + '/map_e.for', 'rb').read())[0])
 
     if not only: install_titles(put)            # the title screen (#138)
     if not only: install_save_icon(put)         # the save data icon (#139)

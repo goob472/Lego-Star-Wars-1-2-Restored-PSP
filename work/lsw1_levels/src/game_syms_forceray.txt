@@ -1,0 +1,2 @@
+# The Force's line-of-sight test (lsw1_forceray.c, #167). Read from BOOT.BIN.
+GAMEFR_hit_plat      0x0025d4e4   # s32 gp-0x5384: platform the last ray (0x65714) met, -1 = scenery / nothing
