@@ -1778,11 +1778,14 @@ def obstacle_play_fix(pb, ia_, gb, gsc_path, animated):
 
 
 def door_loop_fix(pb, ia_, gb, gsc_path, animated):
-    """LSW1's obstacle reset (0x292280, loop 0x2922e8-0x292378) clears IABL +0x50 bits 0x8 (loop) and 0x10 on every obj=
-    piece of a type=door obstacle that is not ,trigger / ,anim_trigger, before the door first moves. The PSP's (0x18b094 ->
+    """LSW1's obstacle reset (0x292280, loop 0x2922e8-0x292378) clears IABL +0x50 bits 0x1 (play), 0x8 (loop) and 0x10 on
+    every obj= piece of a type=door obstacle that is not ,trigger / ,anim_trigger, before the door first moves. The PSP's (0x18b094 ->
     0x1e8848) clears only 0x1 and 0x4, so such a door kept its loop: opened, its animation wrapped round for ever (open,
     shut, open: Factory_A door_1 and Factory_B door_01, #119), and the PSP's state checks skip 0x8 / 0x10 pieces
-    (0x1e8b84, 0x1e86a8), so it never counted as open. Clear them here as LSW1 does at reset.
+    (0x1e8b84, 0x1e86a8), so it never counted as open. 0x1 comes back: the PSP's level start (0x188880 -> 0x187e10, at
+    0x188030-0x188060) sets it again on every piece whose scene record had it, which LSW1 never does, so such a door opened
+    by itself (Negotiations_A field2, Kamino_C r4_door4's fields, Factory_B's droid door r2_door_06). Clear all three here as
+    LSW1 does at reset; opening the door sets 0x1 (0x188408).
     pb: bytearray, ia_: its IABL chunk offset. -> ['name old->new', ...]"""
     import re
     tp = os.path.splitext(gsc_path)[0] + '.txt'
@@ -1804,8 +1807,8 @@ def door_loop_fix(pb, ia_, gb, gsc_path, animated):
         nm = gb[np_ + 0xc + no:gb.index(b'\x00', np_ + 0xc + no)].lower()
         if nm not in want or inst not in rank or rank[inst] >= nrec or rank[inst] in seen: continue
         seen.add(rank[inst]); o = ia_ + 16 + 96 * rank[inst] + 0x50; old = struct.unpack_from('<I', pb, o)[0]
-        if old & 0x18:
-            struct.pack_into('<I', pb, o, old & ~0x18); done.append('%s %#x->%#x' % (nm.decode(), old, old & ~0x18))
+        if old & 0x19:
+            struct.pack_into('<I', pb, o, old & ~0x19); done.append('%s %#x->%#x' % (nm.decode(), old, old & ~0x19))
     return done
 
 
@@ -2036,7 +2039,7 @@ def build_scene(gsc_path, template_psc, out_path):
             fx = obstacle_play_fix(pb, ia_, gb, gsc_path, animated)
             if fx: print('  obstacle anims set to play:', b' '.join(sorted(fx)).decode())
             fx = door_loop_fix(pb, ia_, gb, gsc_path, animated)
-            if fx: print('  door anims: loop / 0x10 cleared:', ' '.join(fx))
+            if fx: print('  door anims: play / loop / 0x10 cleared:', ' '.join(fx))
             fx = iabl_play_override(pb, ia_, gb, gsc_path, animated)
             if fx: print('  anim play flags overridden:', ' '.join(fx))
             struct.pack_into('<I', pb, ia_ + 12, 1); pb = bytes(pb)

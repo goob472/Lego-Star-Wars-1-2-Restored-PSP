@@ -1977,7 +1977,7 @@ Negotiations (area 199) played no music; sound effects were fine.
 - **Also changed by it:** the walker takes the engine's ordinary character paths. The target search (0x1620a0, test at
   0x162320) no longer skips him, so players and characters of the other side can pick him, and a hit pushes him
   (0x183864; LSW1 0x27c50c has no exception for him either).
-- **Test:** `check_walker_165.py` (9/9): the setting is off in both areas and on in the hub before and after; in
+- **Test:** `check_walker_165.py` (all its #165 checks): the setting is off in both areas and on in the hub before and after; in
   Kashyyyk_B Triangle beside the walker, facing it, does nothing in 12 tries (at least 6 of them close enough), and it still walks; with the setting then put back in memory
   the same presses board it, the rider 1.3 above. `control` puts it back before the 12 tries: they must fail.
 
@@ -2206,9 +2206,9 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   where LSW1 does not let it.
 - **Red fields elsewhere:** what blocks is a platform in LSW1's .ter, which the port converts as it is.
   `field_rays.py` casts the engine's collision ray through each of them: 9 of 11 stop it (Temple_C 3, Negotiations_A 3,
-  Negotiations_B, Kamino_C's r4fieldnull, Factory_G's laser). **Two are open, a separate fault that is not fixed here:**
-  Negotiations_A's `field_2b` and Kamino_C's `jangofield_terr`, both doors, open by themselves just after the level
-  starts, with nobody near (field_2b's platform moves from y 1.94 to 4.51 within 20 frames; the ray through
+  Negotiations_B, Kamino_C's r4fieldnull, Factory_G's laser). Two were open just after the level
+  starts, with nobody near: Negotiations_A's `field_2b`, a separate fault fixed with #203 below, and Kamino_C's
+  `jangofield_terr`, which LSW1's level.scp opens too (field_2b's platform moves from y 1.94 to 4.51 within 20 frames; the ray through
   jangofield_terr is stopped at first and no longer a moment later). This fix touches neither doors nor collision.
   Other glowing fields in LSW1's files have no solid part there either (Kamino_A's minikit field, the glow layers in
   Kamino_C/E, Gunship's shields and lasers). Maul_E/F's laser gates are moved into place by the level code (not looked at
@@ -2266,3 +2266,16 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
     guests' script has the same loop; no guest walked to the counter in these runs.
   - `check_vader_168.py` (Anakin's walks): 5 of 5.
 - Not tested: a real PSP, a comparison with a PS2.
+
+## Red fields and a droid door that opened by themselves (issue #203; 2026-12-22)
+- **What was wrong:** with nobody near, these were open as the area started: Negotiations_A's red field `field2` (opened by a
+  floor pad), Kamino_C's three red fields of `r4_door4` (astromech panel; the solid `r4fieldnull` behind them stayed), Factory_B's
+  droid door `r2_door_06`, and Factory_A's `door_1`, which level.scp locks until the enemies are beaten (NumBaddies 0).
+- **Cause:** LSW1's scene stores these pieces with the play flag (IABL +0x50 bit 0). LSW1's obstacle reset (0x292280) clears it,
+  with 0x8 and 0x10, on every piece of a door. The PSP's reset (0x1e8848) clears it too, but its level start (0x188880 ->
+  0x187e10, at 0x188030-0x188060) sets it again on each piece whose scene record had it; LSW1 has no such step.
+- **Fix:** `gen_disp.door_loop_fix` clears 0x1 along with 0x8 and 0x10. Eight doors (ten pieces) have it: the four
+  above, Maul_D's `r2_door_01`, `r2_door_02` and `pad1`, and Factory_B's `door_1`. Opening or closing a door sets it.
+- **Before the fix** `check_door_start.py` found `field2`, `r4_door4`, `r2_door_06` and Factory_A's `door_1` open.
+- **Not a fault:** Kamino_C's `jangofield01` is open at the start in LSW1 too: level.scp opens it, jangofett.scp shuts it.
+- **Test:** `check_door_start.py`. Not tested: a real PSP, a comparison with a PS2.
