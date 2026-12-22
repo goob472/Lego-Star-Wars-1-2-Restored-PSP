@@ -164,7 +164,10 @@ def convert(d, area=None):
         # TT's Dooku_B has both bytes. The template sets byte 9 always, so a pile with loose bricks far away got its glow in between: Grievous_A's
         # rubble has eight parts 2-3.4 below the platform and glowed under it (y -1.33). src/lsw1_fsparkle.c l1fs_rule:
         # 0x168c04 needs help for piles without byte 9.
-        if mask == 0x0001: bits[9] = int(e['whole']); bits[11] = int(e['aside'])
+        # Both choosers test the fifth v3 byte whatever the type. Outside the piles three records have it: Maul_E's wallpanel_a2
+        # and wallpanelx_a2, Factory_B's mini_tube.
+        if mask == 0x0001: bits[9] = int(e['whole'])
+        bits[11] = int(e['aside'])
         # flag byte 15 -> static+0xc bit 0x8000: FinishForceObject calls BlowUpForceObject (hide, studs, and the
         # area .txt blowup_start record if any). Smash pieces blow up. LSW1's b5[1] (static +20 bit 0x2, read here
         # as 'eject') is not a blow-up: build piles, lifts and lights carry it too, TT's conversions keep such

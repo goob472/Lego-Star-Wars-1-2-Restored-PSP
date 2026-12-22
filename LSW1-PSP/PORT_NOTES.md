@@ -878,7 +878,7 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
   0x1a8d8c marks the group Force-able if any part is; the builds below show the groups still build from their
   other parts. Groups whose
   parts all lack a hit kind keep the template, as before. LSW1's second exclusion, `static+0x14 &
-  0x200`, is a byte of the .for record (#159 below). Not modelled: thrown-only groups (Jedi_B g5, Retake_B g0) still get the
+  0x200`, is a byte of the .for record (#159 below). Not modelled: thrown-only groups (Jedi_B g5, Kamino_E g3, g5, g6, Retake_B g0) still get the
   template's byte 0, as before this change.
 - **Where:** 110 groups in 36 LSW1 files (35 areas and the Diner's `map_e` g4, which the test does not load). The
   glow was more than 0.3 off the group's centre in 34 groups, the worst Temple_B (3.3), Factory_B (1.9), Gungan_B
@@ -909,7 +909,8 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
   the eight parts LSW1 marks. 0x200 is read only where the PSP places the glow (0x168f1c). 0x800 is also read by its Force
   chooser (0x171fec) and at 0x1a5070 (LSW1 0x2b3a70), as in LSW1. So in 22 piles pieces the port let you aim at are no longer
   targets, only the ones LSW1 takes: Kamino_C g4-g8, g10, g11, Kamino_E g1-g6, Jedi_B g2-g6, Dooku_B g0, g2, Temple_B g14,
-  g15 (LSW1's group numbers). TT itself kept byte 9 on nearly all piles of the LSW1 levels it converted; this
+  g15 (LSW1's group numbers). Outside the piles three objects have the byte too and are no longer targets: Maul_E's
+  `wallpanel_a2` and `wallpanelx_a2`, and Factory_B's `mini_tube`. TT itself kept byte 9 on nearly all piles of the LSW1 levels it converted; this
   follows LSW1.
 - **Fix, code:** 0x168c04 is wrong for a group without the flag: its walk over the parts overwrites the aimed piece's box
   (sp+0x1c..0x30) with the last part's, in world space. `l1fs_rule` (hook 0x168d4c, `lsw1_fsparkle.c`) skips the walk for such
