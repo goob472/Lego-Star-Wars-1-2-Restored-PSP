@@ -2226,3 +2226,26 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
       stands in the solid tub `tub2`, and LSW1 has the test on for it too: it can be used once the tub is broken.
     - These were run before #182 was merged in; Temple_B/C, Cruiser_B/E, L1Vader_A and the Diner again after: none refused.
   - Not tested: a real PSP, a comparison with a PS2.
+
+## Darth Maul stopped on the platforms and never jumped on (issue #129; 2026-12-22)
+- **Report:** L1Maul_B (area 305), the platform chase: Maul stays at (5.97, 2.06, 0.32) in state RunAway4 for good. The
+  issue takes his walk to MAUL6 as finished and `BigJumpToLocator "name=Maul7"` as the stuck command.
+- **Cause:** the walk is the stuck command. `GoToLocator` ends when the squared 3D distance to the locator is small enough:
+  PSP (0xd3a34-0xd3a8c) under (0.1 + radius + the frame's step)^2, LSW1 (0x206988) under radius^2, or 0.05 (0.224 away) for
+  a walker with no radius. Maul has none, and the floor at MAUL6 is 0.105 above the locator (2.055 against 1.95): standing
+  exactly over it he was never "there", so the jump was never asked for. The jump command works the same way in both games.
+- **Not fixed by earlier work:** #117 (Maul) and #182 (skipped jump animations) do not touch this test; with
+  both in and this fix switched off he still stops there.
+- **Fix:** `lsw1_arrive.c` (wraps of the two distance calls in `GoToLocator`): in LSW1's levels and the Diner a walker with
+  no radius within LSW1's distance counts as arrived. A walker with a radius keeps the PSP's test, which is wider than LSW1's.
+- **Wider effect:** every `GoToLocator` there by a walker with no radius now ends up to 0.12 earlier, as in LSW1.
+  `GoToOrigin` has the same PSP test, but LSW1 has no 0.05 there (0x205e90): not changed.
+- **Tests:** `check_maul_129.py` (player 1 catches up with Maul at each wait, he runs his own script): 10 of 10: he goes through
+  his whole script, jumps from MAUL6 to MAUL7 and on to MAUL8, and ends at MAUL10. `control` (the PSP's test alone): he stops
+  in RunAway4 at (5.97, 2.06, 0.32), the position in the report.
+  - The Diner, ten minutes with the rule on and with it off: the waitress WA-7 was served at the counter 8 and 11 times (she
+    picks tables or the counter at random), with about 9 s to get to her spot each time in both. Her script sends her back
+    to it while she is more than 0.1 away, so a wider arrival could have kept her walking on the spot: it did not. The
+    guests' script has the same loop; no guest walked to the counter in these runs.
+  - `check_vader_168.py` (Anakin's walks), with #173 in: 5 of 5.
+- Not tested: a real PSP, a comparison with a PS2.
