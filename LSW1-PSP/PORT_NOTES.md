@@ -2226,3 +2226,43 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
       stands in the solid tub `tub2`, and LSW1 has the test on for it too: it can be used once the tub is broken.
     - These were run before #182 was merged in; Temple_B/C, Cruiser_B/E, L1Vader_A and the Diner again after: none refused.
   - Not tested: a real PSP, a comparison with a PS2.
+
+## Darth Maul stopped on the platforms and never jumped on (issue #129; 2026-12-22)
+- **Report:** L1Maul_B (area 305), the platform chase: Maul stays at (5.97, 2.06, 0.32) in state RunAway4 for good. The
+  issue takes his walk to MAUL6 as finished and `BigJumpToLocator "name=Maul7"` as the stuck command.
+- **Cause:** the walk is the stuck command. `GoToLocator` ends when the squared 3D distance to the locator is small enough:
+  PSP (0xd3a34-0xd3a8c) under (0.1 + range + the frame's step)^2, LSW1 (0x206988) under range^2, or 0.05 (0.224 away) when
+  the script gives no goal range. Maul's lines give none, and the floor at MAUL6 is 0.105 above the locator (2.055 against 1.95): standing
+  exactly over it he was never "there", so the jump was never asked for. The jump command works the same way in both games.
+- **Not fixed by earlier work:** #117 (Maul) and #182 (skipped jump animations) do not touch this test; with
+  both in and this fix switched off he still stops there.
+- **Fix:** `lsw1_arrive.c` (wraps of the two distance calls in `GoToLocator`): in LSW1's levels and the Diner a walk
+  within LSW1's distance counts as arrived; the PSP's own test stays as well.
+- **Where he is measured from, the second half of the cause:** the PSP moves a character far from the camera in full only every
+  few frames (0x13a7f8-0x13a94c). In between it is drawn ahead along its velocity, and 0x13a990-0x13a9bc puts it back at its real
+  place (+0xf54) before the next full step. The AI runs right after that (0x13a9dc -> 0x1b10ec) but reads the position in the AI
+  packet (+0x130, character +0x3e8), still the one drawn ahead. Maul, really 0.16 to 0.2 from MAUL6 at every pass, was measured
+  at 0.5: with the distance alone corrected he still paced around MAUL6 for good in about half of the runs. LSW1 moves
+  every character every frame.
+  - LSW1's tests in `lsw1_arrive.c` take x and z from the character itself, and the height from the packet (at the feet in both games).
+  - `l1ar_bigjump_pre` (wrap of 0x1bc260): a character sent on a `BigJumpToLocator` is moved in full every frame from then
+    on (+0xdd4 bit 2; its one reader is the update rate at 0x13a82c, and an LSW2 script command sets it). In LSW1's scripts
+    these are Maul, the Jedi, Dooku, Palpatine, Grievous and the party in Retake_E/G, never a crowd.
+  - Tried and dropped: giving the packet the real place before the AI runs. Maul then walked off the platforms in four runs of four.
+- **Wider effect:** a `GoToLocator` there ends as soon as LSW1's would, with or without a goal range: up to 0.12 earlier near the
+  camera, up to one full step more for a character far from it. It never ends later than before.
+- **`GoToOrigin`, the same kind of fault:** LSW1 measures on the ground plan only (0x205e88-0x205ea0), the PSP in 3D unless
+  the script says `xz_rangecheck` (0xd1244-0xd12b0), which no LSW1 script does: an origin more than about 0.3 above or below
+  the floor was never reached. `l1ar_origin_post` (wrap of 0xd1284) lets LSW1's test count too.
+- **Tests:** `check_maul_129.py` (player 1 catches up with Maul at each wait, he runs his own script): all 10 checks in 8 runs of 9, the
+  ninth missing one sample of a very short wait; the approach counts as well since, 3 of 3: he goes through
+  his whole script, jumps from MAUL6 to MAUL7 and on to MAUL8, and ends at MAUL10. `control` (the PSP's behaviour alone): in most runs he stops
+  in RunAway4 at (5.97, 2.06, 0.32), the position in the report.
+  - `check_origin_129.py` (Kashyyyk_C, a commander's origin raised by 0.6): 3 of 3, the command ends at the second pass;
+    `control`: still going after 30 passes.
+  - The Diner, with the first version of the fix (no goal ranges, measured from the packet), ten minutes with the rule on and with it off: the waitress WA-7 was served at the counter 8 and 11 times (she
+    picks tables or the counter at random), with about 9 s to get to her spot each time in both. Her script sends her back
+    to it while she is more than 0.1 away, so a wider arrival could have kept her walking on the spot: it did not. The
+    guests' script has the same loop; no guest walked to the counter in these runs.
+  - `check_vader_168.py` (Anakin's walks): 5 of 5.
+- Not tested: a real PSP, a comparison with a PS2.

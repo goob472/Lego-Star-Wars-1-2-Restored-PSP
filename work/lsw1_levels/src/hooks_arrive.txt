@@ -1,0 +1,5 @@
+# When GoToLocator and GoToOrigin count as arrived in LSW1's levels (lsw1_arrive.c, #129)
+wrap 0x000d3a34 -,l1ar_post    # GoToLocator: jal 0xb350 (squared distance on the ground plan) -> f0; s3 = AI packet
+wrap 0x000d3a60 -,l1ar_post    # GoToLocator: jal 0xb274 (squared distance in 3D) -> f0; s3 = AI packet
+wrap 0x000d1284 -,l1ar_origin_post    # GoToOrigin: jal 0xb274 (squared distance in 3D) -> f0; s1 = origin, s2 = AI packet
+wrap 0x001bc260 l1ar_bigjump_pre,-    # BigJumpToLocator: jal 0x16465c (start the jump); a0 = the character, moved in full every frame from then on
