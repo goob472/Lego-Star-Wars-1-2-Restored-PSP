@@ -49,7 +49,7 @@ def read_lsw1(d):
         if v >= 5: e['hit'] = tuple(r.b() for _ in range(4))   # Force / melee / shot / thrown (static +52, 0x2b5df0)
         if v >= 6: r.b()
         if v >= 7: r.b(); r.b()
-        if v >= 0xe: r.b()
+        if v >= 0xe: e['skipray'] = r.b() == 1   # static +52 bit 0x80 (0x2b82a0): no line-of-sight test, see convert
         if v >= 0xf: r.b(); r.b()
         if v >= 0x10: r.b(); r.b()
         if v >= 0xa: e['dir'] = (r.f(), r.f(), r.f())
@@ -144,9 +144,15 @@ def convert(d, area=None):
         # than inert). Type 26 stays Force-able: LSW1's Force chooser takes it whatever the bytes say (0x27e6b0).
         # #40: Escape from Naboo's exit-gate target and the other shot-only targets of Rescue_A/B/C and Gungan_A.
         h = e['hit']
+        # flag byte 6 -> static+0xc bit 0x40: no line-of-sight test. Both choosers refuse a Force object when a ray from the
+        # character to it meets anything else (PSP 0x172368-0x1723ec, LSW1 0x27f6f8-0x27f778), unless this bit (LSW1: static
+        # +52 bit 0x80, its v0xe byte) says to skip it. The templates set it by type, as TT's own conversions do, so nothing
+        # ever stood in the way: Temple_C's levers switch_2 / switch_5 worked through their red force fields (#167). LSW1's
+        # byte is taken instead: off on those levers, on for the wall panels beside them.
+        bits[6] = int(e.get('skipray', False))
         if h[1] or h[2]:
             bits[1] = 1 if h[1] else 0; bits[2] = 1 if h[2] else 0
-            if not h[0] and e['type'] != 26: bits[0] = 0; bits[6] = 0
+            if not h[0] and e['type'] != 26: bits[0] = 0
         # #28: a build-group part LSW1 marks with no hit kind while other parts of its group are Force-able (hidden
         # terrain cubes, collision pieces, some loose bricks) is not a Force part in LSW1: its chooser (0x27f41c)
         # skips it and its Force glow (0x282f54) leaves it out of the group's centre. LSW2's group centre 0x168c04

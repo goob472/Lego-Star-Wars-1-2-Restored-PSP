@@ -1,0 +1,2 @@
+# The Force's line-of-sight test in LSW1's levels (lsw1_forceray.c, #167)
+wrap 0x001723e8 -,l1fr_post    # Force chooser: jal 0x65714(from, ray, 0, f12 radius) -> v0 = met something; s0 = Force object + 0xc

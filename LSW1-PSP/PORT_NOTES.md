@@ -2056,3 +2056,47 @@ Negotiations (area 199) played no music; sound effects were fine.
   the copy's name. Measured in the Diner (`build/test/check_diner_182.py`): the tagged copy plays jump3 then land3.
   Other LSW1 jump and land slots were checked the same way (Maul's doublejump, the Jedi's jump2 / backflip, Grievous'
   landings and air jump, R2's hover, the Geonosian's hover / flyforward / hoverShoot): reached by LSW2's own paths.
+
+## Ruin of the Jedi: the Force reached levers through the red fields (issue #167; 2026-12-22)
+- **Report:** in the second-to-last area a Force lever works although a red force field stands in front of it; a button
+  above it is there to turn the field off. The issue names Temple_B, which has no field: it is **Temple_C** (area 291, the
+  archive). `laser_wall_2` / `_5` stand before the levers `switch_2` / `switch_5`; the pads `pad_laser_wall_2` / `_5` on
+  the ledge above take them away for good. The levers' area also has `laser_wall_1` (a protocol-droid panel opens it).
+- **LSW1:** the field blocks the Force. Its Force chooser casts a ray from the character to one candidate a frame
+  (0x27f6f8-0x27f87c, ray 0x19ce50) and refuses the object if the ray meets anything but its own solid part. Objects can
+  opt out: static +52 bit 0x80, the .for file's v0xe byte. The two levers do not; the wall panels beside them do.
+- **Causes**, both in the port:
+  1. The PSP has the same test (0x172368-0x172510, ray 0x65714, opt-out static +0xc bit 0x40 = flag byte 6), but the
+     converter threw LSW1's byte away and set the PSP's by object type, as TT's own conversions do: 3155 of the 3179
+     records of types 5, 8, 9 and 11 opted out; LSW1 has 284 of them opt out (and 55 of other types, which now do too).
+  2. The PSP's test is stricter about plain scenery. LSW1 only compares the platform the ray met (-1 = scenery) with the
+     object's (-1 = no solid part of its own; for a pile, any of its pieces): an object without a solid part, such as a
+     switch set into a wall, passes when the ray ends in the wall. The PSP refuses on every scenery hit. With cause 1 alone
+     fixed, some objects could not be used from anywhere (Temple_B's `form1_a4` pile, Cruiser_B's `fan_switch`).
+- **Fix:** `forcefile.py` takes flag byte 6 from LSW1's byte, for every record. `lsw1_forceray.c` (wrap at 0x1723e8, the
+  chooser's ray) applies LSW1's comparison in LSW1's levels and the Diner: a scenery hit is no obstacle for an object, or a pile with a
+  piece, that has no platform.
+- **This is wider than the two levers:** the Force no longer reaches any object through a wall, a closed door or a field
+  where LSW1 does not let it.
+- **Red fields elsewhere:** what blocks is a platform in LSW1's .ter, which the port converts as it is.
+  `field_rays.py` casts the engine's collision ray through each of them: 9 of 11 stop it (Temple_C 3, Negotiations_A 3,
+  Negotiations_B, Kamino_C's r4fieldnull, Factory_G's laser). **Two are open, a separate fault that is not fixed here:**
+  Negotiations_A's `field_2b` and Kamino_C's `jangofield_terr`, both doors, open by themselves just after the level
+  starts, with nobody near (field_2b's platform moves from y 1.94 to 4.51 within 20 frames; the ray through
+  jangofield_terr is stopped at first and no longer a moment later). This fix touches neither doors nor collision.
+  Other glowing fields in LSW1's files have no solid part there either (Kamino_A's minikit field, the glow layers in
+  Kamino_C/E, Gunship's shields and lasers). Maul_E/F's laser gates are moved into place by the level code (not looked at
+  here).
+- **Not changed:** the converter raises Force reaches under 3.0 to 3.0 (the levers' is 1.75-1.85 in LSW1); see the reach note.
+- **Tests:**
+  - `check_fields_167.py`: 12 of 12; with the old bit put back (`control`) 0 of 12.
+  - `force_ray.py`: is there a spot around the object from which the engine lets it be chosen? It says "not refused from
+    everywhere", not that a player can get to that spot. For a pile, one free piece is enough.
+    - The areas where player 1 is a Jedi (48): 540 objects or piles free, none refused; about 86 could not be asked
+      (hidden at the start, or not ready yet).
+    - The Diner, with player 1 given the Force: 143 free, none refused. Its Force file is LSW1's too (`diner_install.py`;
+      `lsw1_install.py` now writes it again for a Diner converted earlier).
+    - Rescue_A/B/C/E and Jedi_B, with player 1 given the Force: 70 free, 11 not asked, one refused: Rescue_A's `bush2`. It
+      stands in the solid tub `tub2`, and LSW1 has the test on for it too: it can be used once the tub is broken.
+    - These were run before #182 was merged in; Temple_B/C, Cruiser_B/E, L1Vader_A and the Diner again after: none refused.
+  - Not tested: a real PSP, a comparison with a PS2.
