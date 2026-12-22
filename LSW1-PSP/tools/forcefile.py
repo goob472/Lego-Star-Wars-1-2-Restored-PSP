@@ -2,7 +2,7 @@
 
 LSW2's loader (BOOT 0x1ac1d0) refuses any .for newer than version 6, so LSW1 files load no Force objects at all.
 
-LSW1 record (reader SLUS 0x2b9038; fields gated by version):
+LSW1 record (reader SLUS 0x2b7d80; fields gated by version):
   name[20] i32 type  i32 group | v2: f f | v3: u8*5 f*3 i32 studs u8 | v4: f | v5: u8*4 | v6: u8 | v7: u8*2
   | v0xe: u8 | v0xf: u8*2 | v0x10: u8*2 | v0xa: f*3 | v0xb: f | v0xc: u8 | v0xd: f | v0x11: f | v0x12: u8
 LSW2 v6 record (91 bytes): name[20] i32 typemask  i32 group  f f  i32 studs  u8  u8*16 flag bits  f*7  u8  f  u8
@@ -41,9 +41,10 @@ def read_lsw1(d):
         e['type'] = r.i(); e['group'] = r.i()
         e['c'] = (r.f(), r.f()) if v >= 2 else (0.0, 0.0)
         e['f3'] = (0.0, 0.4, 0.0); e['studs'] = 0; e['b11'] = 0
-        e['eject'] = False; e['dir'] = (0.0, 1.0, 0.0); e['speed'] = 100.0; e['fd'] = 1.0; e['reach'] = 3.0; e['hit'] = (0, 0, 0, 0)
+        e['eject'] = False; e['dir'] = (0.0, 1.0, 0.0); e['speed'] = 100.0; e['fd'] = 1.0; e['reach'] = 3.0; e['hit'] = (0, 0, 0, 0); e['whole'] = e['aside'] = False
         if v >= 3:
             b5 = [r.b() for _ in range(5)]; e['eject'] = bool(b5[1])   # b5[1]: LSW1 static +20 bit 0x2, meaning unknown; not a flight or blow-up (#26)
+            e['aside'] = b5[4] == 1          # static +20 bit 0x200 (0x2b7f9c): not counted for the glow (0x282f64)
             e['f3'] = (r.f(), r.f(), r.f()); e['studs'] = r.i(); r.b()
         if v >= 4: e['reach'] = r.f()   # Force reach, static +44 (0x2b805c-0x2b80cc), default 3.0: live +100 = its square
         if v >= 5: e['hit'] = tuple(r.b() for _ in range(4))   # Force / melee / shot / thrown (static +52, 0x2b5df0)
@@ -51,7 +52,7 @@ def read_lsw1(d):
         if v >= 7: r.b(); r.b()
         if v >= 0xe: r.b()
         if v >= 0xf: r.b(); r.b()
-        if v >= 0x10: r.b(); r.b()
+        if v >= 0x10: e['whole'] = r.b() == 1; r.b()   # static +20 bit 0x4000 (0x2b83a0): the glow goes to the middle of the whole pile (0x282fd0)
         if v >= 0xa: e['dir'] = (r.f(), r.f(), r.f())
         if v >= 0xb: e['speed'] = r.f()   # static +48 (0x2b847c), default 100.0: LSW1's reach for type 26 (chooser 0x27f4f0) -> static +40 (T26_DEFAULT)
         if v >= 0xc: e['b11'] = r.b()
@@ -155,6 +156,15 @@ def convert(d, area=None):
         # conversions did so only for Maul_A's bridge_d1/d3 and truck_bod and kept the bit on such parts elsewhere
         # (Maul_B/E, Vader_A/B). The group still builds from its other parts.
         if id(e) in mixed: bits[0] = 0
+        # #159: where the glow of a build pile goes. LSW1 lights the middle of the whole pile only if a part it counts has
+        # its v0x10 byte (51 of its 236 piles have the byte, 47 on a counted part); else the glow is on the piece the Force is
+        # aimed at (0x2832a4). Byte 9 -> static +0xc bit 0x200 says the same on the PSP (0x168f1c, its only reader). Byte 11 ->
+        # 0x800 = LSW1's fifth v3 byte: a part that is not counted (0x168e18 = LSW1 0x282f64) and that the Force cannot be
+        # aimed at (chooser 0x171fec = LSW1 0x27f468), so only the other parts are targets, in many piles just the handle.
+        # TT's Dooku_B has both bytes. The template sets byte 9 always, so a pile with loose bricks far away got its glow in between: Grievous_A's
+        # rubble has eight parts 2-3.4 below the platform and glowed under it (y -1.33). src/lsw1_fsparkle.c l1fs_rule:
+        # 0x168c04 needs help for piles without byte 9.
+        if mask == 0x0001: bits[9] = int(e['whole']); bits[11] = int(e['aside'])
         # flag byte 15 -> static+0xc bit 0x8000: FinishForceObject calls BlowUpForceObject (hide, studs, and the
         # area .txt blowup_start record if any). Smash pieces blow up. LSW1's b5[1] (static +20 bit 0x2, read here
         # as 'eject') is not a blow-up: build piles, lifts and lights carry it too, TT's conversions keep such
