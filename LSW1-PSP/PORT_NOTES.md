@@ -2067,7 +2067,7 @@ Negotiations (area 199) played no music; sound effects were fine.
   opt out: static +52 bit 0x80, the .for file's v0xe byte. The two levers do not; the wall panels beside them do.
 - **Causes**, both in the port:
   1. The PSP has the same test (0x172368-0x172510, ray 0x65714, opt-out static +0xc bit 0x40 = flag byte 6), but the
-     converter threw LSW1's byte away and set the PSP's by object type, as TT's own conversions do: 3155 of the 3179
+     converter threw LSW1's byte away and set the PSP's by object type, as TT's own conversions mostly do: 3155 of the 3179
      records of types 5, 8, 9 and 11 opted out; LSW1 has 284 of them opt out (and 55 of other types, which now do too).
   2. The PSP's test is stricter about plain scenery. LSW1 only compares the platform the ray met (-1 = scenery) with the
      object's (-1 = no solid part of its own; for a pile, any of its pieces): an object without a solid part, such as a

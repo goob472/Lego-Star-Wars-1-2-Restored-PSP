@@ -146,8 +146,8 @@ def convert(d, area=None):
         h = e['hit']
         # flag byte 6 -> static+0xc bit 0x40: no line-of-sight test. Both choosers refuse a Force object when a ray from the
         # character to it meets anything else (PSP 0x172368-0x1723ec, LSW1 0x27f6f8-0x27f778), unless this bit (LSW1: static
-        # +52 bit 0x80, its v0xe byte) says to skip it. The templates set it by type, as TT's own conversions do, so nothing
-        # ever stood in the way: Temple_C's levers switch_2 / switch_5 worked through their red force fields (#167). LSW1's
+        # +52 bit 0x80, its v0xe byte) says to skip it. The templates set it by type, much as TT's conversions do for switches
+        # and build piles, so almost nothing stood in the way: Temple_C's levers switch_2 / switch_5 worked through their red force fields (#167). LSW1's
         # byte is taken instead: off on those levers, on for the wall panels beside them.
         bits[6] = int(e.get('skipray', False))
         if h[1] or h[2]:

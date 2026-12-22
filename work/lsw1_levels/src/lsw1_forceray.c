@@ -4,7 +4,8 @@
  * against the object's platform (PSP +6, LSW1 +0x22; -1 = it has no solid part), or that of any piece of its group.
  *   LSW1 (0x27f7a0-0x27f87c) only compares the two: an object with no solid part passes when the ray ends in the scenery,
  *   e.g. a switch set into a wall. PSP (0x172430, 0x1724c0) refuses on every scenery hit, before comparing.
- * TT's conversions never show the difference: they switch the test off for these objects. forcefile.py now takes LSW1's
+ * TT's conversions switch the test off for nearly all switches and build piles, where this shows, and keep it on for many wall
+ * lights (Maul_B/D/E/F). forcefile.py now takes LSW1's
  * own flag, so LSW1's levels and the Diner (area 59, LSW1's hub) need LSW1's comparison too: here such a hit counts as no hit. */
 #include "bh.h"
 
