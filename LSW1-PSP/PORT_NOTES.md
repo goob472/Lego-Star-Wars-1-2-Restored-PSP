@@ -877,8 +877,8 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
   "a Force target" (among them 0x168e00, the chooser 0x1718d0 / 0x171f98, 0x1a505c, 0x1a7b10, 0x1a8d8c, 0x1a9080);
   0x1a8d8c marks the group Force-able if any part is; the builds below show the groups still build from their
   other parts. Groups whose
-  parts all lack a hit kind keep the template, as before. Not modelled: LSW1's second exclusion, `static+0x14 &
-  0x200` (set by a text keyword at 0x2a1b08), and thrown-only groups (Jedi_B g5, Retake_B g0) still get the
+  parts all lack a hit kind keep the template, as before. LSW1's second exclusion, `static+0x14 &
+  0x200`, is a byte of the .for record (#159 below). Not modelled: thrown-only groups (Jedi_B g5, Kamino_E g3, g5, g6, Retake_B g0) still get the
   template's byte 0, as before this change.
 - **Where:** 110 groups in 36 LSW1 files (35 areas and the Diner's `map_e` g4, which the test does not load). The
   glow was more than 0.3 off the group's centre in 34 groups, the worst Temple_B (3.3), Factory_B (1.9), Gungan_B
@@ -894,6 +894,36 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
   place is allowed only in Kamino C, which empties its Force list after loading). `FIX=0` puts bit 0x1 back in memory:
   all 104 groups it checks fail (PASS: 108 of 108, the 4 Kamino C skips included). Cruiser A (270) is skipped:
   it crashes on a direct load with or without this change (#54).
+
+## Force glow on the piece aimed at, not in the middle of the pile (issue #159; 2026-12-22)
+
+- **Seen:** in Grievous_A the glow of the rubble pile was under the platform.
+- **LSW1 (0x282eb0-0x2832a4):** the glow goes to the middle of the whole build group only if a part it counts has static
+  +0x14 & 0x4000, the first v0x10 byte of its .for record (read at 0x2b83a0). 51 of LSW1's 236 build groups have it, 47 on a counted part.
+  For the others the glow is on the piece the Force is aimed at. Parts with static +0x14 & 0x200 (the fifth v3 byte,
+  0x2b7f9c) are left out of the middle, and the Force chooser skips them (0x27f468): only the remaining parts are
+  targets, in many piles just the handle.
+- **Cause:** the converter dropped both bytes and gave every pile the PSP's whole-group flag (.for flag byte 9, static +0xc &
+  0x200). Grievous_A's rubble has eight parts 2-3.4 below the platform, so the middle was at y -1.33, 1.4 below the bricks.
+- **Fix, data:** `forcefile.convert` writes the two bytes to flag bytes 9 and 11 (0x800). TT's Dooku_B has byte 11 on exactly
+  the eight parts LSW1 marks. 0x200 is read only where the PSP places the glow (0x168f1c). 0x800 is also read by its Force
+  chooser (0x171fec) and at 0x1a5070 (LSW1 0x2b3a70), as in LSW1. So in 22 piles pieces the port let you aim at are no longer
+  targets, only the ones LSW1 takes: Kamino_C g4-g8, g10, g11, Kamino_E g1-g6, Jedi_B g2-g6, Dooku_B g0, g2, Temple_B g14,
+  g15 (LSW1's group numbers). Outside the piles three objects have the byte too and are no longer targets: Maul_E's
+  `wallpanel_a2` and `wallpanelx_a2`, and Factory_B's `mini_tube`. TT itself kept byte 9 on nearly all piles of the LSW1 levels it converted; this
+  follows LSW1.
+- **Fix, code:** 0x168c04 is wrong for a group without the flag: its walk over the parts overwrites the aimed piece's box
+  (sp+0x1c..0x30) with the last part's, in world space. `l1fs_rule` (hook 0x168d4c, `lsw1_fsparkle.c`) skips the walk for such
+  groups in LSW1's areas, so the piece's own box is used. LSW2's levels keep their result.
+- The small sparkles on Force objects (0x1a79b0) use the same function: they now appear on the pieces of such a pile, but
+  not on parts that are no target. No counterpart of this pass was found in LSW1.
+- **Test:** `check_glow_159.py` (8/8): Grievous_A's glow is on each of eight bricks aimed at (0.00 off, y 0.05-0.08); a
+  Negotiations_C pile with the byte still glows in its middle; in Kamino_C the arcade's handle is the target, never its
+  other part, and the Force builds both. With `control` (the rubble's flags put back) its glow is at y -1.33. `force_glow.py`
+  now also checks the whole-group flag; `ALL=1` takes every group: 223 of 227 right. The other four are not from this change:
+  three L1Maul_F groups are not loaded there, and L1Vader_A's `prop_3` has no object in the scene.
+- **Cost:** a pile without the flag is measured piece by piece (one part each, not the whole group): Rescue_A 38.4 -> 39.8 %
+  of a frame, Temple_A 25.5 -> 26.4 %, both at 60 fps in PPSSPP.
 
 ## Shot targets turn lit instead of vanishing (issue #101; 2026-12-18)
 

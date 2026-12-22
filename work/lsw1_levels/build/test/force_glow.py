@@ -1,4 +1,4 @@
-"""Issue #28: the Force glow of a build group sits on the group's own pieces, as in LSW1, in every LSW1 area.
+"""Issues #28, #159: the Force glow of a build group sits on the group's own pieces, as in LSW1, in every LSW1 area.
 
 LSW2 places the glow (GAMEQ_force_glow 0x169180 -> 0x168c04) of a group whose parts carry flag 0x200 at the middle of
 the box around its parts' bounding spheres (each sphere's radius x 0.75), counting every part with flag bit 0x1 or 0x8
@@ -10,8 +10,10 @@ bit 0x1, so the glow sat between the pile and them: up to 1.6 below the hangar g
 Each LSW1 area whose .for has such a group is loaded. The test reads the flags the game loaded, applies 0x168c04's
 group rule, and checks every group: the parts it counts must be the parts LSW1 counts. It also reports how far the
 glow is from the middle of LSW1's parts, with and without the parts LSW1 leaves out.
-PASS: in every area, every such group counts exactly LSW1's parts.
-FIX=0 sets bit 0x1 again on the parts the fix cleared (in memory, the old conversion): those groups then fail.
+#159: LSW1 also leaves out parts with the .for record's fifth v3 byte ('aside'; PSP flag 0x800), and it goes to the middle of
+the group only if a counted part has the v0x10 byte ('whole'; PSP flag 0x200); else the glow is on the piece aimed at.
+PASS: in every area, every such group counts exactly LSW1's parts and has the whole-group flag exactly where LSW1 has it.
+FIX=0 sets bit 0x1 again and clears 0x800 on the parts LSW1 leaves out (in memory, the old conversion): those groups then fail.
 AREAS=201,199 limits the areas (ids); SKIP=270,... leaves out areas (none by default: Cruiser A's crash, #54, is gone);
 SKIP_OK=244 (default): the only area where a group may have nothing to place (Kamino C empties its Force list after
 loading); a skip anywhere else fails.
@@ -27,8 +29,8 @@ WORLDP = 0x08804000 + 0x25c4a0                                     # GAMEL1FS_wo
 S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(C.ROOT, 'work', 'inject', 'out_lsw1', 'blob_symbols.txt'))
      if len(l.split()) == 2}
 
-# LSW1's view: {area id: {LSW1 group: (names LSW1 counts, names it leaves out)}}
-want = {}
+# LSW1's view: {area id: {LSW1 group: (names LSW1 counts, names it leaves out, glow at the middle of the group)}}
+want = {}; ALL = os.environ.get('ALL') == '1'                        # ALL=1: also the groups LSW1 counts whole
 by_name = {v['lsw1_name'].lower(): v['id'] for v in C.AREA.values() if v.get('lsw1_name')}
 for p in sorted(glob.glob(os.path.join(C.ROOT, 'LSW1-PSP', 'work', 'lsw1', 'levels', '**', '*.for'), recursive=True)):
     if os.sep + 'jim' + os.sep in p: continue
@@ -38,9 +40,11 @@ for p in sorted(glob.glob(os.path.join(C.ROOT, 'LSW1-PSP', 'work', 'lsw1', 'leve
     for e in forcefile.read_lsw1(open(p, 'rb').read()):
         if e['type'] == 8: g.setdefault(e['group'], []).append(e)
     for k, es in g.items():
-        inn = {e['name'][:19].decode('latin-1').lower() for e in es if e['hit'][0] or e['hit'][3]}
-        out = {e['name'][:19].decode('latin-1').lower() for e in es if not any(e['hit'])}
-        if inn and out: want.setdefault(aid, {})[k] = (inn, out)
+        nm = lambda e: e['name'][:19].decode('latin-1').lower()
+        inn = {nm(e) for e in es if (e['hit'][0] or e['hit'][3]) and not e['aside']}
+        out = {nm(e) for e in es if not any(e['hit']) or e['aside']}
+        whole = any(e['whole'] for e in es if nm(e) in inn)
+        if inn and (out or ALL): want.setdefault(aid, {})[k] = (inn, out, whole)
 if os.environ.get('AREAS'): want = {a: v for a, v in want.items() if a in {int(x) for x in os.environ['AREAS'].split(',')}}
 SKIP = {int(x) for x in os.environ.get('SKIP', '').split(',') if x}
 want = {a: v for a, v in want.items() if a not in SKIP}
@@ -94,7 +98,7 @@ try:
         for i in range(min(bn, 1024)):
             r = bp + 200 * i; ty = U(r + 0x40); nm = NAME(U(r + 8))
             if nm and OK(ty) and U(ty + 4) == 1: grp_of[nm] = struct.unpack('<h', f.read(ty + 0xa, 2))[0]
-        for lg, (inn, out) in sorted(want[A].items()):
+        for lg, (inn, out, whole) in sorted(want[A].items()):
             g = lg + 8; t = t0 + g * 0x350; n = U(t + 0x340); counted = set(); allp = {}; flag = 0; nospecial = []   # forcefile: group + 8
             parts = [U(t + 4 * i) for i in range(n)] if 0 < n <= 208 else []
             if not parts or not all(OK(pr) and OK(U(pr + 0x40)) for pr in parts):
@@ -108,8 +112,8 @@ try:
             for pr in parts:
                 ty = U(pr + 0x40); nm = NAME(U(pr + 8))
                 fl = struct.unpack('<H', f.read(ty + 0xc, 2))[0]
-                if not FIX and nm in out and not fl & 1:
-                    f.write(ty + 0xc, struct.pack('<H', fl | 1)); fl |= 1; cleared += 1
+                if not FIX and nm in out and (not fl & 1 or fl & 0x800):
+                    fl = (fl | 1) & ~0x800; f.write(ty + 0xc, struct.pack('<H', fl)); cleared += 1
                 if not (U(pr + 0x10) or U(pr + 0x14)): nospecial.append(nm); continue
                 allp[nm] = sphere(pr)
                 if (fl & 9) and not fl & 0x800: counted.add(nm); flag |= fl & 0x200
@@ -117,13 +121,13 @@ try:
             if not got_in and not counted:                         # its Force parts are done (out of the table): nothing to place
                 print('%3d g%-3d none of its Force parts in the game\'s group table now: nothing to place' % (A, g), flush=True)
                 skipped += 1; res.append(A in SKIP_OK); continue
-            ok = bool(got_in) and counted == got_in and bool(flag) and not nospecial
+            ok = bool(got_in) and counted == got_in and bool(flag) == whole and not nospecial
             if nospecial: print('   parts with no special:', nospecial[:6], flush=True)
             d = lambda names: max(abs(x - y) for x, y in zip(mid([allp[k] for k in names]), mid([allp[k] for k in got_in]))) if names and got_in else -1
             off = d(counted)
             res.append(ok)
-            print('%3d g%-3d %2d parts: counted %2d, LSW1 counts %2d, left out %2d  counting every part puts the glow %.2f off %s' % (
-                A, g, n, len(counted), len(got_in), len(out & set(allp)), d(set(allp)), 'ok' if ok else 'WRONG (now %.2f off)' % off), flush=True)
+            print('%3d g%-3d %2d parts: counted %2d, LSW1 counts %2d, left out %2d, glow on %s (LSW1 %s)  counting every part puts the middle %.2f off %s' % (
+                A, g, n, len(counted), len(got_in), len(out & set(allp)), *('the group' if x else 'the piece' for x in (flag, whole)), d(set(allp)), 'ok' if ok else 'WRONG (now %.2f off)' % off), flush=True)
 finally:
     __import__('killmine').killmine()
 if not FIX: print('FIX=0: bit 0x1 set again on', cleared, 'parts', flush=True)
