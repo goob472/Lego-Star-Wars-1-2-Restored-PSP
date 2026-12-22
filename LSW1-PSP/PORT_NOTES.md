@@ -2161,3 +2161,24 @@ that comes up is in the recording. Not heard by it: Chewbacca's, the gonk droid'
 them up), ZipUp (loaded), and the hurt and death sounds given by kind (only their entries are checked).
 
 Not covered: a real PSP's output, and how loud LSW1's music is against its effects on a PS2.
+
+## Darth Vader B: Anakin stood inside the pot on the door pad (issue #173; 2026-12-22)
+- **Report:** in L1Vader_B the AI Anakin stands inside one of the two breakable pots on the door pads.
+- **What LSW1 means:** the pots `press_1` / `press_2` (Force records of type 25, broken by a sabre or a shot) stand on
+  `pad1` / `pad2` and are solid (a platform each in the .ter, 0.4 wide, 0.8 high). `party.scp` sends Anakin to a pad
+  (`GoToDoorTrigger`); stuck against a pot that still stands (`StuckTime > 0`) he goes into `SmashPot` (jump, `UseWeapon`).
+- **Cause:** the pots' collision works on the PSP (it stops player 1). The port's `GoToDoorTrigger` (`lsw1_cmds.c`) places
+  an AI on top of its pad once it is within 0.55 of it, because the PSP's movers stall at the foot of a raised pad. It did
+  so through the pot. Inside, Anakin was hardly ever stuck, and the pots stayed whole.
+- **Fix:** `pad_covered()`: no placing while a type-25 Force record that is not done has the pad's centre inside its box.
+  He then walks against the pot, gets stuck and smashes it by LSW1's own script; after that he is placed as before.
+- **Where:** of the 55 pads in LSW1's door triggers, 43 were checked against every solid object with a scene position; only
+  these two have one on them. The other 12 are Kamino_C's floor dots (several objects each); no AI script there uses
+  `GoToDoorTrigger`.
+- **Test:** `check_pots_173.py`, 5 of 5: both pots stand at the start, Anakin is never inside a standing one, he goes into
+  `SmashPot` and breaks it, stands on the pad, and with player 1 on the other pad the door opens. In that run he broke both
+  pots himself. `control` (the check switched off): he is inside a standing pot and breaks none. `check_vader_168.py`
+  (the area played through, a restart included) still passes, 5 of 5.
+  Negotiations_A's pads still work with the AI partner (`check_doortrig.py`). The same test in Retake_B fails with and
+  without the fix (enemies push player 1 off his pad), so it says nothing here.
+- Not compared with a PS2, not run on a real PSP; Free Play not tested.
