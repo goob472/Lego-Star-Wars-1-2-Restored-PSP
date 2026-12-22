@@ -100,6 +100,24 @@ static int guest(int id)
 {
     return id != LSW1_CHAR_UNUSED && unlocked(id) && !is_name(id, "destroyer") && !is_name(id, "saucer") && !is_name(id, "trainingremote");
 }
+/* #151: who must not be picked. Everyone in the area (players too) and the same character from the other game
+ * (lsw1_copy_map: LSW II id <-> its LSW1 copy), so a Qui-Gon player does not meet LSW1's Qui-Gon among the guests.
+ * A guest is in the character list as soon as l1_spawn_ai returns, so the next pick of a batch sees it too.
+ * Runs only when a guest is picked. */
+#define HERE_BYTES ((LSW1_CHARS_TOTAL + 7) / 8)
+static void here_set(u8 *here, int id) { if (id >= 0 && id < LSW1_CHARS_TOTAL) here[id >> 3] |= 1 << (id & 7); }
+static int here_has(const u8 *here, int id) { return id >= 0 && id < LSW1_CHARS_TOTAL && (here[id >> 3] >> (id & 7) & 1); }
+static NOINL void mark_here(u8 *here)
+{
+    int i, k, x, y; u8 *c;
+    for (i = 0; i < HERE_BYTES; i++) here[i] = 0;
+    for (i = 0; i < GAMEW_nchars; i++) if ((c = chr(i)) != 0) here_set(here, CH_ID(c));
+    for (k = 0; (x = lsw1_copy_map[k][0]) >= 0; k++) {
+        y = lsw1_copy_map[k][1];
+        if (here_has(here, x)) here_set(here, y);
+        else if (here_has(here, y)) here_set(here, x);
+    }
+}
 /* With the level's models just loaded (lsw1_d3.c, POST of 0x127d1c): LSW1 0x2307c8, all at once. Models have
  * their own pool (the level's; areas load into another one), so LSW1's limit of 1 MB can be used as it is. */
 int lsw1_crowd_loaded;
@@ -162,9 +180,8 @@ static NOINL int in_room(u8 *room, float *pos)
 }
 static int pick_guest(void)                                   /* a loaded guest that is not in the Diner yet, or -1 */
 {
-    u8 here[(LSW1_CHARS_TOTAL + 7) / 8]; int i, id, n = 0, p; u8 *c;
-    for (i = 0; i < (int)sizeof here; i++) here[i] = 0;
-    for (i = 0; i < GAMEW_nchars; i++) if ((c = chr(i)) != 0 && CH_ID(c) >= 0 && CH_ID(c) < LSW1_CHARS_TOTAL) here[CH_ID(c) >> 3] |= 1 << (CH_ID(c) & 7);
+    u8 here[HERE_BYTES]; int id, n = 0, p;
+    mark_here(here);
 #define CAN(id) (loaded(id) && !(here[(id) >> 3] >> ((id) & 7) & 1) && guest(id))
     for (id = LSW1_CHARS_FIRST; id < LSW1_CHARS_TOTAL; id++) if (CAN(id)) n++;
     if (!n) return -1;
@@ -422,9 +439,8 @@ static NOINL int fr_far(const float *p)
 }
 static NOINL int fr_pick(void)                                      /* a loaded one not in the area yet, or -1 */
 {
-    u8 here[(LSW1_CHARS_TOTAL + 7) / 8]; int i, id, n = 0, p; u8 *c;
-    for (i = 0; i < (int)sizeof here; i++) here[i] = 0;
-    for (i = 0; i < GAMEW_nchars; i++) if ((c = chr(i)) != 0 && CH_ID(c) >= 0 && CH_ID(c) < LSW1_CHARS_TOTAL) here[CH_ID(c) >> 3] |= 1 << (CH_ID(c) & 7);
+    u8 here[HERE_BYTES]; int id, n = 0, p;
+    mark_here(here);
 #define CAN(id) (loaded(id) && !(here[(id) >> 3] >> ((id) & 7) & 1) && fr_person(id))
     for (id = 0; id < LSW1_CHARS_TOTAL; id++) if (CAN(id)) n++;
     if (!n) return -1;
