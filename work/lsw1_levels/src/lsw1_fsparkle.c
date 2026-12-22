@@ -64,7 +64,10 @@ void l1fs_rule(u32 *regs)
 void l1fs_centre(u32 obj, u32 ch, u32 *pos, u32 *size)           /* 0x1a7be0: 0x168c04(obj, 0, pos, size) */
 {
     u32 ty = RD32(obj, 0x40), g, key, k; fs_ent *e;
-    if (RD32(ty, 4) != 1 || (g = RD16(ty, 0xa)) > 255) { fs_game(obj, ch, pos, size); return; }
+    if (RD32(ty, 4) != 1 || (g = RD16(ty, 0xa)) > 255) {
+        if (lsw1_moves_on && (RD16(ty, 0xc) & 0x800)) { pos[0] = pos[1] = pos[2] = 0x49742400; *size = 0x3f800000; return; }     /* no target: see below */
+        fs_game(obj, ch, pos, size); return;
+    }
     e = &fs_tab[g & 15]; key = fs_pass << 8 | g;
     if (e->key == key) {
         l1fs_hits++;
