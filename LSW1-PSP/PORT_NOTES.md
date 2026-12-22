@@ -1941,13 +1941,14 @@ Negotiations (area 199) played no music; sound effects were fine.
 - **Cause:** the port uses LSW2's entry for the walker. LSW2 added `can_take_over` to it (character parameters +0x9c &
   0x40, set at 0x193558) without a `ride_locator`, so the rider is put at the walker's full height (`maxy` 1.3).
 - **Fix:** `lsw1_moves_side()` (area start) clears that setting for character 13 in LSW1's levels and the Diner and sets it
-  again for LSW2's. It is the only character with `can_take_over` that LSW1's levels place (Kashyyyk_B, Kashyyyk_D).
+  again for LSW2's. It is the only character with `can_take_over` that LSW1's levels place (Kashyyyk_B, Kashyyyk_D;
+  temple_b.ai2 has the name only as leftover bytes behind `trainingremote`).
   LSW2's `wookieflyer` has it too, but chapter 5 uses that only in a cutscene. LSW2's file is unchanged.
 - **Also changed by it:** the walker takes the engine's ordinary character paths. The target search (0x1620a0, test at
   0x162320) no longer skips him, so players and characters of the other side can pick him, and a hit pushes him
   (0x183864; LSW1 0x27c50c has no exception for him either).
 - **Test:** `check_walker_165.py` (9/9): the setting is off in both areas and on in the hub before and after; in
-  Kashyyyk_B Triangle beside the walker, facing it, does nothing, 12 times, and it still walks; with the setting then put back in memory
+  Kashyyyk_B Triangle beside the walker, facing it, does nothing in 12 tries (at least 6 of them close enough), and it still walks; with the setting then put back in memory
   the same presses board it, the rider 1.3 above. `control` puts it back before the 12 tries: they must fail.
 
 ## Anakin's (Episode III) hair: a yellow-green patch on the crown (issue #158; 2026-12-18)
