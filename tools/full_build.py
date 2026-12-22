@@ -132,7 +132,7 @@ def check_out(out):
     if not os.path.exists(out): return
     if not os.path.isdir(out): raise BuildError('%s is a file. --out needs a folder for the game: give a new folder name.' % out)
     if os.path.isfile(os.path.join(out, '.lsw_full_build')): return
-    if not [n for n in os.listdir(out) if n not in OS_CLUTTER]: return   # a folder made in Finder or Explorer counts as empty
+    if not [n for n in os.listdir(out) if not (n in OS_CLUTTER and os.path.isfile(os.path.join(out, n)))]: return   # made in Finder or Explorer: empty
     raise BuildError('%s already has files in it that this build did not make, and the build would delete them. '
                      'Give --out a new folder name (it is created), or an empty folder.' % out)
 
