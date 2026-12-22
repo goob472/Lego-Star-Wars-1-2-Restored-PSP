@@ -99,6 +99,17 @@ static void own_sound(int id, int at, const char *name)            /* at: 0xe0 d
     u8 *p = params_of(id);
     if ((u32)p >= 0x08800000) C16(p, at) = (s16)(name ? GAMEO_sfx_id(name) : -1);
 }
+/* LSW1 has no boarding. Of the characters its levels place, only the clone walker (13: Kashyyyk_B and Kashyyyk_D) has an
+ * LSW2 entry with can_take_over (parameters +0x9c & 0x40, set at 0x193558); that entry names no ride_locator, so the rider
+ * hung at the walker's full height, above the clone who drives it (#165) */
+#define CLONEWALKER 13
+#define P_FLAGS2 0x9c
+#define CAN_TAKE_OVER 0x40u
+static void boarding(int id, int on)
+{
+    u8 *p = params_of(id);
+    if ((u32)p >= 0x08800000) C32(p, P_FLAGS2) = (C32(p, P_FLAGS2) & ~CAN_TAKE_OVER) | (on ? CAN_TAKE_OVER : 0);
+}
 static u8 copies_done;
 static void chair_clear(void);                          /* Yoda's hover chair, below */
 void lsw1_moves_side(int lsw1)                          /* area start (lsw1_flow.c) */
@@ -115,6 +126,7 @@ void lsw1_moves_side(int lsw1)                          /* area start (lsw1_flow
     own_sound(lsw1_char_id("slave1"), 0xe0, lsw1 ? "DroidDie01" : 0);        /* big_vehicle in LSW1's files (0x26d1c8), not in LSW2's */
     own_sound(lsw1_char_id("wookieflyer"), 0xe0, lsw1 ? "DroidDie01" : 0);
     own_sound(209, 0xe6, lsw1 ? "GC_GunshipBlasterFire" : 0); own_sound(216, 0xe6, lsw1 ? "Dog_JediStFighterGun" : 0);
+    boarding(CLONEWALKER, !lsw1);
     lsw1_moves_on = lsw1;
 }
 
