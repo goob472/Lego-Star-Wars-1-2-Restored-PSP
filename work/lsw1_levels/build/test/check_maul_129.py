@@ -2,7 +2,7 @@
 
 Player 1 starts the chase (trigger area Wait_Start) and catches up with Maul at each of his waits; he runs his own script.
 1. he goes through his states in order, every RunAway of them (a wait can be too short to be read);
-2. he ends each of RunAway1-6 at the locator the script names (within 0.35), MAUL7 and MAUL8 after a big jump (+0xd7d = 0x20);
+2. he waits at the locators the script names, checked from MAUL5 on (within 0.35), MAUL7 and MAUL8 after a big jump (+0xd7d = 0x20);
 3. he ends the chase at MAUL10, the way to the next area;
 4. the jump to MAUL7 starts at MAUL6 (+0xb50 = where a big jump under way began), whose floor is 0.105 above the locator;
 5. LSW1's distance was used: a walk ended 0.1 or more from its locator (l1ar_count > 0; not counted in the control).
