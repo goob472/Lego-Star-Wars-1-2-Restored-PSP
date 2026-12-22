@@ -211,6 +211,8 @@ void lsw1_obsfx_want(u8 *area, void (*list)(s32 *, void (*)(s32)), void (*mark)(
     int i, k, cnt = *(volatile s32 *)(area + 0x1cc), opens = 0, closes = 0, panel = 0; u8 **obs = *(u8 ***)(area + 0x250); obsfx *e;
     /* Yoda's hover (lsw1_moves.c): LSW1 asks for these with the character (0x26d200), LSW2 does not know two of them */
     want(GAMEO_sfx_id("Yoda_IntoHover"), list, mark); want(GAMEO_sfx_id("Yoda_HoverLp"), list, mark); want(GAMEO_sfx_id("Yoda_OutHover"), list, mark);
+    /* the grapple: LSW2 asks for LSW1's sound (0x1cd4b4) but has no such sample; LSW1 has it loaded everywhere */
+    want(GAMEO_sfx_id("ZipUp"), list, mark);
     k = *(volatile s32 *)(area + 0x11c);                  /* guns set by lsw1_moves.c after the samples are chosen */
     if (k == 265 || k == 266) want(GAMEO_sfx_id("GC_GunshipDeath"), list, mark);
     if (k == 265 || k == 266) want(GAMEO_sfx_id("GC_GunshipBlasterFire"), list, mark);

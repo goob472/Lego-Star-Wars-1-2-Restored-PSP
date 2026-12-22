@@ -249,8 +249,11 @@ def saucer_hover(reg):
 # sounds LSW1's program plays for vehicles LSW2 has not got; LSW2 reads such sounds from the character's entry. Pods: hit 0x25bcc0,
 # destroyed 0x26d0e8 (both for the flag "pod"); guns: the red Episode III starfighter 0x283800. The yellow one
 # and the gunship are LSW2's own entries: lsw1_moves.c sets their sound in LSW1's levels. The green gunship has none (0x23cda0: only number 0x39)
+# Sounds LSW1 gives by kind when the .txt has none: "variant=padme" is hurt and dies with Amidala's voice (0x25c4fc, 0x26d168;
+# three of Padme's outfits have no lines of their own), "big_vehicle" goes like a droid (0x26d1c8, flag 0x4000). LSW2 knows neither
+# (big_vehicle is no word of its parser): no voice, and FallApart01. The entries with these words are used by LSW1's levels alone.
 def vehicle_sounds(reg, lsw2):
-    n = 0
+    n = 0; kinds = []
     for f in reg.values():
         if f['name'].lower() in lsw2 or b'sfx_' in f['data']: continue
         words = {l.strip().lower() for l in f['data'].decode('latin-1').splitlines()}; name = f['name'].split(BS)[-1][:-4].lower()
@@ -259,7 +262,14 @@ def vehicle_sounds(reg, lsw2):
         elif name == 'republicgunship_green': add = ['sfx_die="GC_GunshipDeath"']
         elif name == 'jedistarfighter_red_ep3': add = ['sfx_shoot="Dog_JediStFighterGun"']
         if add: f['data'] = ('\r\n'.join(add) + '\r\n').encode('latin-1') + f['data']; n += 1
+    for f in reg.values():
+        data = f['data']; words = {l.strip().lower() for l in data.decode('latin-1').splitlines()}; name = f['name'].split(BS)[-1][:-4].lower()
+        add = []
+        if 'variant=padme' in words and b'sfx_hurt' not in data and b'sfx_die' not in data: add = ['sfx_hurt="Ami_Hurt"', 'sfx_die="Ami_Death"']
+        elif 'big_vehicle' in words and b'sfx_die' not in data and name != 'republicgunship': add = ['sfx_die="DroidDie01"']
+        if add: f['data'] = ('\r\n'.join(add) + '\r\n').encode('latin-1') + data; kinds.append(name)
     print('  vehicle sounds: %d characters' % n)
+    print('  sounds by kind: %s' % ' '.join(sorted(kinds)))
 
 
 # LSW1's player ships fire from their class update (gunship 0x28cf98 fire block 0x28d14c, Episode III starfighters 0x28b330),
@@ -273,6 +283,26 @@ def ship_fire(reg):
         words = {l.strip().lower() for l in data.decode('latin-1').splitlines()}
         if 'can_fire' not in words: reg[name] = dict(reg[name], data=b'can_fire' + nl + data)
     print('  ship fire: can_fire for both gunships')
+
+
+# A character's own sounds (R2-D2's hover, Grievous' slams, the droideka's shield) are its sfx_misc lines, six at most. A file
+# with txt_file= and no sfx_misc of its own loses the first one it takes over: the parser clears it (PSP 0x19528c-0x19529c, "none
+# in this file" -> record +0xd4 = -1), and the area's sound choice (0x15c5fc) stops at the first empty one, so none of the six is
+# loaded and each plays only where another character brings it (#152: R2-D2 and R4-P17 hovered in silence). Such a file gets the
+# lines it takes over written out. The other LSW2 characters keep what LSW2 made of them.
+LSW2_IN_LSW1 = ('r4_p17', 'wookie')
+def inherit_misc(reg, copies):
+    import re
+    line = re.compile(rb'(?i)sfx_misc="[^"\r\n]*"'); n = []
+    for k in sorted(set(copies) | set(LSW2_IN_LSW1)):
+        data = reg[k]['data']; m = re.search(rb'(?i)txt_file\s*=\s*"([^"]+)"', data)
+        if not m or line.search(data): continue
+        base = reg.get(m.group(1).decode('latin-1').lower())
+        got = line.findall(base['data']) if base else []
+        if not got: continue
+        nl = b'\r\n' if b'\r\n' in data else b'\n'
+        reg[k] = dict(reg[k], data=data.rstrip() + nl + nl + b''.join(g + nl for g in got[:6])); n.append(k)
+    print('  own sounds taken over: %s' % ' '.join(n))
 
 
 def install_copies(copies, out, pairs):
@@ -361,6 +391,7 @@ def install_copies(copies, out, pairs):
     saucer_hover(reg)
     vehicle_sounds(reg, {f['name'].lower() for f in fpk.read(open('work/lsw2psp/chars/charstxt.fpk', 'rb').read())['files']})
     ship_fire(reg)
+    inherit_misc(reg, creg)
     # the game takes the values from charstxt.fpk but reads the animation list from the .txt file itself: keep both equal
     for k, f in reg.items():
         if f['data'] == before.get(k): continue

@@ -2056,3 +2056,59 @@ Negotiations (area 199) played no music; sound effects were fine.
   the copy's name. Measured in the Diner (`build/test/check_diner_182.py`): the tagged copy plays jump3 then land3.
   Other LSW1 jump and land slots were checked the same way (Maul's doublejump, the Jedi's jump2 / backflip, Grievous'
   landings and air jump, R2's hover, the Geonosian's hover / flyforward / hoverShoot): reached by LSW2's own paths.
+
+## Footsteps that seemed to be missing (issue #152; 2026-12-22)
+- **Report:** with two characters walking, footsteps sometimes did not play in LSW1's levels.
+- **Not the cause:** steps are not dropped. Walking in Factory_A, Negotiations_A and Kamino_A, a step was asked for at every
+  frame LSW1's rule (0x298818) would ask for one (149 of 149); in another run each of 158 steps got a voice, with at most 11 of
+  the 32 in use, and none of 37 timed steps was cut short. Steps are one-shots (0x4e9c4 / 0x4ea84): the loop table 0x4eb44 is
+  not used for them.
+- **Cause:** each step is one of two recordings, picked at random (`lsw1_variants.c`). FS_JWalkS2 was LSW1's (#121), but
+  FS_JWalkS was still LSW2's file of the same name, another and much louder recording made for LSW2's volume of 5000-6000. At
+  LSW1's volume (16383) the two differed by 7.6 times (RMS), FS_JWalkM and FS_DWalkS by 2.9, FS_DWalkM and FS_PWalkM by 2.5,
+  FS_WaterWade by 3.2: the quiet ones went unheard. FS_JLandM, FS_JLandS, FS_DLandM, FS_WaterJump and FS_WaterOut were
+  1.6 to 2.8 times too loud (FS_DLandS is another recording, but as loud).
+- **Fix:** `install_sfx` adds LSW1's own recordings of the 12 names both games have (`OWN_TAKES`) as L1_FS_..., with LSW1's
+  settings, at audio\_soundfx\l1fs\. `lsw1_variants.c` loads them with an LSW1 area or the Diner and plays them there instead
+  (only once their data is in memory; until then LSW2's). LSW2's areas keep LSW2's. 11 files, 45 KB; 906 sample names of 929.
+- **Check:** `work/lsw1_levels/build/test/check_steps_152.py`: the 12 samples in the archive are LSW1's, all are loaded in the
+  Diner (from the Cantina's pause menu, from the title and from an LSW1 chapter) and in LSW1's areas, walking and jumping there
+  plays only LSW1's recordings, and the Cantina plays only LSW2's, before and after them.
+
+### Checking sound by ear without speakers (hear.py)
+
+`work/lsw1_levels/build/test/hear.py` records what the headless emulator really outputs (`--dump-audio`) and recognises the
+known recordings in it. Each voice start is logged with the game's audio clock (0x25b130, 256 samples a tick); the recording
+runs on emulated time, so the place of every sound in the file is known to within a few samples. There the .vag files,
+resampled over the random pitch range, are compared by normalised correlation: 0.6 and more is a recording of that kind,
+silence or another sound gives under 0.3. LSW2's take of a step matches LSW1's first take at 0.95 to 0.98, so between those two only
+the lead of one over the other tells (0.008 and more). It reports the recording, its level, and how far it stands above everything else.
+`music()` names the .at3 playing and the second it is at. `solo()` silences other effects, `mute_streams()` the music.
+
+`check_steps_heard.py` uses it for #152. The build before the fix gives LSW2's take for about half the steps, at -24 to -18 dBFS in
+the Diner, against -44 to -38 for LSW1's, and for 19 of the wading steps: WRONG. With the fix every step is LSW1's and heard: Jedi
+in the Diner (title, and after leaving a level) and areas 199 and 246, a battle droid in the Diner (FS_DWalkS), and wading (the engine told
+every floor is water: LSW1 has shallow water only in Maul_B). The steps are about 25 dB below the jump grunt, as in LSW1's own files
+and sound list. `--deaf` makes one take silent: WRONG, as it should be.
+
+### Characters' own sounds (#152)
+
+R2-D2 and R4-P17 hovered in silence in the Diner. All sounds a character makes were compared with LSW1's files and program:
+- **Lists lost on the way in.** LSW2's parser (0x19528c) drops the inherited `sfx_misc` list of a .txt that has `txt_file=` and
+  no `sfx_misc` line of its own, and such a list is what loads the sounds. 16 characters had none: R2-D2, R4-P17, Jango
+  Fett (jet pack), the Geonosian (wings), Grievous, his bodyguard, the super battle droid, the destroyer droid, Chewbacca, the Wookiee, Anakin as Vader,
+  the gonk droid, C-3PO and Jar Jar. `inherit_misc` (lsw1_chars_install.py) writes the lines into their files. LSW2's own four (Bossk,
+  Dengar, Sidious, Wicket) stay as LSW2 has them.
+- **Played by LSW1's program, not by LSW2's** (`lsw1_steps.c`): Grievous' back flip, lunge and slam (GrievRollBack, GrievJumpSlam,
+  GrievX2Slam; LSW1 0x26ce64), and the Kaadu's bark or growl every 1.5 to 3 s in Gungan_A (0x28caf8).
+- **Asked for, never loaded:** the grapple's ZipUp, in memory everywhere in LSW1; `lsw1_obsfx_want` now loads it.
+- **Given by kind in LSW1:** Amidala's hurt and death voice for three of Padme's outfits, DroidDie01 for vehicles marked big_vehicle
+  (LSW2 played FallApart01; Explode1 for Slave I and the Wookiee flyer). `vehicle_sounds` writes them into the files; Slave I and the Wookiee flyer are LSW2's own entries, so
+  `lsw1_moves.c` sets theirs in LSW1's levels, as for the gunship.
+- **Silent in LSW1 too:** JJ_HowRude is commented out of its sound list, and C-3PO's TC_VLA, TC_VLN and TC_Ampu are not in it.
+
+`check_chars_heard.py` takes over guests of the Diner and listens: the hover sound lasts as long as the button is held (1.2 s of 1.2), and every own sound
+that comes up is in the recording. Not heard by it: Chewbacca's, the gonk droid's, Anakin's breathing and Grievous' back flip (loaded, but its moves do not bring
+them up), ZipUp (loaded), and the hurt and death sounds given by kind (only their entries are checked).
+
+Not covered: a real PSP's output, and how loud LSW1's music is against its effects on a PS2.

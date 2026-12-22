@@ -2,8 +2,11 @@
  * 4.53 of path 8 of Factory G, soft elsewhere; PK droid, clone walker, Kaadu and Falumpaset have their own step. */
 #include "bh.h"
 #include "lsw1_area.h"
+#include "chars_lsw1.h"
 extern void GAMEM_sfx(const char *name, u8 *pos);       /* 0x9c9fc */
 int lsw1_obsfx_area(u8 *area);
+extern int GAMEW_rand(void);                           /* 0x10fdd8: 0..65535 */
+extern u8 *volatile GAMEL1S_chars; extern volatile s32 GAMEL1S_nchars;
 #define DROID(c) (*(volatile u32 *)(*(u8 *volatile *)((c) + 100) + 4) & 0x10)
 static int kamino(void) { return *(volatile s32 *)(GAME_cur_area + 0x120) == 37; }
 static __attribute__((noinline)) int past(u8 *c, float at) { return L1_CHAR_PATHPOS(c) > at; }
@@ -29,6 +32,31 @@ void lsw1_land(u32 *regs)
     if (!GAME_cur_area || !lsw1_obsfx_area(GAME_cur_area) || !kamino()) return;
     f = (volatile u32 *)(*(u8 *volatile *)(GAME_cur_area + 300) + 4);
     if (DROID((u8 *)regs[W_A0])) *f &= ~0x80u; else *f |= 0x80;      /* LSW1: a droid lands softly there too */
+}
+/* hook 0x1599f4 (a jump: a0 = character, a1 = kind): Grievous has his own sounds for the back flip, the lunge and the slam
+ * (LSW1 0x26ce64-0x26cefc). LSW2 names them in his file and loads them, but its code plays everybody's for him too. */
+void lsw1_jump_sound(u32 *regs)
+{
+    static const char *const his[3] = { "GrievRollBack", "GrievJumpSlam", "GrievX2Slam" };
+    u8 *c = (u8 *)regs[W_A0]; u32 kind = regs[W_A1] - 2;
+    if (kind > 2 || *(volatile s16 *)(c + 0xf64) != 55 || !GAME_cur_area || !lsw1_obsfx_area(GAME_cur_area)) return;
+    if (!(*(volatile u32 *)(*(u8 *volatile *)(c + 100) + 4) & 8)) return;      /* only the Jedi jumps have kinds */
+    GAMEM_sfx(his[kind], c + 0x1ac); regs[W_A1] = 5;                            /* no such kind: the function plays nothing */
+}
+/* The Kaadu barks or growls every 1.5 to 3 seconds (its class update in LSW1, 0x28caf8-0x28cbc8). Once per frame. LSW1 loads the
+ * two sounds in Gungan_A alone (l1_sfx_preload_tab.h); elsewhere a Kaadu is silent there as well. */
+void lsw1_kaadu_frame(void)
+{
+    static float left[64]; static s32 kaadu = -2; int i; u8 *c = GAMEL1S_chars;
+    if (!c || !GAME_cur_area || *(volatile s32 *)(GAME_cur_area + 0x11c) != 205) return;
+    if (kaadu == -2) kaadu = lsw1_char_id("Kaadu");
+    for (i = 0; i < GAMEL1S_nchars && i < 64; i++, c += 0xf68) {
+        if (!(*(volatile u32 *)(c + 0x20c) & 1) || *(volatile s16 *)(c + 0xf22) != kaadu) { left[i] = 0.0f; continue; }
+        if (left[i] <= 0.0f) { left[i] = (float)GAMEW_rand() * 1.5259022e-05f; continue; }      /* a new one: within a second */
+        if ((left[i] -= GAME_dt) > 0.0f) continue;
+        GAMEM_sfx(GAMEW_rand() > 32767 ? "KaaduGrowl" : "KaaduBark", c + 0x90);
+        left[i] = (float)GAMEW_rand() * 2.2888534e-05f + 1.5f;
+    }
 }
 /* A vent crawl (LSW1 0x2757a0, AnakinOVent; LSW2 0x1823ac: state 0xf, part +0xd73 0 in, 1 inside, 2 out): LSW2 has no sound for
  * coming out again. Called once per frame. */

@@ -134,6 +134,12 @@ GC_ForceFieldLp GC_ForceFieldPwrDown GC_FedShieldLp GC_FedShieldPwrDown Ep3_1_Pr
 Cru_SparkLp Kas_FireLoop Kas_FireflyLoop Kas_DarkInsectLp Tem_ForceFieldLp Tem_ForceFieldOff Tem_SwitchFinal Bonus_GasCylPop""".lower().split())
 
 
+# Sounds both games name, with other recordings behind them (LSW2's up to 9 times as loud, for lower volumes): LSW1's own come
+# in as L1_<name>, with LSW1's line, for LSW1's areas and the Diner (src/lsw1_variants.c own[], issue #152).
+OWN_TAKES = ('FS_JWalkM FS_JWalkS FS_JLandM FS_JLandS FS_DWalkM FS_DWalkS FS_DLandM FS_DLandS FS_PWalkM FS_WaterWade FS_WaterJump '
+             'FS_WaterOut').lower().split()
+
+
 def install_sfx(put, put_file):
     """LSW1's own sound effects. LSW2-PSP's audio.cfg (pspdat audio\audio.cfg) has 573 samples; 366 LSW1 sample
     names are missing (object/level sounds such as NegA_ChairDance, LSW1 vehicles, extra footstep/saber variants),
@@ -182,15 +188,28 @@ def install_sfx(put, put_file):
         put_file(m.group(2).replace(BS, '/').lower() + '.vag', src); size += os.path.getsize(src)
         n = m.group(1).lower()
         add.append(as_lsw2(l, n) if n in lead else re.sub(r'\s+GLOBAL\b', '', l.rstrip(), flags=re.I)); new.add(n)
+    # LSW1's recordings of the steps, landings and water sounds, beside LSW2's
+    own = set()
+    for l in t1:
+        m = rx.match(l); n = m.group(1).lower() if m else None
+        if n not in OWN_TAKES or n not in have or n in own: continue
+        src = 'work/lsw1/' + m.group(2).replace(BS, '/').lower() + '.vag'
+        if not os.path.exists(src): continue
+        fn = 'Audio' + BS + '_SoundFX' + BS + 'L1FS' + BS + m.group(2).split(BS)[-1]
+        put_file(fn.replace(BS, '/').lower() + '.vag', src); size += os.path.getsize(src)
+        rest = re.sub(r'(?i)(?<![\w.])(GLOBAL|group)(?![\w.])', '', m.group(3).split(';')[0])
+        add.append('Sample name "L1_%s" fname "%s" %s' % (m.group(1), fn, ' '.join(rest.split()))); own.add(n)
     # Group lines: only where the leader is a new sample. The leaders both games have keep LSW2's group (or none) in LSW2's
     # levels; src/lsw1_variants.c picks among all of LSW1's variants in LSW1's.
     for l in t1:
         q = re.findall(r'"([^"]+)"', l.split(';')[0]) if re.match(r'\s*Group\b', l, re.I) else []
         if q and q[0].lower() in new: add.append(l.split(';')[0].rstrip())
     # the trailing count line ("Audio 1.00 <n>") is not required by the parser: samples are counted as read
-    if len(have) + len(new) > SFX_MAX: raise ValueError('audio.cfg: %d samples > %d' % (len(have) + len(new), SFX_MAX))
+    total = len(have) + len(new) + len(own)
+    if total > SFX_MAX: raise ValueError('audio.cfg: %d samples > %d' % (total, SFX_MAX))
     put('audio/audio.cfg', (t2.rstrip() + CR + LF + (CR + LF).join(add) + CR + LF).encode('latin-1'))
-    print('  sfx: %d LSW1 samples (%d KB)' % (len(new), size // 1024))
+    print('  sfx: %d LSW1 samples (%d KB), %d of them LSW1\'s recordings of sounds LSW2 has too; %d in all'
+          % (len(new) + len(own), size // 1024, len(own), total))
 
 
 def disc_spelling(name):

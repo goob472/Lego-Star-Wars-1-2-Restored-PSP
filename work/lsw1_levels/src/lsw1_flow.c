@@ -148,7 +148,7 @@ void lsw1_moves_side(int lsw1);                 /* lsw1_moves.c: LSW1's or LSW2'
 void lsw1_sfxset_area(int lsw1);                /* lsw1_sfxset.c: LSW1's or LSW2's sound settings (#121) */
 void lsw1_mc_side(int lsw1);                    /* lsw1_memcard.c: LSW1's or LSW2's autosave icon (#88) */
 void lsw1_fx_start(void); void lsw1_fx_frame(void);                /* lsw1_fx.c: effects only LSW1's code plays */
-void lsw1_obsfx_start(u8 *area); void lsw1_obsfx_frame(void); void lsw1_vent_frame(void);   /* lsw1_obsfx.c: sounds of doors and lifts */
+void lsw1_obsfx_start(u8 *area); void lsw1_obsfx_frame(void); void lsw1_vent_frame(void); void lsw1_kaadu_frame(void);   /* lsw1_obsfx.c, lsw1_steps.c: sounds of doors and lifts, vent, Kaadu */
 void lsw1_entry_cut_frame(void);   /* lsw1_setpiece.c: area-entry cuts (#153) */
 int  lsw1_flow_ctx(void) { return ctx_level; }
 /* "Continue Story" on the status screen goes straight to the next chapter: a chapter reached that way is
@@ -594,7 +594,7 @@ void lsw1_autohint_pre(u32 *regs)
     }
     if (lsw1_test_ray_req == 1 && area) test_ray();
     if (area && (ctx_level >= 0 || diner_now(area))) {
-        lsw1_obsfx_frame(); lsw1_fx_frame(); lsw1_vent_frame(); lsw1_entry_cut_frame();
+        lsw1_obsfx_frame(); lsw1_fx_frame(); lsw1_vent_frame(); lsw1_kaadu_frame(); lsw1_entry_cut_frame();
     }
     lsw1_hubnum_frame(area);
     if (area) { lsw1_sfxset_area(sfx_lsw1(area)); lsw1_mc_side(sfx_lsw1(area)); }   /* #121 sounds, #88 save icon */

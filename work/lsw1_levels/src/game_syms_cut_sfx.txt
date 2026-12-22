@@ -4,3 +4,5 @@ GAMEP_sfx_mark_list    0x0009c030   # [P] (s32 *ids ending -1, fn): fn(id) and f
 GAMEP_sfx_mark         0x0009bd54   # [P] (sample index): 0x9bcfc(file index = flags & 0x7fff) sets the bit in load mask 0x329b40 = LSW1 0x1db640
 GAMEP_sfx_tab          0x0031b2c0   # sample table, 0x40 bytes each
 GAMEP_sfx_mask         0x00329b40   # files the area wants, one bit each
+GAMEP_sfx_bank_of      0x0025d3a4   # pointer: s16 per sample file, its bank or -1 (0x4e6b4)
+GAMEP_sfx_banks        0x0025b120   # pointer: 0x10 bytes per bank, +4 the sample data (0x50380)

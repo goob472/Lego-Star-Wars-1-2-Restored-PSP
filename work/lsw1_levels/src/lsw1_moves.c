@@ -9,6 +9,7 @@
  * 3. Yoda: in LSW1 jump makes him hover (fast), jump again ends it, jump while rising jumps; on foot he walks with his stick.
  *    LSW2 still has the routine 0x1764ec (LSW1 0x2799d0) with Yoda's number in it but never calls it for him. */
 #include "chars_lsw1_gen.h"
+#include "chars_lsw1.h"
 #include "bh_abi.h"
 typedef unsigned char u8; typedef signed char s8; typedef short s16; typedef unsigned short u16; typedef unsigned int u32; typedef int s32;
 #define C8(c, o)  (*(volatile u8 *)((c) + (o)))
@@ -111,6 +112,8 @@ void lsw1_moves_side(int lsw1)                          /* area start (lsw1_flow
     if (lsw1 == (int)lsw1_moves_on) return;
     for (i = 0; i < NVALS; i++) if (vals[i].lsw2 != 0.0f) put(vals[i].id, &vals[i], lsw1);
     own_sound(209, 0xe0, lsw1 ? "GC_GunshipDeath" : 0);             /* LSW1 0x26d0e8 */
+    own_sound(lsw1_char_id("slave1"), 0xe0, lsw1 ? "DroidDie01" : 0);        /* big_vehicle in LSW1's files (0x26d1c8), not in LSW2's */
+    own_sound(lsw1_char_id("wookieflyer"), 0xe0, lsw1 ? "DroidDie01" : 0);
     own_sound(209, 0xe6, lsw1 ? "GC_GunshipBlasterFire" : 0); own_sound(216, 0xe6, lsw1 ? "Dog_JediStFighterGun" : 0);
     lsw1_moves_on = lsw1;
 }
