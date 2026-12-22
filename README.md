@@ -90,7 +90,8 @@ set pieces and level endings.
 
 - LSW1 music in every LSW1 level.
 - Optional HD texture variant built from the PS2 textures, for PSP models with extra memory
-  ([work/hd_tex/README.md](work/hd_tex/README.md)).
+  ([work/hd_tex/README.md](work/hd_tex/README.md)). For now only from the command line (`--hd`, see [SETUP.md](SETUP.md)),
+  not in the Setup window.
 - Studs collected in free roam are banked on exit.
 - A "Force Sparkles: On/Off" row in the Options menu turns off the sparkle on Force objects in every level
   ([RESTORED_FEATURES.md](RESTORED_FEATURES.md)).

@@ -57,7 +57,9 @@ python tools/full_build.py --dev --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --
 - `--dev` compiles the current source with Zig. Always use it when testing: without it the executable comes from
   `tools/release_data/eboot_full.json`, the last packaged build, which can be older than the source.
 - `--work` is a scratch folder for the build (about 6 GB). `--out` becomes the game folder (`PSP_GAME`, `UMD_DATA.BIN`, about 1.6 GB).
-- `--hd` adds the optional PS2 HD textures.
+- `--hd` adds the optional PS2 HD textures. The Setup window does not offer them until they are tested; the packaged Setup
+  takes the same options after `--cli`: `Setup.app/Contents/MacOS/Setup --cli ... --hd` on macOS, `start /wait Setup.exe --cli ... --hd`
+  on Windows (Setup.exe has no console, so without `start /wait` the prompt returns at once and the build runs on unseen).
 - `--iso` also writes `OUTDIR.iso` (checked file by file against the game folder), for a PSP with custom firmware.
 - The stages are `discs, base, extract, code, audio, hd, diner, lsw1, assemble, iso`. A rerun skips finished stages;
   `--stage NAME` restarts from that stage and redoes the later ones. After changing code or a converter, restart from

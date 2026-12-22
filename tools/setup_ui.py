@@ -95,6 +95,7 @@ QListWidget::item:hover { background: %(raised)s; }
 QListWidget::item:selected { background: %(accent)s; color: %(on_accent)s; }
 QPlainTextEdit { font-size: 13px; padding: 10px; }
 """ % C
+SHOW_HD = False    # the PS2 HD textures stay out of the window until they are tested: full_build.py --hd (SETUP.md), Setup --cli ... --hd
 FORMATS = 'Supported disc images: .iso, .img, .cso, .chd, or .cue with .bin'      # discimg.EXTS in words
 ORDER = ('lsw2_psp', 'lsw2_ps2', 'lsw1_ps2')
 SHORT = {discid.LSW1: 'LEGO Star Wars', discid.LSW2: 'LEGO Star Wars II'}
@@ -305,7 +306,7 @@ class Window(QWidget):
         self.outcard.row.addWidget(self.outbtn); v.addWidget(self.outcard); v.addSpacing(4)
         self.hd = Check('PS2 HD textures', 'Sharper textures. In co-op, both players need a game made with the same setting.')
         self.hd.toggled.connect(lambda: self.refresh())
-        v.addWidget(self.hd); v.addStretch(1)
+        v.addWidget(self.hd); v.addStretch(1); self.hd.setVisible(SHOW_HD)
 
         self.notice = Card(); self.note_icon = StatusIcon(); self.notice.row.addWidget(self.note_icon, 0, Qt.AlignmentFlag.AlignVCenter)
         self.note = label('', '', wrap=True); self.note.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)

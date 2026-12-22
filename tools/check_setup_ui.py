@@ -137,8 +137,9 @@ def main():
     check('a folder dropped on the save row is read as a disc, never as the save folder', w.out == save and 'extracted PS2' in w.note.text(), (w.out, w.note.text()))
     n = drop(w, [os.path.join(top, x) for x in ('x.cue', 'x.bin', 'x (Track 2).bin', 'x II.bin')]); check('a .cue dropped with its .bin files counts once, another .bin still counts', n == 2, n)
     b = w.minimumSizeHint(); check('everything fits the smallest window', b.width() <= 680, b.width())
-    check('buttons are at least 38 and the checkbox rows at least 44 pixels high', w.outbtn.height() >= 38 and w.go.height() >= 46 and w.hd.height() >= 44,
+    check('buttons are at least 38 and the checkbox rows at least 44 pixels high', w.outbtn.height() >= 38 and w.go.height() >= 46 and (not U.SHOW_HD or w.hd.height() >= 44),
           (w.outbtn.height(), w.go.height(), w.hd.height()))
+    check('the HD textures checkbox shows only with SHOW_HD, and is off', w.hd.isVisible() == U.SHOW_HD and not w.hd.isChecked())
 
     def drag(w, paths, at):
         m = QMimeData(); m.setUrls([QUrl.fromLocalFile(p) for p in paths]); w.mime = m
@@ -161,13 +162,14 @@ def main():
     check('every reason is the right one', all(any(os.path.basename(p) + ': ' + why in a for a in x.alerts) for p, why in ((empty, 'This folder is empty'), (bads['notes.txt'], 'This file type'),
           (bads['discs.zip'], 'This is a compressed'), (bads['blank.iso'], 'This file is empty'), (bads['fake.iso'], 'This is not a disc image, or it is damaged'))), x.alerts)
     seen = set(); wait(lambda: seen.add(x.notice.row.contentsMargins().left()), .6); check('the red panel shakes and comes to rest', len(seen) > 4 and x.notice.row.contentsMargins().left() == 16 and x.notice.pos() == at, seen); shot(x, '9_alert')
+    x.alerts.insert(0, 'long.iso: ' + 'A long reason. ' * 12); x.alert(junk, 'This folder is empty.'); app.processEvents()   # a panel taller than the room left
     check('the window grew to fit the message', x.grown > 0 and not x.scroll.verticalScrollBar().isVisible(), (x.height(), x.grown)); tall = x.height() - x.grown
     x.note_btn.click(); check('OK closes the red panel and the window goes back to its size', not x.notice.isVisible() and x.height() == tall and x.grown == 0, x.height())
     y = window(); y.area = lambda: U.QRect(0, 0, 1280, 840); y.move(100, 140); [y.alert(p, 'This folder is empty.') for p in all_bad]; app.processEvents()
     y.rows['lsw1_ps2'].show_state('error', junk, 'x', 'x ' * 150); y.rows['lsw2_ps2'].show_state('error', junk, 'x', 'x ' * 150); y.fit(); app.processEvents()
     check('a window that grows near the bottom of the screen moves up', y.grown > 0 and y.frameGeometry().bottom() <= 840 and y.y() >= 0, y.frameGeometry())
     y.resize(740, 480); app.processEvents(); y.note_btn.click(); app.processEvents(); check("the player's own size stays when a panel closes", y.height() == 480, y.height())
-    y.hd.setFocus(); y.show_focus(y.go, y.hd); app.processEvents(); r = y.hd.visibleRegion().boundingRect(); check('a control that gets the focus is scrolled into view', r.height() == y.hd.height(), r)
+    y.outbtn.setFocus(); y.show_focus(y.go, y.outbtn); app.processEvents(); r = y.outbtn.visibleRegion().boundingRect(); check('a control that gets the focus is scrolled into view', r.height() == y.outbtn.height(), r)
     y = window(); y.room = lambda: 560; y.resize(740, 560)                                  # a low screen, with every message at once
     for i, (s, e) in enumerate((('lsw1_ps2', 'SLES-53194'), ('lsw2_ps2', 'SLES-54221'), ('lsw2_psp', 'ULES-00479'))):
         q = os.path.join(top, 'k_%s.iso' % e); y.on_identified(q, None, i + 1, discid.identify(q)); wait(lambda: False, .05)
@@ -209,8 +211,8 @@ def main():
     check('no drop is taken during the build, and no hint shown', drop(w, [other]) == 0 and not drag(w, [other], QPoint(20, 20)) and w.hint.isHidden()); wait(lambda: not w.busy)
     check('done: says so and offers the game', 'ready' in w.note.text() and w.note_btn.text() == 'Show game', w.note.text()); shot(w, '5_done')
     check('done: the progress bar is gone, the message is the green panel', not w.bar.isVisible() and w.notice.isVisible() and w.notice.property('done') is True)
-    w.hd.click(); check('done, then something is changed: Install is back', w.go.isVisible() and w.bar.isVisible() and not w.notice.isVisible() and w.bar.value() == 0); w.hd.click()
     check('done: only the .iso is added to the folder', sorted(os.listdir(save)) == sorted([iso, 'holiday.jpg']), os.listdir(save)); os.remove(os.path.join(save, iso))
+    w.set_out(save); check('done, then something is changed: Install is back', w.go.isVisible() and w.bar.isVisible() and not w.notice.isVisible() and w.bar.value() == 0)
     Fake.fail = 'not enough space\nsecond line'; w.start(); wait(lambda: not w.busy); shot(w, '6_failed')
     with open(w.logfile, encoding='utf-8') as f: t = f.read()
     check('failed: gives the reason and the whole log', not os.path.exists(os.path.join(save, iso)) and 'not enough space' in w.note.text() and w.note_btn.text() == 'Open log' and 'first\nlast line' in t and 'FAILED' in t, t)
