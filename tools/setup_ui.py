@@ -25,7 +25,8 @@ from types import SimpleNamespace
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, QUrl, QVariantAnimation, Signal
 from PySide6.QtGui import QAction, QColor, QDesktopServices, QPainter, QPen
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget, QMenu,
-                               QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget)
+                               QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSpacerItem, QVBoxLayout,
+                               QWidget)
 
 import discid
 import discimg
@@ -230,10 +231,14 @@ class DropHint(QWidget):
 class Card(QFrame):
     def __init__(self):
         super().__init__(); self.setObjectName('card')
-        self.row = QHBoxLayout(self); self.row.setContentsMargins(16, 12, 14, 12); self.row.setSpacing(14)
+        self.row = QHBoxLayout(self); self.row.setSpacing(14); self.vm = 12; self.place(0)
         self.move_ = QVariantAnimation(self); self.move_.setDuration(420)
         for i, dx in enumerate((0, -9, 9, -7, 7, -4, 4, 0)): self.move_.setKeyValueAt(i / 7, dx)
-        self.move_.valueChanged.connect(lambda dx: self.row.setContentsMargins(16 + dx, 12, 14 - dx, 12))
+        self.move_.valueChanged.connect(self.place)
+
+    def place(self, dx=0): self.row.setContentsMargins(16 + dx, self.vm, 14 - dx, self.vm)
+
+    def set_compact(self, on): self.vm = 6 if on else 12; self.place(0)
 
     def shake(self):
         """A short side-to-side shake of what the card holds: something was refused here. (The card itself stays: the
@@ -291,19 +296,18 @@ class Window(QWidget):
         both = QVBoxLayout(self); both.setContentsMargins(0, 0, 0, 0); both.setSpacing(0); self.scroll = QScrollArea(); self.body = QWidget(); self.body.setObjectName('window')
         self.scroll.setFrameShape(QFrame.Shape.NoFrame); self.scroll.setWidgetResizable(True); self.scroll.setWidget(self.body); self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); both.addWidget(self.scroll, 1)
-        v = QVBoxLayout(self.body); v.setContentsMargins(28, 24, 28, 4); v.setSpacing(10); self.lower = QVBoxLayout(); self.lower.setContentsMargins(28, 6, 28, 18)
-        self.lower.setSpacing(10); both.addLayout(self.lower)
+        v = QVBoxLayout(self.body); self.lower = QVBoxLayout(); self.lower.setSpacing(10); both.addLayout(self.lower); self.gaps = []
         v.addWidget(label(TITLE, 'title'))
         sub = QVBoxLayout(); sub.setSpacing(4); v.addLayout(sub)
         sub.addWidget(label('Add your own three discs, as disc images or extracted folders. You can drop them all here at once.', 'muted', wrap=True))
         sub.addWidget(label(FORMATS, 'muted', wrap=True))
-        v.addSpacing(6); self.rows = {k: DiscRow(k, self.choose) for k in ORDER}
+        self.gap(v, 6); self.rows = {k: DiscRow(k, self.choose) for k in ORDER}
         for r in self.rows.values(): v.addWidget(r)
-        v.addSpacing(6); self.outcard = Card(); self.out_icon = StatusIcon(); self.outcard.row.addWidget(self.out_icon); box = QVBoxLayout(); box.setSpacing(3); self.outcard.row.addLayout(box, 1)
+        self.gap(v, 6); self.outcard = Card(); self.out_icon = StatusIcon(); self.outcard.row.addWidget(self.out_icon); box = QVBoxLayout(); box.setSpacing(3); self.outcard.row.addLayout(box, 1)
         box.addWidget(label('Save the game to', 'name')); self.outline = Elided('muted', Qt.TextElideMode.ElideMiddle); box.addWidget(self.outline)
         self.outwhy = label('', 'muted', wrap=True); self.outwhy.setStyleSheet('color: %s' % C['error']); box.addWidget(self.outwhy)
         self.outbtn = QPushButton(); self.outbtn.setAccessibleName('Choose the folder to save the game in'); self.outbtn.clicked.connect(self.choose_out)
-        self.outcard.row.addWidget(self.outbtn); v.addWidget(self.outcard); v.addSpacing(4)
+        self.outcard.row.addWidget(self.outbtn); v.addWidget(self.outcard); self.gap(v, 4)
         self.hd = Check('PS2 HD textures', 'Sharper textures. In co-op, both players need a game made with the same setting.')
         self.hd.toggled.connect(lambda: self.refresh())
         v.addWidget(self.hd); v.addStretch(1); self.hd.setVisible(SHOW_HD)
@@ -325,7 +329,28 @@ class Window(QWidget):
         self.hint = DropHint(self); self.held = (None, [])
         self.identified.connect(self.on_identified); self.logged.connect(self.on_log); self.progressed.connect(self.on_progress); self.finished.connect(self.on_finished)
         self.clock = QTimer(self); self.clock.timeout.connect(self.tick); self.logfile = None
-        self.setMinimumSize(680, 440); self.grown = 0; self.fitting = False; QApplication.instance().focusChanged.connect(self.show_focus); self.resize(740, min(700, self.room())); self.set_out('')
+        self.setMinimumSize(680, 440); self.grown = 0; self.fitting = False; QApplication.instance().focusChanged.connect(self.show_focus)
+        self.resize(740, min(700, self.room())); self.compact = None; self.set_compact(False)
+        self.full = self.need(); self.set_compact(self.full > self.room()); self.set_out('')       # full: the height it needs at the normal spacing
+
+    def gap(self, v, h): s = QSpacerItem(0, h, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed); v.addSpacerItem(s); self.gaps.append((s, h))
+
+    def set_compact(self, on):
+        """Tighter spacing for a screen too low for the window (1080p at 200%: 476 points for it), so that the discs, the
+        folder and Install all fit without scrolling. The type stays the same size."""
+        if on == self.compact: return
+        self.compact = on; v = self.body.layout()
+        v.setContentsMargins(28, 12 if on else 24, 28, 4); v.setSpacing(6 if on else 10); self.lower.setContentsMargins(28, 4 if on else 6, 28, 10 if on else 18)
+        for s, h in self.gaps: s.changeSize(0, h // 3 if on else h, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+        for c in list(self.rows.values()) + [self.outcard, self.notice]: c.set_compact(on)
+        v.invalidate(); self.lower.invalidate()
+
+    def need(self):
+        """The height the whole window needs at its width: the scrolling part, the part below it (messages, progress,
+        Install) and the footer."""
+        for l in (self.body.layout(), self.lower): l.activate()
+        w = self.width(); low = self.lower.totalHeightForWidth(w)
+        return self.body.layout().totalHeightForWidth(w) + (low if low > 0 else self.lower.sizeHint().height()) + self.footer.sizeHint().height()
 
     # ---------------------------------------------------------------- discs
     def choose(self, row, image):
@@ -512,8 +537,8 @@ class Window(QWidget):
         """Grow the window if a longer message no longer fits, as far as the screen allows, and back when it is gone. A
         size the player gave it stays."""
         if self.isMaximized() or self.isFullScreen() or (gone and not self.grown): return
-        for l in (self.body.layout(), self.lower): l.activate()
-        need = self.body.layout().totalHeightForWidth(self.width()) + self.lower.totalHeightForWidth(self.width()) + self.footer.sizeHint().height(); was = self.height() - self.grown
+        self.set_compact(self.full > self.room())
+        need = self.need(); was = self.height() - self.grown
         h = max(was, min(need, self.room()))
         if h == self.height(): return
         self.fitting = True; self.resize(self.width(), h); self.fitting = False; self.grown = h - was
@@ -523,6 +548,30 @@ class Window(QWidget):
     def resizeEvent(self, e):
         if not self.fitting: self.grown = 0
         super().resizeEvent(e)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        h = self.windowHandle()
+        if h and not getattr(self, 'watching', False):
+            self.watching = True; h.screenChanged.connect(self.watch_screen); self.watch_screen(h.screen())
+
+    def watch_screen(self, screen):
+        """Follow the screen the window is on: moved to another one, or this one's usable area changed (its scaling, the
+        taskbar)."""
+        old = getattr(self, 'watched', None)
+        if old is not None:
+            try: old.availableGeometryChanged.disconnect(self.on_area)
+            except (RuntimeError, TypeError): pass
+        self.watched = screen
+        if screen is not None: screen.availableGeometryChanged.connect(self.on_area)
+        if old is not None: self.on_screen()
+
+    def on_area(self, _=None): self.on_screen()
+
+    def on_screen(self):
+        """The screen changed: the spacing for it, and no taller than it (a maximized or full-screen window is left as it is)."""
+        self.set_compact(self.full > self.room())
+        if self.height() > self.room() and not (self.isMaximized() or self.isFullScreen()): self.resize(self.width(), max(self.minimumHeight(), self.room()))
 
     def area(self): return (self.screen() or QApplication.primaryScreen()).availableGeometry()
 
