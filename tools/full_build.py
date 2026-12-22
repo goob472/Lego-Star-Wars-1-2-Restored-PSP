@@ -122,12 +122,17 @@ def inside(path, top):
     return a == b or a.startswith(b.rstrip(os.sep) + os.sep)
 
 
+OS_CLUTTER = ('.DS_Store', 'Thumbs.db', 'desktop.ini')   # files the file browsers add to a folder by themselves
+
+
 def check_out(out):
     """The game folder (--out) is deleted and rewritten by the assemble stage, so it must be new, empty or one this
     script made (it holds the .lsw_full_build marker). Checked before the first stage runs (#186) and again at assemble."""
+    if os.path.islink(out): raise BuildError('%s is a link. --out needs a real folder for the game: give a new folder name.' % out)
     if not os.path.exists(out): return
     if not os.path.isdir(out): raise BuildError('%s is a file. --out needs a folder for the game: give a new folder name.' % out)
-    if os.path.isfile(os.path.join(out, '.lsw_full_build')) or not os.listdir(out): return
+    if os.path.isfile(os.path.join(out, '.lsw_full_build')): return
+    if not [n for n in os.listdir(out) if n not in OS_CLUTTER]: return   # a folder made in Finder or Explorer counts as empty
     raise BuildError('%s already has files in it that this build did not make, and the build would delete them. '
                      'Give --out a new folder name (it is created), or an empty folder.' % out)
 
