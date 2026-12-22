@@ -106,7 +106,7 @@ def stage_newgame():
     f = attach()
     f.wait_frames(1000, timeout=90); shot(f, '00_title'); f.press("cross"); f.wait_frames(240)
     shot(f, '00_title_menu')
-    f.press("up"); f.wait_frames(15); f.press("cross"); f.wait_frames(60)
+    f.press("up"); f.wait_frames(15); pick_lsw2(f); f.press("cross"); f.wait_frames(60)      # the select screen may be open already
     f.wait_until(lambda: (pick_lsw2(f), f.press("cross", wait=False), f.wait_frames(45), f.player() > 0x08800000)[3], timeout=180, poll=0, desc="spawn")
     f.wait_frames(200); shot(f, '01_hub_newgame')
     note('new game -> hub', area(f) == HUB, area=area(f), pos=pos(f))

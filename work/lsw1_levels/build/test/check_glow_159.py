@@ -12,7 +12,7 @@ below the platform, so its glow was at -1.33, under the platform (src/lsw1_fspar
   tools\\venv\\Scripts\\python.exe work\\lsw1_levels\\build\\test\\check_glow_159.py [control]
   control: the flag is put on the rubble's bricks again (the old conversion); 1 and 2 must fail
 """
-import os, sys, struct
+import math, os, sys, struct
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools')); sys.path.insert(0, HERE)
 import emuclock as time   # game-time waits (see emuclock.py)
@@ -103,16 +103,20 @@ try:
     check('3. ... and its glow is at the middle of the whole pile', dist(at, m) < 0.15 and dist(a[3], m) > 0.4, off=round(dist(at, m), 2), brick_off=round(dist(a[3], m), 2))
     go('kamino_c'); jedi(); g = parts(16); h = next(p for p in g if p[1] == 'arcade_handle01'); coin = next(p for p in g if p[1] == 'coin_null')
     p = f.player(); aimed = set(); at = None; done = False
-    for go_ in range(5):                               # walk up to it and hold circle; if he did not start, let go and again
-        f.teleport(h[3][0] - 0.7, h[3][1] + 0.2, h[3][2], hold=0.3); f.wait_frames(45); aimed.add(U(p + 0xc40)); f.hold('circle')
+    # stand by it, turned to it, and hold circle; if he did not start, let go and again from the next side: the line from
+    # him to the handle must be clear (#167), and from some sides the cabinet is in between
+    spots = []
+    for go_ in range(16):
+        an = go_ * math.pi / 4 - math.pi / 2; dx, dz = 0.7 * math.sin(an), 0.7 * math.cos(an)
+        f.teleport(h[3][0] + dx, h[3][1] + 0.2, h[3][2] + dz, hold=0.3); f.write(p + 0x28a, struct.pack('<H', int(math.atan2(-dx, -dz) / math.pi * 32768) & 0xffff)); f.wait_frames(45); aimed.add(U(p + 0xc40)); f.hold('circle')
         for k in range(100):
             f.wait_frames(3); t = U(p + 0xc3c); aimed.add(t)
             if t == h[0] and at is None: at = FL(p + 0xb80, 3)
             done = all(H(q[0] + 0x20) & 0x101 == 0x101 for q in g)
             if done or k > 25 and not H(h[0] + 0x20) & 2: break
-        f.hold('circle', False); f.wait_frames(20)
+        f.hold('circle', False); f.wait_frames(20); spots.append((round(math.degrees(an)), [round(v, 1) for v in FL(p + 0x6c, 3)], at is not None))
         if done: break
-    check('4. Kamino_C: the handle is the target, the other part never', h[0] in aimed and coin[0] not in aimed, handle=h[0] in aimed, presses=go_ + 1, coin=coin[0] in aimed)
+    check('4. Kamino_C: the handle is the target, the other part never', h[0] in aimed and coin[0] not in aimed, handle=h[0] in aimed, presses=go_ + 1, spots=spots, coin=coin[0] in aimed)
     check('4. ... the glow is on the handle', at is not None and dist(at, h[3]) < 0.15, off=at and round(dist(at, h[3]), 2))
     check('4. ... and the Force builds the whole pile', done, state=[hex(H(q[0] + 0x20)) for q in g])
 finally:
