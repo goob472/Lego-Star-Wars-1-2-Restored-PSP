@@ -195,6 +195,24 @@ static int player_on(u8 *p, u8 *me)
     }
     return 0;
 }
+/* something breakable still stands on the pad: a Force record of LSW1 type 25 (PSP static type 0x1000: it blows up when hit)
+ * that is not done and whose box (live +0x78 min, +0x84 max) lies over the pad's centre. Vader_B's pads carry the pots
+ * press_1 / press_2, the only ones found (43 of LSW1's 55 door pads checked; the other 12, Kamino_C's, no AI is sent to).
+ * They are solid: LSW1's AI walks against them, its stuck timer runs, and the script smashes them (party.scp SmashPot).
+ * Placing the AI on the pad put Anakin inside the pot (#173). */
+__attribute__((noinline)) static int pad_covered(u8 *p)
+{
+    u8 *a = GAME_cur_area, *r; float pp[3]; s32 n, i;
+    if (!p || !a || !(r = *(u8 *volatile *)(a + 0x7f8))) return 0;
+    n = *(volatile s32 *)(a + 0x7fc); if (n > 2000) n = 2000;
+    GAMEL1_gizmo_pos(p, pp);
+    for (i = 0; i < n; i++, r += 200) {
+        u8 *st = *(u8 *volatile *)(r + 0x40); float *lo = (float *)(r + 0x78), *hi = (float *)(r + 0x84);
+        if (!st || !(*(volatile u32 *)(st + 4) & 0x1000) || L1_SPECIAL_DONE(r)) continue;
+        if (pp[0] > lo[0] && pp[0] < hi[0] && pp[2] > lo[2] && pp[2] < hi[2] && hi[1] > pp[1] && lo[1] < pp[1] + 0.6f) return 1;
+    }
+    return 0;
+}
 static int dt_on(const l1_dt *t, u8 *pc)
 {
     int k; if (!t || !pc) return 0;
@@ -249,12 +267,13 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
     t->resv[s->pad] = 0.25f;
     GAMEL1_gizmo_pos(t->pad[s->pad], s->tgt);
     {   /* LSW1 creatures walk up onto the pad (its stand-on test presses it); PSP movers stall at the foot of a raised
-         * pad: within 0.55 (xz) step the creature's char onto the pad top so the engine's own stand-on test fires */
+         * pad: within 0.55 (xz) step the creature's char onto the pad top so the engine's own stand-on test fires (not while a
+         * breakable stands on it: pad_covered) */
         float *c = CR_POS(cr), dx = c[0] - s->tgt[0], dz = c[2] - s->tgt[2];
         u8 *p = t->pad[s->pad];
         /* once every 0.5 s, then let him land (snapt counts down in dt_frame): re-placing him every frame while the pad was still
          * up kept him in the air and the pad never went down (Retake_B). Onto the raised top, +0.2 above the pad base */
-        if (s->snapt <= 0.0f && me && dx * dx + dz * dz < 0.55f * 0.55f && !GZ_PRESSED(p) && !player_on(p, me)) {
+        if (s->snapt <= 0.0f && me && dx * dx + dz * dz < 0.55f * 0.55f && !GZ_PRESSED(p) && !player_on(p, me) && !pad_covered(p)) {
             s->snapt = 0.5f;
             static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };   /* char pos + previous/physics copies */
             float *c0 = (float *)(me + 0x6c), d[3];
