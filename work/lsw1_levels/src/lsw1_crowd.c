@@ -341,7 +341,8 @@ void lsw1_crowd_tag(u32 *regs)
 }
 
 /* hook 0x001b1df4 (the AI's button step: does a fight bring the weapon out), displaced `lw a0,0x11c(a0) ; ori a1,zero,0xb0`;
- * a0 = area struct. Having an opponent is enough everywhere but in the engine's hub, area 0xb0, where only attacking counts.
+ * a0 = area struct. Having an opponent is enough everywhere but in the engine's hub, area 0xb0, where only attacking
+ * (or bit 0 of +0xdcc) counts.
  * LSW1 0x2b9e28 does the same for its own hub, the Diner (area 123), so the Diner reads as 0xb0 here (#200). */
 void lsw1_crowd_weapon(u32 *regs) { if (W.on) regs[4] = (u32)&hub_area - 0x11c; }
 

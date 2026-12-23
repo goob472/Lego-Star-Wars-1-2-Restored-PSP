@@ -2239,8 +2239,8 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   LSW1's levels alike; the hovering was missing.
 - **Fix:** `lsw1_yoda_ai` (src/lsw1_moves.c, hook 0x1b1f0c): no rule of his own, and LSW1's jump presses. LSW2's levels and the
   ghost keep LSW2's rule.
-- **Also, for every character in the Diner:** having an opponent brings the weapon out everywhere but in the hub, where only
-  attacking does (LSW1 0x2b9e28: area 123; PSP 0x1b1df4: area 0xb0). The Diner is area 59 here, so the rule did not count:
+- **Also, for every character in the Diner:** having an opponent brings the weapon out everywhere but in the hub, where it
+  takes attacking or the flag bit 0 of +0xdcc (LSW1 0x2b9e28: area 123; PSP 0x1b1df4: area 0xb0). The Diner is area 59 here, so the rule did not count:
   `lsw1_crowd_weapon` (src/lsw1_crowd.c, hook 0x1b1df4), as #69 did for the opponent scan.
 - **Unchanged, as in LSW1:** guests strolling outside the Diner have their weapons out: party.scp's OutsideUpdate runs
   KeepWeaponOut, and without a word after it that means TRUE in both games (LSW1 0x2cd170, PSP 0x1c4500).

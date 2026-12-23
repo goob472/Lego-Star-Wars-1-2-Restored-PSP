@@ -102,7 +102,9 @@ try:
     check('he hovers (at least 8 samples of 10)', hov >= n * 8 // 10, hovering=hov, of=n)
     check('he keeps up with the player', sum(r[5] < 3 for r in rows) >= n * 8 // 10, near=sum(r[5] < 3 for r in rows), of=n)
     other = next((p for p in (U(P1 + 4 * i) for i in range(8)) if p > 0x08800000 and p != y), 0); top = 0.0
-    for _ in range(60):                                      # an opponent alone (+0x378), not attacking him
+    # an opponent alone (+0x378), not attacking him. The engine clears the field each frame, so reading it back proves nothing;
+    # that it counts: the same writes draw the sabre in a level, and in the Diner without lsw1_crowd_weapon
+    for _ in range(60):
         f.write_u32(y + 0x378, other); f.wait_frames(2); top = max(top, f.read_f32(y + 0xc64))
     f.write_u32(y + 0x378, 0)
     if MODE == 'diner': check('an opponent alone: stays away in the Diner (LSW1 0x2b9e28)', top == 0, sabre=top)
@@ -119,3 +121,4 @@ try:
     print('RESULT: %s (%d of %d checks)' % ('PASS' if all(res) else 'FAIL', sum(res), len(res)), flush=True)
 finally:
     __import__('killmine').killmine()
+sys.exit(0 if res and all(res) else 1)
