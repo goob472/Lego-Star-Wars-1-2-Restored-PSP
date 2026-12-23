@@ -1,0 +1,50 @@
+{
+ "360": {
+  "english": "Waiting for a player to join...",
+  "french": "En attente d'un autre joueur...",
+  "german": "Warten auf einen anderen Spieler ...",
+  "italian": "In attesa di un altro giocatore...",
+  "spanish": "Esperando a otro jugador...",
+  "danish": "Venter p\u00e5 en anden spiller..."
+ },
+ "361": {
+  "english": "Searching for games...",
+  "french": "Recherche de parties...",
+  "german": "Spiele werden gesucht ...",
+  "italian": "Ricerca partite...",
+  "spanish": "Buscando partidas...",
+  "danish": "S\u00f8ger efter spil..."
+ },
+ "362": {
+  "english": "A player joined. Starting the game...",
+  "french": "Un joueur a rejoint la partie. Lancement en cours...",
+  "german": "Ein Spieler ist beigetreten. Das Spiel wird gestartet ...",
+  "italian": "Un giocatore si \u00e8 unito alla partita. Avvio in corso...",
+  "spanish": "Un jugador se ha unido. Iniciando la partida...",
+  "danish": "En spiller deltager nu. Spillet starter..."
+ },
+ "363": {
+  "english": "Connected to host. Starting the game...",
+  "french": "Connect\u00e9 \u00e0 l'h\u00f4te. Lancement en cours...",
+  "german": "Mit dem Gastgeber verbunden. Das Spiel wird gestartet ...",
+  "italian": "Connesso all'host. Avvio in corso...",
+  "spanish": "Conectado con el anfitri\u00f3n. Iniciando la partida...",
+  "danish": "Forbundet til v\u00e6rten. Spillet starter..."
+ },
+ "364": {
+  "english": "Could not join the game.",
+  "french": "Impossible de rejoindre la partie.",
+  "german": "Der Beitritt zum Spiel ist fehlgeschlagen.",
+  "italian": "Impossibile partecipare alla partita.",
+  "spanish": "No has podido unirte a la partida.",
+  "danish": "Det lykkedes ikke at deltage i spillet."
+ },
+ "365": {
+  "english": "Connection lost: the system entered sleep mode.",
+  "french": "Connexion perdue : le syst\u00e8me est pass\u00e9 en mode veille.",
+  "german": "Verbindung verloren: Das System hat in den Ruhezustand geschaltet.",
+  "italian": "Connessione persa: \u00e8 stata attivata la modalit\u00e0 Sleep.",
+  "spanish": "Conexi\u00f3n perdida: el sistema ha entrado en modo de suspensi\u00f3n.",
+  "danish": "Forbindelsen gik tabt: Systemet har v\u00e6ret i dvaletilstand."
+ }
+}
