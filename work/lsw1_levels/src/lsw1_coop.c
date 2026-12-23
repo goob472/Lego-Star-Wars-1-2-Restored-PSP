@@ -31,14 +31,19 @@
 extern u8 GAMEA2_save[];                                  /* 0x0036e880 LSW2 SAVE (0x408) */
 extern u32 GAMEE2_net_bulk(void *buf, u32 size, u32 flag);  /* 0x00209144 -> 0x208264(session, buf, size, flag) */
 
+void net_opt_transfer(int done);                         /* work/net_src/net_delay.c */
+
 #define R_S0 16
 __attribute__((aligned(16))) static u8 lsw1_coop_image[LSW1_BLOCK_IMAGE];
 int lsw1_coop_synced;            /* 1 = the last join applied a valid LSW1 image (debug/info) */
 
 u32 lsw1_coop_bulk(void *buf, u32 size, u32 flag)
 {
-    u32 r = GAMEE2_net_bulk(buf, size, flag);
-    if (buf != (void *)GAMEA2_save || size != 0x408) return r;
+    u32 r, save = buf == (void *)GAMEA2_save && size == 0x408;
+    if (save) net_opt_transfer(0);               /* the input-delay byte as every build reads it */
+    r = GAMEE2_net_bulk(buf, size, flag);
+    if (!save) return r;
+    net_opt_transfer(1);
     lsw1_block_pack(lsw1_coop_image);
     GAMEE2_net_bulk(lsw1_coop_image, LSW1_BLOCK_IMAGE, flag);
     lsw1_coop_synced = lsw1_block_apply(lsw1_coop_image, LSW1_BLOCK_IMAGE);

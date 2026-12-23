@@ -1,6 +1,6 @@
 """net_stream_test.py SYMFILE OPT LABEL: two-player co-op under simulated network conditions (TEST-ONLY lag simulator
 build: NET_LAGSIM=1 sh work/lsw1_levels/build_lsw1.sh).  Both clients already launched (tools/harness/coop.py launch).
-OPT = the Co-op Input Delay option byte for both consoles (0 Off; in input-stream builds any other value = Auto, the menu stores 1),
+OPT = the Co-op Input Delay option byte for both consoles (128 Off; any other value = Auto, the menu stores 1),
 written after the save load and before the lobby, so both pick the same lobby.  Then: connect, drop in, and for each
 network profile both players walk for 20 s by real (networked) stick input; reported per profile: frames per second,
 the longest wait for the other console, the network counters, and whether both consoles agree on both characters'

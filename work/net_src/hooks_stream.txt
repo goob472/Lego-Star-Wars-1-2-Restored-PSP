@@ -1,2 +1,3 @@
 # hooks_stream.txt - co-op input stream (net_stream.c, -DNET_STREAM; build_lsw1.sh only). Needs net_stream.py as well.
 wrap  0x000eee08 net_recv_pre,-              # manager receive loop 0xeec2c: jal 0x55570 PdpRecv -> our datagrams are taken out first
+wrap  0x000f67c4 net_stream_late,-           # main loop 0xf58e0 after simulation and drawing: the frame's datagram once more

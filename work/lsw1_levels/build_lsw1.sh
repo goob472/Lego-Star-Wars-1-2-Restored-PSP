@@ -44,6 +44,11 @@ if [ -n "$NET_LAGSIM" ]; then
   echo "GAME_sceNetAdhocPdpSend  0x00218488" >> $OUT/game_syms_lsw1.txt
   LAGSRC="--src work/net_src/net_lagsim.c"; LAGCF=" -DNET_LAGSIM"; ARGS="$ARGS --wrap 0x00055658=lagsim_send_pre,-"
 fi
+# NET_TRACE=1: TEST-ONLY record of every co-op frame's timing (work/net_src/net_trace.c, read by net_bench.py)
+if [ -n "$NET_TRACE" ]; then
+  cat work/net_src/game_syms_trace.txt >> $OUT/game_syms_lsw1.txt
+  LAGSRC="$LAGSRC --src work/net_src/net_trace.c"; LAGCF="$LAGCF -DNET_TRACE"
+fi
 MOVES=""
 for f in $L1/src/moves_*.txt; do [ -f "$f" ] && for m in $(grep -v '^#' "$f" | awk 'NF{print $1}'); do MOVES="$MOVES --move $m"; done; done
 CSRC=""

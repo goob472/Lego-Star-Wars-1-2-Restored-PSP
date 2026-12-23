@@ -28,7 +28,8 @@ f.press("down", 6); f.wait_frames(45)        # our item
 seen = []
 for _ in range(5):
     f.press("cross", 6); f.wait_frames(45); seen.append(f.read(0x36ef51, 1)[0])
-want = [1, 0, 1, 0, 1] if start == 0 else [0, 1, 0, 1, 0]
+OFF = 0x80                                    # net_delay.c OPT_OFF; anything else is Auto, also the 0 of a save whose player never chose
+want = [1, OFF, 1, OFF, 1] if start == OFF else [OFF, 1, OFF, 1, OFF]
 print("edit copy after each press:", seen, "expected", want, flush=True)
 # leave it on Auto (1), then Accept
 for _ in range(2):
