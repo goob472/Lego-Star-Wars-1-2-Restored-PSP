@@ -2379,9 +2379,9 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 ## A faster build with the same bytes (issue #82; 2026-12-23)
 - **Where the time went** (profiles of the unchanged build): the tone search of the ATRAC3plus encoder, and Python loops over single
   triangles in the scene converter: plane groups, which groups lie on or closely in front of which, what can be seen from where
-  (`gen_disp.depth_layers`, `moverank`), vertex normals. The Diner's scene alone took about 20 minutes, and was made twice.
-- **`tools/fastlib/lswfast.c`**, loaded through `LSW1-PSP/tools/fastlib.py`: those loops in C. Each function is the Python one, same
-  order of additions, no fused multiply-add. `sum()` in Python 3.12 and newer carries the rounding error along, and `math.hypot` has its
+  (`gen_disp.depth_layers`, `moverank`), vertex normals. The Diner's scene alone took about 8 minutes, and was made twice.
+- **`tools/fastlib/lswfast.c`**, loaded through `LSW1-PSP/tools/fastlib.py`: those loops in C. Each function does what the
+  Python one does, no fused multiply-add; the outputs were compared, not only the code. `sum()` in Python 3.12 and newer carries the rounding error along, and `math.hypot` has its
   own method: both are rebuilt in C. The cosines of the sight rays come from Python, because Zig's differ in the last digit.
   The Python versions are still there and run when there is no library (`LSW_FASTLIB=0`).
 - **atracdenc:** libgha's tone search takes several samples at a time (`gha_kernel.h`; AVX2 is chosen while it runs, `ATRACDENC_SIMD=0`
@@ -2389,12 +2389,13 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   counts a unit's bits once per frame instead of on every attempt to make the frame fit, and writes them only for the one that
   does. Same frames.
 - **All CPU cores:** unpacking the discs, the characters, the scenes that were converted one by one (vehicles, the Diner's, the autosave
-  icon), the diner stage's three chains, the compilers of the PSP code and of atracdenc. The longest jobs start first.
+  icon), the diner stage's three chains, the compilers of the PSP code and of atracdenc. Scenes, characters and tracks start with the
+  biggest.
 - **Not done twice any more:** the Diner's scene, the texture decoding of a scene (3 times), copies and hashes of the 866 MB archive
   (hard links now; whoever rebuilds the base archive deletes it first, a link must never be written into).
 - **A stage that is run again** takes the "finished" marks of itself and the later ones away first: stopped halfway, it counted as done.
 - **If you change one of these loops,** change the Python and the C version, then run `work/lsw1_levels/build/test/check_fastlib_82.py
-  WORKDIR`. The library is made again when its source changes; raise `ABI` in both files when a function's arguments change.
+  WORKDIR --archive GAME.DAT` (LSW1's, for the unpacking). The library is made again when its source changes; raise `ABI` in both files when a function's arguments change.
 - **Measured** (i5-7300U, 2 cores, 4 threads; one run after the other, nothing else running; seconds):
 
   | | discs | base | extract | code | audio | hd | diner | lsw1 | assemble | iso | all |

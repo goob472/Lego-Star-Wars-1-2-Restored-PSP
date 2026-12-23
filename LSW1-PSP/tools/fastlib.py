@@ -8,14 +8,18 @@ ABI = 2
 NAME = 'lswfast' + {'win32': '.dll', 'darwin': '.dylib'}.get(sys.platform, '.so')
 
 
+error = None                  # why the library that is there cannot be used
+
+
 def _load():
+    global error
     p = os.environ.get('LSW_FASTLIB') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools', 'fastlib', 'build', NAME)
     if p == '0' or not os.path.isfile(p): return None
     try:
         l = ctypes.CDLL(os.path.abspath(p)); l.lsw_abi.restype = ctypes.c_int64
         if l.lsw_abi() != ABI: raise OSError('version %d, not %d' % (l.lsw_abi(), ABI))
     except (OSError, AttributeError) as e:
-        print('fastlib: %s not used (%s)' % (p, e), file=sys.stderr); return None
+        error = str(e); print('fastlib: %s not used (%s)' % (p, e), file=sys.stderr); return None
     P, I, D = ctypes.c_void_p, ctypes.c_int64, ctypes.c_double
     for name, res, args in (
             ('lsw_reset', None, ()), ('lsw_rnc2', I, (ctypes.c_char_p, I, P, I)),

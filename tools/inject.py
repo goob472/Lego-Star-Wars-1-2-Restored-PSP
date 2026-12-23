@@ -218,6 +218,7 @@ def compile_c(srcs, wd, incs):
         cmds.append(cmd); objs.append(o)
     with ThreadPoolExecutor(os.cpu_count() or 1) as ex:           # one compiler per core; messages and objects in the sources' order
         for cmd, r in zip(cmds, ex.map(lambda c: subprocess.run(c, capture_output=True, text=True, env=ZIGENV), cmds)):
+            if r.returncode: ex.shutdown(wait=False, cancel_futures=True)      # the others need not start any more
             said(r, cmd, 'zig cc ' + os.path.basename(cmd[cmd.index('-c') + 1]))
     return objs
 

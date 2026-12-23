@@ -40,7 +40,8 @@ Zig is the C compiler for the code that is injected into the game executable (MI
 converters' slow loops (`tools/fastlib/lswfast.c`; the build makes it when it is missing or out of date). Download the
 `zig-x86_64-windows-0.17.1` archive from ziglang.org and extract it into `tools/`.
 
-atracdenc encodes the LSW1 music for the PSP. The project needs three small changes to it, kept as a patch.
+atracdenc encodes the LSW1 music for the PSP. The project needs three small changes to it, and
+makes it faster with the same output, all kept as one patch. (A program built before issue #82 still works, but is slow: build it again.)
 Download the upstream source `atracdenc-0.2.3.tar.xz` (https://github.com/dcherednik/atracdenc, LGPL), then in Git Bash:
 
 ```

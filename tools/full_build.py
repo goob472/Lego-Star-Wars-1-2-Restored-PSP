@@ -101,15 +101,15 @@ def fastlib(log=print):
     Python: hours, not minutes."""
     lib = os.path.join(PROJ, 'tools', 'fastlib', 'build', FASTLIB); src = os.path.join(PROJ, 'tools', 'fastlib', 'lswfast.c')
     opts = ['-O2', '-std=c11', '-ffp-contract=off', '-shared', '-fPIC', '-s']; made = lib + '.made'
+    mac = sys.platform == 'darwin'
+    zig = os.path.join(PROJ, 'tools', *(('zig-aarch64-macos-0.17.1', 'zig') if mac else ('zig-x86_64-windows-0.17.1', 'zig.exe')))
+    cc = [zig, 'cc', '-target', 'aarch64-macos.12.0' if mac else 'x86_64-windows-gnu'] if os.path.isfile(zig) else \
+        [shutil.which('cc')] + ['-mmacosx-version-min=12.0'] * mac if os.name != 'nt' and shutil.which('cc') else None
     if not getattr(sys, 'frozen', False) and os.environ.get('LSW_FASTLIB') is None:
-        with open(src, 'rb') as f: want = hashlib.sha256(f.read() + ' '.join(opts).encode()).hexdigest()
+        with open(src, 'rb') as f: want = hashlib.sha256(f.read() + ' '.join((cc or [])[1:] + opts).encode()).hexdigest()
         if os.path.isfile(lib) and os.path.isfile(made) and open(made).read() == want: want = None
     else: want = None
     if want:
-        mac = sys.platform == 'darwin'
-        zig = os.path.join(PROJ, 'tools', *(('zig-aarch64-macos-0.17.1', 'zig') if mac else ('zig-x86_64-windows-0.17.1', 'zig.exe')))
-        cc = [zig, 'cc', '-target', 'aarch64-macos.12.0' if mac else 'x86_64-windows-gnu'] if os.path.isfile(zig) else \
-            [shutil.which('cc')] + ['-mmacosx-version-min=12.0'] * mac if os.name != 'nt' and shutil.which('cc') else None
         os.makedirs(os.path.dirname(lib), exist_ok=True); tmp = lib + '.tmp'
         p = cc and subprocess.run(cc + opts + [src, '-o', tmp], capture_output=True, text=True)
         if p and not p.returncode:
@@ -122,6 +122,8 @@ def fastlib(log=print):
     if os.path.isfile(lib): os.environ.setdefault('LSW_FASTLIB', lib)
     import fastlib as F
     if not F.lib: F.lib = F._load()
+    if not F.lib and os.path.isfile(os.environ.get('LSW_FASTLIB', '')):
+        log('NOTE: %s cannot be used (%s): the build will take much longer' % (os.environ['LSW_FASTLIB'], F.error))
     return bool(F.lib)
 
 
