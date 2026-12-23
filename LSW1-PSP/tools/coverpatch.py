@@ -99,9 +99,10 @@ class Covers:
         self.blend = lambda q: bool(mat(q).get('blend') or mat(q).get('glass'))
         self.fixed = P.arrays([(k, e) for k, e in P.all[0] if len(k) == 2 and not P.insts[k[0]].get('anim')])
         self.tops = np.array([P.top(k[1]) for k, _e in self.fixed[0]])
-        self.cuts = old.cuts if old else {}
+        self.cuts, self.room, self.look = P.c.setdefault('views', ({}, {}, {}))      # of the scenery only: for every attempt and cut
+        # (room and look go by rounded places, the first caller's points decide: the order of the calls is part of the result)
         self.by = {}; self.more = 0.0                                # how much shows through: per part, and by raising others
-        self.soft = {}; self.bits = {}; self.ov = old.ov if old else {}; self.room, self.look, self.rise, self.faces = (old.room, old.look, old.rise, old.faces) if old else ({}, {}, {}, {})
+        self.soft = {}; self.bits = {}; self.ov = old.ov if old else {}; self.rise, self.faces = (old.rise, old.faces) if old else ({}, {})
         self.open, self.seen, self.box, self.made, self.asks, self.left = old.open if old else {}, old.seen if old else {}, old.box if old else {}, old.made if old else {}, {}, 0.0      # asks: part -> [{part in the way: {frames: steps}}, how much shows through]
 
     def reach(self, n): return n * self.k
@@ -195,7 +196,7 @@ class Covers:
         if k not in self.made: self.made[k] = self.pile(key, e2, lo, hi, sg, steps, rec, t)
         new, M, soft = self.made[k]
         if new is None: return M
-        if any(self.soft.get(x, (rec,))[0] != rec for x in soft): return 'blend'      # follows another animation
+        if any(self.held_by(x) - {rec} for x in soft): return 'blend'      # follows another animation
         lift = list(self.covered(M, t))
         if lift:                                                     # plan() may raise those parts and try again
             for part, rest, n in lift: f = (-1.0, FLT_MAX) if rest else fr; u = self.asks.setdefault(who, [{}, 0.0])[0].setdefault(part, {}); u[f] = max(n, u.get(f, 0))
@@ -204,6 +205,19 @@ class Covers:
         for (key, sg, _e), (e2, lo, hi, steps) in new.items():
             on = self.bits.setdefault((key, rec, sg, id(e2), tuple(np.round(lo, 5)), tuple(np.round(hi, 5))), (e2, lo, hi, {}))[3]
             on[fr] = max(steps, on.get(fr, 0))
+
+    def held_by(self, x):
+        """the animations that raise blended (part, triangles or None: all of it) or something of it"""
+        k, T = x; mine = set(T or ())
+        return {r for (k2, T2), (r, _on) in self.soft.items() if k2 == k and (not T or not T2 or mine & set(T2))}
+
+    def some_rise(self, k, e, lo, hi, o, steps, rec, t):
+        """may_rise for only those triangles of face group e of part k that reach into the box -> (them, the moving parts) or None"""
+        T = tuple(tuple(map(tuple, x)) for x in clipped(e, lo, hi, o)[6]); x = (k, T, steps, rec, t)
+        if x not in self.rise:
+            if (k, T) not in self.faces: self.faces[k, T] = self.P.g.plane_groups(dict(strips=[list(y) for y in T]), (1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.))
+            G = self.faces[k, T]; self.rise[x] = None if not G or showing(self, k[0], G, steps)[0] else (T, [y for e2 in G for y in self.over(rec, t, e2, steps)])
+        return self.rise[x]
 
     def may_rise(self, k, steps, rec, t):
         """still part k, blended, drawn with so many steps at frame t of rec's animation: None if it shows through something
@@ -270,12 +284,46 @@ class Covers:
             k[k] = inside(X[k], np.array(e[6], float)[:, :, o])
         return float(k.mean() * (h - l).prod() / abs(e2[0][ax]))
 
+    def upon(self, key, e2, lo, hi, sg, steps, n, ax, o):
+        """what is on surface e2 between lo and hi, or closely in front of it: [(surface, face group, steps, corners, side)], only the first
+        three of a blended one. The same in every attempt and with every cut (facesplit): nothing in it moves"""
+        k = (key, id(e2), lo.tobytes(), hi.tobytes(), sg, steps); kept = self.P.c.setdefault('upon', {})
+        if k not in kept: kept[k] = self.look_upon(key, e2, lo, hi, sg, steps, n, ax, o), e2
+        return kept[k][0]
+
+    def look_upon(self, key, e2, lo, hi, sg, steps, n, ax, o):
+        P = self.P; base = P.top(key[1]); out = []
+        L, tops = self.fixed, self.tops; a, b = o; l2, h2 = np.maximum(lo, e2[2]), np.minimum(hi, e2[3])
+        near = np.nonzero((tops < steps + LAYER) & (L[3][:, a] < h2[a]) & (L[3][:, b] < h2[b]) & (L[4][:, a] > l2[a]) & (L[4][:, b] > l2[b]))[0]      # few are
+        if not len(near): return out
+        L, tops = [L[0]] + [y[near] for y in L[1:]], tops[near]
+        d3 = L[1] @ n; mid = (np.maximum(lo, e2[2]) + np.minimum(hi, e2[3])) / 2
+        far = (L[2][:, 0] - L[1] @ mid) / np.where(np.abs(d3) < .5, 1, d3) - (e2[1] - n @ mid)      # of parallel ones: how far apart, here; tilted ones are looked at below
+        mid3, half = (L[3] + L[4]) / 2 @ n * sg - e2[1] * sg, (L[4] - L[3]) / 2 @ np.abs(n)
+        flat = (np.abs(d3) >= .9) & ((np.abs(d3) >= .9999) | (np.abs(mid3) <= half + self.reach(steps)))
+        lean = (np.abs(d3) >= LEAN) & (np.abs(d3) < .9999) & (np.abs(L[1][:, ax]) > .05) & (tops < steps) & (mid3 + half > 5e-4) & (mid3 - half < self.reach(steps))
+        for x in np.nonzero((flat | lean) & ((np.abs(d3) < .9999) | (np.abs(far) < self.reach(steps) + .01)))[0]:
+            k3, e3 = L[0][near[x]]; r3 = P.top(k3[1])
+            if k3 == key or r3 >= steps + LAYER: continue
+            l3, h3 = np.maximum(lo, e3[2]), np.minimum(hi, e3[3]); c3 = (l3 + h3) / 2
+            c3[ax] = (e3[1] - sum(e3[0][a] * c3[a] for a in o)) / e3[0][ax]
+            off = float(n @ c3 - e2[1]) * sg
+            want = steps + (LAYER if r3 > base and off <= P.g.XDECAL_GAP else 0)         # lies on it: a layer above
+            if lean[x] and self.hidden(e3, e2, lo, hi, sg, o, ax, self.reach(steps - r3)) >= moverank.MIN_AREA / 2: want = max(want if flat[x] and 0 <= off <= P.g.XDECAL_GAP else 0, steps)
+            elif not flat[x] or r3 >= want or not -5e-4 <= off <= self.reach(steps - r3): continue
+            elif off <= 5e-4 and r3 <= base and P.c['front'](k3[1], e3, key[1], e2, P.area.get(k3[1]), P.area.get(key[1])) != 1: continue
+            if not overlap(P, e3, lo, hi, o, e2, ax): continue
+            if self.blend(k3[1]): out.append((k3, e3, want)); continue
+            l, h = lo.copy(), hi.copy(); l[ax], h[ax] = min(lo[ax], e3[2][ax]), max(hi[ax], e3[3][ax])      # all of it across the bit: it may lean out of the box
+            out.append((k3, e3, want, l, h, sg if n @ np.array(e3[0]) > 0 else -sg))
+        return out
+
     def pile(self, key, e2, lo, hi, sg, steps, rec, t):
         """-> {(surface, side, face group): (group, corners, steps)}, the moving parts in front of them; or None and the reason"""
         P = self.P; todo = [(key, e2, lo, hi, sg, steps)]; new = {}; M = []; soft = {}; turns = 0
         while todo:
             turns += 1
-            key, e2, lo, hi, sg, steps = todo.pop(); base = P.top(key[1]); k = (key, sg, id(e2))
+            key, e2, lo, hi, sg, steps = todo.pop(); k = (key, sg, id(e2))
             if steps > TOP: return None, 'top', None
             if len(new) > MOST or turns > 4 * MOST: return None, 'many', None
             if k in new:
@@ -284,32 +332,15 @@ class Covers:
             new[k] = (e2, lo, hi, steps)
             n = np.array(e2[0]); ax = int(np.argmax(np.abs(n))); o = [a for a in range(3) if a != ax]
             M += self.moving(rec, t, e2, lo, hi, sg, steps, o, ax)
-            L, tops = self.fixed, self.tops; a, b = o; l2, h2 = np.maximum(lo, e2[2]), np.minimum(hi, e2[3])
-            near = np.nonzero((tops < steps + LAYER) & (L[3][:, a] < h2[a]) & (L[3][:, b] < h2[b]) & (L[4][:, a] > l2[a]) & (L[4][:, b] > l2[b]))[0]      # few are
-            if not len(near): continue
-            L, tops = [L[0]] + [y[near] for y in L[1:]], tops[near]
-            d3 = L[1] @ n; mid = (np.maximum(lo, e2[2]) + np.minimum(hi, e2[3])) / 2
-            far = (L[2][:, 0] - L[1] @ mid) / np.where(np.abs(d3) < .5, 1, d3) - (e2[1] - n @ mid)      # of parallel ones: how far apart, here; tilted ones are looked at below
-            mid3, half = (L[3] + L[4]) / 2 @ n * sg - e2[1] * sg, (L[4] - L[3]) / 2 @ np.abs(n)
-            flat = (np.abs(d3) >= .9) & ((np.abs(d3) >= .9999) | (np.abs(mid3) <= half + self.reach(steps)))
-            lean = (np.abs(d3) >= LEAN) & (np.abs(d3) < .9999) & (np.abs(L[1][:, ax]) > .05) & (tops < steps) & (mid3 + half > 5e-4) & (mid3 - half < self.reach(steps))
-            for x in np.nonzero((flat | lean) & ((np.abs(d3) < .9999) | (np.abs(far) < self.reach(steps) + .01)))[0]:
-                k3, e3 = L[0][near[x]]; r3 = P.top(k3[1])
-                if k3 == key or r3 >= steps + LAYER: continue
-                l3, h3 = np.maximum(lo, e3[2]), np.minimum(hi, e3[3]); c3 = (l3 + h3) / 2
-                c3[ax] = (e3[1] - sum(e3[0][a] * c3[a] for a in o)) / e3[0][ax]
-                off = float(n @ c3 - e2[1]) * sg
-                want = steps + (LAYER if r3 > base and off <= P.g.XDECAL_GAP else 0)         # lies on it: a layer above
-                if lean[x] and self.hidden(e3, e2, lo, hi, sg, o, ax, self.reach(steps - r3)) >= moverank.MIN_AREA / 2: want = max(want if flat[x] and 0 <= off <= P.g.XDECAL_GAP else 0, steps)
-                elif not flat[x] or r3 >= want or not -5e-4 <= off <= self.reach(steps - r3): continue
-                elif off <= 5e-4 and r3 <= base and P.c['front'](k3[1], e3, key[1], e2, P.area.get(k3[1]), P.area.get(key[1])) != 1: continue
-                if not overlap(P, e3, lo, hi, o, e2, ax): continue
-                if self.blend(k3[1]):                                      # can't be drawn twice: raised itself, if it can be
-                    up = self.may_rise(k3, want, rec, t)
-                    if up is None: return None, 'blend', None
-                    M += up; soft[k3] = max(want, soft.get(k3, 0)); continue
-                l, h = lo.copy(), hi.copy(); l[ax], h[ax] = min(lo[ax], e3[2][ax]), max(hi[ax], e3[3][ax])      # all of it across the bit: it may lean out of the box
-                todo.append((k3, e3, l, h, sg if n @ np.array(e3[0]) > 0 else -sg, want))
+            for x in self.upon(key, e2, lo, hi, sg, steps, n, ax, o):
+                k3, e3, want = x[:3]
+                if len(x) == 3:                                            # blended, can't be drawn twice: raised itself, if it can be
+                    up = self.may_rise(k3, want, rec, t); T = None
+                    if up is None:                                         # not all of it: then what of it is here
+                        T, up = self.some_rise(k3, e3, lo, hi, o, want, rec, t) or (None, None)
+                        if up is None: return None, 'blend', None
+                    M += up; soft[k3, T] = max(want, soft.get((k3, T), 0))
+                else: todo.append((k3, e3) + x[3:] + (want,))
         few = {}                                                     # per part and steps: the closest
         for k, rest, off, n in M: few[k, rest, n] = min(off, few.get((k, rest, n), 9))
         return new, [(k, rest, off, n) for (k, rest, n), off in few.items()], soft
@@ -337,7 +368,7 @@ def overlap(P, e, lo, hi, o, e2, ax):
 def showing(C, i, G, steps):
     """[(still surface, its face group, side, steps it needs above the part)] that face groups G (of instance i) would be drawn
     through with so many steps, and how much of them"""
-    P = C.P; v = P.view; out = []; near = []; tot = 0.0; reach = C.reach(steps)
+    P = C.P; v = P.view; out = []; near = []; big = {}; reach = C.reach(steps)
     for e, close in P.close(P.still, G, reach + TILT, .9) or ():
         ax = max(range(3), key=lambda x: abs(e[0][x]))
         for (k2, e2), off in close:
@@ -357,7 +388,8 @@ def showing(C, i, G, steps):
     if sum(x[0] for x in near) >= moverank.MIN_AREA:
         for w, _n, k2, e2, s2, e, off, ax in near:
             if not P.g.shapes_overlap(e, e2, ax) or not C.side_open(e2, e, s2): continue
-            out.append((k2, e2, s2, 0 if off >= CLEAR * C.k else LAYER)); tot += w
+            out.append((k2, e2, s2, 0 if off >= CLEAR * C.k else LAYER)); big[id(e)] = min(e[4], big.get(id(e), 0.0) + w)
+    tot = sum(big.values())                                          # a face behind several surfaces shows once
     top = {}
     for k2, e2, s2, over in out: x = top.setdefault((k2, id(e2), s2), [k2, e2, s2, 0]); x[3] = max(x[3], over)      # several faces, one surface
     return (list(top.values()), tot) if tot >= moverank.MIN_AREA else ([], 0)
@@ -503,17 +535,28 @@ def apply(P, C, anims, ent_log):
         lit = all(v[5][:3] == (0, 0, 0) for s in p['strips'] for v in s) or P.mats[p['mat']].get('env')
         get = emit._normals(p['strips'], (cen, -1 if max(half) > 4.0 else 1)) if lit and len(p['strips'][0][0]) < 7 else None
         S = bits(P, c, (lambda v: get(v[:3])) if get else None)
-        if not S: C.odd.setdefault('empty', []).append(key); continue
+        if not S: C.odd.setdefault('empty', []).append((key, c)); continue
         q = len(parts); nd += 1
         parts.append(dict(p, strips=S, like=c['part'], oneside=True, zsteps=(anims[ent_log[rec]][0], raise_steps([(-1.0, c['base'])], c['on']))))
         for k in ('dfronts', 'ovbase'): parts[q].pop(k, None)
         for d in [d for d in draws if d['inst'] == c['inst'] and d['part'] == c['part']]: draws.append(dict(d, part=q))
-    for (i, q), (rec, on) in sorted(C.soft.items()):                 # blended ones raised for that time
-        steps = (anims[ent_log[rec]][0], raise_steps([(-1.0, P.top(q))], on))
-        if any(d['part'] == q and d['inst'] != i for d in draws):    # its own copy, if others use it too
-            parts.append(dict(parts[q])); n = len(parts) - 1
-            for d in draws:
-                if d['part'] == q and d['inst'] == i: d['part'] = n
-            q = n
-        parts[q]['zsteps'] = steps
+    import facesplit
+    for i, q in sorted({k for k, _T in C.soft}):                     # blended ones raised for that time, or some triangles of them
+        whole = C.soft.get(((i, q), None)); by = {}
+        for (k, T), (rec, on) in C.soft.items():
+            for t in T or () if k == (i, q) else (): x = by.setdefault(t, (rec, {})); x[1].update({f: max(n, x[1].get(f, 0)) for f, n in on.items()})
+        def steps(x):
+            on = dict(whole[1]) if whole else {}
+            if x: on.update({f: max(n, on.get(f, 0)) for f, n in x[1].items()})
+            return (x or whole)[0], tuple(sorted(on.items()))
+        _at, W = facesplit.corners(parts[q]); key = lambda t: tuple(tuple(round(float(v), 4) for v in c) for c in t)
+        by = {key(t): x for t, x in by.items()}
+        mark = [steps(by.get(key(t))) if key(t) in by or whole else None for t in facesplit.placed(W, P.insts[i]['m'])]
+        new = facesplit.pieces(parts[q], mark, q, P.norm, P.mats); at = []
+        for x, p in new.items():
+            if x: p['zsteps'] = (anims[ent_log[x[0]]][0], raise_steps([(-1.0, P.top(q))], dict(x[1])))
+            at.append(len(parts)); parts.append(p)
+        out = []
+        for d in draws: out += [dict(d, part=n) for n in at] if d['inst'] == i and d['part'] == q else [d]
+        draws[:] = out
     return nd

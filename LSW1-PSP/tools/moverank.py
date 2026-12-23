@@ -10,8 +10,9 @@ may be there for another one's sake.
 What a part needs in a pose (need): at least
   * 1 for a decal of its own object (order_decals), and what the part it lies on needs;
   * what a ranked part of its own instance closely behind it needs (the front guard);
-  * one more than the surface it lies on there, if that contact can be seen (contact_view) or the surface is ranked itself;
-  * the rank of a ranked part of another instance closely behind it (the front guard).
+  * one more than the surface it lies on there, if that contact can be seen (contact_view, in_sight, buried);
+  * the rank of a ranked part of another instance closely behind it (the front guard); farther behind, as much of it as
+    keeps that one from coming through (ahead).
 Other instances are looked at as they rest, and animated ones that rest next to it also at the same frame of their own
 animation (a door's sign and lock light move with the door)."""
 import math
@@ -22,9 +23,13 @@ from animpose import spans, pose_at, pose_matrix, FLT_MAX
 NEAR = 0.05            # an animated instance this close at rest may move along
 MAX_SAMPLES = 40
 MIN_AREA = 0.0025      # less than 25 cm^2 of a part showing through is let be (audit_nearclip's measure, a few pixels)
+SMALL = 5e-4           # faces under 5 cm^2 are not looked at (ahead): the stud of a brick counts
 FIRST = 16             # depth steps a part needs over a surface that has none (gen_disp.DECAL_ZBIAS)
 LAYER = 4              # depth steps one layer needs over the next (gen_disp.zbias: what lies between two ranks)
 VIEW_DIST = 10.0       # how far away the camera is thought to be: farther off the steps reach deeper
+LIES = {0: 'even', 1: 'on', 2: None}      # what depth_layers' front() says
+BODY = .5              # what has the instance's own body this close on its inner side is seen from the outer side only
+INNER = np.array([(1 / 3, 1 / 3, 1 / 3), (.6, .2, .2), (.2, .6, .2), (.2, .2, .6)])      # points of a triangle, not at its edges
 
 
 def above(n):
@@ -66,7 +71,7 @@ def untie(up):
 class Planner:
     def __init__(self, g, ctx, insts, parts, draws, mats, anims):
         self.g, self.c, self.insts, self.parts, self.mats, self.anims = g, ctx, insts, parts, mats, anims
-        self.view = ctx['view']; self.draws = draws
+        self.view = ctx['view']; self.draws = draws; self.fill, self.body = {}, {}; self.sight = {}; self.high = self.sides = None      # sides: coverpatch.Covers, which side of a surface can be seen
         self.of = {}                                             # instance -> its parts
         for d in draws:
             l = self.of.setdefault(d['inst'], [])
@@ -119,7 +124,7 @@ class Planner:
         return self.gr[k]
 
     def relation(self, q, e, q2, e2):
-        """'on': face group e of part q lies on e2 of q2; 'front': closely in front of it; None"""
+        """'on': face group e of part q lies on e2 of q2; 'front': closely in front of it; 'even': in its plane, neither is the layer; None"""
         g, n, n2 = self.g, e[0], e2[0]
         if fastlib.lib:
             r = fastlib.relations(e, fastlib.addresses((e2,)), g.XDECAL_GAP, g.GUARD_GAP)[0]
@@ -132,16 +137,17 @@ class Planner:
         ax = max(range(3), key=lambda a: abs(n[a]))
         if not all(min(e[3][a], e2[3][a]) - max(e[2][a], e2[2][a]) > 0.005 for a in range(3) if a != ax): return None
         if abs(off) <= g.XDECAL_GAP:
-            r = 'on' if self.c['front'](q, e, q2, e2, self.area.get(q), self.area.get(q2)) == 1 else None
+            r = LIES[self.c['front'](q, e, q2, e2, self.area.get(q), self.area.get(q2))]
         else: r = 'front' if dt > 0 and e[5] and e2[5] and (e[5] > 0) == (e2[5] > 0) and off * (1 if e[5] > 0 else -1) > 0 else None
         return r if r and g.shapes_overlap(e, e2, ax) else None
 
     def met(self, r, q, e, q2, e2):
         """relation() from what fastlib.relations found"""
-        return 'front' if r == 2 else 'on' if r and self.c['front'](q, e, q2, e2, self.area.get(q), self.area.get(q2)) == 1 else None
+        return 'front' if r == 2 else LIES[self.c['front'](q, e, q2, e2, self.area.get(q), self.area.get(q2))] if r else None
 
     def own_guards(self, i, q):
         """parts of the same instance closely behind q that are ranked"""
+        if (i, q) not in self.guard and self.parts[q].get('cut') is False: import facesplit; self.guard[i, q] = facesplit.guards(self, i, q)
         if (i, q) not in self.guard and fastlib.lib:
             A = lambda q2: fastlib.addresses(self.rest(i, q2)); a = A(q); g = self.g
             self.guard[i, q] = [q2 for q2 in self.of.get(i, ()) if q2 != q and self.eff(q2) and fastlib.any_front(a, A(q2), g.XDECAL_GAP, g.GUARD_GAP)]
@@ -181,21 +187,28 @@ class Planner:
         k = (i, q, t)
         if k in self.memo: return self.memo[k]
         top = self.top(q); m, _rest = self.matrix(i, t)          # at rest too: parts are shared, and it may be another instance that needs them
-        if not top or m is None or (i, q) in self.fixed or not self.pierces(i, q, t): self.memo[k] = (top, {}); return self.memo[k]
+        if not top or m is None or (i, q) in self.fixed or not self.any_pierces(i, t): self.memo[k] = (top, {}); return self.memo[k]
         r = min(top, LAYER) if self.parts[q].get('decal_front') else 0; up = {}      # same matrix as what it lies on: a layer will do
         for q2 in list(self.under.get(q, ())) + self.own_guards(i, q):
             if q2 in self.of.get(i, ()): up.setdefault((i, q2), 0)
-        key = (i, q, ('t', t))
-        G = self.groups(i, q, t)
+        r, u2 = self.asked(i, q, t, self.groups(i, q, t), r); self.memo[k] = (min(top, r), {**up, **{x: max(n, up.get(x, 0)) for x, n in u2.items()}})
+        return self.memo[k]
+
+    def asked(self, i, q, t, G, r=0):
+        """what face groups G of the part need at frame t for the sake of other instances (as edges)"""
+        top = self.top(q); m = self.matrix(i, t)[0]; up = {}; key = (i, q, ('t', t)); mates = {j for j in self.mates.get(i, ()) if self.matrix(j, t)[1]}; G0 = G
         for e, near in self.close(self.all, G, self.g.GUARD_GAP) or ():
             if r >= top: break
-            for (k2, e2), _off in near:                          # the others as they rest
+            for (k2, e2), off in near:                           # the others as they rest
                 if k2[0] == i or k2[1] == q: continue
                 b = self.top(k2[1])
                 if r >= min(top, above(b)): continue
                 w = self.relation(q, e, k2[1], e2)
-                if w == 'front': r = max(r, min(top, b))
-                elif w == 'on' and (b or self.view.seen(key, m, e, k2, self.c['pose_m'][k2], e2)): r = max(r, min(top, above(b)))
+                if (b and w or w == 'on') and not (self.seen(key, m, e, k2, e2) or self.in_sight(i, t, e, e2, off)): continue
+                if w and self.buried(i, t, e, k2[0], 1.0, k2[1], e2, off): continue
+                if w and b and k2[0] in mates and k2[1] in self.of[k2[0]]: up[k2[:2]] = max(up.get(k2[:2], 0), int(w == 'on')); continue      # it has then what it needs itself
+                if w in ('front', 'even'): r = max(r, min(top, b))      # the same steps: their own depth decides
+                elif w == 'on': r = max(r, min(top, above(b)))
         if r < top and fastlib.lib:
             M = [(j, q2, e2) for j in self.mates.get(i, ()) if not self.matrix(j, t)[1] for q2 in self.of.get(j, ()) if q2 != q for e2 in self.groups(j, q2, t)]
             A = fastlib.addresses([x[2] for x in M])
@@ -205,6 +218,7 @@ class Planner:
                     j, q2, e2 = M[x]
                     if up.get((j, q2)) == 1: continue
                     w = self.met(R[x], q, e, q2, e2)
+                    if w and self.buried(i, t, e, j, t, q2, e2, self.apart(e, e2)): continue
                     if w: up[j, q2] = max(up.get((j, q2), 0), int(w == 'on'))
             G = ()
         for e in G if r < top else ():
@@ -214,9 +228,68 @@ class Planner:
                     if q2 == q or up.get((j, q2)) == 1: continue
                     for e2 in self.groups(j, q2, t):
                         w = self.relation(q, e, q2, e2)
+                        if w and self.buried(i, t, e, j, t, q2, e2, self.apart(e, e2)): continue
                         if w: up[j, q2] = max(up.get((j, q2), 0), int(w == 'on'))
-        self.memo[k] = (min(top, r), up)
-        return self.memo[k]
+        return self.ahead(i, q, t, G0, r) if r < top else r, up
+
+    def apart(self, e, e2):
+        """how far the plane of e2 is from face group e, along e2's normal (as close())"""
+        return e2[1] - sum(e2[0][a] * (e[2][a] + e[3][a]) / 2 for a in range(3))
+
+    def filled(self, i, t, e, s):
+        """has instance i in its pose at frame t its own (opaque) body close to face group e, all over the side s of e's normal?"""
+        f = self.flesh(i, t)
+        if f is None: return False
+        k = f[0] + (id(e), 'side', s)
+        if k not in self.fill:
+            import coverpatch
+            S = np.einsum('sk,tkd->tsd', INNER, np.array(e[6], float).reshape(-1, 3, 3)).reshape(-1, 3); n = np.array(e[0]) * s
+            self.fill[k] = all(self.view.hit(S + n * 1e-3, d, *f[1], BODY).all() for d in coverpatch.fan(n))
+        return self.fill[k]
+
+    def flesh(self, i, t):
+        """(key, the opaque triangles of instance i in its pose at frame t, their low and high corners), None without any"""
+        if self.matrix(i, t)[0] is None or not self.view.own.get(i): return None
+        k = (i, 'rest' if self.matrix(i, t)[1] else t)
+        if k not in self.body: T = np.concatenate([self.view.world(q, self.matrix(i, t)[0]) for q in self.view.own[i]]); self.body[k] = T, T.min(1), T.max(1)
+        return k, self.body[k]
+
+    def ahead(self, i, q, t, G, r=0):
+        """the least steps with which no raised surface farther behind face groups G than the front guard looks comes through them"""
+        if self.high is None:
+            L = [x for x in self.all[0] if self.top(x[0][1])] if len(self.all[0]) else []; self.high = self.table(L), max([self.top(k[1]) for k, _e in L] or [0])
+        top = self.top(q); T, most = self.high; one = VIEW_DIST ** 2 / (self.near * 65536)
+        for e, near in self.close(T, G, most * one) or ():
+            ax = max(range(3), key=lambda a: abs(e[0][a]))
+            for (k2, e2), off in near:
+                if k2[0] == i or k2[1] == q or abs(off) <= self.g.GUARD_GAP or min(e[4], e2[4]) < SMALL: continue
+                x = min(top, math.ceil((self.top(k2[1]) - abs(off) / one) / LAYER) * LAYER)
+                if x <= r or not self.g.shapes_overlap(e, e2, ax): continue
+                side = (-1 if off > 0 else 1) * (1 if float(np.dot(e[0], e2[0])) > 0 else -1)      # of e's normal: where e is in front
+                if not self.filled(i, t, e, side) and (self.sides is None or self.sides.side_open(e, e2, side)): r = x
+        return r
+
+    def buried(self, i, t, e, j, t2, q2, e2, off):
+        """face group e of instance i lies on surface e2 (of part q2 of instance j): is there no side from which e is to be seen in front
+        of it? Not from where i has its own body before e (a box from above, whose bottom is 2 mm in the floor), nor where e2 is in
+        front of e, nor, for a face with i's body behind it, where e2 can't be seen itself (from under the floor)"""
+        M = self.mats[self.parts[q2]['mat']]; d = 1 if float(np.dot(e[0], e2[0])) > 0 else -1
+        if M.get('blend') or M.get('glass'): return False
+        solid = j in self.anims and j in self.of
+        for s in (1, -1):                                        # sides of e2
+            if off * s > 5e-4 or self.filled(i, t, e, s * d) or abs(off) <= 5e-4 and solid and self.filled(j, t2, e2, s): continue
+            if self.sides is None or self.sides.side_open(e2, e, s) or not self.filled(i, t, e, -s * d): return False
+        return True
+
+    def seen(self, k, m, e, k2, e2):
+        """contact_view.seen with what is at rest, each once"""
+        x = (k, id(e), k2, id(e2))
+        if x not in self.sight: self.sight[x] = self.view.seen(k, m, e, k2, self.c['pose_m'][k2], e2), e
+        return self.sight[x][0]
+
+    def in_sight(self, i, t, e, e2, off):
+        """is e in front of surface e2 on a side where one can walk with a view of it? contact_view.seen misses what only has the sky over it"""
+        return self.sides is not None and any(off * s <= 5e-4 and self.sides.side_open(e2, e, s) and not self.filled(i, t, e, s if float(np.dot(e[0], e2[0])) > 0 else -s) for s in (1, -1))
 
     def need(self, i, q, t):
         """the depth steps the part needs at frame t: its own least, raised over the parts it lies on until nothing changes"""
@@ -261,6 +334,10 @@ class Planner:
             self.cov[k] = seen >= MIN_AREA
         return self.cov[k]
 
+    def any_pierces(self, i, t):
+        """does any part of the instance? The others may lie under it and have to come down with it then"""
+        return any(self.pierces(i, q, t) for q in self.of.get(i, ()) if self.eff(q))
+
     def open_side(self, e, below, sg):
         """can the surface be seen where it covers the part (rays from it, away from the part, as contact_view's)?"""
         v = self.view
@@ -283,7 +360,7 @@ class Planner:
         """[(from frame, depth steps)], the first from the start; one entry: they never change"""
         sm = samples(self.anims[i][1]); top = self.top(q); out = []
         sm[:1] = [(1.0, sm[0][1])] if sm else []
-        cov = [self.matrix(i, a)[0] is not None and self.pierces(i, q, a) for a, b in sm]
+        cov = [self.matrix(i, a)[0] is not None and self.any_pierces(i, a) for a, b in sm]
         if not any(cov): return []
         # while it stands still a neighbour may come to lie close to it, or leave: looked at there too
         near, todo = {i}, [i]                                    # and what lies on that, and so on
@@ -305,11 +382,14 @@ class Planner:
         return [x for n, x in enumerate(res) if not n or x[1] != res[n - 1][1]]
 
 
-def plan(g, ctx, insts, parts, draws, mats, anims, skip=(), near=0.1):
+def plan(g, ctx, insts, parts, draws, mats, anims, skip=(), near=0.1, ter=None):
     """anims: {instance: (its IABL record, animpose.anim_nodes)}. -> {(instance, part): steps} of the parts whose rank
     changes, if that matters: those that would show through something somewhere. near: the area's near clip distance"""
     if ctx['view'] is None: ctx['view'] = g.contact_view(insts, parts, draws, mats)
     P = plan.planner = Planner(g, ctx, insts, parts, draws, mats, anims); P.near = near; todo = []; P.given = set()
+    if ter is not None:
+        import coverpatch
+        P.floor = coverpatch.floors(ter); P.sides = coverpatch.Covers(P, {}, near)
     for i in sorted(anims):
         for q in P.of.get(i, ()):
             if i in skip or g.floor_mirror(insts[i]['m']) or parts[q].get('sprite') or 'block' in parts[q] or parts[q].get('refl_back'): P.given.add((i, q))      # nothing changes their steps

@@ -19,7 +19,8 @@ def area(an):
     moverank.Planner.__init__ = keep; made.clear()
     p = glob.glob(os.path.join(ROOT, 'LSW1-PSP', 'work', 'lsw1', 'levels', '**', an, an + '.gsc'), recursive=True)[0]
     with contextlib.redirect_stdout(io.StringIO()): g.gen(open(p, 'rb').read(), an + '.gsc', keep_names=g.force_names(p) | g.obstacle_names(p), src_path=p)
-    P = made[-1]; bad = []; n = 0
+    P = g.gen.covers.P if g.gen.covers else made[-1] if made else None; bad = []; n = 0      # the plan that is used: parts may have been cut on trial since (facesplit)
+    if P is None: return an, 0, 0, []                            # nothing in it moves
     keys = lambda i: {k[0] for _d, ch in P.anims[i][1] for ks in ch.values() for k in ks}
     gone = lambda j, t: animpose.pose_at(P.anims[j][1], t).count(None) != animpose.pose_at(P.anims[j][1], 1.0).count(None)     # a key that is not a number
     for (i, q), st in g.gen.zsteps.items():

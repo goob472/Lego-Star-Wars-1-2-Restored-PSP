@@ -1377,17 +1377,18 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     if gen.light_ranks: print('  Force light partners given their lights\' depth rank: ' + ', '.join('instance %d rank %d' % x for x in gen.light_ranks))
     # Ranks that follow the animation (moverank.py): such a (instance, part) gets its own copy of the part when other
     # instances draw it too, as the depth command is in the mesh's list.
-    zsteps = {}
+    zsteps = {}; gen.covers = None
     if MOVE_RANK and not gen.direct and os.environ.get('GEN_DEPTH_LAYERS', '1') == '1' and getattr(gen, 'anims', None):
         import moverank
         given = {ent_first[li] for pr in getattr(gen, 'light_pairs', ()) for li in [pr[0]] if li in ent_first}
         given |= {ii for ii, ins in enumerate(insts) if ins['obj'] in SCENE_XRANK_OBJS.get(name.lower(), ())}
-        zsteps = moverank.plan(sys.modules[__name__], depth_layers.ctx, insts, parts, draws, mats,
-                               {ent_first[li]: x for li, x in gen.anims.items() if li in ent_first}, given, getattr(gen, 'near', 0.1))
-        cov = None
+        an_ = {ent_first[li]: x for li, x in gen.anims.items() if li in ent_first}; near_ = getattr(gen, 'near', 0.1); cov = None
+        if os.environ.get('GEN_COVERS', '1') != '1': zsteps = moverank.plan(sys.modules[__name__], depth_layers.ctx, insts, parts, draws, mats, an_, given, near_)
         if os.environ.get('GEN_COVERS', '1') == '1':     # surfaces drawn again over a moving part closely behind them
             import coverpatch
-            cov = coverpatch.plan(moverank.plan.planner, zsteps, getattr(gen, 'near', 0.1), gen.ter); gen.covers = cov
+            import facesplit                               # ... and parts of which only some faces need their steps, made two
+            zsteps, cov = facesplit.plan(sys.modules[__name__], depth_layers.ctx, insts, parts, draws, mats, an_, given, near_, gen.ter, norm); gen.covers = cov
+            if facesplit.plan.cuts: print('  depth layers: %d animated parts cut in two, for the faces that lie on something' % len(facesplit.plan.cuts))
         users = {}
         for d in draws: users.setdefault(d['part'], set()).add(d['inst'])
         nc_ = 0

@@ -39,6 +39,23 @@ def over(e, e3, a, b, o, ax, side):
     return far, cell
 
 
+def inside(c):
+    """the largest piece of a cover's surface in one of its boxes (none where a box only reaches past a triangle's corner)"""
+    out = [0.0]
+    for e, lo, hi in c['planes']:
+        o = [a for a in range(3) if a != int(np.argmax(np.abs(e[0])))]
+        for t in coverpatch.triangles(e):
+            Y = [(np.array(v, float), np.zeros(3)) for v in t]
+            for a in o: Y = coverpatch.cut(coverpatch.cut(Y, a, lo[a], True), a, hi[a], False) if len(Y) > 2 else []
+            v = [y[0] for y in Y]; out.append(sum(np.linalg.norm(np.cross(v[k] - v[0], v[k + 1] - v[0])) / 2 for k in range(1, len(v) - 1)))
+    return max(out)
+
+
+def up(T, e3, a, b, o):
+    """are the triangles of e3 that reach into the box a..b all among those raised (T)?"""
+    return all(tuple(map(tuple, t)) in T for t in coverpatch.clipped(e3, a, b, o)[6])
+
+
 def hides(P, C):
     """[(surface drawn again, record, frames, what it would hide)]"""
     out = []; fixed = [(k, e) for k, e in P.all[0] if len(k) == 2 and not P.insts[k[0]].get('anim')]
@@ -57,7 +74,7 @@ def hides(P, C):
                 if not (far > 1e-3).any() or not P.g.shapes_overlap(coverpatch.clipped(e3, lo, hi, o), coverpatch.clipped(e, lo, hi, o), ax): continue
                 for fr, s in c['on'].items():
                     if far.min() > C.reach(s - top[x]): continue
-                    has = max([f for (r2, on) in [C.soft.get(k3, (None, {}))] if r2 == rec for (u, v), f in on.items() if u <= fr[0] and v >= fr[1]] + [
+                    has = max([f for (k4, T), (r2, on) in C.soft.items() if k4 == k3 and r2 == rec and (T is None or up(T, e3, a, b, o)) for (u, v), f in on.items() if u <= fr[0] and v >= fr[1]] + [
                         f for lo2, hi2, n2, on in again.get((k3, rec, id(e3)), ()) if n2 @ n * side > 0 and (lo2[o] <= a[o] + 1e-3).all() and (hi2[o] >= b[o] - 1e-3).all()
                         for (u, v), f in on.items() if u <= fr[0] and v >= fr[1]] + [top[x]])
                     hid = (far > 1e-3) & (far <= C.reach(s - has))
@@ -102,7 +119,8 @@ def area(an):
                 if not on: no('not on its surface', (q, k)); continue
                 R = np.array(P.insts[i]['m'], float).reshape(4, 4); w = A @ R[:3, :3] + R[3, :3]; n = np.cross(w[1] - w[0], w[2] - w[0]) * (1 if k % 2 == 0 else -1); n /= np.linalg.norm(n)
                 if not any(n @ v > .99 for at in on for v in sides.get(at, ())): no('faces the wrong way', (q, k))
-    if g.gen.covers.odd.get('empty'): bad['nothing of it in its box'] = list(g.gen.covers.odd['empty'])
+    none = [k for k, c in g.gen.covers.odd.get('empty', ()) if inside(c) > 1e-5]
+    if none: bad['nothing of it in its box'] = none
     hid = hides(P, g.gen.covers)
     if hid: bad['hides something'] = hid
     print('%-16s %3d bits, %4d triangles %s' % (an, len(cov), tris, {k: (len(v), v[:3]) for k, v in bad.items()} or 'ok'), flush=True)
