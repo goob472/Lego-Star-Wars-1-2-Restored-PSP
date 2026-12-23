@@ -9,6 +9,7 @@ parameters +0x9c & 0x40) in LSW1's levels.
 4. The walker is still there and walks. Then the setting is put back in memory: the same presses must board it (so the
    tries of 3 were good ones), with the rider 1.3 above.
 5. Back in the hub the setting is on again.
+#204: the walker has LSW1's 10 hit points there (parameters +0xf4, character +0xf34 / +0xf35) and LSW2's 5 in the hub.
   tools\\venv\\Scripts\\python.exe work\\lsw1_levels\\build\\test\\check_walker_165.py [control]
   control: the setting is put back on in Kashyyyk_B; then 3 must fail, with the rider 1.3 above the walker
 """
@@ -34,6 +35,7 @@ pos = lambda c: struct.unpack('<3f', f.read(c + 0x6c, 12))
 p1 = lambda: U(G(0x2498dc))
 flags = lambda: U(U(U(G(0x25bec8)) + 0x20) + WALKER * 0x48 + 0x20) + 0x9c      # address of the walker's parameters +0x9c
 boardable = lambda: bool(U(flags()) & 0x40)
+hits = lambda: f.read(flags() - 0x9c + 0xf4, 1)[0]
 
 
 def go(area):
@@ -54,8 +56,11 @@ def walkers():
 try:
     name = C.cstr(f, U(U(U(G(0x25bec8)) + 0x20) + WALKER * 0x48 + 0xc), 16)
     check('character 13 is the clone walker', name.lower() == 'clonewalker', is_=name)
-    check('1. hub: can be boarded, as LSW2 has it', lt.area(f) == HUB and boardable(), area=lt.area(f))
-    for a in AREAS: check('2. area %d: cannot be boarded' % a, go(a) and not boardable() and len(walkers()) > 0, walkers=len(walkers()))
+    check('1. hub: can be boarded, as LSW2 has it', lt.area(f) == HUB and boardable(), area=lt.area(f)); check('#204 hub: 5 hit points', hits() == 5, hits=hits())
+    for a in AREAS:
+        check('2. area %d: cannot be boarded' % a, go(a) and not boardable() and len(walkers()) > 0, walkers=len(walkers()))
+        hp = [tuple(f.read(c + 0xf34, 2)) for c in walkers()]
+        check('#204 area %d: every walker has 10 hit points' % a, hits() == 10 and hp and all(m == 10 and 0 < n <= 10 for m, n in hp), now=hp)
     f.wait_frames(240); w = walkers()
     if CONTROL: f.write_u32(flags(), U(flags()) | 0x40)
     c = w[0]; me = p1(); who = s16(me + 0xf22); path = [pos(c)]
@@ -84,5 +89,5 @@ try:
     check('5. back in the hub: can be boarded again', go(HUB) and boardable(), area=lt.area(f))
 finally:
     __import__('killmine').killmine()
-good = len(res) == 7 + len(AREAS) and all(res)
+good = len(res) == 8 + 2 * len(AREAS) and all(res)
 print('PASS' if good else 'FAIL', '%d/%d' % (sum(res), len(res))); sys.exit(0 if good else 1)

@@ -111,6 +111,15 @@ static void boarding(int id, int on)
     u8 *p = params_of(id);
     if ((u32)p >= 0x08800000) C32(p, P_FLAGS2) = (C32(p, P_FLAGS2) & ~CAN_TAKE_OVER) | (on ? CAN_TAKE_OVER : 0);
 }
+/* hit_points= of the character's text (parameters +0xf4, copied to the character +0xf34/+0xf35 at 0xf9344): the clone walker has
+ * 10 in LSW1 and 5 in LSW2; a hit takes the same off in both games. The others that differ are no enemies or playable
+ * characters in LSW1's levels (PORT_NOTES, #204) */
+#define P_HITS 0xf4
+static void hits(int id, int n)
+{
+    u8 *p = params_of(id);
+    if ((u32)p >= 0x08800000) C8(p, P_HITS) = (u8)n;
+}
 static u8 copies_done;
 static void chair_clear(void);                          /* Yoda's hover chair, below */
 void lsw1_moves_side(int lsw1)                          /* area start (lsw1_flow.c) */
@@ -127,7 +136,7 @@ void lsw1_moves_side(int lsw1)                          /* area start (lsw1_flow
     own_sound(lsw1_char_id("slave1"), 0xe0, lsw1 ? "DroidDie01" : 0);        /* big_vehicle in LSW1's files (0x26d1c8), not in LSW2's */
     own_sound(lsw1_char_id("wookieflyer"), 0xe0, lsw1 ? "DroidDie01" : 0);
     own_sound(209, 0xe6, lsw1 ? "GC_GunshipBlasterFire" : 0); own_sound(216, 0xe6, lsw1 ? "Dog_JediStFighterGun" : 0);
-    boarding(CLONEWALKER, !lsw1);
+    boarding(CLONEWALKER, !lsw1); hits(CLONEWALKER, lsw1 ? 10 : 5);
     lsw1_moves_on = lsw1;
 }
 

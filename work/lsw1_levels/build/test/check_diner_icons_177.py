@@ -48,7 +48,8 @@ def run(sel):
     gs = lambda: U(S['lsw1_gs_state'])
     tag, hub = ('LSW II', CANTINA) if sel else ('LSW1', DINER)
     f.wait_frames(1000, timeout=90); f.press('cross'); f.wait_frames(240)
-    f.press('up'); f.wait_frames(15); f.press('cross'); f.wait_frames(60)      # New Game
+    if gs() != 1:                                       # without a save the first press already opens the game select
+        f.press('up'); f.wait_frames(15); f.press('cross'); f.wait_frames(60)  # New Game
     for k in range(60):                                 # its screens, until the game select is open
         if gs() == 1: break
         f.press('cross')

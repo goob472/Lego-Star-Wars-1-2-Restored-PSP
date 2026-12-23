@@ -1977,7 +1977,7 @@ Negotiations (area 199) played no music; sound effects were fine.
 - **Also changed by it:** the walker takes the engine's ordinary character paths. The target search (0x1620a0, test at
   0x162320) no longer skips him, so players and characters of the other side can pick him, and a hit pushes him
   (0x183864; LSW1 0x27c50c has no exception for him either).
-- **Test:** `check_walker_165.py` (9/9): the setting is off in both areas and on in the hub before and after; in
+- **Test:** `check_walker_165.py` (all its #165 checks): the setting is off in both areas and on in the hub before and after; in
   Kashyyyk_B Triangle beside the walker, facing it, does nothing in 12 tries (at least 6 of them close enough), and it still walks; with the setting then put back in memory
   the same presses board it, the rider 1.3 above. `control` puts it back before the 12 tries: they must fail.
 
@@ -2206,9 +2206,9 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   where LSW1 does not let it.
 - **Red fields elsewhere:** what blocks is a platform in LSW1's .ter, which the port converts as it is.
   `field_rays.py` casts the engine's collision ray through each of them: 9 of 11 stop it (Temple_C 3, Negotiations_A 3,
-  Negotiations_B, Kamino_C's r4fieldnull, Factory_G's laser). **Two are open, a separate fault that is not fixed here:**
-  Negotiations_A's `field_2b` and Kamino_C's `jangofield_terr`, both doors, open by themselves just after the level
-  starts, with nobody near (field_2b's platform moves from y 1.94 to 4.51 within 20 frames; the ray through
+  Negotiations_B, Kamino_C's r4fieldnull, Factory_G's laser). Two were open just after the level
+  starts, with nobody near: Negotiations_A's `field_2b`, a separate fault fixed with #203 below, and Kamino_C's
+  `jangofield_terr`, which LSW1's level.scp opens too (field_2b's platform moves from y 1.94 to 4.51 within 20 frames; the ray through
   jangofield_terr is stopped at first and no longer a moment later). This fix touches neither doors nor collision.
   Other glowing fields in LSW1's files have no solid part there either (Kamino_A's minikit field, the glow layers in
   Kamino_C/E, Gunship's shields and lasers). Maul_E/F's laser gates are moved into place by the level code (not looked at
@@ -2250,3 +2250,85 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   (without the second hook it does). KeepWeaponOut set by hand: drawn and no hovering; cleared: away and hovering again.
   check_diner_182.py lands him first now: he already hovers when he is taken over.
 - Not run: the Dooku_C exception (read from LSW1's code only).
+
+## Darth Maul stopped on the platforms and never jumped on (issue #129; 2026-12-22)
+- **Report:** L1Maul_B (area 305), the platform chase: Maul stays at (5.97, 2.06, 0.32) in state RunAway4 for good. The
+  issue takes his walk to MAUL6 as finished and `BigJumpToLocator "name=Maul7"` as the stuck command.
+- **Cause:** the walk is the stuck command. `GoToLocator` ends when the squared 3D distance to the locator is small enough:
+  PSP (0xd3a34-0xd3a8c) under (0.1 + range + the frame's step)^2, LSW1 (0x206988) under range^2, or 0.05 (0.224 away) when
+  the script gives no goal range. Maul's lines give none, and the floor at MAUL6 is 0.105 above the locator (2.055 against 1.95): standing
+  exactly over it he was never "there", so the jump was never asked for. The jump command works the same way in both games.
+- **Not fixed by earlier work:** #117 (Maul) and #182 (skipped jump animations) do not touch this test; with
+  both in and this fix switched off he still stops there.
+- **Fix:** `lsw1_arrive.c` (wraps of the two distance calls in `GoToLocator`): in LSW1's levels and the Diner a walk
+  within LSW1's distance counts as arrived; the PSP's own test stays as well.
+- **Where he is measured from, the second half of the cause:** the PSP moves a character far from the camera in full only every
+  few frames (0x13a7f8-0x13a94c). In between it is drawn ahead along its velocity, and 0x13a990-0x13a9bc puts it back at its real
+  place (+0xf54) before the next full step. The AI runs right after that (0x13a9dc -> 0x1b10ec) but reads the position in the AI
+  packet (+0x130, character +0x3e8), still the one drawn ahead. Maul, really 0.16 to 0.2 from MAUL6 at every pass, was measured
+  at 0.5: with the distance alone corrected he still paced around MAUL6 for good in about half of the runs. LSW1 moves
+  every character every frame.
+  - LSW1's tests in `lsw1_arrive.c` take x and z from the character itself, and the height from the packet (at the feet in both games).
+  - `l1ar_bigjump_pre` (wrap of 0x1bc260): a character sent on a `BigJumpToLocator` is moved in full every frame from then
+    on (+0xdd4 bit 2; its one reader is the update rate at 0x13a82c, and an LSW2 script command sets it). In LSW1's scripts
+    these are Maul, the Jedi, Dooku, Palpatine, Grievous and the party in Retake_E/G, never a crowd.
+  - Tried and dropped: giving the packet the real place before the AI runs. Maul then walked off the platforms in four runs of four.
+- **Wider effect:** a `GoToLocator` there ends as soon as LSW1's would, with or without a goal range: up to 0.12 earlier near the
+  camera, up to one full step more for a character far from it. It never ends later than before.
+- **`GoToOrigin`, the same kind of fault:** LSW1 measures on the ground plan only (0x205e88-0x205ea0), the PSP in 3D unless
+  the script says `xz_rangecheck` (0xd1244-0xd12b0), which no LSW1 script does: an origin more than about 0.3 above or below
+  the floor was never reached. `l1ar_origin_post` (wrap of 0xd1284) lets LSW1's test count too.
+- **Tests:** `check_maul_129.py` (player 1 catches up with Maul at each wait, he runs his own script): all 10 checks in 8 runs of 9, the
+  ninth missing one sample of a very short wait; the approach counts as well since, 3 of 3: he goes through
+  his whole script, jumps from MAUL6 to MAUL7 and on to MAUL8, and ends at MAUL10. `control` (the PSP's behaviour alone): in most runs he stops
+  in RunAway4 at (5.97, 2.06, 0.32), the position in the report.
+  - `check_origin_129.py` (Kashyyyk_C, a commander's origin raised by 0.6): 3 of 3, the command ends at the second pass;
+    `control`: still going after 30 passes.
+  - The Diner, with the first version of the fix (no goal ranges, measured from the packet), ten minutes with the rule on and with it off: the waitress WA-7 was served at the counter 8 and 11 times (she
+    picks tables or the counter at random), with about 9 s to get to her spot each time in both. Her script sends her back
+    to it while she is more than 0.1 away, so a wider arrival could have kept her walking on the spot: it did not. The
+    guests' script has the same loop; no guest walked to the counter in these runs.
+  - `check_vader_168.py` (Anakin's walks): 5 of 5.
+- Not tested: a real PSP, a comparison with a PS2.
+
+## Red fields and a droid door that opened by themselves (issue #203; 2026-12-22)
+- **What was wrong:** with nobody near, these were open as the area started: Negotiations_A's red field `field2` (opened by a
+  floor pad), Kamino_C's three red fields of `r4_door4` (astromech panel; the solid `r4fieldnull` behind them stayed), Factory_B's
+  droid door `r2_door_06`, and Factory_A's `door_1`, which level.scp locks until the enemies are beaten (NumBaddies 0).
+- **Cause:** LSW1's scene stores these pieces with the play flag (IABL +0x50 bit 0). LSW1's obstacle reset (0x292280) clears it,
+  with 0x8 and 0x10, on every piece of a door. The PSP's reset (0x1e8848) clears it too, but its level start (0x188880 ->
+  0x187e10, at 0x188030-0x188060) sets it again on each piece whose scene record had it; LSW1 has no such step.
+- **Fix:** `gen_disp.door_loop_fix` clears 0x1 along with 0x8 and 0x10. Eight doors (ten pieces) have it: the four
+  above, Maul_D's `r2_door_01`, `r2_door_02` and `pad1`, and Factory_B's `door_1`. Opening or closing a door sets it.
+- **Before the fix** `check_door_start.py` found `field2`, `r4_door4`, `r2_door_06` and Factory_A's `door_1` open.
+- **Not a fault:** Kamino_C's `jangofield01` is open at the start in LSW1 too: level.scp opens it, jangofett.scp shuts it.
+- **Test:** `check_door_start.py`. Not tested: a real PSP, a comparison with a PS2.
+
+## The clone walker's hit points (issue #204; 2026-12-22)
+- LSW1's clone walker (Kashyyyk_B and _D) has `hit_points=10`, LSW2's entry 5, and a hit takes the same off in both games
+  (LSW1 0x25bcc0, PSP 0x137694). `lsw1_moves_side` sets 10 in LSW1's levels and 5 in LSW2's (parameters +0xf4).
+- Other shared characters whose values differ (jawa, imperialofficer, speeder_land, wookieflyer, slave1) are no enemies or
+  playable characters in LSW1's levels.
+- **Test:** `check_walker_165.py` (the #204 lines). Not tested: a real PSP.
+
+## Gadgets that ran before their trigger, chain or delay (issue #205; 2026-12-22)
+- **What was wrong:** the same fault as the doors of #203, on `type=gadget` obstacles. With nobody near, as the area started:
+  - Factory_D: `pot_fall1` (chain 2 step 1, waits for both pot shots) fell again and again.
+  - Vader_A: `wobble_10_1`, one of eight plates (`start_wait=13.8`), fell at once. The gadget then counted as played, so the
+    other seven never fell.
+  - Kamino_C: `set1` (first step of the colour puzzle) was over before a tile was touched. With the flag set again (the test's
+    `control`), the puzzle stays at step 1 with both tiles down.
+  - Grievous_A: `catch2` and `blast_3_b_col1` stood at their end frames. #160 plays such a gadget when its triggers are done;
+    they now wait at frame 1, where the engine plays them itself. The #160 rule stays for any other.
+- **LSW1:** its obstacle reset clears the play flag (IABL +0x50 bit 0) on gadget pieces too (0x292370); its counterpart of the PSP's
+  0x187e10 (0x292860) does not set it. Moving a chain on (0x291c70) only shows the next step. The start is 0x2948b0: from the gadget
+  update for `auto_start` once the step is shown (0x294e50; with `start_wait`, when the delay is over, 0x294e20), for triggers (0x2951a0), or from the level's code.
+- **Fix:** `gen_disp.gadget_wait_fix` clears the bit on the pieces of gadgets that wait: 36 pieces in seven areas (Kamino_C, Factory_D,
+  Jedi_B, Gunship_A, Grievous_A, Temple_B, Vader_A). A gadget with `auto_start` and no `start_wait` keeps it: it plays as
+  soon as it is shown in both games. LSW2's levels are not built by this tool. For Jedi_B's ten mines and Temple_B's six ball
+  pieces nothing changes in play: their flag was already clear once the area was up (seen in memory; the PSP skips Force objects of
+  type 25 / 26, as the mines are).
+- **Test:** `check_gadget_wait.py <area>`: passes in Kamino_C, Factory_D, Grievous_A, Vader_A, Jedi_B and Gunship_A; `control`
+  fails in Kamino_C, Factory_D, Grievous_A, Gunship_A and Vader_A
+  (Gunship_A by the flag alone: its walls are hidden and do not move yet). Jedi_B is a check that a mine's last step still plays, not of the fix.
+- Not tested: a real PSP, a comparison with a PS2, Gunship_A's walls being started in play.
