@@ -2496,15 +2496,48 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   answer for about 10 s (0x2075f0, 0xee580). The text is true for all of them. **Error 5** is only raised by the power
   callback 0x4d57c.
 - **Lost network:** the game notices it only by an ad-hoc error event (0x54ff0). When PPSSPP loses its ad-hoc server without
-  an event (`work/bh_map/adhoc_hang.md`), the lobby goes on saying that it waits or searches, as before.
-- **Code:** `src/lsw1_netmsg.c` changes the string of four draw calls and draws one line on the list screen. It sends nothing and
-  writes no game state, so consoles with and without it play together.
+  an event (`work/bh_map/adhoc_hang.md`), `lsw1_netcheck_pre` finds out: see the next section.
+- **Code:** `src/lsw1_netmsg.c` changes the string of five draw calls and draws one line on the list screen. No game message
+  changes, so consoles with and without it play together.
 - **Texts:** `src/text_netmsg.json`, in the six languages that have LSW2's network texts (English, French, Spanish, German, Italian,
   Danish), with the words LSW2 uses in each. LSW2's own strings are unchanged.
 - **The other network text**, 1523 "Please wait - the host is saving progress." (0x10e680), says what happens and stays.
-- **Not covered:** a console that waits for the other one in the middle of a level stands still without a message, for up to 20 s
-  (net_fix.c N6), then shows 1528. The game draws nothing during that wait.
+- A console that waits for the other one in the middle of a level: see the next section.
 - LSW2's own: "Create Game" can still be chosen while a join is under way; the join's timer then ends the new game too.
 - **Test:** `build/test/check_netmsg_209.py GAME_DIR one|two`, from the strings the game hands to its text draw. Real, with two
   emulators: hosting, searching, a join without an answer, a join, the start, the host gone. Only set in memory: WLAN off, no
   network, network lost, sleep mode. Not run: a host that refuses, a real PSP.
+
+## A lost ad-hoc server, and waiting for the other console in a level (follow-up to #209; 2026-12-23)
+
+- **PPSSPP loses its ad-hoc server** (the host's PC ran it, or the connection dropped): the game gets no event, and
+  sceNetAdhocctlGetState goes on answering "connected" (v1.20.4: only a new login resets it, and only a connect or scan from the
+  disconnected state asks for one). So the lobby waited or searched for ever. Nothing the game can read tells; only joining
+  again does.
+- **Fix** (`lsw1_netcheck_pre`, in the lobby's update 0x10dca0): with nobody to interrupt (a list without games, or hosting
+  without a request to join) the lobby leaves the network and joins it again, every 30 s, and at once when the last game of the
+  list goes. The hook makes the calls itself (0x551cc, 0x55138) and the session stays "in network 1" (+0x28) all the time.
+  - Not through 0x207164 with +0x28 = 0, the first try: a join accepted in that second is lost, because message 9 (0x208490)
+    is then ignored, and both consoles stay in the lobby.
+  - Server alive: about 2 s; hosting or list, the socket and the texts stay. A game being hosted stays in the other console's
+    list (it expires after 10 s without an advert), and joining works during the check. Leaving the lobby then waits for it.
+  - PPSSPP makes no PDP socket between its disconnect and the next connect. Create Game or Back in that moment opens one
+    (0xee068) and gets -1; the hook opens it again once the network is back.
+  - Server closed: the picture stands still for the first try (PPSSPP blocks the thread for up to 5.5 s), then error 2 with
+    1509 "Connection to network lost". Without an earlier connection error 2 keeps LSW2's 1517.
+  - Server gone without closing its connection (its PC asleep, not run): the try starts and gets no answer; N3 (net_fix.c) ends
+    it after 10 s, and the hook raises the same error.
+  - PPSSPP only ("kemulator:" devctl 3). On a PSP the state is true, and joining takes seconds.
+- **Waiting in a level:** the co-op main loop 0xf58e0 sends its input and waits for the other one's before it goes on, up to
+  20 s (net_fix.c N6), and draws nothing. After 1.5 s `lsw1_netwait_pre` (at the wait's network update 0xf6600) puts 366
+  "Waiting for the other player..." on the standing picture. It is one section with only the text through the engine's frame
+  end 0x2f384, without 0x8a3c around it: the frame time and the frame counters do not change.
+  - 0x2f384 shows the picture drawn before it and draws the next: the first call draws the text onto the last frame, the second
+    shows it. When the game goes on it stays for one frame more.
+  - The two barriers at a level's start (0x208034) are not covered: a loading screen is up there.
+- **Timers:** net_fix.c N3 and N6 started with `now | 1`. In an even millisecond that start lies in the future, and a second
+  look in the same millisecond counted as 49 days: the time-out fired at once. Now `now ? now : 1` (by reading, not seen).
+- **Test:** `build/test/check_netwait.py GAME_DIR wait|alive|joinN|create|back|leave|host|list`, two emulators, every case
+  caused for real: one CPU halted; the server alive over three checks in a row on the list and hosting; a join N s into a
+  check; Create Game, Back and leaving during one; the server closed while hosting and on the list. After each game start both
+  players walk, and both consoles have them at the same places.

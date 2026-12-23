@@ -46,5 +46,13 @@
   "italian": "Connessione persa: \u00e8 stata attivata la modalit\u00e0 Sleep.",
   "spanish": "Conexi\u00f3n perdida: el sistema ha entrado en modo de suspensi\u00f3n.",
   "danish": "Forbindelsen gik tabt: Systemet har v\u00e6ret i dvaletilstand."
+ },
+ "366": {
+  "english": "Waiting for the other player...",
+  "french": "En attente de l'autre joueur...",
+  "german": "Warten auf den anderen Spieler ...",
+  "italian": "In attesa dell'altro giocatore...",
+  "spanish": "Esperando al otro jugador...",
+  "danish": "Venter p\u00e5 den anden spiller..."
  }
 }

@@ -1,2 +1,14 @@
 GAMENM_joining        0x0025d1a4   # u32: 1 while a join request is out (set by 0x207740, cleared by 0x2089c0 / 0x2069b8)
 GAMENM_link           0x0034b8bc   # u32: network manager 0x34b738 +0x184: 1 idle, 2 join request out (0xee5f0), 3 in a session (0xee15c)
+GAMENM_devctl         0x00218928   # import stub sceIoDevctl (6 arguments: through bh_call)
+GAMENM_draw_begin     0x0002238c   # void (void): vertex buffer pointers back to the start, from NuFrameBegin 0x88a0
+GAMENM_section_begin  0x0001dd98   # (int -1): a section of the frame
+GAMENM_section_clear  0x0001dd50   # (float z, int what, int colour): what the section clears first; 0x100 is the picture
+GAMENM_section_end    0x0001ddcc   # void (void)
+GAMENM_hud_font       0x000c8fc8   # void (void): font set-up of the HUD's draw 0xf5024
+GAMENM_hud_light      0x001d488c   # (float k): fixed lights, the same draw
+GAMENM_present        0x0002f384   # (int -1): end of a frame without its timing: wait for the GE, show, draw the sections
+GAMENM_asked          0x0025d1ac   # int: 100 after a peer request (0x208944), -1 per network update: requests are ignored until 0
+GAME_adhoc_connect    0x00055138   # int (group name, 8 bytes): sceNetAdhocctlConnect, then change_state(2); < 0 refused
+GAMENM_manager        0x0034b738   # network manager object: +0x184 state (GAMENM_link), +0x188 socket closed, +0x1a8 PDP socket
+GAMENM_open_socket    0x000ee068   # void (manager)
