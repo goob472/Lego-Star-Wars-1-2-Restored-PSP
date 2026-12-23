@@ -1,0 +1,2 @@
+# lsw1_rstick.c: the right stick of a PS Vita / PPSSPP moves the camera, as in LSW2 on the PS2 (#174)
+wrap 0x000441c8 -,lsw1_rstick        # pad reader: jal 0x43c74(system pad data, pad) -> after it, the right stick

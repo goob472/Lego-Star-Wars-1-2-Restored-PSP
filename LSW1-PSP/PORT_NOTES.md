@@ -2446,3 +2446,29 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **A difference left:** LSW1 locates the pad one step per call, starting at the ally's own nav record, and nobody walks before that; the
   port searches in one call. An ally can set off some frames earlier than on the PS2.
 - Not tested: a real PSP, a comparison with a PS2, Free Play, two players, the areas played through from their start.
+
+## The right stick moves the camera (issue #174; 2026-12-23)
+- **As in LSW2 on the PS2:** the right stick turns the camera by up to 15 degrees sideways and 10 up / down, times the level's
+  `cam_look_rot_mul_x` / `_y` (1.0 in every area looked at), and eases there and back. LSW1 on the PS2 has no such thing; here it
+  works in LSW1's levels too, as one game.
+- **Cause:** the PSP game still has all of it (0x106204, called from the camera update 0x107ac8 at 0x10a818; PS2 0x259420; limits at
+  0x25c218 / 0x25c21c). But its pad reader (0x43c74) always writes "middle" to the right stick (pad +0x90 / +0x91).
+- **Fix:** `lsw1_rstick` (src/lsw1_rstick.c, after the pad reader at 0x441c8) puts the stick there, from bytes 10 / 11 of the pad data.
+  - PS Vita: Adrenaline writes the right stick there in every sample (`sceCompatWriteSharedCtrlPatched`), and an ordinary program
+    gets it: the GTA patch in https://github.com/TheOfficialFloW/RemasteredControls only makes the game load those two bytes
+    from its own pad data. Those plugins are needed for games that do not look at the bytes; this one does.
+  - PPSSPP: the same bytes. Its default mapping has the right stick since 2.0 (not for the Shield and MOQI I7S pads); settings kept from 1.20 or older do not (README).
+  - PSP: its driver writes 0 to both. Until a byte is not 0 the stick counts as missing and stays in the middle.
+- **Dead zone:** the PS2's own (0x180960 with 42, 0x60, 0x38, set at 0x247148): under 42 of 128 nothing, and a stick let go that
+  swings past the middle does not count.
+- **Two players:** the camera takes the mean of the players' sticks, as on the PS2; the ad-hoc play sends the whole pad.
+- **Scenes** that hold the camera do not run this code: the stick does nothing until they are over.
+- **Test:** `check_rstick_174.py AREA`: 11/11 in the Cantina (176), the Diner (59), Negotiations_A (199), Kashyyyk_A (282), Vader_B (317),
+  LSW2's areas 23 and 54, a podrace (226) and a gunship (265): 15 / 10 degrees the right way and back, nothing in the dead zone
+  or without a stick. 54, 265 and 282 ran an earlier version of the test, which did not check the direction.
+- **Two players**, `coop_rstick_174.py`, two headless emulators on macOS through PPSSPP's relay server: either stick alone 7.5 degrees, both
+  15, one each way 0, let go 0, the same on both consoles, and the session stays healthy.
+- **Other readers of the right stick:** 0x1d7f70 makes direction bits of it (0x36d080 +0x18 / +0x1c / +0x20) that nothing was found to read;
+  the free cameras 0xa65c4 and 0xa6bdc, called through 0xa6f94 by what look like the engine's built-in editors ("Grass Editor", "Object
+  Editor"). Not checked whether the released game can open those.
+- Not tested: a real PS Vita, a real PSP, a controller in PPSSPP's own window (the stick was set through its debugger).
