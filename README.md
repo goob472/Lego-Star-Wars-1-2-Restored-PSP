@@ -97,6 +97,11 @@ set pieces and level endings.
   ([RESTORED_FEATURES.md](RESTORED_FEATURES.md)).
 - A "Dexter's Diner" entry in the pause menu of the Cantina and of free roam Mos Eisley loads the Diner directly.
 - The build can also write the game as an ISO image for a PSP with custom firmware (`--iso`).
+- The right stick moves the camera a little around the player, as in LEGO Star Wars II on the PS2, in both games' levels and both
+  hubs (not while a scene holds the camera). It is built in: no plugin. A PSP has no right stick, so nothing changes there.
+  - **PS Vita (Adrenaline):** in the PSP settings of the Vita (hold the PS button), leave the right stick unassigned.
+  - **PPSSPP 2.0 or newer:** the right stick of most controllers is assigned from the start. If yours is not, or your settings come from 1.20 or older,
+    assign it once: Settings > Controls > Control mapping, the four "RightAn" entries.
 
 ## Requirements
 

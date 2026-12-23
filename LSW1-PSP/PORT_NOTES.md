@@ -1419,16 +1419,16 @@ Negotiations (area 199) played no music; sound effects were fine.
     beyond a few units whatever the near clip: see #150 at the end.
   - Result: 1942 hits in 53 areas (doors and gates sliding into walls and floors, pressed floor buttons, lifts, chain
     gadgets, Force pieces). Retake_D's gate1 against the wall's front face above the arch (4.6 mm) is among them.
-- **#115, fix:** `lsw1_install.PSP_NEARCLIP` gives 51 of those areas the smallest near clip (in 0.1 steps) that makes
+- **#115, fix:** `lsw1_install.PSP_NEARCLIP` gives 52 of those areas the smallest near clip (in 0.1 steps) that makes
   one depth step at 10 units no larger than the area's narrowest gap, 100 / (gap * 65536), capped at 0.5: 0.4
-  (Maul_E), 0.5 (50). dogfight_a keeps the 0.5 it got from the older numbers. The vehicle and space areas (dogfight_a, cruiser_d) follow the same rule:
+  (Maul_E), 0.5 (51). dogfight_a keeps the 0.5 it got from the older numbers. The vehicle and space areas (dogfight_a, cruiser_d) follow the same rule:
   their cameras are farther off, so 0.5 is a small risk there, and TT uses high values in its space areas. The cap: TT's
   own PSP data never goes above 0.5 for on-foot areas whose PS2 near clip is ~0.021 (moseisley_b 0.5, a few 0.2, most
   0.1), the PSP GE drops whole triangles that cross the near plane, and specials are not guard-band clipped. Other areas
   keep 0.1; cutscene blocks are untouched.
   - Not raised: the Diner (map_e, the hub: tight cameras, no flicker reported; `diner_install` calls `psp_nearclip`
-    without an area, so it keeps 0.1) and Negotiations_A (would get the 0.5 cap; its doors' 0.7-0.9 mm gaps need more.
-    It has no settings block, so the engine's default near clip applies and `psp_nearclip` has no line to raise; open).
+    without an area, so it keeps 0.1). Negotiations_A has no settings block, so the engine's default applied; since
+    2026-12-23 `psp_nearclip` adds one with the 0.5 cap (its doors' 0.7-0.9 mm gaps need more).
   - Left open by the 0.5 cap (pairs with gaps under 3.1 mm at 10 units; the audit names them):
     bonus_a 26, 0.9-2.7 mm; bonus_b 2, 1.9-2.3 mm; cruiser_a 11, 0.5-3.0 mm; cruiser_b 4, 1.1-2.0 mm; cruiser_c 3,
     1.2-2.0 mm; cruiser_d 19, 0.4-2.8 mm; cruiser_e 4, 0.9-2.0 mm; cruiser_g 6, 0.5-2.0 mm; dooku_b 17, 0.5-3.0 mm;
@@ -2152,12 +2152,13 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   so through the pot. Inside, Anakin was hardly ever stuck, and the pots stayed whole.
 - **Fix:** `pad_covered()`: no placing while a type-25 Force record that is not done has the pad's centre inside its box.
   He then walks against the pot, gets stuck and smashes it by LSW1's own script; after that he is placed as before.
+  (Since #116 nobody is placed on a pad any more, so the check is gone: he walks against the pot by himself.)
 - **Where:** of the 55 pads in LSW1's door triggers, 43 were checked against every solid object with a scene position; only
   these two have one on them. The other 12 are Kamino_C's floor dots (several objects each); no AI script there uses
   `GoToDoorTrigger`.
 - **Test:** `check_pots_173.py`, 5 of 5: both pots stand at the start, Anakin is never inside a standing one, he goes into
   `SmashPot` and breaks it, stands on the pad, and with player 1 on the other pad the door opens. In that run he broke both
-  pots himself. `control` (the check switched off): he is inside a standing pot and breaks none. `check_vader_168.py`
+  pots himself. `control` (the check switched off; gone since #116): he was inside a standing pot and broke none. `check_vader_168.py`
   (the area played through, a restart included) still passes, 5 of 5.
   Negotiations_A's pads still work with the AI partner (`check_doortrig.py`). The same test in Retake_B fails with and
   without the fix (enemies push player 1 off his pad), so it says nothing here.
@@ -2349,8 +2350,8 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   is a cubic Hermite curve over keys (time, 1/dt, slope, value); flag byte +0xc: bit 0 stepped, bit 1 nearest key; a node holds
   32 frames, node = (int(t) - 1) >> 5. `LSW1-PSP/tools/animpose.py` has it. The earlier estimates here and in the near clip
   audit had z the wrong way and guessed the turns, so their counts (214 parts) are not comparable.
-- **Fix, converter:** `LSW1-PSP/tools/moverank.py` works out for each ranked animated part the rank it needs along its
-  animation, by the same rules as at rest (`depth_layers`: lies on a surface that can be seen, or closely in front of a ranked
+- **Fix, converter:** `LSW1-PSP/tools/moverank.py` works out for each ranked animated part the depth steps it needs along
+  its animation (steps of the depth buffer, not whole ranks: rank 1 is 16 of them, each further one 4), by the same rules as at rest (`depth_layers`: lies on a surface that can be seen, or closely in front of a ranked
   one), against what stands still and against the parts that move along at the same frame.
   - A part goes below its rank at rest only in poses where at least 25 cm^2 of it would show through a surface that can be
     seen from 10 units. Never above it; between two keys the lower one.
@@ -2358,6 +2359,8 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   - Parts that each need to be over the other (one face lies on it, another behind it) get the same rank: their own depth
     decides, as in LSW1.
   - While a part stands still its neighbours may arrive or leave: the frames at which they start and stop count too.
+  - The pose a part rests in is looked at like the others (2026-12-23): instances share parts, and the rank may be there for
+    another one's sake (Dooku_B's `platbonus_04b`, Grievous_A's blast pieces).
   - Parts shrunk to a point at rest (Kamino's dots) are planned from the first frame they show.
   - Instances that share a part get their own copy of it. `GEN_MOVE_RANK=0` turns it off (output as before, byte for byte,
     checked for five scenes). The cached .psc is made again when the area's near clip changes (`<psc>.near`).
@@ -2367,14 +2370,144 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **Scan** (62 play areas and the Diner, no emulator; held poses, seen from 10 units): the area showing through goes from
   30.7 to 14.2 m^2; parts clearly pulled through a surface (over 25 cm^2, and more than twice what they gain by contact) from
   276 to 149, in the Diner from 37 to 10.
-- **Open:** those 149. Most need the rank for the surface they lie on and are just behind another one in the same pose
-  (Kamino_C's `side1_dot1_on` and `speaker01a_pc4`, Negotiations_C's `mtt1_flap`), or need a lower rank that still reaches
-  through (Rescue_A's bricks, Kashyyyk_A's bridge switches). One depth offset per part can't serve both sides. In about 40
-  the surfaces are less than 3.1 mm apart, which the 16-bit buffer can't separate at 10 units at all.
+- **Those 149** (2026-12-23): most need the steps for the surface they lie on while another surface is just in front of them.
+  One offset per part can't serve both, so three more things are done.
+  - **Negotiations_A's near clip** (52 of them): its .txt has no settings block, so it played with the engine's 0.15.
+    `psp_nearclip` adds a block with 0.5, as in the other areas; the parser (0x197d38) sets only what a block names.
+  - **Steps over an unranked surface** stay 16 (DECAL_ZBIAS), a layer over a ranked one 4; a decal of its own object gets by
+    with 4 (same matrix, no rounding between the two).
+  - **Covers** (`LSW1-PSP/tools/coverpatch.py`): the bit of the fixed surface that covers the part is drawn a second time, with
+    the part's steps or a layer (4) more, only while the part is there (same 'ZSTP' table). Same triangles, material and place:
+    only the depth order changes. One-sided, turned to the side the part is covered from.
+    - What lies on that bit, or closely in front of it, is drawn again too. A blended decal can't be drawn twice: it gets the
+      steps itself for that time if it then shows through nothing; else nothing is drawn again for that pose.
+    - Tilted surfaces in front of a bit count too (to 72 degrees, 25 cm^2 of them): in the Diner, with its near clip of 0.1,
+      the bits cut strips out of door frames and panels before that.
+    - A bit is a little larger than the part behind it (seen at a slant), but ends at a wall that stands on the surface: behind
+      it, it showed as a line along the wall's edge.
+    - Each bit keeps its own box, frames and steps, as it was looked at. Only what is on in the same frames with the same steps
+      becomes one part (put together otherwise, a bit hides what was never looked at).
+    - Animated parts in the way are raised along if that leaves less showing through altogether, and so is what is in front of
+      those (at most 30 for one surface).
+    - Poses an instance stays in: at the start, at the end, between two equal keys. Not the ones it only passes.
+    - Only where a camera can see it: from the covered side there is an open place within 9 units with floor to walk on (the
+      .ter's level quads) in sight within 16. The backs of walls and the undersides of floors are left alone.
+    - `GEN_COVERS=0` turns it off.
+- **Scan again** (62 play areas and the Diner; seen from 10 units): 27 clear cases are left of 149, of which 103 can be seen from
+  a place one can walk to. At rest (not counted before) 87 of 433; the area showing through went from 19.4 to 3.6 m^2.
+- **Left:** a part with one face on a surface and another just behind the same surface (Kashyyyk_D pods), blended decals in the
+  way that can not be drawn twice, too many surfaces or moving parts in the way (Kamino_C speakers, Rescue_A bricks), and gaps below
+  what the 16 bit depth buffer tells apart (Maul_A droid rack, 1.8 mm; Cruiser_A `doorbit32`, 2.1 mm).
+- **Cost:** 1 to 5 % more vertices in a frame where there are covers; scenes grow by 2 to 8 %. The conversion plans them once per
+  scene (minutes for the largest, then cached).
 - **Test:** `build/test/check_move_rank.py [area ...]` (every command is the one for its frame, also after each animation is
   set to each of its steps), `build/test/check_anim_pose.py [area]` and, without the emulator, `build/test/check_rank_holds.py
-  [area ...]` (a part that stands still keeps the rank it needs while its neighbours move on: Jedi_B's `lego_plat18`).
+  [area ...]` (a part that stands still keeps the steps it needs while its neighbours move on: Jedi_B's `lego_plat18`) and
+  `build/test/check_covers.py [area ...]` (every bit drawn again lies on its original, looks like it, faces the covered side and
+  never has fewer steps).
 - Not run: a real PSP.
+
+## Allies walk onto the door pads by themselves (issue #116; 2026-12-22)
+- **What was wrong:** the port's `GoToDoorTrigger` (`lsw1_cmds.c`) put an AI on top of its pad from 0.55 away, pulled it back to
+  the centre while the pad was down, and sent it in a straight line, off the nav route, after 1.5 s without progress. LSW1 does
+  none of this: its AI walks.
+- **Cause:** the goal range. LSW1 (0x2be4a0) calls the mover with goal range 0 (0x2be770-0x2be784); the port passed 0.2. The
+  mover stands still inside it (LSW1 0x2113c4-0x2113f4, PSP 0xdb004-0xdb05c), and the pads reach 0.1 to 0.2 (`range=`): the AIs
+  stopped at the edge, which looked like movers that cannot step up onto a pad.
+- **A second one:** an ally does not start a jump to a node somebody else holds (LSW1 0x2bbd90-0x2bbdd8, PSP 0x1b35f8-0x1b3668). The
+  port looked its pad up with the PSP's nav locator (0x1f58dc) on every call, and that locator also marks the node it finds as
+  held (0xd7288, 0xd7840; graph +0x58). So the ally held the node in front of its own pad against itself: in Kashyyyk_D, with player 1 on
+  `mini_pad_1`, it stood below the dais for good. LSW1's locator (0x20f038, 0x20e6d8) does not write that map.
+- **Fix:** goal range 0 to the pad's centre (gizmo +0x10), and the action rewritten after 0x2be4a0: its wait time counts with the
+  script's own time step, a pad lost to somebody else is searched again on the next call, the pad is looked up until it is located
+  and the record kept, nobody walks before that, and once the door is open and the wait time over the action does nothing more.
+  Looking up a bare position leaves the map of held nodes alone (`l1_nav_occ`; the search for silver studs in `lsw1_cmds2.c` too).
+  The placing, the pull-back, the straight line, `player_on()` and #173's `pad_covered()` are gone.
+- **Who stands on a pad:** LSW1's contact scan (0x294118) takes the nearest character that may open doors, from 0.9 of the pad's
+  range, and lets go beyond 1.1. The PSP names him only once the pad is fully down; `pad_who()` looks him up with the same two
+  distances until then, so two AIs do not take one pad.
+- **Allies that still wait:** level.scp blocks nav links until a puzzle is done (`CnxController ... off_flag=BLOCK`: Retake_E `flap1`,
+  `zipup_target1` and the lift; Kashyyyk_D `form_lift_a1`; Maul_D's button platform). That is LSW1's; the straight line ignored it.
+- **Test:** `check_doors_116.py AREA`, eight doors. Player 1 stands on one pad before the allies come. The allies press the other pads (read
+  from the port's record of the frame in which the trigger fires, `l1dt_fired`), nobody jumps near them, the door opens, and
+  player 1 is not pushed off until 3 seconds later. The test sets up what the scripts want first and starts the party near
+  the pads, without enemies (Kashyyyk_A's Wookiees come from their cages by themselves, about 50 seconds). All pass: Retake_B, Retake_E
+  and Kashyyyk_A 2 of 2, Kashyyyk_D with player 1 on either pad, Negotiations_A, Negotiations_C (`gate_door`, `mini_door`) and Maul_D
+  once each. Controls that must fail, and do: the old range (`short`) in Retake_B and Retake_E, the mark (`mark`) in Kashyyyk_D.
+  In one run with an earlier version of the test a clone fell off the ledge beside Retake_E's pads, soon after five
+  allies had been set down close together, and that door stayed shut; not seen in the other runs there.
+  `check_pots_173.py` (3 of 3), `check_vader_168.py` and `check_doortrig.py` pass on the same build. The pot test now also takes the jump
+  as proof of `SmashPot`: the state lasts one frame, and reading the memory missed it now and then.
+- **Enemies too:** Negotiations_C's two droidekas open their own gate with the same action. `check_droidekas_116.py`: they roll to a pad
+  each in about 2.3 seconds, the gate opens, they come through and it shuts again.
+- **The placing in the test** has to take the ally off its nav link completely: link 0 (packet +0x140) and the "on a link" flag off (+0x14a
+  bit 0), as the engine's locator does (0xd79e4). With the flag left on, 0x139638 reads through the empty link and the game stops
+  (Retake_B and Kashyyyk_D, now and then). The engine clears the flag before both calls that empty the link.
+- **A difference left:** LSW1 locates the pad one step per call, starting at the ally's own nav record, and nobody walks before that; the
+  port searches in one call. An ally can set off some frames earlier than on the PS2.
+- Not tested: a real PSP, a comparison with a PS2, Free Play, two players, the areas played through from their start.
+
+## The right stick moves the camera (issue #174; 2026-12-23)
+- **As in LSW2 on the PS2:** the right stick turns the camera by up to 15 degrees sideways and 10 up / down, times the level's
+  `cam_look_rot_mul_x` / `_y` (1.0 in every area looked at), and eases there and back. LSW1 on the PS2 has no such thing; here it
+  works in LSW1's levels too, as one game.
+- **Cause:** the PSP game still has all of it (0x106204, called from the camera update 0x107ac8 at 0x10a818; PS2 0x259420; limits at
+  0x25c218 / 0x25c21c). But its pad reader (0x43c74) always writes "middle" to the right stick (pad +0x90 / +0x91).
+- **Fix:** `lsw1_rstick` (src/lsw1_rstick.c, after the pad reader at 0x441c8) puts the stick there, from bytes 10 / 11 of the pad data.
+  - PS Vita: Adrenaline writes the right stick there in every sample (`sceCompatWriteSharedCtrlPatched`), and an ordinary program
+    gets it: the GTA patch in https://github.com/TheOfficialFloW/RemasteredControls only makes the game load those two bytes
+    from its own pad data. Those plugins are needed for games that do not look at the bytes; this one does.
+  - PPSSPP: the same bytes. Its default mapping has the right stick since 2.0 (not for the Shield and MOQI I7S pads); settings kept from 1.20 or older do not (README).
+  - PSP: its driver writes 0 to both. Until a byte is not 0 the stick counts as missing and stays in the middle.
+- **Dead zone:** the PS2's own (0x180960 with 42, 0x60, 0x38, set at 0x247148): under 42 of 128 nothing, and a stick let go that
+  swings past the middle does not count.
+- **Two players:** the camera takes the mean of the players' sticks, as on the PS2; the ad-hoc play sends the whole pad.
+- **Scenes** that hold the camera do not run this code: the stick does nothing until they are over.
+- **Test:** `check_rstick_174.py AREA`: 11/11 in the Cantina (176), the Diner (59), Negotiations_A (199), Kashyyyk_A (282), Vader_B (317),
+  LSW2's areas 23 and 54, a podrace (226) and a gunship (265): 15 / 10 degrees the right way and back, nothing in the dead zone
+  or without a stick. 54, 265 and 282 ran an earlier version of the test, which did not check the direction.
+- **Two players**, `coop_rstick_174.py`, two headless emulators on macOS through PPSSPP's relay server: either stick alone 7.5 degrees, both
+  15, one each way 0, let go 0, the same on both consoles, and the session stays healthy.
+- **Other readers of the right stick:** 0x1d7f70 makes direction bits of it (0x36d080 +0x18 / +0x1c / +0x20) that nothing was found to read;
+  the free cameras 0xa65c4 and 0xa6bdc, called through 0xa6f94 by what look like the engine's built-in editors ("Grass Editor", "Object
+  Editor"). Not checked whether the released game can open those.
+- Not tested: a real PS Vita, a real PSP, a controller in PPSSPP's own window (the stick was set through its debugger).
+
+## The Wireless Lobby's messages (issue #209; 2026-12-23)
+
+- **Texts by id:** `0x36ef68` is the table text id -> string, so the lobby draw 0x10dfc0's variables are ids: `DAT_00370708` =
+  1512 and so on. That settles which text each state (0x3acdf8 +0x20) shows; `work/bh_map/adhoc_hang.md` had to guess and
+  had it wrong: "Accessing network..." is the **host waiting for a player**, not the connection being made.
+
+| State | LSW2 | Now |
+|---|---|---|
+| 0 joining the ad-hoc network | 1508 Connecting to network... | the same |
+| 1 hosting | 1512 Accessing network... | 360 Waiting for a player to join... |
+| 2 list, no game found | (nothing) | 361 Searching for games... |
+| 2 list, join under way (0x25d1a4) | (nothing) | 1510 Connecting to host... (in LSW2's files, never shown) |
+| 1 or 2, the ad-hoc layer reports the network lost | as if nothing had happened | 1509 Connection to network lost |
+| 3 host, a player joined | 1513 Communicating with network... | 362 A player joined. Starting the game... |
+| 4 client, accepted | 1513 Communicating with network... | 363 Connected to host. Starting the game... |
+| 5, error 1 / 2 / 3 | 1518 WLAN switch off / 1517 Connect to network failed / 1528 Connection to other player lost. | the same |
+| 5, error 4 | 1515 You have been rejected from the host | 364 Could not join the game. |
+| 5, error 5 | 1509 Connection to network lost | 365 Connection lost: the system entered sleep mode. |
+
+- **Error 4** is one code for three things: the host refused (message 5, 0xeff98), it left during the join, or it did not
+  answer for about 10 s (0x2075f0, 0xee580). The text is true for all of them. **Error 5** is only raised by the power
+  callback 0x4d57c.
+- **Lost network:** the game notices it only by an ad-hoc error event (0x54ff0). When PPSSPP loses its ad-hoc server without
+  an event (`work/bh_map/adhoc_hang.md`), the lobby goes on saying that it waits or searches, as before.
+- **Code:** `src/lsw1_netmsg.c` changes the string of four draw calls and draws one line on the list screen. It sends nothing and
+  writes no game state, so consoles with and without it play together.
+- **Texts:** `src/text_netmsg.json`, in the six languages that have LSW2's network texts (English, French, Spanish, German, Italian,
+  Danish), with the words LSW2 uses in each. LSW2's own strings are unchanged.
+- **The other network text**, 1523 "Please wait - the host is saving progress." (0x10e680), says what happens and stays.
+- **Not covered:** a console that waits for the other one in the middle of a level stands still without a message, for up to 20 s
+  (net_fix.c N6), then shows 1528. The game draws nothing during that wait.
+- LSW2's own: "Create Game" can still be chosen while a join is under way; the join's timer then ends the new game too.
+- **Test:** `build/test/check_netmsg_209.py GAME_DIR one|two`, from the strings the game hands to its text draw. Real, with two
+  emulators: hosting, searching, a join without an answer, a join, the start, the host gone. Only set in memory: WLAN off, no
+  network, network lost, sleep mode. Not run: a host that refuses, a real PSP.
 
 ## A faster build with the same bytes (issue #82; 2026-12-23)
 - **Where the time went** (profiles of the unchanged build): the tone search of the ATRAC3plus encoder, and Python loops over single
@@ -2384,6 +2517,9 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   Python one does, no fused multiply-add; the outputs were compared, not only the code. `sum()` in Python 3.12 and newer carries the rounding error along, and `math.hypot` has its
   own method: both are rebuilt in C. The cosines of the sight rays come from Python, because Zig's differ in the last digit.
   The Python versions are still there and run when there is no library (`LSW_FASTLIB=0`).
+- **The surfaces drawn again over moving parts** (`coverpatch.py`, issue #150) came in after these measurements and took longer than
+  all the rest: their ray search, the test for tilted surfaces in front and the clipped overlap test are in C too, and the search
+  through the still surfaces looks at the boxes first. All 113 scenes with the library, and 7 of them without it, are the same to the last byte.
 - **atracdenc:** libgha's tone search takes several samples at a time (`gha_kernel.h`; AVX2 is chosen while it runs, `ATRACDENC_SIMD=0`
   turns it off) and solves the three blocks of its matrix, which has nothing outside them, instead of the whole. The frame packer
   counts a unit's bits once per frame instead of on every attempt to make the frame fit, and writes them only for the one that
@@ -2405,4 +2541,7 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   | after, `--dev` from a clean clone | 0 | 6 | 12 | 1 | 250 | 0 | 30 | 360 | 10 | 28 | 11.6 min |
 
   `extract` and `iso` depend on what Windows still has in memory. All 293 files of the game folder are the same as before, with and
-  without `--dev`. The macOS side is only compiled, not run.
+  without `--dev`.
+- **On macOS** (Apple M4, 10 cores, `--dev --iso`, from an empty work folder, with `coverpatch.py`): 2.7 minutes, of which `audio` 17 s,
+  `diner` 17 s, `lsw1` 121 s. All 293 files of the game folder are the same as from the code without this change. The library needs
+  `-ffp-contract=off` there, or the bytes differ. The encoder has no NEON kernel.

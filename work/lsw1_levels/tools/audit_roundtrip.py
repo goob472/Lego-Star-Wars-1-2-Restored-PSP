@@ -814,6 +814,7 @@ def _compare(a, b, ids, R, ex, mat, name, ii):
 def build(gsc, out):
     import gen_disp
     with contextlib.redirect_stdout(io.StringIO()):
+        os.environ['GEN_COVERS'] = '0'     # surfaces drawn again over moving parts: build/test/check_covers.py looks at those
         gen_disp.build_scene(gsc, TEMPLATE, out)
     return list(getattr(gen_disp.gen, 'clones', []) or [])
 

@@ -1,7 +1,7 @@
 # lsw1_cmds.S - game-ABI thunks for LSW1 script commands (lsw1_cmds.c)
 # cond eval: a0 aictx, a1 inst, a2 creature, a3 arg, t0 resolved -> f0   => impl(resolved, creature)
 # action:    f12 dt, a0 aictx, a1 inst, a2 creature, a3 argv, t0 argc, t1 first -> v0 (1 = done)
-#            => impl(creature, argv, argc, first)
+#            => impl(creature, argv, argc, first), dt in l1_act_dt
 # Frames are multiples of 16: the game reads its stack 16 bytes at a time, and a PSP stops at an address that is not (#12)
         .set noreorder
         .section .text.l1thunks,"ax",@progbits
@@ -24,6 +24,8 @@
         .type \name,@function
 \name:  addiu $sp, $sp, -32
         sw    $ra, 20($sp)
+        lui   $t9, %hi(l1_act_dt)
+        swc1  $f12, %lo(l1_act_dt)($t9)
         move  $a0, $a2
         move  $a1, $a3
         move  $a2, $t0

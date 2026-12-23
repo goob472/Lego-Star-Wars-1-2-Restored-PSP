@@ -71,7 +71,8 @@ python tools/full_build.py --dev --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --
 ### How long it takes
 
 Measured on a dual-core (4 thread) laptop CPU from 2017 (i5-7300U, SSD) with nothing else running, with `--iso`: **11 minutes**
-for a full install with the packaged Setup, 12 minutes with `--dev`. It was 59 minutes before issue #82.
+for a full install with the packaged Setup, 12 minutes with `--dev`. It was 59 minutes before issue #82. This was before the surfaces
+that are drawn again over moving parts came in (issue #150), so `lsw1` takes longer now. An Apple M4 needs 3 minutes for everything.
 
 | Stage | Time in that run | What it does |
 |---|---|---|

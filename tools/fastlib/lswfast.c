@@ -17,7 +17,7 @@
 #define API __attribute__((visibility("default")))
 #endif
 
-#define ABI 2
+#define ABI 3
 API int64_t lsw_abi(void) { return ABI; }
 
 /* ---------------------------------------------------------------- memory */
@@ -291,7 +291,8 @@ static int tri2_overlap(const double t[3][2], const double u[3][2])
 	return 1;
 }
 
-static int shapes_overlap(const struct pg* e, const struct pg* f, int ax)
+/* lo, hi: only e's triangles that reach into this box, looked at along ax (coverpatch.clipped), or NULL: all */
+static int shapes_overlap_in(const struct pg* e, const struct pg* f, int ax, const double* lo, const double* hi)
 {
 	const int o0 = ax == 0 ? 1 : 0, o1 = ax == 2 ? 1 : 2;
 	int64_t i, j; int k;
@@ -303,6 +304,7 @@ static int shapes_overlap(const struct pg* e, const struct pg* f, int ax)
 			if (t[k][0] < x0) x0 = t[k][0]; if (t[k][0] > x1) x1 = t[k][0];
 			if (t[k][1] < y0) y0 = t[k][1]; if (t[k][1] > y1) y1 = t[k][1];
 		}
+		if (lo && !(x0 < hi[o0] && x1 > lo[o0] && y0 < hi[o1] && y1 > lo[o1])) continue;
 		if (f->lo[o0] >= x1 || x0 >= f->hi[o0] || f->lo[o1] >= y1 || y0 >= f->hi[o1]) continue;
 		for (j = 0; j < f->nt; j++) {
 			double u[3][2], a0, a1, b0, b1;
@@ -317,6 +319,41 @@ static int shapes_overlap(const struct pg* e, const struct pg* f, int ax)
 		}
 	}
 	return 0;
+}
+
+static int shapes_overlap(const struct pg* e, const struct pg* f, int ax) { return shapes_overlap_in(e, f, ax, NULL, NULL); }
+
+API int64_t lsw_clipped_overlap(const struct pg* e, const struct pg* f, int64_t ax, const double* lo, const double* hi)
+{
+	return shapes_overlap_in(e, f, (int)ax, lo, hi);
+}
+
+/* does the point (x, y) lie in one of e's triangles, looked at along the axis other than o0 and o1 (its edges count)? */
+static int inside(const struct pg* e, int o0, int o1, double x, double y)
+{
+	int64_t j; int k;
+	for (j = 0; j < e->nt; j++) {
+		const double (*t)[3] = e->t[j]; double c[3];
+		for (k = 0; k < 3; k++) {
+			const double *a = t[k], *b = t[(k + 1) % 3];
+			c[k] = (b[o0] - a[o0]) * (y - a[o1]) - (b[o1] - a[o1]) * (x - a[o0]);
+		}
+		if ((c[0] >= 0 && c[1] >= 0 && c[2] >= 0) || (c[0] <= 0 && c[1] <= 0 && c[2] <= 0)) return 1;
+	}
+	return 0;
+}
+
+/* coverpatch.hidden: of 9 x 9 points of the box l..h, how many show surface e closer than reach in front of surface f's side sg */
+API int64_t lsw_hidden(const struct pg* e, const struct pg* f, int64_t ax, double sg, double reach, const double* l, const double* h)
+{
+	const int o0 = ax == 0 ? 1 : 0, o1 = ax == 2 ? 1 : 2; int64_t k = 0; int i, j;
+	for (i = 0; i < 9; i++) for (j = 0; j < 9; j++) {
+		const double x = l[o0] + (i + .5) / 9 * (h[o0] - l[o0]), y = l[o1] + (j + .5) / 9 * (h[o1] - l[o1]);
+		const double a = (e->d - (x * e->n[o0] + y * e->n[o1])) / e->n[ax], b = (f->d - (x * f->n[o0] + y * f->n[o1])) / f->n[ax];
+		const double off = (a - b) * f->n[ax] * sg;
+		if (off > 5e-4 && off <= reach && inside(f, o0, o1, x, y) && inside(e, o0, o1, x, y)) k++;
+	}
+	return k;
 }
 
 API int64_t lsw_shapes_overlap(const struct pg* e, const struct pg* f, int64_t ax) { return shapes_overlap(e, f, (int)ax); }
@@ -637,6 +674,40 @@ static int64_t view_points(const struct pg* e, const struct pg* f, double (**out
 	return n;
 }
 
+/* coverpatch.first: the triangle each ray p + t dr, 0 < t <= len, meets first (of equally near ones the first in the list; -1:
+ * none) and its t (none: len) */
+API void lsw_first(const struct boxes* b, const double (*p)[3], int64_t np, const double* dr, double len, int32_t* id, double* at)
+{
+	int64_t i, k, r; int a;
+	for (r = 0; r < np; r++) {
+		double mn[3], mx[3], best = INFINITY; int32_t x = -1;
+		for (a = 0; a < 3; a++) {
+			const double y = p[r][a] + dr[a] * len;
+			mn[a] = p[r][a] < y ? p[r][a] : y; mx[a] = p[r][a] < y ? y : p[r][a];
+		}
+		for (k = 0; k < b->nb; k++) {
+			if (!within(b->blo[k], b->bhi[k], mn, mx)) continue;
+			for (i = k * BLK; i < b->n && i < (k + 1) * BLK; i++) {
+				const double (*t)[3] = b->t[i]; double e1[3], e2[3], h[3], s[3], q[3], d, f, u, w, v;
+				if (!within(b->lo[i], b->hi[i], mn, mx)) continue;
+				for (a = 0; a < 3; a++) { e1[a] = t[1][a] - t[0][a]; e2[a] = t[2][a] - t[0][a]; s[a] = p[r][a] - t[0][a]; }
+				h[0] = dr[1] * e2[2] - dr[2] * e2[1]; h[1] = dr[2] * e2[0] - dr[0] * e2[2]; h[2] = dr[0] * e2[1] - dr[1] * e2[0];
+				d = e1[0] * h[0] + e1[1] * h[1] + e1[2] * h[2];
+				if (!(fabs(d) > 1e-12)) continue;
+				f = 1.0 / d;
+				u = f * (s[0] * h[0] + s[1] * h[1] + s[2] * h[2]);
+				if (!(u >= 0)) continue;
+				q[0] = s[1] * e1[2] - s[2] * e1[1]; q[1] = s[2] * e1[0] - s[0] * e1[2]; q[2] = s[0] * e1[1] - s[1] * e1[0];
+				w = f * (q[0] * dr[0] + q[1] * dr[1] + q[2] * dr[2]);
+				if (!(w >= 0 && u + w <= 1)) continue;
+				v = f * (q[0] * e2[0] + q[1] * e2[1] + q[2] * e2[2]);
+				if (v > 0 && v <= len && (v < best || (v == best && b->id[i] < x))) { best = v; x = b->id[i]; }
+			}
+		}
+		id[r] = x; at[r] = x < 0 ? len : best;
+	}
+}
+
 /* cos and sin of the 13 rays' tilt and turn, from Python: the C library's own differ from it in the last digit (0.61) */
 static double view_trig[13][4];
 API void lsw_trig(const double (*t)[4]) { memcpy(view_trig, t, sizeof(view_trig)); }
@@ -650,6 +721,14 @@ static void view_dirs(const double* n, double sg, double dirs[13][3])
 		const double* c = view_trig[q];
 		for (x = 0; x < 3; x++) dirs[q][x] = sg * n[x] * c[0] + (a[x] * c[2] + b[x] * c[3]) * c[1];
 	}
+}
+
+/* contact_view.points by itself; out: room for 200 */
+API int64_t lsw_points(const struct pg* e, const struct pg* f, double (*out)[3])
+{
+	double (*S)[3]; const int64_t n = view_points(e, f, &S);
+	memcpy(out, S, sizeof(*S) * n); free(S);
+	return n;
 }
 
 /* keeps the rays of p that do not hit (p is packed); -> how many are left */
@@ -802,7 +881,7 @@ API int64_t lsw_mesh(const double (*v)[5], const int32_t (*col)[4], const double
 		}
 		sph[s][3] = most;
 	}
-	if (F->n >= 0) { keys_free(&keys); free(acc); free(at); }
+	if (F->n >= 0) { keys_free(&keys); free(acc); free(at); free(used); }
 	return bad;
 }
 

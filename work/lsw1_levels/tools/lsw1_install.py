@@ -644,15 +644,15 @@ FOG_LEN = 0x4c                                       # a fog entry of a .rtl (32
 # that makes one depth step at 10 units no larger than the narrowest gap (n = 100 / (gap * 65536)), capped at 0.5 (the
 # PSP GE drops whole triangles that cross the near plane, and specials are not guard-band clipped); the audit lists the
 # gaps the cap leaves open. The vehicle and space areas (dogfight_a, cruiser_d) follow the same rule (cameras farther
-# off; TT uses high values in its space areas). Not here: the Diner (map_e, the hub: tight cameras, no flicker
-# reported, keeps 0.1) and Negotiations_A (no settings block, so no near clip line to raise; open).
+# off; TT uses high values in its space areas). Negotiations_A's .txt has no settings block: psp_nearclip adds one. Not
+# here: the Diner (map_e, the hub: tight cameras, no flicker reported, keeps 0.1).
 PSP_NEARCLIP = {
     'bonus_a': 0.5, 'bonus_b': 0.5, 'cruiser_a': 0.5, 'cruiser_b': 0.5, 'cruiser_c': 0.5, 'cruiser_d': 0.5,
     'cruiser_e': 0.5, 'cruiser_g': 0.5, 'dogfight_a': 0.5, 'dooku_b': 0.5, 'dooku_c': 0.5, 'factory_b': 0.5,
     'factory_d': 0.5, 'factory_e': 0.5, 'factory_f': 0.5, 'factory_g': 0.5, 'grievous_a': 0.5, 'gungan_a': 0.5,
     'gungan_b': 0.5, 'gungan_c': 0.5, 'jedi_b': 0.5, 'kamino_a': 0.5, 'kamino_c': 0.5, 'kamino_d': 0.5,
     'kamino_e': 0.5, 'kamino_f': 0.5, 'kashyyyk_a': 0.5, 'kashyyyk_b': 0.5, 'kashyyyk_c': 0.5, 'kashyyyk_d': 0.5,
-    'maul_a': 0.5, 'maul_b': 0.5, 'maul_d': 0.5, 'maul_e': 0.4, 'maul_f': 0.5, 'negotiations_b': 0.5,
+    'maul_a': 0.5, 'maul_b': 0.5, 'maul_d': 0.5, 'maul_e': 0.4, 'maul_f': 0.5, 'negotiations_a': 0.5, 'negotiations_b': 0.5,
     'negotiations_c': 0.5, 'rescue_a': 0.5, 'rescue_c': 0.5, 'rescue_e': 0.5, 'retake_a': 0.5, 'retake_b': 0.5,
     'retake_d': 0.5, 'retake_e': 0.5, 'retake_f': 0.5, 'retake_g': 0.5, 'temple_a': 0.5, 'temple_b': 0.5,
     'temple_c': 0.5, 'vader_a': 0.5, 'vader_b': 0.5, 'vader_c': 0.5}
@@ -669,6 +669,9 @@ def psp_nearclip(txt, area=''):
         b = m.group(0)
         if re.search(r'(?im)^\s*cut_scene_only\s*$', b): return b
         return re.sub(r'(?im)^(\s*nearclip\s*=\s*)(-?[\d.]+)', lambda k: k.group(1) + ('%g' % lo if float(k.group(2)) < lo else k.group(2)), b)
+    if not re.search(r'(?i)settings_start', t) and (area or '').lower() in PSP_NEARCLIP:
+        # Negotiations_A: no settings block, it plays with the engine's 0.15. The parser (0x197d38) sets only what a block names
+        t = t.rstrip() + '\r\n\r\nsettings_start=1\r\n\tnearclip=%g\r\nsettings_end\r\n' % lo
     return re.sub(r'(?is)settings_start.*?settings_end', one, t).encode('latin-1')
 
 

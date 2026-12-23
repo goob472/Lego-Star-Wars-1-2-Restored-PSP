@@ -3,6 +3,7 @@
  * nearer, by a viewport Z command (GE 0x47) in the part's own mesh list. An animated part takes that along, and away from its
  * surface it was drawn through what is a little in front of it. moverank.py works out what each such part needs along its
  * animation; here the command is changed as the animation gets there.
+ * The same for the bits of fixed surfaces drawn again over such a part (coverpatch.py): rec is then the part's record.
  * The table is at the end of the scene's DISP chunk (gen_disp, 'ZSTP'): the chunk's last 16 bytes are 'ZSTP', the table's
  * offset in the chunk, the number of commands, 0. LSW2's scenes have none, so nothing changes for them.
  * hook 0x31c30: the end of the engine's scene animation update (0x316cc(scene, dt)), s6 = the scene: +0x44 record count,

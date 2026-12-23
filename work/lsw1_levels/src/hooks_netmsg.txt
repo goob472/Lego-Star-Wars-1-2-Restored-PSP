@@ -1,0 +1,6 @@
+# lsw1_netmsg.c: the Wireless Lobby's messages (#209); all in the lobby draw 0x10dfc0
+wrap 0x0010e100 lsw1_netmsg_host_pre,-        # state 1 (hosting): jal 0xc8db8 (draw text 1512 "Accessing network...")
+wrap 0x0010e12c -,lsw1_netmsg_list_post       # state 2 (list): jal 0x208f74 (number of games found) -> a line about the search / the join
+wrap 0x0010e1d4 lsw1_netmsg_joined_pre,-      # states 3 and 4 (connected): jal 0xc8db8 (text 1513 "Communicating with network...")
+wrap 0x0010e374 lsw1_netmsg_notjoined_pre,-   # error 4: jal 0xc8db8 (text 1515 "You have been rejected from the host")
+wrap 0x0010e3dc lsw1_netmsg_sleep_pre,-       # error 5: jal 0xc8db8 (text 1509 "Connection to network lost")

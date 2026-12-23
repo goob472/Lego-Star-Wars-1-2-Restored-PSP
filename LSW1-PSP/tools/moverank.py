@@ -2,8 +2,10 @@
 is drawn some depth steps nearer), found where the scene starts. An animated part takes its rank along, and away from that
 surface the steps draw it through whatever is a little in front of it. plan() works out the rank such a part needs along its
 animation; the converter writes the changes into the scene (gen_disp, 'ZSTP' table) and lsw1_zsteps.c applies them by the
-frame the animation is at. A part never gets more than the rank it has at rest. It gets less only in poses where it would show
-through a surface that can be seen (pierces).
+frame the animation is at. A part never gets more than the rank gen_disp gave it (coverpatch
+may raise it after that). It gets less only in poses where it would show
+through a surface that can be seen (pierces). That goes for the pose it rests in as well: instances share parts, and the rank
+may be there for another one's sake.
 
 What a part needs in a pose (need): at least
   * 1 for a decal of its own object (order_decals), and what the part it lies on needs;
@@ -20,7 +22,14 @@ from animpose import spans, pose_at, pose_matrix, FLT_MAX
 NEAR = 0.05            # an animated instance this close at rest may move along
 MAX_SAMPLES = 40
 MIN_AREA = 0.0025      # less than 25 cm^2 of a part showing through is let be (audit_nearclip's measure, a few pixels)
+FIRST = 16             # depth steps a part needs over a surface that has none (gen_disp.DECAL_ZBIAS)
+LAYER = 4              # depth steps one layer needs over the next (gen_disp.zbias: what lies between two ranks)
 VIEW_DIST = 10.0       # how far away the camera is thought to be: farther off the steps reach deeper
+
+
+def above(n):
+    """the depth steps of what lies on something drawn with n"""
+    return n + LAYER if n else FIRST
 
 
 def samples(nodes):
@@ -87,6 +96,8 @@ class Planner:
 
     def eff(self, q): return max(1 if self.parts[q].get('decal_front') else 0, self.parts[q].get('xrank', 0))
 
+    def top(self, q): return self.g.zbias(self.eff(q))           # its depth steps at rest
+
     def rest(self, i, q):
         """the part's face groups at rest (one that rests collapsed: as it shows)"""
         s = self.c['surf']; return s.get((i, q, 'shown')) or s.get((i, q)) or self.first.get((i, q)) or []
@@ -140,8 +151,11 @@ class Planner:
         return self.guard[i, q]
 
     def table(self, L):
-        """face groups [(key, group)] as arrays: normal, plane, low and high corner"""
-        if fastlib.lib: return (L, fastlib.table(L))
+        """face groups [(key, group)] for close()"""
+        return (L, fastlib.table(L)) if fastlib.lib else self.arrays(L)
+
+    def arrays(self, L):
+        """face groups [(key, group)] and their normals, planes, low and high corners as arrays"""
         return (L,) + tuple(np.array([e[a] for _k, e in L], float).reshape(len(L), -1) for a in range(4))
 
     def close(self, T, G, reach, par=0.995):
@@ -163,12 +177,12 @@ class Planner:
             yield e, [(L[k[x]], float(off[x])) for x in np.nonzero(hit)[0]]
 
     def edges(self, i, q, t):
-        """what the part needs at frame t: (least rank, {(instance, part): rank above that one's at the same frame})"""
+        """what the part needs at frame t: (least depth steps, {(instance, part): 1 a layer above that one at the same frame})"""
         k = (i, q, t)
         if k in self.memo: return self.memo[k]
-        top = self.eff(q); m, rest = self.matrix(i, t)
-        if not top or rest or m is None or (i, q) in self.fixed or not self.pierces(i, q, t): self.memo[k] = (top, {}); return self.memo[k]
-        r = 1 if self.parts[q].get('decal_front') else 0; up = {}
+        top = self.top(q); m, _rest = self.matrix(i, t)          # at rest too: parts are shared, and it may be another instance that needs them
+        if not top or m is None or (i, q) in self.fixed or not self.pierces(i, q, t): self.memo[k] = (top, {}); return self.memo[k]
+        r = min(top, LAYER) if self.parts[q].get('decal_front') else 0; up = {}      # same matrix as what it lies on: a layer will do
         for q2 in list(self.under.get(q, ())) + self.own_guards(i, q):
             if q2 in self.of.get(i, ()): up.setdefault((i, q2), 0)
         key = (i, q, ('t', t))
@@ -177,11 +191,11 @@ class Planner:
             if r >= top: break
             for (k2, e2), _off in near:                          # the others as they rest
                 if k2[0] == i or k2[1] == q: continue
-                b = self.eff(k2[1])
-                if r >= min(top, b + 1): continue
+                b = self.top(k2[1])
+                if r >= min(top, above(b)): continue
                 w = self.relation(q, e, k2[1], e2)
                 if w == 'front': r = max(r, min(top, b))
-                elif w == 'on' and (b or self.view.seen(key, m, e, k2, self.c['pose_m'][k2], e2)): r = max(r, min(top, b + 1))
+                elif w == 'on' and (b or self.view.seen(key, m, e, k2, self.c['pose_m'][k2], e2)): r = max(r, min(top, above(b)))
         if r < top and fastlib.lib:
             M = [(j, q2, e2) for j in self.mates.get(i, ()) if not self.matrix(j, t)[1] for q2 in self.of.get(j, ()) if q2 != q for e2 in self.groups(j, q2, t)]
             A = fastlib.addresses([x[2] for x in M])
@@ -205,7 +219,7 @@ class Planner:
         return self.memo[k]
 
     def need(self, i, q, t):
-        """the rank the part needs at frame t: its own least one, raised over the parts it lies on until nothing changes"""
+        """the depth steps the part needs at frame t: its own least, raised over the parts it lies on until nothing changes"""
         if t not in self.ranks: self.ranks[t] = {}
         R = self.ranks[t]
         if (i, q) in R: return R[i, q]
@@ -216,10 +230,10 @@ class Planner:
             got[x] = self.edges(x[0], x[1], t); todo += got[x][1]
         up = untie({x: got[x][1] for x in got}); got = {x: (got[x][0], up[x]) for x in got}
         for x in got: R[x] = got[x][0]
-        while True:                                              # ranks only rise and are at most 4: it ends
+        while True:                                              # they only rise and none passes its steps at rest: it ends
             ch = False
             for x, (_r, up) in got.items():
-                w = min(self.eff(x[1]), max([R[y] + d for y, d in up.items()] or [0]))
+                w = min(self.top(x[1]), max([above(R[y]) if d else R[y] for y, d in up.items()] or [0]))
                 if w > R[x]: R[x] = w; ch = True
             if not ch: return R[i, q]
 
@@ -254,9 +268,10 @@ class Planner:
         S = v.points(e, below)
         if not len(S): return False
         n = np.array(e[0]); a = np.eye(3)[int(np.argmin(np.abs(n)))]; a = np.cross(n, a); a /= np.linalg.norm(a); b = np.cross(n, a)
+        lo, hi = S.min(0) - v.RAY - .1, S.max(0) + v.RAY + .1; x = np.nonzero((v.lo <= hi).all(1) & (v.hi >= lo).all(1))[0]; near = v.st[x], v.lo[x], v.hi[x]
         for tilt, turn in [(0, 0)] + [(t, i * math.pi / 3 + t) for t in (0.61, 1.13) for i in range(6)]:
             dr = sg * n * math.cos(tilt) + (a * math.cos(turn) + b * math.sin(turn)) * math.sin(tilt)
-            if not v.hit(S + sg * n * (self.g.XDECAL_GAP + 1e-3), dr, v.st, v.lo, v.hi, v.RAY).all(): return True
+            if not v.hit(S + sg * n * (self.g.XDECAL_GAP + 1e-3), dr, *near, v.RAY).all(): return True
         return False
 
     def stops(self, i):
@@ -265,10 +280,10 @@ class Planner:
         return self.st[i]
 
     def steps(self, i, q):
-        """[(from frame, rank)], the first from the start; one entry: the rank never changes"""
-        sm = samples(self.anims[i][1]); top = self.eff(q); out = []
+        """[(from frame, depth steps)], the first from the start; one entry: they never change"""
+        sm = samples(self.anims[i][1]); top = self.top(q); out = []
         sm[:1] = [(1.0, sm[0][1])] if sm else []
-        cov = [not self.matrix(i, a)[1] and self.matrix(i, a)[0] is not None and self.pierces(i, q, a) for a, b in sm]
+        cov = [self.matrix(i, a)[0] is not None and self.pierces(i, q, a) for a, b in sm]
         if not any(cov): return []
         # while it stands still a neighbour may come to lie close to it, or leave: looked at there too
         near, todo = {i}, [i]                                    # and what lies on that, and so on
@@ -294,17 +309,18 @@ def plan(g, ctx, insts, parts, draws, mats, anims, skip=(), near=0.1):
     """anims: {instance: (its IABL record, animpose.anim_nodes)}. -> {(instance, part): steps} of the parts whose rank
     changes, if that matters: those that would show through something somewhere. near: the area's near clip distance"""
     if ctx['view'] is None: ctx['view'] = g.contact_view(insts, parts, draws, mats)
-    P = Planner(g, ctx, insts, parts, draws, mats, anims); P.near = near; todo = []
+    P = plan.planner = Planner(g, ctx, insts, parts, draws, mats, anims); P.near = near; todo = []; P.given = set()
     for i in sorted(anims):
         for q in P.of.get(i, ()):
-            if i in skip or g.floor_mirror(insts[i]['m']) or not P.eff(q) or parts[q].get('sprite') or 'block' in parts[q] or parts[q].get('refl_back'): P.fixed.add((i, q))
+            if i in skip or g.floor_mirror(insts[i]['m']) or parts[q].get('sprite') or 'block' in parts[q] or parts[q].get('refl_back'): P.given.add((i, q))      # nothing changes their steps
+            if (i, q) in P.given or not P.eff(q): P.fixed.add((i, q))
             else: todo.append((i, q))
     # what gets no steps keeps the rank it has at rest, and the others have to reckon with that: again until it stays so
     while True:
         out = {}
         for i, q in todo:
             s = P.steps(i, q)
-            if s and (len(s) > 1 or s[0][1] != P.eff(q)): out[i, q] = s
+            if s and (len(s) > 1 or s[0][1] != P.top(q)): out[i, q] = s
         rest = [k for k in todo if k not in out]
         if not rest: return out
         P.fixed |= set(rest); P.memo.clear(); P.ranks.clear(); todo = [k for k in todo if k in out]

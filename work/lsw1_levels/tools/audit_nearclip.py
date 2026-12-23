@@ -56,7 +56,7 @@ What it does not cover:
   * whether a pair can be seen at all beyond the short ray: hidden behind other geometry farther off, inside a closed
     object, the object never triggered or hidden when it gets there. The hits are candidates from the data; nothing
     beyond Retake_D was checked in the emulator.
-  * areas in EXEMPT_AREA: Negotiations_A (no gameplay nearclip line for psp_nearclip to raise) and the Diner (map_e).
+  * the area in EXEMPT_AREA: the Diner (map_e).
 PASS when Retake_D gate1 is reported (positive control) and every hit area has a PSP_NEARCLIP value at least its
 requirement (or an EXEMPT / EXEMPT_AREA entry); FAIL otherwise.
   tools/venv/Scripts/python.exe work/lsw1_levels/tools/audit_nearclip.py [LSW1 levels dir] [area ...] [-v]
@@ -87,8 +87,6 @@ SELF = [0, 0]                                            # the pose at the first
 EXEMPT = {}
 # area -> why its hits are not fixed by PSP_NEARCLIP
 EXEMPT_AREA = {
-    'negotiations_a': 'its .txt has no settings block, so the engine default near clip applies and psp_nearclip has no '
-                      'nearclip line to raise; giving it one is a separate change (open)',
     'map_e': 'the Diner (hub): tight cameras, no flicker reported; it keeps 0.1 (diner_install calls psp_nearclip '
              'without an area)',
 }
@@ -360,7 +358,7 @@ def main():
         have = table.get(an, PSP_NEAR)
         print('%-14s needs near clip %.1f, PSP_NEARCLIP %s  (narrowest: %s)' % (an, v, table.get(an, '-'), why))
         if an in EXEMPT_AREA: print('    exempt: ' + EXEMPT_AREA[an])
-        elif an in noline: bad.append('%s: no gameplay nearclip line for psp_nearclip to raise' % an)
+        elif an in noline and an not in table: bad.append('%s: no gameplay nearclip line, and no PSP_NEARCLIP value for psp_nearclip to add' % an)
         elif have + 1e-9 < v: bad.append('%s: PSP_NEARCLIP %g < %.1f' % (an, have, v))
     print('open at the %g cap (gaps under %.1f mm at %g units still z-fight):' % (NEAR_CAP, CAM_MID ** 2 / (NEAR_CAP * 65536) * 1000, CAM_MID))
     for an, L in sorted(opened.items()):

@@ -45,6 +45,7 @@ def stage():
         d = os.path.join(code, rel); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(os.path.join(PROJ, rel), d)
     shutil.copytree(os.path.join(HERE, 'release_data'), os.path.join(code, 'tools', 'release_data'))
     b = os.path.join(STAGE, 'bin'); os.makedirs(b)
+    os.environ.pop('LSW_FASTLIB', None)           # the one that goes into the package is made and checked here
     if not FB.fastlib(): raise SystemExit('tools/fastlib was not built: the package would take hours for a build')
     if MAC:                                       # the programs themselves: --add-binary in main(), so that they are signed as code
         shutil.copy2(os.path.join(HERE, 'mac', 'vag2wav.c'), os.path.join(b, 'vag2wav-SOURCE.c'))

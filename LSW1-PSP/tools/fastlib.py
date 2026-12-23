@@ -4,7 +4,7 @@ there: the scripts then run their own Python versions, slower and with the same 
 Looked for at the path in LSW_FASTLIB (0 = do not use it: tests), else in tools/fastlib/build of the project."""
 import ctypes, math, os, sys
 
-ABI = 2
+ABI = 3
 NAME = 'lswfast' + {'win32': '.dll', 'darwin': '.dylib'}.get(sys.platform, '.so')
 
 
@@ -18,21 +18,25 @@ def _load():
     try:
         l = ctypes.CDLL(os.path.abspath(p)); l.lsw_abi.restype = ctypes.c_int64
         if l.lsw_abi() != ABI: raise OSError('version %d, not %d' % (l.lsw_abi(), ABI))
+        _declare(l)
     except (OSError, AttributeError) as e:
         error = str(e); print('fastlib: %s not used (%s)' % (p, e), file=sys.stderr); return None
+    # contact_view.seen's rays: along the normal, then six around it at each tilt
+    rays = [(0, 0)] + [(t, i * math.pi / 3 + t) for t in (0.61, 1.13) for i in range(6)]
+    l.lsw_trig((ctypes.c_double * 52)(*[g(x) for ray in rays for x in ray for g in (math.cos, math.sin)]))
+    return l
+
+
+def _declare(l):
     P, I, D = ctypes.c_void_p, ctypes.c_int64, ctypes.c_double
     for name, res, args in (
             ('lsw_reset', None, ()), ('lsw_rnc2', I, (ctypes.c_char_p, I, P, I)),
             ('lsw_plane_groups', I, (P, P, I, P, D, P)), ('lsw_shapes_overlap', I, (I, I, I)),
             ('lsw_depth_pairs', I, (P, P, P, P, P, I, D, D, I, P)), ('lsw_relations', None, (I, P, I, D, D, P)),
-            ('lsw_any_front', I, (P, I, P, I, D, D)), ('lsw_tris', P, (P, P, P, I)), ('lsw_hit', None, (P, P, I, P, D, P)),
+            ('lsw_any_front', I, (P, I, P, I, D, D)), ('lsw_tris', P, (P, P, P, I)), ('lsw_hit', None, (P, P, I, P, D, P)), ('lsw_clipped_overlap', I, (I, I, I, P, P)), ('lsw_hidden', I, (I, I, I, D, D, P, P)), ('lsw_points', I, (I, I, P)), ('lsw_first', None, (P, P, I, P, D, P, P)),
             ('lsw_table', P, (P, I)), ('lsw_close', I, (P, P, I, D, D, I, P)), ('lsw_seen', I, (I, I, P, P, P, D, D, D)),
             ('lsw_open_side', I, (I, I, I, P, D, D)), ('lsw_prints', None, (P, P, P, P, P, P, P, P, I, I, P)), ('lsw_mesh', I, (P, P, P, P, P, I, P, P, P, I, P, P))):
         f = getattr(l, name); f.restype = res; f.argtypes = args
-    # contact_view.seen's rays: along the normal, then six around it at each tilt
-    rays = [(0, 0)] + [(t, i * math.pi / 3 + t) for t in (0.61, 1.13) for i in range(6)]
-    l.lsw_trig((D * 52)(*[g(x) for ray in rays for x in ray for g in (math.cos, math.sin)]))
-    return l
 
 
 lib = _load()
@@ -66,6 +70,7 @@ def plane_groups(strips, m, gap):
     f = _flat.get(id(strips))
     if f is None:
         f = _flat[id(strips)] = (strips, np.array([v[:3] for s in strips for v in s], 'f8').reshape(-1, 3), np.array([len(s) for s in strips], 'i4'))
+        if not np.isfinite(f[1]).all(): raise ValueError('a vertex that is not a number')
     m = np.array(m, 'f8'); out = ctypes.c_void_p()
     n = lib.lsw_plane_groups(f[1].ctypes.data, f[2].ctypes.data, len(f[2]), m.ctypes.data, gap, ctypes.byref(out))
     if not n: return []
@@ -118,6 +123,21 @@ def hit(handle, P, dr, L):
     return out
 
 
+def points(e, e2):
+    """contact_view.points"""
+    import numpy as np
+    out = np.zeros((200, 3)); n = lib.lsw_points(e[7], e2[7], out.ctypes.data)
+    return out[:n]
+
+
+def first(handle, P, dr, L):
+    """coverpatch.first with the triangles behind the handle (tris)"""
+    import numpy as np
+    P = _arr(P, 'f8'); dr = _arr(dr, 'f8'); i = np.zeros(len(P), 'i4'); t = np.zeros(len(P))
+    lib.lsw_first(handle, P.ctypes.data, len(P), dr.ctypes.data, L, i.ctypes.data, t.ctypes.data)
+    return list(zip(i.tolist(), t.tolist()))
+
+
 def table(L):
     g = addresses([e for _k, e in L])
     return lib.lsw_table(g.ctypes.data, len(g))
@@ -135,6 +155,7 @@ def mesh(strips, F, vsz, uv, orient, rgb1x, own_normals):
     import numpy as np
     V = [v for s in strips for v in s]; n = len(V)
     v = np.array([x[:5] for x in V], 'f8').reshape(-1, 5); c = np.array([x[5] for x in V], 'i4').reshape(-1, 4); lens = np.array([len(s) for s in strips], 'i4')
+    if not (np.abs(v) < 3.4e38).all(): return None
     own = has = None
     if own_normals and 'n' in F and any(len(x) > 6 for x in V):
         has = np.array([len(x) > 6 for x in V], 'u1'); own = np.array([x[6] if len(x) > 6 else (0.0, 0.0, 0.0) for x in V], 'f8')

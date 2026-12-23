@@ -29,12 +29,12 @@ def area(an):
                 if not a < t <= b or t < 1: continue
                 if any(gone(j, t) for j in [i] + P.mates.get(i, [])): continue
                 n += 1; has = [r for fr, r in st if fr <= t][-1]; need = P.need(i, q, t)
-                if g.zbias(need) - g.zbias(has) > 4: bad.append((i, q, t, has, need))      # one rank (4 steps) short is let be: a densely
+                if need - has > 4: bad.append((i, q, t, has, need))      # one layer (4 depth steps) short is let be: a densely
                 #   keyed neighbour is looked at 40 times only (Kashyyyk_D, part 202, frames 111 and 112)
     # against the ranks the neighbours really have in game (without steps: the one at rest): is one that lies behind now drawn
     # through the part, at 10 units, where it was not with the ranks at rest? Faces of 10 cm^2 on, where the part stands still
-    real = lambda i, q, t: [r for fr, r in g.gen.zsteps[i, q] if fr <= t][-1] if (i, q) in g.gen.zsteps else P.eff(q)
-    reach = lambda hi, lo: (g.zbias(hi) - g.zbias(lo)) * 100 / (P.near * 65536)
+    real = lambda i, q, t: [r for fr, r in g.gen.zsteps[i, q] if fr <= t][-1] if (i, q) in g.gen.zsteps else P.top(q)
+    reach = lambda hi, lo: (hi - lo) * 100 / (P.near * 65536)
     for i, q in g.gen.zsteps:
         for a, b, _v in animpose.spans(P.anims[i][1]):
             if b - a < 1: continue                           # a key passed on the way
@@ -44,7 +44,7 @@ def area(an):
                     x, y = real(i, q, t), real(j, p2, t)
                     gap = [abs(sum(e2[0][c] * (e[2][c] + e[3][c]) / 2 for c in range(3)) - e2[1]) for e in P.groups(i, q, t) for e2 in P.groups(j, p2, t) if min(e[4], e2[4]) > 1e-3 and P.relation(q, e, p2, e2)]
                     n += 1
-                    if gap and y > x and reach(P.eff(p2), P.eff(q)) <= min(gap) < reach(y, x): bad.append((i, q, t, 'under', j, p2, x, y))
+                    if gap and y > x and reach(P.top(p2), P.top(q)) <= min(gap) < reach(y, x): bad.append((i, q, t, 'under', j, p2, x, y))
     return an, len(g.gen.zsteps), n, bad
 
 

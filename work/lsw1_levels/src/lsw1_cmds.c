@@ -57,7 +57,7 @@ static l1_dt g_dt[L1_MAX_DT]; static int g_ndt;
 __attribute__((noinline)) static l1_dt *dt_at(int i) { return &g_dt[i]; }
 static u8 *g_b_area; static s32 g_b_id = -1; static void *g_b_gz;
 
-typedef struct { u8 *cr; l1_dt *dt; s8 pad; float wait; float tgt[3]; float snapt, lastd, stall, straight; } l1_ai;
+typedef struct { u8 *cr; l1_dt *dt; s8 pad; float wait; u8 rec[0x18]; } l1_ai;   /* rec: nav location record of the pad (LSW1 char +0x64c) */
 #define L1_MAX_AI 24
 static l1_ai g_ai[L1_MAX_AI];
 __attribute__((noinline)) static l1_ai *ai_at(int i) { return &g_ai[i]; }
@@ -115,13 +115,17 @@ static int pad_contact(u8 *p)
     }
     return 0;
 }
+static u8 *pad_who(u8 *p);
+volatile u32 l1dt_fired[1 + DT_MAXPAD];                 /* test: the door of the last trigger that fired, and who was on its pads */
+__attribute__((noinline)) static void dt_note(const l1_dt *t)
+{
+    volatile u32 *o = l1dt_fired; int k;
+    *o++ = (u32)t->door;
+    for (k = 0; k < DT_MAXPAD; k++) *o++ = t->pad[k] && GZ_PRESSED(t->pad[k]) ? (u32)pad_who(t->pad[k]) : 0;
+}
 static void dt_frame(float dt)
 {
     int i, k, n;
-    /* the snap timers count here, once a frame: the game can call a creature's GoToDoorTrigger several times in one frame
-     * (Retake_B: a Jedi's snap count rose 9 in 1.4 s although each snap waits 0.5 s), so a per-call countdown placed him
-     * again every ~10 frames, before he had fallen onto the pad, and he hung in the air for good */
-    for (i = 0; i < L1_MAX_AI; i++) { l1_ai *x = ai_at(i); if (x->cr && x->snapt > 0.0f) x->snapt -= dt; }
     for (i = 0; i < g_ndt; i++) {
         l1_dt *t = dt_at(i); const l1_dt_def *d = t->def; int need = d->npads;
         for (k = 0; k < d->npads; k++) { t->resv[k] -= dt; if (t->resv[k] < 0.0f) t->resv[k] = 0.0f; }
@@ -131,6 +135,7 @@ static void dt_frame(float dt)
         if (n < need) continue;
         for (k = 0; k < d->nforce; k++) if (t->force[k] && !L1_SPECIAL_DONE(t->force[k])) break;
         if (k < d->nforce) continue;
+        dt_note(t);
         GAMEL1_gizmo_unlock(0, t->door);
         /* LSW1 0x294650 latches a finished trigger: door and pads get +0x18 |= 0x20 (0x2947f4, 0x294850), and the obstacle
          * update 0x293fc8 returns early for 0x20, so they stay open / down for the rest of the area. The PSP's play
@@ -164,55 +169,34 @@ static l1_ai *ai_find(u8 *cr, int alloc)
 /* ---------------- conditions (o32 impls behind the .S thunks) ---------------- */
 u8 *l1r_doortrig(u32 aictx, const char *door) { (void)aictx; return (u8 *)dt_by_door(door); }
 float l1c_gz_active_c(u8 *g, u8 *cr) { (void)cr; return GZ_OPEN(g) ? 1.0f : 0.0f; }
-/* who stands on a pad: LSW1 keeps the contact per pad (+0x18 & 0x80); the PSP's opener (+0x38) is only filled once the pad is
- * fully down (state 2, measured in Retake_B: 0 while it goes down), so a pad pressed a moment ago looked free to the other AIs
- * and two of them walked into the same pad. A character counts as on a pressed pad within 0.4 of its centre (pads are >= 0.64
- * apart: Retake_E's palace_window_1 pads; the circles overlap there, but one pressing a pad (range 0.2) is >= 0.44 from the next). */
-static int on_pad(u8 *p, u8 *ch)
+/* who stands on a pad: LSW1's contact scan (0x294118) keeps the character that pressed it in the pad (+0xa0): the nearest one that
+ * may open doors, within 0.9 of the pad's range (0x2943a8, 0x2943f4-0x294408), until nobody is within 1.1 of it (0x2943a0, 0x294468).
+ * The PSP's opener (+0x38) is only filled once the pad is fully down (state 2, measured in Retake_B: 0 while it goes down), so a
+ * pad pressed a moment ago looked free to the other AIs and two of them walked onto the same pad. Until the opener is known it
+ * is looked up by LSW1's two distances, between the points the PSP's own press measures (0x18bc44: char +0x1ac, gizmo +0x10,
+ * +0x40 = range squared). */
+static u8 *pad_who(u8 *p)
 {
-    float pp[3], *c, dx, dz;
-    if (!p || !ch || !GZ_PRESSED(p)) return 0;
-    if (GZ_OPENER(p)) return GZ_OPENER(p) == ch;
-    GAMEL1_gizmo_pos(p, pp); c = (float *)(ch + 0x6c); dx = c[0] - pp[0]; dz = c[2] - pp[2];
-    return dx * dx + dz * dz < 0.4f * 0.4f;
+    u8 *arr = GAMEL1S_chars, *best = 0; s32 n = GAMEL1S_nchars, i; float bd, *pc = (float *)(p + 0x10);
+    int down = GZ_PRESSED(p);
+    if (down && GZ_OPENER(p)) return GZ_OPENER(p);
+    if (!arr) return 0;
+    if (n > 64) n = 64;
+    bd = *(volatile float *)(p + 0x40) * (down ? 1.21f : 0.81f);
+    for (i = 0; i < n; i++) {
+        u8 *c = arr + i * 0xf68; float *e = (float *)(c + 0x1ac), dx = e[0] - pc[0], dy = e[1] - pc[1], dz = e[2] - pc[2], d;
+        u32 live = *(volatile u32 *)(c + 0x20c);
+        if (!(live & 1) || !(live & 0x1000) || *(volatile s8 *)(c + 0x29b) || !(*(volatile u32 *)(c + 0xf04) & 1)) continue;
+        d = dx * dx + dy * dy + dz * dz;
+        if (d < bd) { bd = d; best = c; }
+    }
+    return best;
 }
+static int on_pad(u8 *p, u8 *ch) { return p && ch && GZ_PRESSED(p) && pad_who(p) == ch; }
 /* as lsw1_look.c */
 __attribute__((noinline)) static float pin_sqrt(float v) { float r; __asm__("sqrt.s %0, %1" : "=f"(r) : "f"(v)); return r; }
-#define PAD_TAKEN(p, me) (GZ_PRESSED(p) && !on_pad((p), (me)))
-/* a player character (other than this AI) within 0.4 of the pad, whatever the pad's state: P1 placed on a pad that was still
- * coming up (Retake_E) left it unpressed for a few frames; an AI 0.4 away took it for its own, was snapped onto it and knocked
- * P1 off (3 runs in 12) */
-static int player_on(u8 *p, u8 *me)
-{
-    float pp[3], *c, dx, dz; int k;
-    if (!p) return 0;
-    GAMEL1_gizmo_pos(p, pp);
-    for (k = 0; k < 2; k++) {
-        u8 *ch = GAMEL1_pchar[k];
-        if (!ch || ch == me) continue;
-        c = (float *)(ch + 0x6c); dx = c[0] - pp[0]; dz = c[2] - pp[2];
-        if (dx * dx + dz * dz < 0.4f * 0.4f) return 1;
-    }
-    return 0;
-}
-/* something breakable still stands on the pad: a Force record of LSW1 type 25 (PSP static type 0x1000: it blows up when hit)
- * that is not done and whose box (live +0x78 min, +0x84 max) lies over the pad's centre. Vader_B's pads carry the pots
- * press_1 / press_2, the only ones found (43 of LSW1's 55 door pads checked; the other 12, Kamino_C's, no AI is sent to).
- * They are solid: LSW1's AI walks against them, its stuck timer runs, and the script smashes them (party.scp SmashPot).
- * Placing the AI on the pad put Anakin inside the pot (#173). */
-__attribute__((noinline)) static int pad_covered(u8 *p)
-{
-    u8 *a = GAME_cur_area, *r; float pp[3]; s32 n, i;
-    if (!p || !a || !(r = *(u8 *volatile *)(a + 0x7f8))) return 0;
-    n = *(volatile s32 *)(a + 0x7fc); if (n > 2000) n = 2000;
-    GAMEL1_gizmo_pos(p, pp);
-    for (i = 0; i < n; i++, r += 200) {
-        u8 *st = *(u8 *volatile *)(r + 0x40); float *lo = (float *)(r + 0x78), *hi = (float *)(r + 0x84);
-        if (!st || !(*(volatile u32 *)(st + 4) & 0x1000) || L1_SPECIAL_DONE(r)) continue;
-        if (pp[0] > lo[0] && pp[0] < hi[0] && pp[2] > lo[2] && pp[2] < hi[2] && hi[1] > pp[1] && lo[1] < pp[1] + 0.6f) return 1;
-    }
-    return 0;
-}
+/* taken: somebody else is known to stand on it (LSW1 0x2be62c, 0x2be73c: +0xa0 set and not this AI) */
+static int pad_taken(u8 *p, u8 *me) { u8 *w = pad_who(p); return w && w != me; }
 static int dt_on(const l1_dt *t, u8 *pc)
 {
     int k; if (!t || !pc) return 0;
@@ -224,13 +208,45 @@ static int dt_on(const l1_dt *t, u8 *pc)
 float l1c_player_on_dt_c(l1_dt *t, u8 *cr) { (void)cr; return (t && !t->done && dt_on(t, GAMEL1_pchar[0])) ? 1.0f : 0.0f; }
 float l1c_either_on_dt_c(l1_dt *t, u8 *cr) { (void)cr; return (t && !t->done && (dt_on(t, GAMEL1_pchar[0]) || dt_on(t, GAMEL1_pchar[1]))) ? 1.0f : 0.0f; }
 
-/* ---------------- actions ---------------- */
-int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4a0 */
+/* The PSP's nav locator (0xd79e4 -> 0xd69d0: 0xd7288, 0xd7840) also marks the node it finds in the graph's map of nodes that a
+ * character is on (+0x58, copied to +0x38), whoever asks: an AI does not start a jump to a node somebody else holds. LSW1's locator
+ * for a bare position (0x20f038, 0x20e6d8) leaves that map alone. put 0: keep the map; 1: put it back after the lookup. */
+void l1_nav_occ(u8 *g, u8 *save, int put)
 {
-    l1_ai *s; l1_dt *t; u8 *me; int i, best = -1; float bd = 3.4e38f, pp[3], tmp[3];
+    int k;
+    if (g) for (k = 0; k < 0x20; k++) if (put) *(volatile u8 *)(g + 0x58 + k) = save[k]; else save[k] = *(volatile u8 *)(g + 0x58 + k);
+}
+volatile u32 l1dt_mark;                                  /* test: 1 = look the pad up on every call and leave the mark, as before */
+__attribute__((noinline)) static int pad_locate(l1_ai *s, float *pos)
+{
+    u8 occ[0x20], *ar = GAME_cur_area, *ter, *g = 0;
+    if (l1dt_mark) memset(s->rec, 0, sizeof s->rec);
+    if (*(volatile u16 *)(s->rec + 0xe) & 1) return 1;
+    if (!ar || !(ter = *(u8 *volatile *)(ar + 0x26c))) return 0;
+    if (*(u8 *volatile *)(ter + 0xc)) g = *(u8 *volatile *)(*(u8 *volatile *)(ter + 0xc) + 8);
+    if (!l1dt_mark) l1_nav_occ(g, occ, 0);
+    GAMEL1_nav_locate(ter, pos, s->rec, 0);
+    if (!l1dt_mark) l1_nav_occ(g, occ, 1);
+    return *(volatile u16 *)(s->rec + 0xe) & 1;
+}
+
+/* ---------------- actions ---------------- */
+/* LSW1 0x2be4a0. The AI claims the nearest pad nobody else stands on or has claimed (0.25 s, renewed every call) and walks to the
+ * pad's centre with goal range 0 (f13; 0x2be770-0x2be784): up onto the pad, whose contact presses it, and it keeps walking to the
+ * centre while the pad is down. A pad somebody else took is dropped, and another one looked for on the next call (0x2be748).
+ * The action always reports "done", but a script's last action is called again every frame (0x203c84-0x203cd4), and it is
+ * the last one wherever LSW1 uses it. Returning 0 is the same here.
+ * The mover stops short of its target by the goal range (LSW1 0x211404-0x211458, PSP 0xdb0a8-0xdb120) and stands still inside it
+ * (0x2113c4-0x2113f4, 0xdb004-0xdb05c). The port passed 0.2 until #116, about the reach of the pads (range= 0.1 to 0.2): AIs
+ * stopped at the edge, and were placed on the pad and held near its centre by hand. */
+volatile u32 l1dt_short;                                 /* test: 1 = stop 0.2 short, as before #116 */
+volatile float l1_act_dt;                                /* the time step the script engine gives an action (f12; thunks) */
+int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)
+{
+    l1_ai *s; l1_dt *t; u8 *me, *p; int i, best = -1; float bd = 3.4e38f, tmp[3];
     if (!cr || !(s = ai_find(cr, 1))) return 1;
     if (first) {
-        s->dt = 0; s->pad = -1; s->wait = 0.0f; s->snapt = s->straight = s->stall = s->lastd = 0.0f;
+        s->dt = 0; s->pad = -1; s->wait = 0.0f;
         for (i = 0; i < argc; i++) {
             char *w;
             if (GAMEL1_stricmp(argv[i], "name") == 0 && i + 1 < argc) s->dt = dt_by_door(argv[++i]);
@@ -239,97 +255,38 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
     }
     if (!(t = s->dt)) return 1;
     me = cr_char(cr);
-    if (t->done || GZ_OPEN(t->door)) {
-        if (s->pad < 0 || s->wait <= 0.0f) { s->pad = -1; return 1; }
-        s->wait -= GAME_dt; return 0;
-    }
-    /* its own pad is only lost to someone the engine names (opener set): a pad it walked onto off-centre (> 0.4) while going down
-     * has no opener yet and would otherwise look taken by somebody else (review 2026-12-12) */
-    if (s->pad >= 0) {
-        u8 *p = t->pad[s->pad];
-        if (!p || (GZ_PRESSED(p) && GZ_OPENER(p) && GZ_OPENER(p) != me) || player_on(p, me)) s->pad = -1;
+    if (t->done || GZ_PRESSED(t->door)) {                /* open or opening (LSW1 +0x18 & 0x80): on to its pad for "waittime" more */
+        /* then the action is over until the script starts it again, also if the door closes (0x2be5b4, 0x2be5d0, 0x2be5f4) */
+        if (s->pad < 0 || s->wait <= 0.0f) { s->dt = 0; return 1; }
+        s->wait -= l1_act_dt;
+        if (s->wait < 0.0f) { s->wait = 0.0f; s->dt = 0; return 1; }
     }
     if (s->pad < 0) {
         for (i = 0; i < t->def->npads; i++) {
-            u8 *p = t->pad[i]; float d;
-            if (!p || t->resv[i] > 0.0f) continue;
-            if (PAD_TAKEN(p, me) || player_on(p, me)) continue;
-            GAMEL1_gizmo_pos(p, pp); d = GAMEL1_dist2(CR_POS(cr), pp, tmp);
+            float d;
+            p = t->pad[i];
+            if (!p || t->resv[i] > 0.0f || pad_taken(p, me)) continue;
+            d = GAMEL1_dist2(CR_POS(cr), (float *)(p + 0x10), tmp);
             if (d < bd) { bd = d; best = i; }
         }
-        /* none free now: look again next frame while the door is shut (LSW1 0x2be690 ends the action, but each pad holds the AI
-         * that claimed it (+0xa0, read at 0x2be62c) besides the contact bit (+0x18 & 0x80); here a pad going down has no opener
-         * yet, and Kashyyyk_A's Chewbacca, pushed next to P1, took P1's pad, lost it a frame later and found the last free pad
-         * reserved by a party member still far away: he stood idle for good) */
         if (best < 0) return 0;
-        s->pad = (s8)best; s->lastd = 0.0f; s->stall = 0.0f;
+        s->pad = (s8)best; memset(s->rec, 0, sizeof s->rec);
     }
+    p = t->pad[s->pad];
+    if (!p || pad_taken(p, me)) { s->pad = -1; return 0; }
     t->resv[s->pad] = 0.25f;
-    GAMEL1_gizmo_pos(t->pad[s->pad], s->tgt);
-    {   /* LSW1 creatures walk up onto the pad (its stand-on test presses it); PSP movers stall at the foot of a raised
-         * pad: within 0.55 (xz) step the creature's char onto the pad top so the engine's own stand-on test fires (not while a
-         * breakable stands on it: pad_covered) */
-        float *c = CR_POS(cr), dx = c[0] - s->tgt[0], dz = c[2] - s->tgt[2];
-        u8 *p = t->pad[s->pad];
-        /* once every 0.5 s, then let him land (snapt counts down in dt_frame): re-placing him every frame while the pad was still
-         * up kept him in the air and the pad never went down (Retake_B). Onto the raised top, +0.2 above the pad base */
-        if (s->snapt <= 0.0f && me && dx * dx + dz * dz < 0.55f * 0.55f && !GZ_PRESSED(p) && !player_on(p, me) && !pad_covered(p)) {
-            s->snapt = 0.5f;
-            static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };   /* char pos + previous/physics copies */
-            float *c0 = (float *)(me + 0x6c), d[3];
-            int k;
-            /* the four copies moved by the same amount: they are not all at the feet (standing, +0x90 / +0xa8 are 0.21 above
-             * +0x6c / +0x9c) */
-            d[0] = s->tgt[0] - c0[0]; d[1] = s->tgt[1] + 0.2f - c0[1]; d[2] = s->tgt[2] - c0[2];
-            for (k = 0; k < 4; k++) {
-                float *q = (float *)(me + off[k]);
-                q[0] += d[0]; q[1] += d[1]; q[2] += d[2];
-            }
-            /* and no longer standing: a char marked as standing (+0x291 != 0) has its fall skipped (PSP 0x104908 sets +0x20c bit 2,
-             * 0x104918 jumps past the physics), so now and then a Jedi stayed where it was placed, over the pad but not on its
-             * platform (+0x28e -1), and the pad never went down (Retake_B from the start: 2 runs in 45; 0 in 80 with this) */
-            *(volatile u8 *)(me + 0x291) = 0;
-        }
-        /* on its own pad while it is down: kept within 0.1 of the centre (x/z only, it still lands). Kashyyyk_A: Chewbacca landed
-         * on mini_pad_2's centre, then slid 0.2-0.27 off it to rest on the rim (y 0.2 above the pad base, three runs at the same
-         * spot), out of the pad's range=0.2, and the pad came up again with the gate one pad short. Pulled back to 0.1, not set on
-         * the centre: Retake_E's pads are 0.64 apart, and an AI held exactly on its centre pushed P1 off the next pad (3 runs in 12).
-         * Only when it is known to be this character's pad: going down (no opener yet) a player standing there wins (review:
-         * otherwise an AI pushed next to P1 was pulled onto P1's pad) */
-        if (me && GZ_PRESSED(p) && (GZ_OPENER(p) ? GZ_OPENER(p) == me
-                                 : on_pad(p, me) && (GAMEL1_pchar[0] == me || !on_pad(p, GAMEL1_pchar[0]))
-                                                 && (GAMEL1_pchar[1] == me || !on_pad(p, GAMEL1_pchar[1])))) {
-            static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };
-            float *q = (float *)(me + 0x6c), ex = q[0] - s->tgt[0], ez = q[2] - s->tgt[2], e2 = ex * ex + ez * ez;
-            int k;
-            if (e2 > 0.1f * 0.1f && e2 < 0.4f * 0.4f) {   /* not from afar: knocked off, it walks back (review) */
-                float r = 0.1f / pin_sqrt(e2), mx = s->tgt[0] + ex * r - q[0], mz = s->tgt[2] + ez * r - q[2];   /* each copy moved alike */
-                for (k = 0; k < 4; k++) { q = (float *)(me + off[k]); q[0] += mx; q[2] += mz; }
-            }
-        }
-    }
     {
-        /* The mover's third pointer is a 0x18-byte nav location record of the target (audit: LSW1 0x213088 / PSP
-         * 0xda018 copy it into the creature; GoToDoorTrigger 0x2be4a0 passes the pad's located record). The PSP's
-         * locator for a bare position is 0x1f58dc(ter = *(area+0x26c), pos, rec, 0), located = u16 rec+0xe bit 0
-         * (as PSP 0x1c7960 does before 0xda018). Located: the creature routes over the nav mesh. Not located (pad off
-         * the converted mesh): a clean empty record, the straight line the port walked before. */
-        bh_args a = BH_ARGS0; bh_ret r; static u8 rec[0x18]; int k; u8 *ar = GAME_cur_area;
-        for (k = 0; k < 0x18; k++) rec[k] = 0;
-        if (ar && *(u8 *volatile *)(ar + 0x26c)) GAMEL1_nav_locate(*(u8 *volatile *)(ar + 0x26c), s->tgt, rec, 0);
-        {   /* no progress for 1.5 s on the nav route (Retake_B: a creature stood still 1.3 m from a free pad with a clear straight
-             * line, over several runs at the same spot): walk the straight line for 2 s, then try the route again */
-            float *c = CR_POS(cr), dx = c[0] - s->tgt[0], dz = c[2] - s->tgt[2], d = dx * dx + dz * dz;
-            if (s->lastd == 0.0f || d < s->lastd - 0.01f || d < 0.2f * 0.2f) { s->lastd = d; s->stall = 0.0f; } else s->stall += GAME_dt;
-            if (s->stall > 1.5f) { s->straight = 2.0f; s->stall = 0.0f; s->lastd = d; }
-            if (s->straight > 0.0f) { s->straight -= GAME_dt; *(volatile u16 *)(rec + 0xe) = 0; }
-        }
-        if (!(*(volatile u16 *)(rec + 0xe) & 1)) for (k = 0; k < 0x18; k++) rec[k] = 0;
-        a.i[0] = (u32)cr; a.i[1] = (u32)s->tgt; a.i[2] = (u32)rec; a.i[3] = 1;
-        a.f[0] = 0.0f; a.f[1] = 0.2f;
+        /* The mover's third pointer is a 0x18-byte nav location record of the target (LSW1 0x213088 / PSP 0xda018 copy it into
+         * the creature). LSW1 looks the pad up (0x20f038) until it is located, does not walk before that, and keeps the record
+         * (0x2be760-0x2be7a4). The PSP's locator for a bare position is 0x1f58dc(ter = *(area+0x26c), pos, rec, 0), located =
+         * u16 rec+0xe bit 0 (as PSP 0x1c7960 does before 0xda018), and answers at once. */
+        bh_args a = BH_ARGS0; bh_ret r; float *tgt = (float *)(p + 0x10);
+        if (!pad_locate(s, tgt)) return 0;
+        a.i[0] = (u32)cr; a.i[1] = (u32)tgt; a.i[2] = (u32)s->rec; a.i[3] = 1;
+        a.f[0] = 0.0f; a.f[1] = l1dt_short ? 0.2f : 0.0f;
         bh_call((void *)GAMEL1_ai_moveto, &a, &r);
     }
-    return 0;   /* LSW1 returned 1 (persistent mover); PSP movers are refreshed per frame */
+    return 0;
 }
 int l1a_reset_dt_c(u8 *cr, char **argv, int argc, int first)      /* LSW1 0x2c8fd0 -> 0x2963b8 */
 {

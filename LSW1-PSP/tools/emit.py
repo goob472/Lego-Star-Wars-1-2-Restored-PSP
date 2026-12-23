@@ -106,7 +106,7 @@ def _normals(strips, orient=None):
 
 def as_is(x, y, z): return (x, y, z)
 
-def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pre=(), extra_post=(), clip=None, rgb1x=False):
+def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pre=(), extra_post=(), clip=None, rgb1x=False, oneside=False):
     """Build a PSP mesh block in the given vtype (0x116 / 0x19e / 0x1a2 family).
     xform(x,y,z)->(X,Y,Z) in target units (s16 for pos fmt 2, float for pos fmt 3).
     rgb1x: vertex RGB as it is (alpha still x2). The PS2 GS doubles the vertex colour (0x80 = 1.0) only when it
@@ -158,7 +158,7 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pr
     # layout: extra state commands go after the first strip, which is a degenerate dummy when there are any
     # (they used to sit in front, so every converted mesh lost its first strip: half-drawn door panels).
     pre=[]; post=[]
-    if os.environ.get('GEN_CULL','0')!='1':
+    if os.environ.get('GEN_CULL','0')!='1' and not oneside:
         # PS2 has no back-face culling and LSW1's world winding is not consistent (holes in floors, mirrored
         # reflection instances): draw converted meshes two-sided, then restore the engine's cull state (on).
         pre.append(0x1d000000); post.append(0x1d000001)

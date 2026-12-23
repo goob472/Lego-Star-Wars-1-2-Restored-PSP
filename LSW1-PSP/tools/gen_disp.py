@@ -379,9 +379,11 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
                                        for s in parts[pi]['strips']]
 
     # podrace floors: split large triangles near the race track (refine.py: the GE drops near-plane crossers)
-    gen.refine = None
+    gen.refine = None; gen.ter = b''
     if src_path:
         import refine
+        ter = os.path.splitext(src_path)[0] + '.ter'          # where one can walk (coverpatch: what a camera can see)
+        if os.path.exists(ter): gen.ter = open(ter, 'rb').read()
         gen.refine = refine.refine_scene(src_path, insts, parts, obj_parts)
         if gen.refine: print('  refine: %d -> %d triangles (%d edge splits%s)' % (gen.refine['tris_before'], gen.refine['tris_after'], gen.refine['edges'], ', over budget: left as is (+%d triangles)' % gen.refine['skipped'] if gen.refine.get('skipped') else ''))
 
@@ -559,9 +561,9 @@ def shapes_overlap(e, e2, ax):
     """two plane groups of depth_layers (e[6]: their world triangles) cover a common area in the plane (projected along
     the normal's main axis ax). Only such faces can z-fight; bounding boxes alone also paired a sign's number with the
     status light ring around it (#57)."""
-    if fastlib.lib and len(e) > 7: return bool(fastlib.lib.lsw_shapes_overlap(e[7], e2[7], ax))
+    if fastlib.lib and len(e) > 7 and len(e2) > 7: return bool(fastlib.lib.lsw_shapes_overlap(e[7], e2[7], ax))
     o = [a for a in range(3) if a != ax]
-    T = [tuple((v[o[0]], v[o[1]]) for v in t) for t in e[6]]; U = [tuple((v[o[0]], v[o[1]]) for v in t) for t in e2[6]]
+    T = [tuple((v[o[0]], v[o[1]]) for v in t) for t in e[6]]; U = [tuple((v[o[0]], v[o[1]]) for v in t) for t in (e2[6] if isinstance(e2[6], list) else e2[6].tolist())]
     bu = [(min(q[0] for q in u), max(q[0] for q in u), min(q[1] for q in u), max(q[1] for q in u)) for u in U]
     for t in T:
         x0, x1 = min(q[0] for q in t), max(q[0] for q in t); y0, y1 = min(q[1] for q in t), max(q[1] for q in t)
@@ -622,6 +624,7 @@ class contact_view:
 
     def points(self, e, e2):
         """sample points of e's triangles that lie over e2's and the reverse, on e's plane"""
+        if fastlib.lib: return fastlib.points(e, e2)
         np = self.np; n = np.array(e[0]); ax = int(np.argmax(np.abs(n))); o = [a for a in range(3) if a != ax]; out = []
         w = np.array([((i + 1 / 3) / 5, (j + 1 / 3) / 5) for i in range(5) for j in range(5 - i)])
         w = np.concatenate([w, [(.02, .02), (.96, .02), (.02, .96)]]); w = np.column_stack([1 - w.sum(1), w])
@@ -1381,6 +1384,10 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         given |= {ii for ii, ins in enumerate(insts) if ins['obj'] in SCENE_XRANK_OBJS.get(name.lower(), ())}
         zsteps = moverank.plan(sys.modules[__name__], depth_layers.ctx, insts, parts, draws, mats,
                                {ent_first[li]: x for li, x in gen.anims.items() if li in ent_first}, given, getattr(gen, 'near', 0.1))
+        cov = None
+        if os.environ.get('GEN_COVERS', '1') == '1':     # surfaces drawn again over a moving part closely behind them
+            import coverpatch
+            cov = coverpatch.plan(moverank.plan.planner, zsteps, getattr(gen, 'near', 0.1), gen.ter); gen.covers = cov
         users = {}
         for d in draws: users.setdefault(d['part'], set()).add(d['inst'])
         nc_ = 0
@@ -1392,6 +1399,10 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
                     if d['inst'] == ii and d['part'] == pi: d['part'] = q
             parts[q]['zsteps'] = (gen.anims[ent_log[ii]][0], st_)
         if zsteps: print('  depth layers: %d animated parts change rank as they move (%d part copies)' % (len(zsteps), nc_))
+        if cov and cov.out:
+            cov.P.norm = norm
+            print('  depth layers: %d bits of fixed surfaces drawn again over moving parts' % coverpatch.apply(cov.P, cov, gen.anims, ent_log)
+                  + (' (left out: %s)' % ', '.join('%s %d' % (k, len(v)) for k, v in sorted(cov.odd.items())) if cov.odd else ''))
     gen.zsteps = zsteps
     miss = SCENE_SKIP_DRAWS.get(name.lower(), set()) - skipped
     if miss:      # a rule that matches nothing means the scene's numbering changed and the draw is back
@@ -1672,7 +1683,8 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             p['strips'] = [[v[:5] + ((v[5][0], v[5][1], v[5][2], 0x80 if thr <= v[5][3] < 0x80 else v[5][3]),) + v[6:]
                             for v in s_] for s_ in p['strips']]
         # 8888 vertex colour when the mesh uses partial alpha (glass, fog, shadows); 5551 otherwise
-        cols = [v[5] for s_ in p['strips'] for v in s_]
+        orig = parts[p['like']]['strips'] if 'like' in p else p['strips']       # a bit drawn again (coverpatch) must look the same
+        cols = [v[5] for s_ in orig for v in s_]
         # all-black prelight = engine-lit (material colour). LSW1 often stores alpha 0 with it (opaque on PS2,
         # where the material decides blending), so alpha is ignored here (those floors/walls were invisible).
         if mats[p['mat']].get('shadow') and os.environ.get('GEN_SHADOW', 'alpha') == 'alpha':
@@ -1715,7 +1727,8 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         # (layers above the first only need to clear their neighbours' rounding: 4 steps each on top of DECAL_ZBIAS)
         r_ = max(1 if p.get('decal_front') else 0, p.get('xrank', 0))
         zb = zbias(r_) - (REFL_ZBIAS if p.get('refl_back') else 0)
-        if zb:
+        if p.get('zsteps'): zb = p['zsteps'][1][0][1]
+        if zb or p.get('zsteps'):
             pre_ = [0x47 << 24 | emit.f24(ZPOS_ENGINE + zb)] + list(pre_)
             post_ = list(post_) + [0x47 << 24 | emit.f24(ZPOS_ENGINE)]
         if LIT2X and not gen.direct and M.get('fmt') == 'lit' and M.get('lit2x') and M.get('blend') != 4 and not notex:
@@ -1732,17 +1745,17 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         # doubling (as LIT2X), unless the mesh sets its own texture function
         if (OVERBRIGHT and not rgb1x and mats[p['mat']]['tex'] >= 0 and vt not in (0x122, 0x1a2) and not glass and M.get('blend') != 4
                 and not any((w >> 24) == 0xc9 for w in pre_)
-                and any(max(v[5][:3]) > 0x80 for s_ in p['strips'] for v in s_)):
+                and any(max(v[5][:3]) > 0x80 for s_ in orig for v in s_)):
             rgb1x = True; pre_ = [0xc9010100] + list(pre_); post_ = list(post_) + [0xc9000100]
         if p['mat'] in gen.sky_mats:                 # sky box layer: no depth write (see gen.sky_mats), the engine's on after
             pre_ = list(pre_) + [0xe7000001]; post_ = [0xe7000000] + list(post_)
-        blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex, pre_, post_, rgb1x=rgb1x)
+        blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex, pre_, post_, rgb1x=rgb1x, oneside=bool(p.get('oneside')))
         put_mesh(pi, blk, org)
-        if p.get('zsteps') and zb:
+        if p.get('zsteps'):
             at = [o for o in range(0, len(blk) - 3, 4) if struct.unpack_from('<I', blk, o)[0] == 0x47 << 24 | emit.f24(ZPOS_ENGINE + zb)
                   and any(struct.unpack_from('<I', blk, q)[0] == 0x47 << 24 | emit.f24(ZPOS_ENGINE) for q in range(o + 4, len(blk) - 3, 4))]
             zwords.append((B.labels[('mesh', pi)] - org + at[0], p['zsteps'][0],
-                           [(t, 0x47 << 24 | emit.f24(ZPOS_ENGINE + zbias(r))) for t, r in p['zsteps'][1]]))
+                           [(t, 0x47 << 24 | emit.f24(ZPOS_ENGINE + n)) for t, n in p['zsteps'][1]]))
 
     # SPRITES: per instance, its billboard parts (tables written after the matrix blocks)
     spr_inst = {}
