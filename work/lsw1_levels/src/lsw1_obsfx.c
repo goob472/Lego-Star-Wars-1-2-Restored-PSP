@@ -176,7 +176,7 @@ void lsw1_obsfx_start(u8 *area)
     /* #160 a gadget started by its ,trigger objects (mode 5) with a part already at the end of its animation. LSW1 plays such a
      * gadget once when its triggers are done, whatever its animations show (0x294ffc). The PSP starts it from mode 5 only at
      * state 0 (0x18c510), and its state is 2 as soon as any part is past frame 1 (0x1e8b84). Grievous_A's rubble
-     * (trigger blast_2_blowup1; blast_3_b1-9 and blast_3_b_col1, whose animation stands at its end frame 64 from area start)
+     * (trigger blast_2_blowup1; blast_3_b1-9 and blast_3_b_col1, whose animation stood at its end frame 64 from area start until #205)
      * never fell: chain 5 (the same parts) never ended, and the Force-built platform blast_3_c (5,2) to Commander Cody never
      * came up. LSW1 areas, gadgets outside a chain (+0x88 == -1): on the first frame its triggers are done, such a gadget still
      * at state 2 is played (0x188408). */

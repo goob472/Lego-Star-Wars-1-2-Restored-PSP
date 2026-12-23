@@ -2286,3 +2286,25 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - Other shared characters whose values differ (jawa, imperialofficer, speeder_land, wookieflyer, slave1) are no enemies or
   playable characters in LSW1's levels.
 - **Test:** `check_walker_165.py` (the #204 lines). Not tested: a real PSP.
+
+## Gadgets that ran before their trigger, chain or delay (issue #205; 2026-12-22)
+- **What was wrong:** the same fault as the doors of #203, on `type=gadget` obstacles. With nobody near, as the area started:
+  - Factory_D: `pot_fall1` (chain 2 step 1, waits for both pot shots) fell again and again.
+  - Vader_A: `wobble_10_1`, one of eight plates (`start_wait=13.8`), fell at once. The gadget then counted as played, so the
+    other seven never fell.
+  - Kamino_C: `set1` (first step of the colour puzzle) was over before a tile was touched. With the flag set again (the test's
+    `control`), the puzzle stays at step 1 with both tiles down.
+  - Grievous_A: `catch2` and `blast_3_b_col1` stood at their end frames. #160 plays such a gadget when its triggers are done;
+    they now wait at frame 1, where the engine plays them itself. The #160 rule stays for any other.
+- **LSW1:** its obstacle reset clears the play flag (IABL +0x50 bit 0) on gadget pieces too (0x292370); its counterpart of the PSP's
+  0x187e10 (0x292860) does not set it. Moving a chain on (0x291c70) only shows the next step. The start is 0x2948b0: from the gadget
+  update for `auto_start` once the step is shown (0x294e50; with `start_wait`, when the delay is over, 0x294e20), for triggers (0x2951a0), or from the level's code.
+- **Fix:** `gen_disp.gadget_wait_fix` clears the bit on the pieces of gadgets that wait: 36 pieces in seven areas (Kamino_C, Factory_D,
+  Jedi_B, Gunship_A, Grievous_A, Temple_B, Vader_A). A gadget with `auto_start` and no `start_wait` keeps it: it plays as
+  soon as it is shown in both games. LSW2's levels are not built by this tool. For Jedi_B's ten mines and Temple_B's six ball
+  pieces nothing changes in play: their flag was already clear once the area was up (seen in memory; the PSP skips Force objects of
+  type 25 / 26, as the mines are).
+- **Test:** `check_gadget_wait.py <area>`: passes in Kamino_C, Factory_D, Grievous_A, Vader_A, Jedi_B and Gunship_A; `control`
+  fails in Kamino_C, Factory_D, Grievous_A, Gunship_A and Vader_A
+  (Gunship_A by the flag alone: its walls are hidden and do not move yet). Jedi_B is a check that a mine's last step still plays, not of the fix.
+- Not tested: a real PSP, a comparison with a PS2, Gunship_A's walls being started in play.

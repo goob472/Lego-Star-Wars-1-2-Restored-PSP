@@ -1796,6 +1796,32 @@ def door_loop_fix(pb, ia_, gb, gsc_path, animated):
         if not re.search(r'(?im)^[ \t]*type[ \t]*=[ \t]*door\b', b): continue
         for nm, opt in re.findall(r'(?im)^[ \t]*obj="([^"]+)"[ \t]*(,[ \t]*\w+)?', b):
             if not re.search(r'(?i)trigger', opt or ''): want.add(nm.lower().encode('latin-1'))
+    return clear_play_flags(pb, ia_, gb, animated, want, 0x19)
+
+
+def gadget_wait_fix(pb, ia_, gb, gsc_path, animated):
+    """The same reset (0x292370) clears IABL +0x50 bit 0x1 (play) on the pieces of a type=gadget obstacle too, and only its start
+    (0x2948b0: auto_start, after start_wait if it has one; its ,trigger objects; the level's own code) sets it again. The
+    PSP's level start 0x187e10 sets it on each piece whose scene record had it (Force objects of type 25 / 26 excepted), so gadgets that wait ran as the area
+    started (#205): Factory_D's pot fell again and again, one of Vader_A's eight plates fell 13.8 s early and the others
+    never did, Kamino_C's first colour step was over before it began. Clear 0x1 on the pieces of the gadgets that wait. One
+    that is auto_start without start_wait plays as soon as it is shown, in both games: its pieces keep it.
+    pb: bytearray, ia_: its IABL chunk offset. -> ['name old->new', ...]"""
+    import re
+    tp = os.path.splitext(gsc_path)[0] + '.txt'
+    if not gsc_path or not os.path.exists(tp): return []
+    t = obstacle_fix(open(tp, 'rb').read().decode('latin-1'), gb)
+    waits, plays = set(), set()
+    for b in re.findall(r'(?is)obstacle_start(.*?)obstacle_end', t):
+        if not re.search(r'(?im)^[ \t]*type[ \t]*=[ \t]*gadget\b', b): continue
+        now = re.search(r'(?im)^[ \t]*auto_start\b', b) and not re.search(r'(?im)^[ \t]*start_wait[ \t]*=[ \t]*0*\.?0*[1-9]', b)
+        for nm, opt in re.findall(r'(?im)^[ \t]*obj="([^"]+)"[ \t]*(,[ \t]*\w+)?', b):
+            if not re.search(r'(?i)trigger', opt or ''): (plays if now else waits).add(nm.lower().encode('latin-1'))
+    return clear_play_flags(pb, ia_, gb, animated, waits - plays, 0x1)
+
+
+def clear_play_flags(pb, ia_, gb, animated, want, mask):
+    """Clear the bits of mask in IABL +0x50 of the pieces named in want (lower-case bytes). -> ['name old->new', ...]"""
     if not want: return []
     c = {t_: (p, s_) for t_, p, s_ in chunks(gb)[0]}
     np_ = c['NTBL'][0]; sp = c['SPEC'][0]; ns = struct.unpack_from('<I', gb, sp + 8)[0]
@@ -1807,8 +1833,8 @@ def door_loop_fix(pb, ia_, gb, gsc_path, animated):
         nm = gb[np_ + 0xc + no:gb.index(b'\x00', np_ + 0xc + no)].lower()
         if nm not in want or inst not in rank or rank[inst] >= nrec or rank[inst] in seen: continue
         seen.add(rank[inst]); o = ia_ + 16 + 96 * rank[inst] + 0x50; old = struct.unpack_from('<I', pb, o)[0]
-        if old & 0x19:
-            struct.pack_into('<I', pb, o, old & ~0x19); done.append('%s %#x->%#x' % (nm.decode(), old, old & ~0x19))
+        if old & mask:
+            struct.pack_into('<I', pb, o, old & ~mask); done.append('%s %#x->%#x' % (nm.decode(), old, old & ~mask))
     return done
 
 
@@ -2040,6 +2066,8 @@ def build_scene(gsc_path, template_psc, out_path):
             if fx: print('  obstacle anims set to play:', b' '.join(sorted(fx)).decode())
             fx = door_loop_fix(pb, ia_, gb, gsc_path, animated)
             if fx: print('  door anims: play / loop / 0x10 cleared:', ' '.join(fx))
+            fx = gadget_wait_fix(pb, ia_, gb, gsc_path, animated)
+            if fx: print('  waiting gadget anims: play cleared:', ' '.join(fx))
             fx = iabl_play_override(pb, ia_, gb, gsc_path, animated)
             if fx: print('  anim play flags overridden:', ' '.join(fx))
             struct.pack_into('<I', pb, ia_ + 12, 1); pb = bytes(pb)
