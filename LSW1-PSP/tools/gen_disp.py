@@ -520,6 +520,8 @@ XDECAL_GAP = float(os.environ.get('GEN_XDECAL_GAP', '0.004'))     # cross-instan
 XDECAL_AREA = float(os.environ.get('GEN_XDECAL_AREA', '0.5'))     # ... and only parts up to this area (square units)
 GUARD_GAP = float(os.environ.get('GEN_GUARD_GAP', '0.03'))        # front guard reach (world units); 0 = off (#57)
 
+VIEW_CONTACT = os.environ.get('GEN_VIEW_CONTACT', '1') == '1'     # animated parts: a rank only from a contact that can be seen (#150)
+
 
 def floor_mirror(m):
     """LSW1's floor reflections (Dexter's Diner, Negotiations' meeting room) are extra instances of the room's objects
@@ -557,6 +559,92 @@ def shapes_overlap(e, e2, ax):
     return False
 
 
+class contact_view:
+    """Can the contact of a moving part with the surface it lies on be seen (issue #150)? Used by depth_layers for fronts
+    that are animated instances: their rank follows them wherever the animation takes them, so it must be worth something
+    where they lie. Rays from the common area of the two faces, along the normal and tilted 35 / 65 degrees around it, on
+    each side: blocked by the opaque triangles of the two instances themselves (a box on a floor hides its own underside,
+    two stacked bricks hide the faces between them) and of the always-drawn opaque scenery (static instances, no 0x20
+    flag). A side shows the contact when a ray gets RAY away
+    unblocked and the side is one a camera can be on: the side the back surface's winding faces, or one where the freed
+    rays meet scenery farther on (LSW1's winding is not reliable). In doubt the contact counts as seen."""
+    RAY, FAR = 1.5, 60.0
+
+    def __init__(self, insts, parts, draws, mats):
+        import numpy as np
+        self.np, self.insts, self.parts = np, insts, parts
+        opaque = lambda pi: not mats[parts[pi]['mat']].get('blend') and not mats[parts[pi]['mat']].get('glass')
+        self.own = {}; seen = set(); st = []
+        for d in draws:
+            k = (d['inst'], d['part'])
+            if k in seen or parts[k[1]].get('sprite') or not parts[k[1]]['strips'] or not opaque(k[1]): continue
+            seen.add(k)
+            ins = insts[k[0]]
+            if ins.get('anim') or ins['flags'] & 0x20: self.own.setdefault(k[0], []).append(k[1])
+            elif not floor_mirror(ins['m']): st.append(self.world(k[1], ins['m']))
+        self.st = np.concatenate(st) if st else np.zeros((0, 3, 3))
+        self.lo, self.hi = self.st.min(1), self.st.max(1)
+        self.cache = {}
+
+    def world(self, pi, m):
+        m = self.np.array(m, float).reshape(4, 4)
+        return _tris(self.parts[pi]['strips']) @ m[:3, :3] + m[3, :3]
+
+    def hit(self, P, dr, T, lo, hi, L):
+        """which of the rays P + t dr, 0 < t <= L, meet a triangle of T (Moller-Trumbore)"""
+        np = self.np; E = P + dr * L; out = np.zeros(len(P), bool)
+        k = ((lo <= np.maximum(P, E).max(0)) & (hi >= np.minimum(P, E).min(0))).all(1)
+        if not k.any(): return out
+        v0, e1, e2 = T[k, 0], T[k, 1] - T[k, 0], T[k, 2] - T[k, 0]
+        h = np.cross(dr, e2); a = (e1 * h).sum(1); ok = np.abs(a) > 1e-12
+        v0, e1, e2, h, f = v0[ok], e1[ok], e2[ok], h[ok], 1.0 / a[ok]
+        if not len(f): return out
+        s = P[:, None] - v0[None]; u = f * (s * h).sum(2); q = np.cross(s, e1[None]); v = f * (q @ dr); t = f * (q * e2[None]).sum(2)
+        return ((u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0) & (t <= L)).any(1)
+
+    def points(self, e, e2):
+        """sample points of e's triangles that lie over e2's and the reverse, on e's plane"""
+        np = self.np; n = np.array(e[0]); ax = int(np.argmax(np.abs(n))); o = [a for a in range(3) if a != ax]; out = []
+        w = np.array([((i + 1 / 3) / 5, (j + 1 / 3) / 5) for i in range(5) for j in range(5 - i)])
+        w = np.concatenate([w, [(.02, .02), (.96, .02), (.02, .96)]]); w = np.column_stack([1 - w.sum(1), w])
+        for a, b in ((e, e2), (e2, e)):
+            A, B = np.array(a[6], float), np.array(b[6], float)
+            S = np.einsum('sk,tkd->tsd', w, A).reshape(-1, 3); x = S[:, o]; ins = np.zeros(len(S), bool)
+            for t in B[:, :, o]:
+                c = [(t[(i + 1) % 3][0] - t[i][0]) * (x[:, 1] - t[i][1]) - (t[(i + 1) % 3][1] - t[i][1]) * (x[:, 0] - t[i][0]) for i in range(3)]
+                ins |= ((c[0] > 0) & (c[1] > 0) & (c[2] > 0)) | ((c[0] < 0) & (c[1] < 0) & (c[2] < 0))
+            out.append(S[ins])
+        S = np.concatenate(out)
+        if len(S) > 200: S = S[np.linspace(0, len(S) - 1, 200).astype(int)]
+        return S - np.outer(S @ n - e[1], n)
+
+    def body(self, k, m):
+        """the opaque triangles of k's instance in k's pose (none for scenery, which is in st)"""
+        c = k[0:1] + k[2:]
+        if c not in self.cache:
+            T = [self.world(q, m) for q in self.own.get(k[0], ())]
+            T = self.np.concatenate(T) if T else self.np.zeros((0, 3, 3)); self.cache[c] = (T, T.min(1), T.max(1))
+        return self.cache[c]
+
+    def seen(self, k, m, e, k2, m2, e2):
+        """front part k (instance, part[, 'shown']) at matrix m, its face group e; the back part's k2, m2, e2"""
+        np = self.np; P = self.points(e, e2)
+        if not len(P): return True                   # a sliver no sample fell into: keep the rank
+        n = np.array(e[0]); own, back = self.body(k, m), self.body(k2, m2)
+        a = np.eye(3)[int(np.argmin(np.abs(n)))]; a = np.cross(n, a); a /= np.linalg.norm(a); b = np.cross(n, a)
+        same = 1 if float(n @ np.array(e2[0])) > 0 else -1
+        for sg in (1, -1):
+            face = e2[5] * same * sg >= 0            # the back surface's winding shows this side (or does not say)
+            st = P + sg * n * (XDECAL_GAP + 1e-3)
+            for tilt, turn in [(0, 0)] + [(t, i * math.pi / 3 + t) for t in (0.61, 1.13) for i in range(6)]:
+                dr = sg * n * math.cos(tilt) + (a * math.cos(turn) + b * math.sin(turn)) * math.sin(tilt)
+                free = ~self.hit(st, dr, *own, self.RAY)
+                if free.any(): free[free] = ~self.hit(st[free], dr, *back, self.RAY)
+                if free.any(): free[free] = ~self.hit(st[free], dr, self.st, self.lo, self.hi, self.RAY)
+                if free.any() and (face or self.hit(st[free], dr, self.st, self.lo, self.hi, self.FAR).any()): return True
+        return False
+
+
 def depth_layers(insts, parts, draws, mats):
     """Coplanar layers BETWEEN instances, which order_decals (one object at a time) does not see. PS2 resolves them
     with its deep depth buffer and draw order; on the PSP's 16-bit buffer they z-fight and flicker as the camera moves:
@@ -569,6 +657,10 @@ def depth_layers(insts, parts, draws, mats):
       * draws of floor reflections (floor_mirror) whose part reaches the floor use copies of their parts that emission
         draws REFL_ZBIAS steps farther, so a real object always wins where it meets its reflection at the floor (parts
         wholly under the floor cannot meet their twin and keep the shared mesh).
+      * an animated front only for a contact that can be seen (contact_view, #150), unless one of the two parts is ranked
+        anyway: the rank is the part's own, so it goes
+        wherever the animation takes it. Retake_D's portcullis gate1 got one for faces hidden inside the arch and was
+        then drawn through the wall it is raised into, 4.6 mm behind the wall's face.
     Positions in the world are unchanged. Returns (layer parts, reflection copies)."""
     def xf(m, v):
         return (v[0] * m[0] + v[1] * m[4] + v[2] * m[8] + m[12], v[0] * m[1] + v[1] * m[5] + v[2] * m[9] + m[13],
@@ -638,7 +730,7 @@ def depth_layers(insts, parts, draws, mats):
     gorder = {g: i for i, g in enumerate(sorted(set(m_['group'] for m_ in mats)))}
     mkey = lambda mi: (gorder.get(mats[mi]['group'], 0), mats[mi].get('ord', mi), mi)
     on = {}                                     # front part -> back parts
-    seen = set()
+    seen = set(); view = None; hidden = set(); pose_m = dict(poses)
     for bk, lst in buckets.items():
         cand = lst + [x for dk in (-1, 1) for x in buckets.get(bk[:3] + (bk[3] + dk,), ())]
         for i, (k, e) in enumerate(lst):
@@ -668,14 +760,34 @@ def depth_layers(insts, parts, draws, mats):
                 elif tarea[k2] * 2 <= tarea[k]: fr, bk_ = k2, k
                 else: continue
                 if tarea[fr] > XDECAL_AREA: continue
+                if insts[fr[0]].get('anim') and VIEW_CONTACT and bk_[1] not in on.get(fr[1], ()):
+                    if view is None: view = contact_view(insts, parts, draws, mats)
+                    if not view.seen(fr, pose_m[fr], e if fr is k else e2, bk_, pose_m[bk_], e2 if fr is k else e): hidden.add((fr[1], bk_[1])); continue
                 on.setdefault(fr[1], set()).add(bk_[1])
-    rank = {pi: 1 for pi, p in enumerate(parts) if p.get('decal_front')}
+    hidden = {x for x in hidden if x[1] not in on.get(x[0], ())}
+    # A hidden contact is left out only where that leaves both its parts without a rank; otherwise it comes back. A back part
+    # still ranked would be drawn in front of the animated part: Jedi_B's switch lamps (green_light_on2, part 472) and their
+    # static plates (463) lie on each other in different planes, both hidden, but only the lamp's half is tested (its front
+    # is animated), and the plate's rank hid the lamp. The parts that stay ranked keep the rank all contacts give them, so
+    # their order among themselves is the same as without this test.
+    allon = {fr: set(b) for fr, b in on.items()}
+    for fr, b in hidden: allon.setdefault(fr, set()).add(b)
+    dec = {pi for pi, p in enumerate(parts) if p.get('decal_front')}
+    while True:
+        back = {x for x in hidden if x[0] in on or x[1] in on or x[0] in dec or x[1] in dec}
+        if not back: break
+        hidden -= back
+        for fr, b in back: on.setdefault(fr, set()).add(b)
+    rank = {pi: 1 for pi in dec}
     for _ in range(4):
         ch = False
-        for fr, backs in on.items():
+        for fr, backs in allon.items():
             r = min(4, max(rank.get(b, 0) for b in backs) + 1)
             if rank.get(fr, 0) < r and fr not in backs: rank[fr] = r; ch = True
         if not ch: break
+    lost = {fr: rank.pop(fr) for fr in {x[0] for x in hidden} if fr in rank}     # what they had: the front guard may give it back
+    depth_layers.hidden = hidden                 # for tests: (front, back) pairs left out
+    if hidden: print('  depth layers: %d contacts of animated parts that cannot be seen left out' % len(hidden))
     # Front guard (issue #57). A rank biases the WHOLE part, every plane of it, not only the face that lies on the other
     # instance: the Diner's chapter-door sign face (obj 205, material 27) is ranked 3 for its back plate, coplanar with
     # the lock light's back, and its raised panel 1.5 cm behind the chapter number (obj 219..225, material 93, no rank)
@@ -725,7 +837,13 @@ def depth_layers(insts, parts, draws, mats):
                                 if max(need.get(fr, 0), eff(fr)) >= r: continue
                                 if r > 4: ok = False; break
                                 need[fr] = r; todo.append(fr)
-                        if not ok: continue
+                        if not ok:
+                            # a part that lost its rank above still gets one where a ranked part lies closely behind it
+                            # (Kamino_F's mine04_a, 1.5 cm in front of a face of mine04_b): what it had, but below the parts
+                            # that lie on it (mine04_b does, in another plane)
+                            r = min([lost.get(k[1], 0)] + [eff(q) - 1 for q in fronts_of.get(k[1], ())] + [eff(q) for q in dfronts_of.get(k[1], ())])
+                            if r <= eff(k[1]): continue
+                            need = {k[1]: r}
                         n, n2 = e[0], e2[0]
                         if n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2] < 0.995: continue
                         if not e2[5] or (e[5] > 0) != (e2[5] > 0): continue             # both facing the same side

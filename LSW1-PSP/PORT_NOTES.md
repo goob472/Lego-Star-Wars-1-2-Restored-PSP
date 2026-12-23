@@ -1418,9 +1418,8 @@ Negotiations (area 199) played no music; sound effects were fine.
     which is inconsistent in LSW1; gen_disp's actual depth ranks are not read. With the actual ranks the values of
     kamino_a, factory_b, temple_b, rescue_e, dooku_c, grievous_a, retake_f, factory_e, kamino_f, cruiser_c, factory_a,
     factory_f and gungan_c change: check those areas in the emulator.
-  - Open question: gen_disp gives Retake_D's gate1 rank 1 from its rest pose (lying on obj 866), which would draw it 16
-    steps nearer wherever it moves, yet the emulator showed an unbiased flickering lattice with near 0.1 and a clean wall
-    with 0.4.
+  - Retake_D's gate1 also had a depth rank then (from its rest pose, on obj 866), so its bars were drawn over the wall
+    beyond a few units whatever the near clip: see #150 at the end.
   - Result: 1079 hits in 48 areas (doors and gates sliding into walls and floors, pressed floor buttons, lifts, chain
     gadgets, Force pieces). Retake_D's gate1 against the wall's front face above the arch (4.6 mm) is among them.
 - **#115, fix:** `lsw1_install.PSP_NEARCLIP` gives 46 of those areas the smallest near clip (in 0.1 steps) that makes
@@ -2308,3 +2307,31 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   fails in Kamino_C, Factory_D, Grievous_A, Gunship_A and Vader_A
   (Gunship_A by the flag alone: its walls are hidden and do not move yet). Jedi_B is a check that a mine's last step still plays, not of the fix.
 - Not tested: a real PSP, a comparison with a PS2, Gunship_A's walls being started in play.
+
+## Depth ranks of animated parts: only from a contact that can be seen (issue #150; 2026-12-22)
+- **Seen:** GE frame dumps in Retake_D: gate1's draws carry the bias (viewport Z 32783 instead of 32767) at rest, on the way
+  and fully raised. The engine's path for animated objects keeps it (it is in the mesh's own GE list). So the "flickering
+  lattice" of #115 was not an unbiased draw: it was the gate's bars, 16 depth steps nearer, over the wall whose face is
+  4.6 mm in front of them. Its twin gate2 has no rank.
+- **Cause:** `gen_disp.depth_layers` ranks a part from the instances' rest poses, and the rank is the part's own: it follows
+  the part wherever the animation takes it. Any coplanar overlap counted, also faces nobody can see: a box's underside on
+  the floor, two stacked bricks, gate1's faces inside its arch. Such a rank is worth nothing at rest and pulls the part
+  through whatever is a few mm to cm in front of it once it has moved. LSW1 has no bias at all (24-bit depth).
+- **Fix:** an animated front gets a rank only from a contact that can be seen (`contact_view`): from points of the common
+  area, rays along the normal and tilted around it, on both sides, against the two instances' own opaque triangles and the
+  always-drawn opaque scenery. A side counts when a ray gets 1.5 units away and a camera can be there: the back surface's
+  winding faces it, or the ray meets scenery farther on (outside the level it meets none). In doubt the rank stays.
+  It is left out only where that leaves both parts without a rank: a back part still ranked would hide the animated one
+  (Jedi_B's switch lamps and their plates lie on each other in different planes: with only the lamp's half gone the plate
+  hid the lamp). The parts that stay ranked keep the rank they had, though the
+  front guard may now raise a few it had to refuse (Cruiser_A part 690: 2 to 3). Static contacts, `decal_front` and the front guard's rule are unchanged.
+  `GEN_VIEW_CONTACT=0` turns it off.
+- **Kept:** the Diner's door signs, lights and episode doors (#56, #57), the droid panels' icons (#24), the targets (#101).
+- **Scan** (62 play areas and the Diner, no emulator): of 4647 ranked parts on moving instances 1191 lose the
+  rank, 317 of them were pulled through a surface in some held pose (over 25 cm^2, seen from 10 units).
+- **Open:** a contact that can be seen at rest keeps its rank in every pose. By the same estimate 214 parts (61 in the Diner) still come
+  through something once moved, most of them small Force pieces; the largest are Negotiations_A's `form` / `form4` and
+  doors 05b / 07b / 08b, Jedi_B's `plat_05b`, Kamino_C's speakers. Not looked at in the emulator. A rank that depends on
+  the pose would need the bias set per instance at run time.
+- **Test:** `build/test/check_anim_ranks_150.py` (no emulator; `control` = rule off, FAILs) and
+  `build/test/check_gate_draw_150.py` (GE dumps of the gate at rest, half way and raised; FAILs on a build from before).

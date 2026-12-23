@@ -36,8 +36,8 @@ What it does, per gameplay area (lsw1_manifest.kind() == 'play': the 62 play are
     is the sign of the gap along the static face's normal, so it depends on that face's winding, which is inconsistent
     in LSW1; gen_disp's real rank is not read. The values of kamino_a, factory_b, temple_b, rescue_e, dooku_c,
     grievous_a, retake_f, factory_e, kamino_f, cruiser_c, factory_a, factory_f and gungan_c change when the actual
-    ranks are used instead: check those areas in the emulator. (Retake_D gate1 gets rank 1 from its rest pose on
-    obj 866, yet showed as an unbiased lattice in the emulator: open question, see PORT_NOTES #115.)
+    ranks are used instead: check those areas in the emulator. (Retake_D gate1 had a rank when this was written; since
+    #150 a contact nobody can see gives an animated part none.)
   * A hit: the gap is under one step at CAM_MID at the area's PSP near clip without PSP_NEARCLIP (max(LSW1's gameplay
     value, 0.1)) and at least one PS2 step at CAM_FAR with LSW1's own near clip (closer than that LSW1 z-fights or relies
     on draw order too: 'coplanar', not a hit). It asks for the near clip that makes one step at CAM_MID no larger than
