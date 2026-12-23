@@ -193,7 +193,10 @@ def read_elf(path):
 
 
 def run(cmd, what, cwd=None):
-    r = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, env=ZIGENV)
+    return said(subprocess.run(cmd, capture_output=True, text=True, cwd=cwd, env=ZIGENV), cmd, what)
+
+
+def said(r, cmd, what):
     if r.returncode != 0:
         die('%s failed:\n  %s\n%s%s' % (what, ' '.join(cmd), r.stdout, r.stderr))
     if r.stderr.strip():
@@ -204,14 +207,18 @@ def run(cmd, what, cwd=None):
 def compile_c(srcs, wd, incs):
     if not os.path.exists(ZIG):
         die('zig not found at ' + ZIG)
-    objs = []
+    from concurrent.futures import ThreadPoolExecutor
+    objs = []; cmds = []
     for sp in srcs + [os.path.join(RT_DIR, 'rt.c'), os.path.join(RT_DIR, 'bh_abi.c')]:
         o = os.path.join(wd, os.path.splitext(os.path.basename(sp))[0] + '.o')
         cmd = [ZIG, 'cc'] + CFLAGS + os.environ.get('BH_EXTRA_CFLAGS', '').split() + ['-c', os.path.abspath(sp), '-o', o, '-I', RT_DIR] + sum([['-I', i] for i in incs], [])
         if sp.lower().endswith('.s'):
             cmd[2:2] = ['-x', 'assembler-with-cpp']
-        run(cmd, 'zig cc ' + os.path.basename(sp))
-        objs.append(o)
+        if o in objs: die('two sources named ' + os.path.basename(sp))
+        cmds.append(cmd); objs.append(o)
+    with ThreadPoolExecutor(os.cpu_count() or 1) as ex:           # one compiler per core; messages and objects in the sources' order
+        for cmd, r in zip(cmds, ex.map(lambda c: subprocess.run(c, capture_output=True, text=True, env=ZIGENV), cmds)):
+            said(r, cmd, 'zig cc ' + os.path.basename(cmd[cmd.index('-c') + 1]))
     return objs
 
 

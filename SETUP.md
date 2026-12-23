@@ -36,7 +36,8 @@ The build checks sizes and hashes and stops if a disc is a different version or 
 | FFmpeg | 9.1, win64 | environment variable `FFMPEG` = full path of `ffmpeg.exe` |
 | atracdenc | 0.2.3 + this project's patch | `tools/atracdenc_build/build/atracdenc.exe`, or environment variable `ATRACDENC` |
 
-Zig is the C compiler for the code that is injected into the game executable (MIPS target). Download the
+Zig is the C compiler for the code that is injected into the game executable (MIPS target), and for the library with the
+converters' slow loops (`tools/fastlib/lswfast.c`; the build makes it when it is missing or out of date). Download the
 `zig-x86_64-windows-0.17.1` archive from ziglang.org and extract it into `tools/`.
 
 atracdenc encodes the LSW1 music for the PSP. The project needs three small changes to it, kept as a patch.

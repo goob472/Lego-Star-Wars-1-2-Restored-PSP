@@ -4,6 +4,7 @@ PS2 (.gsc/.ghg): per texture: u32 size, u32 padLen, pad, then `size` bytes start
 PSP (.psc/.phg): u32 count, count*10 u32 records {tfmt(GE), bpp, clutfmt(GE), 1, w, h, mipCount, hdrRel, hdrRel2, clutRel}
   (offsets are relative to the address of the field). Pixel rows are padded to 16 bytes; 32-bit CLUT."""
 import struct, os
+from collections import Counter
 def _rgba_from_ps2(c):  # PS2 alpha 0..0x80
     r,g,b,a=c; return (r,g,b,min(255,a*2))
 def _csm1(i):  # PS2 8-bit CLUT index swizzle
@@ -82,17 +83,21 @@ def decode_ps2(tex):
     elif bpp==8: idx=list(pd[:w*h])
     else: return None
     return {'w':w,'h':h,'bpp':bpp,'idx':idx,'clut':clut}
+_last=[None,None]
+def _decode_all(ps2chunk):
+    """decode_ps2 of every texture (a scene asks three times in a row: the last answer is kept; callers do not change it)"""
+    if _last[0]!=ps2chunk: _last[:]=[bytes(ps2chunk),[decode_ps2(g) for g in parse_ps2(ps2chunk)[0]]]
+    return _last[1]
 def texel_alphas(ps2chunk):
     """MATFIX: per PS2 texture, {texel alpha on the PS2 scale (0x80 = 1.0): pixel count} over the pixels actually
     stored (palette entries no pixel uses are ignored). None for a texture that does not decode."""
-    G,_=parse_ps2(ps2chunk); out=[]
-    for g in G:
-        d=decode_ps2(g)
+    out=[]
+    for d in _decode_all(ps2chunk):
         if d is None: out.append(None); continue
         h={}
-        for k in d['idx']:
+        for k,n in Counter(d['idx']).items():
             a=d['clut'][k][3]; a=0x80 if a>=255 else a//2   # undo _rgba_from_ps2's min(255, a*2)
-            h[a]=h.get(a,0)+1
+            h[a]=h.get(a,0)+n
         out.append(h)
     return out
 def parse_psp(chunk, base=0):
@@ -192,9 +197,8 @@ def pick_factor(w,h,budget=64*64):
 def convert_ps2_to_psp(ps2chunk, file_off=0, dims=None, budget=64*64, factor=None):
     """PS2 TST0 -> PSP TST0. dims: optional list of (w,h) targets (e.g. from a real PSP file).
     factor: optional {texture index: downscale factor} overriding the budget (1 = full PS2 size)."""
-    G,_=parse_ps2(ps2chunk); out=[]
-    for i,g in enumerate(G):
-        d=decode_ps2(g)
+    out=[]
+    for i,d in enumerate(_decode_all(ps2chunk)):
         if d is None: d={'w':8,'h':8,'bpp':4,'idx':[0]*64,'clut':[(128,128,128,255)]*16}
         # A texture whose alpha is 0 on every used pixel is a colour-only texture: the PS2 ignores its alpha (draws
         # it with the vertex alpha). Converted as-is it was fully transparent on PSP (e.g. Negotiations A's green

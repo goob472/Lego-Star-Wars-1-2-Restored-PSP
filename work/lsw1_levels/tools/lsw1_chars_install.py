@@ -343,19 +343,27 @@ def install_copies(copies, out, pairs):
             if best is None or sc > best[0]: best = (sc, k, t)
         return (best[1], best[2]) if best else (None, None)
 
+    source = lambda c: ghgs.get((c['lsw1_folder'].lower(), c['lsw1_name'].lower())) or ghgs.get(c['lsw1_name'].lower())
+    ahead = []                                           # the conversions the loop below asks for, on all cores
+    for c in copies:
+        ref = reg.get(c['ref_name'].lower()); gpath = source(c)
+        if ref is None or len(ref['name'].split(BS)) != 3 or not gpath: continue
+        g = open(gpath, 'rb').read(); tg = template(ref['name'].split(BS)[1], c['ref_name'], g)[1]
+        if tg is not None: ahead.append((g, c['name'], tg, None))
+    ghg2phg.convert_ahead(ahead)
     for c in copies:
         out_name = c['name']                             # 'L1' + LSW2 name (gen_chars.py)
         ref = reg.get(c['ref_name'].lower())
         if ref is None or len(ref['name'].split(BS)) != 3:
             fail[out_name] = 'LSW2 %s has no registry entry' % c['ref_name']; continue
         _, folder, _ = ref['name'].split(BS)
-        gpath = ghgs.get((c['lsw1_folder'].lower(), c['lsw1_name'].lower())) or ghgs.get(c['lsw1_name'].lower())
+        gpath = source(c)
         if not gpath: fail[out_name] = 'no LSW1 .ghg for %s' % c['lsw1_name']; continue
         g = open(gpath, 'rb').read()
         tname, tg = template(folder, c['ref_name'], g)
         if tg is None: fail[out_name] = 'no LSW2 PS2 skeleton in chars/%s' % folder; continue
         try:
-            b, info = ghg2phg.convert(g, out_name, target=tg)
+            b, info = ghg2phg.convert_made(g, out_name, target=tg)
         except Exception as e:
             fail[out_name] = 'ghg2phg: %r' % e; continue
         treg = reg[tname]['name'].split(BS)[2][:-4]

@@ -1,6 +1,7 @@
 """RNC ProPack method 2 decompressor (used by LSW1 PS2 GAME.DAT).
 2026-12-08: table CRC and slice copies for non-overlapping matches (same output, ~several times faster)."""
 import struct
+import fastlib
 
 _CRC = []
 for _i in range(256):
@@ -18,6 +19,9 @@ def crc16(b):
 def unpack(src):
     assert src[:3] == b'RNC' and src[3] == 2, 'not RNC2'
     usize, psize, ucrc, pcrc = struct.unpack('>IIHH', src[4:16])
+    if fastlib.lib:
+        out = fastlib.rnc2(bytes(src), usize)
+        if out is not None: return out               # else: the same error from here
     p = 18; out = bytearray(); bb = 0; bc = 0
 
     def bit():

@@ -18,6 +18,840 @@ diff -ruN a/src/atrac/at3p/at3p.cpp b/src/atrac/at3p/at3p.cpp
          , ChannelCtx(channels)
          , GhaProcessor(MakeGhaProcessor0(channels == 2))
          , Settings(settings)
+diff -ruN a/src/atrac/at3p/at3p_bitstream.cpp b/src/atrac/at3p/at3p_bitstream.cpp
+--- a/src/atrac/at3p/at3p_bitstream.cpp
++++ b/src/atrac/at3p/at3p_bitstream.cpp
+@@ -356,111 +356,126 @@
+     }
+ }
+ 
+-size_t TQuantUnitsEncoder::TUnit::MakeKey(size_t ch, size_t qu, size_t worlen) {
+-    ASSERT(qu < 32);
+-    ASSERT(worlen < 8);
+-    return (ch << 8) | (qu << 3) | worlen;
+-}
+-
+-TQuantUnitsEncoder::TUnit::TUnit(size_t qu, size_t wordlen)
+-    : Wordlen(wordlen)
+-    , Multiplier(1.0f / atrac3p_mant_tab[wordlen])
++size_t TQuantUnitsEncoder::CountQuSpectra(const int* qspec, const size_t num_spec, const size_t idx)
+ {
+-    Mantisas.resize(TScaleTable::SpecsPerBlock[qu]);
++    const Atrac3pSpecCodeTab *tab = &atrac3p_spectra_tabs[idx];
++    const std::array<TVlcElement, 256>& vlcTab = HuffTabs.VlcSpecs[idx];
++
++    const size_t numCoeffs = tab->num_coeffs;
++    const uint32_t bitsCoeff = tab->bits;
++    const uint32_t mask = (1u << bitsCoeff) - 1;
++    const size_t groupSz = tab->group_size * numCoeffs;
++
++    size_t bits = (tab->group_size != 1) ? (num_spec + groupSz - 1) / groupSz : 0;
++    uint32_t all = 0;
++
++    for (size_t pos = 0; pos < num_spec; pos += numCoeffs) {
++        uint32_t val = 0;
++        for (size_t i = 0; i < numCoeffs; i++) {
++            const int t = qspec[pos + i];
++            if (tab->is_signed) {
++                val |= (uint32_t(t) & mask) << (bitsCoeff * i);
++            } else {
++                val |= uint32_t(std::abs(t)) << (bitsCoeff * i);
++                bits += (t != 0);
++            }
++        }
++        all |= val;
++        bits += vlcTab[val & 255].Len;
++    }
++    ASSERT(all <= 255);
++    return bits;
+ }
+ 
+-size_t TQuantUnitsEncoder::TUnit::GetOrCompute(const float* val, std::vector<std::pair<uint16_t, uint8_t>>& res)
++void TQuantUnitsEncoder::TUnit::Compute(size_t qu, uint32_t wordlen, const float* val)
+ {
+-    QuantMantisas(val, 0, Mantisas.size(), Multiplier, false, Mantisas.data());
+-
+-    std::vector<std::pair<uint16_t, uint8_t>> tmp;
+-
+-    size_t bestTab = 0;
+-    size_t consumed = std::numeric_limits<size_t>::max();
+-
+-    for (size_t i = 0, tabIndex = Wordlen - 1; i < 8; i++, tabIndex += 7) {
+-
+-        EncodeQuSpectra(Mantisas.data(), Mantisas.size(), tabIndex, tmp);
+-
+-        size_t t = std::accumulate(tmp.begin(), tmp.end(), 0,
+-            [](size_t acc, const std::pair<uint8_t, uint16_t>& x) noexcept -> size_t
+-                { return acc + x.second; });
++    Mantisas.resize(TScaleTable::SpecsPerBlock[qu]);
++    QuantMantisas(val, 0, Mantisas.size(), 1.0f / atrac3p_mant_tab[wordlen], false, Mantisas.data());
+ 
+-        if (t < consumed) {
+-            consumed = t;
+-            ConsumedBits = t;
+-            bestTab = i;
+-            res.clear();
+-            res.swap(tmp);
+-            tmp.clear();
+-        } else {
+-            tmp.clear();
++    Bits = std::numeric_limits<size_t>::max();
++    for (size_t i = 0, tabIndex = wordlen - 1; i < 8; i++, tabIndex += 7) {
++        const size_t t = CountQuSpectra(Mantisas.data(), Mantisas.size(), tabIndex);
++        if (t < Bits) {
++            Bits = t;
++            TabIdx = i;
+         }
+     }
+-    return bestTab;
++    Wordlen = wordlen;
++    Ready = true;
++}
++
++static size_t GetNumPwrSpec(size_t numQuantUnits)
++{
++    return atrac3p_subband_to_num_powgrps[atrac3p_qu_to_subband[numQuantUnits - 1]];
+ }
+ 
+ IBitStreamPartEncoder::EStatus TQuantUnitsEncoder::Encode(void* frameData, TBitAllocHandler&)
+ {
+     auto specFrame = TSpecFrame::Cast(frameData);
+-    std::vector<
+-            std::vector<std::pair<uint16_t, uint8_t>>> data;
+-    for (size_t ch = 0; ch < specFrame->Chs.size(); ch++) {
+-        auto& chData = specFrame->Chs.at(ch);
+-        auto scaledBlocks = chData.Sce.ScaledBlocks;
++    size_t bits = 0;
++
++    NumChannels = specFrame->Chs.size();
++    NumQuantUnits = specFrame->NumQuantUnits;
++
++    for (size_t ch = 0; ch < NumChannels; ch++) {
++        const auto& scaledBlocks = specFrame->Chs.at(ch).Sce.ScaledBlocks;
+ 
+-        for (size_t qu = 0; qu < specFrame->NumQuantUnits; qu++) {
+-            size_t len = (ch == 0) ?
++        for (size_t qu = 0; qu < NumQuantUnits; qu++) {
++            const uint32_t len = (ch == 0) ?
+                 specFrame->WordLen.at(qu).first :
+                 specFrame->WordLen.at(qu).second;
+ 
+-            size_t key = TUnit::MakeKey(ch, qu, len);
++            TUnit& unit = Units[ch][qu];
++            if (!unit.Ready || unit.Wordlen != len) {
++                unit.Compute(qu, len, scaledBlocks.at(qu).Values.data());
++            }
++            bits += unit.Bits;
+ 
+-            TUnit* unit;
+-            //  try_emplace
+-            auto it = UnitBuffers.find(key);
+-            if (it == UnitBuffers.end()) {
+-                unit = &(UnitBuffers.emplace(key, TUnit(qu, len)).first->second);
++            if (ch == 0) {
++                specFrame->SpecTabIdx[qu].first = unit.TabIdx;
+             } else {
+-                unit = &it->second;
++                specFrame->SpecTabIdx[qu].second = unit.TabIdx;
+             }
++        }
++        bits += GetNumPwrSpec(NumQuantUnits) * 4;
++    }
+ 
+-            const float* values = scaledBlocks.at(qu).Values.data();
++    SpecTabIdx = specFrame->SpecTabIdx;
++    BitsUsed = bits + 1 + NumChannels * (4 + NumQuantUnits * 3); // see EncodeCodeTab
+ 
+-            data.push_back(std::vector<std::pair<uint16_t, uint8_t>>());
+-            auto tabIdx = unit->GetOrCompute(values, data.back());
++    return EStatus::Ok;
++}
+ 
+-            if (ch == 0) {
+-                specFrame->SpecTabIdx[qu].first = tabIdx;
+-            } else {
+-                specFrame->SpecTabIdx[qu].second = tabIdx;
+-            }
++void TQuantUnitsEncoder::Dump(NBitStream::TBitStream& bs)
++{
++    std::vector<std::pair<uint16_t, uint8_t>> data;
++
++    EncodeCodeTab(true, NumChannels, NumQuantUnits, SpecTabIdx, data);
++
++    for (size_t ch = 0; ch < NumChannels; ch++) {
++        for (size_t qu = 0; qu < NumQuantUnits; qu++) {
++            const TUnit& unit = Units[ch][qu];
++            EncodeQuSpectra(unit.Mantisas.data(), unit.Mantisas.size(), unit.TabIdx * 7 + unit.Wordlen - 1, data);
+         }
+         if (true /*frame.NumUsedQuantUnits > 2*/) {
+-            size_t numPwrSpec = atrac3p_subband_to_num_powgrps[atrac3p_qu_to_subband[specFrame->NumQuantUnits - 1]];
+-            data.push_back(std::vector<std::pair<uint16_t, uint8_t>>());
+-            auto& t = data.back();
+-            for (size_t i = 0; i < numPwrSpec; i++) {
+-                t.emplace_back(15, 4);
+-            }
++            data.insert(data.end(), GetNumPwrSpec(NumQuantUnits), {15, 4});
+         }
+     }
+ 
+-    {
+-        std::vector<std::pair<uint16_t, uint8_t>> tabIdxData;
+-        EncodeCodeTab(true, specFrame->Chs.size(), specFrame->NumQuantUnits, specFrame->SpecTabIdx, tabIdxData);
+-        for (size_t i = 0; i < tabIdxData.size(); i++) {
+-            Insert(tabIdxData[i].first, tabIdxData[i].second);
+-        }
++    uint32_t bits = 0;
++    for (const auto& x : data) {
++        bs.Write(x.first, x.second);
++        bits += x.second;
+     }
++    ASSERT(bits == BitsUsed);
+ 
+-    for (const auto& x : data) {
+-        for (size_t i = 0; i < x.size(); i++) {
+-            Insert(x[i].first, x[i].second);
++    // the next frame starts over
++    for (auto& ch : Units) {
++        for (auto& unit : ch) {
++            unit.Ready = false;
+         }
+     }
+-
+-    return EStatus::Ok;
++    BitsUsed = 0;
+ }
+ 
+ static std::vector<IBitStreamPartEncoder::TPtr> CreateEncParts()
+diff -ruN a/src/atrac/at3p/at3p_bitstream_impl.h b/src/atrac/at3p/at3p_bitstream_impl.h
+--- a/src/atrac/at3p/at3p_bitstream_impl.h
++++ b/src/atrac/at3p/at3p_bitstream_impl.h
+@@ -105,34 +105,39 @@
+ private:
+ };
+ 
+-class TQuantUnitsEncoder : public TDumper {
++class TQuantUnitsEncoder : public IBitStreamPartEncoder {
+ public:
+     TQuantUnitsEncoder() = default;
+     EStatus Encode(void* frameData, TBitAllocHandler& ba) override;
++    void Dump(NBitStream::TBitStream& bs) override;
++    uint32_t GetConsumption() const noexcept override { return BitsUsed; }
+     static void EncodeQuSpectra(const int* qspec, const size_t num_spec, const size_t idx,
+         std::vector<std::pair<uint16_t, uint8_t>>& data);
++    // Number of bits EncodeQuSpectra would write
++    static size_t CountQuSpectra(const int* qspec, const size_t num_spec, const size_t idx);
+     static void EncodeCodeTab(bool useFullTable, size_t channels,
+         size_t numQuantUnits, const std::vector<std::pair<uint8_t, uint8_t>>& specTabIdx,
+         std::vector<std::pair<uint16_t, uint8_t>>& data);
+ 
+ private:
+-    class TUnit {
+-    public:
+-        static size_t MakeKey(size_t ch, size_t qu, size_t worlen);
+-        TUnit(size_t qu, size_t wordlen);
+-        size_t GetOrCompute(const float* val, std::vector<std::pair<uint16_t, uint8_t>>& res);
+-        const std::vector<int>& GetMantisas() const { return Mantisas; }
+-
+-    private:
+-        uint32_t Wordlen;
+-        float Multiplier;
+-        uint16_t ConsumedBits; // Number of bits consumed by QuSpectr
+-
++    // A quant unit of the current frame: its mantisas, the shortest code table for them and the size with it.
++    // This does not depend on how many units the frame gets, so it is computed once per frame, not on every attempt
++    // to fit the frame, and the bits themselves are written only for the attempt that fits.
++    struct TUnit {
++        bool Ready = false;
++        uint32_t Wordlen = 0;
++        uint8_t TabIdx = 0;
++        size_t Bits = 0;
+         std::vector<int> Mantisas;
++
++        void Compute(size_t qu, uint32_t wordlen, const float* val);
+     };
+-    // The key is <ch_id, unit_id, wordlen>
+-    // will be used to cache unit encoding result duting bit allocation
+-    std::map<size_t, TUnit> UnitBuffers;
++
++    TUnit Units[2][32];
++    size_t NumChannels = 0;
++    size_t NumQuantUnits = 0;
++    std::vector<std::pair<uint8_t, uint8_t>> SpecTabIdx;
++    uint32_t BitsUsed = 0;
+ };
+ 
+ class TTonalComponentEncoder : public TDumper {
+diff -ruN a/src/lib/libgha/src/gha.c b/src/lib/libgha/src/gha.c
+--- a/src/lib/libgha/src/gha.c
++++ b/src/lib/libgha/src/gha.c
+@@ -6,6 +6,9 @@
+ #include <tools/kiss_fftr.h>
+ 
+ #include <stdlib.h>
++#include <stdint.h>
++#include <string.h>
++#include <float.h>
+ 
+ #ifdef LIBGHA_PLATFORM_WINDOWS
+ 
+@@ -25,7 +28,101 @@
+  * Ref: http://www.apsipa.org/proceedings_2009/pdf/WA-L3-3.pdf
+  */
+ 
++/*
++ * Fast paths (gha_kernel.h): the same arithmetic in the same order with vector instructions, chosen when the program starts.
++ * On Windows this program's sinf, cosf and sin come from Zig's runtime (a port of musl's); GHA_MUSL_TRIG computes exactly
++ * those, several at a time. Elsewhere the C library's own are called, so the results stay what they were there.
++ */
++#define GHA_FAST_SZ 128
++#define GHA_FAST_DIM 16
++
++typedef double gha_v4d __attribute__((vector_size(32)));
++typedef long long gha_v4i __attribute__((vector_size(32)));
++typedef float gha_v4f __attribute__((vector_size(16)));
++typedef float gha_v4fu __attribute__((vector_size(16), aligned(4)));
++
++struct gha_fast_buf {
++	gha_v4d w[GHA_FAST_SZ * (GHA_FAST_DIM / 4) * 3];
++	double a[3][GHA_FAST_DIM][GHA_FAST_DIM + 4];
++	double rhs[3][GHA_FAST_DIM];
++	double dg[3][GHA_FAST_DIM];
++	double x[3][GHA_FAST_DIM];
++	float s[GHA_FAST_DIM][GHA_FAST_SZ] __attribute__((aligned(32)));
++	float c[GHA_FAST_DIM][GHA_FAST_SZ] __attribute__((aligned(32)));
++	float tmp[GHA_FAST_SZ] __attribute__((aligned(32)));
++};
++
++#ifdef PLATFORM_WINDOWS
++#define GHA_MUSL_TRIG
++#endif
++#define GHA_TOINT (1.5 / DBL_EPSILON)
++#define GHA_INVPIO2 6.36619772367581382433e-01
++#define GHA_PIO2 1.57079632679489661923
++#define GHA_9PIO4F ((double)0x1.c463aap+2f)
++#define GHA_PIO2F_1 1.57079631090164184570e+00
++#define GHA_PIO2F_1T 1.58932547735281966916e-08
++#define GHA_SF1 -0x15555554cbac77.0p-55
++#define GHA_SF2 0x111110896efbb2.0p-59
++#define GHA_SF3 -0x1a00f9e2cae774.0p-65
++#define GHA_SF4 0x16cd878c3b46a7.0p-71
++#define GHA_CF0 -0x1ffffffd0c5e81.0p-54
++#define GHA_CF1 0x155553e1053a42.0p-57
++#define GHA_CF2 -0x16c087e80f1e27.0p-62
++#define GHA_CF3 0x199342e0ee5069.0p-68
++#define GHA_PIO4D 0x1.921fcp-1
++#define GHA_PIO2D_1 1.57079632673412561417e+00
++#define GHA_PIO2D_1T 6.07710050650619224932e-11
++#define GHA_S1 -1.66666666666666324348e-01
++#define GHA_S2 8.33333333332248946124e-03
++#define GHA_S3 -1.98412698298579493134e-04
++#define GHA_S4 2.75573137070700676789e-06
++#define GHA_S5 -2.50507602534068634195e-08
++#define GHA_S6 1.58969099521155010221e-10
++#define GHA_C1 4.16666666666666019037e-02
++#define GHA_C2 -1.38888888888741095749e-03
++#define GHA_C3 2.48015872894767294178e-05
++#define GHA_C4 -2.75573143513906633035e-07
++#define GHA_C5 2.08757232129817482790e-09
++#define GHA_C6 -1.13596475577881948265e-11
++
++#define GHA_K(name) gha_##name##_base
++#define GHA_TGT
++#include "gha_kernel.h"
++#undef GHA_K
++#undef GHA_TGT
++
++#if defined(__x86_64__)
++#include <cpuid.h>
++#define GHA_K(name) gha_##name##_avx2
++#define GHA_TGT __attribute__((target("avx2")))
++#include "gha_kernel.h"
++#undef GHA_K
++#undef GHA_TGT
++
++/* AVX2 in the processor and its registers kept by the system. ATRACDENC_SIMD=0 turns it off (for tests). */
++static int gha_has_avx2(void)
++{
++	static int known = -1;
++	if (known < 0) {
++		unsigned a, b, c, d, lo = 0, hi = 0;
++		const char* e = getenv("ATRACDENC_SIMD");
++		int ok = !(e && e[0] == '0') && __get_cpuid(1, &a, &b, &c, &d) && (c & (1u << 27)) && (c & (1u << 28));
++		if (ok) {
++			__asm__ volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
++			ok = (lo & 6) == 6 && __get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & (1u << 5));
++		}
++		known = ok;
++	}
++	return known;
++}
++#define GHA_FAST(name) (gha_has_avx2() ? gha_##name##_avx2 : gha_##name##_base)
++#else
++#define GHA_FAST(name) gha_##name##_base
++#endif
++
+ struct gha_ctx {
++	struct gha_fast_buf* fast;	/* aligned part of fast_mem */
++	void* fast_mem;
+ 	size_t size;
+ 	size_t max_loops;
+ 	kiss_fftr_cfg fftr;
+@@ -91,9 +188,16 @@
+ 	if (!ctx->fft_out)
+ 		goto exit_free_tmp_buf;
+ 
++	ctx->fast_mem = malloc(sizeof(struct gha_fast_buf) + 64);
++	if (!ctx->fast_mem)
++		goto exit_free_fft_out;
++	ctx->fast = (struct gha_fast_buf*)(((uintptr_t)ctx->fast_mem + 63) & ~(uintptr_t)63);
++
+ 	gha_init_window(ctx);
+ 
+ 	return ctx;
++exit_free_fft_out:
++	free(ctx->fft_out);
+ exit_free_tmp_buf:
+ 	free(ctx->tmp_buf);
+ exit_free_window:
+@@ -126,6 +230,7 @@
+ 
+ void gha_free_ctx(gha_ctx_t ctx)
+ {
++	free(ctx->fast_mem);
+ 	free(ctx->fft_out);
+ 	free(ctx->tmp_buf);
+ 	free(ctx->window);
+@@ -242,6 +347,10 @@
+ static void gha_generate_sine(FLOAT* buf, size_t size, FLOAT omega, FLOAT phase)
+ {
+ 	int i;
++	if (size % 4 == 0) {
++		GHA_FAST(sine_line)(buf, size, omega, phase);
++		return;
++	}
+ 	for (i = 0; i < size; i++) {
+ 		buf[i] = sin(omega * i + phase);
+ 	}
+@@ -260,9 +369,51 @@
+ 	result->magnitude = t1 / t2;
+ }
+ 
+-int gha_adjust_info_newton_md(const FLOAT* pcm, struct gha_info* info, size_t dim, gha_ctx_t ctx, size_t sz)
++/* Keeps the tones' values in range after a Newton step */
++static void gha_newton_md_limits(struct gha_info* info, size_t dim, gha_ctx_t ctx)
++{
++	size_t k;
++
++	for (k = 0; k < dim; k++) {
++		if ((info+k)->magnitude < 0) {
++			(info+k)->magnitude *= -1;
++			(info+k)->phase += M_PI;
++		}
++
++		if ((info+k)->magnitude > ctx->max_magnitude) {
++			//TODO: ???
++			(info+k)->magnitude = ctx->max_magnitude * 0.5;
++		}
++	}
++
++	for (k = 0; k < dim; k++) {
++		if ((info + k)->frequency < 0) {
++			//fprintf(stderr, "negative freq\n");
++			(info + k)->frequency *= -1;
++			(info + k)->phase = 2 * M_PI - (info + k)->phase;
++		}
++		while ((info + k)->frequency > M_PI * 2.0) {
++			//fprintf(stderr, "freq over\n");
++			(info + k)->frequency -= M_PI * 2.0;
++		}
++		if ((info + k)->frequency > M_PI) {
++			//fprintf(stderr, "freq ??\n");
++			(info + k)->frequency = 2 * M_PI - (info + k)->frequency;
++		}
++	}
++
++	for (k = 0; k < dim; k++) {
++		while ((info+k)->phase > M_PI * 2.0) {
++			(info+k)->phase -= M_PI * 2;
++		}
++		while ((info + k)->phase < 0) {
++			(info+k)->phase += M_PI * 2;
++		}
++	}
++}
++
++static int gha_newton_md_plain(const FLOAT* pcm, struct gha_info* info, size_t dim, gha_ctx_t ctx, size_t sz, size_t loop)
+ {
+-	size_t loop;
+ 	size_t i, j, k, n;
+ 
+ 	size_t Msz = dim * 3 * (dim * 3 + 1) * sizeof(double);
+@@ -281,7 +432,7 @@
+ 	// double here breaks precision if we have only float in work buffer
+ 	FLOAT* Bpp = alloca(sizeof(FLOAT) * dim * sz);
+ 
+-	for (loop = 0; loop < ctx->max_loops; loop++) {
++	for (; loop < ctx->max_loops; loop++) {
+ 		memcpy(ctx->tmp_buf, pcm, sz * sizeof(FLOAT));
+ 
+ 		for (k = 0; k < dim; k++) {
+@@ -403,42 +554,50 @@
+ 			(info+k)->phase -=     (fx0[k + dim * 2] * 0.8);
+ 		}
+ 
+-		for (k = 0; k < dim; k++) {
+-			if ((info+k)->magnitude < 0) {
+-				(info+k)->magnitude *= -1;
+-				(info+k)->phase += M_PI;
+-			}
++		gha_newton_md_limits(info, dim, ctx);
++	}
++	return 0;
++}
+ 
+-			if ((info+k)->magnitude > ctx->max_magnitude) {
+-				//TODO: ???
+-				(info+k)->magnitude = ctx->max_magnitude * 0.5;
+-			}
+-		}
++/*
++ * The same steps as gha_newton_md_plain. There the matrix ends up with nothing outside its three dim x dim blocks (magnitudes,
++ * frequencies, phases): the mixed parts are overwritten with the zeros of the lower half. So only the blocks are summed, each
++ * one's symmetric half once, and each block is solved by itself, with the same pivots.
++ */
++int gha_adjust_info_newton_md(const FLOAT* pcm, struct gha_info* info, size_t dim, gha_ctx_t ctx, size_t sz)
++{
++	size_t loop, i, j, k;
++	struct gha_fast_buf* f = ctx->fast;
+ 
+-		for (k = 0; k < dim; k++) {
+-			if ((info + k)->frequency < 0) {
+-				//fprintf(stderr, "negative freq\n");
+-				(info + k)->frequency *= -1;
+-				(info + k)->phase = 2 * M_PI - (info + k)->phase;
+-			}
+-			while ((info + k)->frequency > M_PI * 2.0) {
+-				//fprintf(stderr, "freq over\n");
+-				(info + k)->frequency -= M_PI * 2.0;
+-			}
+-			if ((info + k)->frequency > M_PI) {
+-				//fprintf(stderr, "freq ??\n");
+-				(info + k)->frequency = 2 * M_PI - (info + k)->frequency;
++	if (dim == 0 || dim > GHA_FAST_DIM || sz > GHA_FAST_SZ || sz % 4)
++		return gha_newton_md_plain(pcm, info, dim, ctx, sz, 0);
++
++	for (loop = 0; loop < ctx->max_loops; loop++) {
++		double all = 0;
++		GHA_FAST(step_sums)(f, pcm, info, dim, sz);
++		memcpy(ctx->tmp_buf, f->tmp, sz * sizeof(FLOAT));
++		for (k = 0; k < 3; k++) {
++			for (i = 0; i < dim; i++) {
++				for (j = 0; j < dim; j++) {
++					f->a[k][i][j] *= 2;
++					all += fabs(f->a[k][i][j]);
++				}
++				f->a[k][i][dim] = f->rhs[k][i] * 2;
++				all += fabs(f->a[k][i][dim]);
+ 			}
+ 		}
+-
++		if (!(all < 1e60))		/* not a number or out of all proportion: it would spread through the whole matrix */
++			return gha_newton_md_plain(pcm, info, dim, ctx, sz, loop);
++		for (k = 0; k < 3; k++) {
++			if (GHA_FAST(solve_block)(f->a[k], dim, f->x[k]))
++				return -1;
++		}
+ 		for (k = 0; k < dim; k++) {
+-			while ((info+k)->phase > M_PI * 2.0) {
+-				(info+k)->phase -= M_PI * 2;
+-			}
+-			while ((info + k)->phase < 0) {
+-				(info+k)->phase += M_PI * 2;
+-			}
++			(info+k)->magnitude -= (f->x[0][k] * 0.8);
++			(info+k)->frequency -= (f->x[1][k] * 0.8);
++			(info+k)->phase -=     (f->x[2][k] * 0.8);
+ 		}
++		gha_newton_md_limits(info, dim, ctx);
+ 	}
+ 	return 0;
+ }
+diff -ruN a/src/lib/libgha/src/gha_kernel.h b/src/lib/libgha/src/gha_kernel.h
+--- a/src/lib/libgha/src/gha_kernel.h
++++ b/src/lib/libgha/src/gha_kernel.h
+@@ -0,0 +1,272 @@
++/*
++ * The hot loops of gha.c, written with the compiler's vector types so that each sum still adds the same products in the same
++ * order as the plain loops: the results are the same to the last bit. gha.c includes this file once per instruction set,
++ * with GHA_K(name) (the function's name) and GHA_TGT (its target attribute) defined.
++ */
++
++/* W: per sample and group of 4 tones the sine, dF/dw and dF/dphase factors (4 doubles each) */
++GHA_TGT static void GHA_K(tile)(const gha_v4d* wi, const gha_v4d* wj, size_t stride, size_t sz, gha_v4d acc[3][4])
++{
++	gha_v4d a00 = {0}, a01 = {0}, a02 = {0}, a03 = {0};
++	gha_v4d a10 = {0}, a11 = {0}, a12 = {0}, a13 = {0};
++	gha_v4d a20 = {0}, a21 = {0}, a22 = {0}, a23 = {0};
++	size_t n;
++	for (n = 0; n < sz; n++, wi += stride, wj += stride) {
++		const double* r = (const double*)wi;
++		const gha_v4d q0 = wj[0], q1 = wj[1], q2 = wj[2];
++		a00 += r[0] * q0; a01 += r[1] * q0; a02 += r[2] * q0; a03 += r[3] * q0;
++		a10 += r[4] * q1; a11 += r[5] * q1; a12 += r[6] * q1; a13 += r[7] * q1;
++		a20 += r[8] * q2; a21 += r[9] * q2; a22 += r[10] * q2; a23 += r[11] * q2;
++	}
++	acc[0][0] = a00; acc[0][1] = a01; acc[0][2] = a02; acc[0][3] = a03;
++	acc[1][0] = a10; acc[1][1] = a11; acc[1][2] = a12; acc[1][3] = a13;
++	acc[2][0] = a20; acc[2][1] = a21; acc[2][2] = a22; acc[2][3] = a23;
++}
++
++/* The same for one group with itself: the pairs (0,1) (1,2) (2,3) (3,0) in acc[.][0], (0,2) (1,3) in acc[.][1] */
++GHA_TGT static void GHA_K(tile_own)(const gha_v4d* w, size_t stride, size_t sz, gha_v4d acc[3][2])
++{
++	gha_v4d a00 = {0}, a01 = {0}, a10 = {0}, a11 = {0}, a20 = {0}, a21 = {0};
++	size_t n;
++	for (n = 0; n < sz; n++, w += stride) {
++		const gha_v4d q0 = w[0], q1 = w[1], q2 = w[2];
++		a00 += q0 * __builtin_shufflevector(q0, q0, 1, 2, 3, 0); a01 += q0 * __builtin_shufflevector(q0, q0, 2, 3, 0, 1);
++		a10 += q1 * __builtin_shufflevector(q1, q1, 1, 2, 3, 0); a11 += q1 * __builtin_shufflevector(q1, q1, 2, 3, 0, 1);
++		a20 += q2 * __builtin_shufflevector(q2, q2, 1, 2, 3, 0); a21 += q2 * __builtin_shufflevector(q2, q2, 2, 3, 0, 1);
++	}
++	acc[0][0] = a00; acc[0][1] = a01;
++	acc[1][0] = a10; acc[1][1] = a11;
++	acc[2][0] = a20; acc[2][1] = a21;
++}
++
++/* sinf and cosf of omega * n + phase for n = 0 .. sz-1 (sz a multiple of 4) */
++GHA_TGT static void GHA_K(sincos_line)(float omega, float phase, size_t sz, float* s, float* c)
++{
++	size_t n;
++#ifdef GHA_MUSL_TRIG
++	const float last = omega * (sz - 1) + phase;
++	if (omega >= 0 && phase >= 0 && last < 1e6f) {        /* false for NaN too */
++		gha_v4f nf = {0, 1, 2, 3};
++		for (n = 0; n < sz; n += 4, nf += 4.0f) {
++			const gha_v4f t = omega * nf + phase;
++			const gha_v4d x = __builtin_convertvector(t, gha_v4d);
++			const gha_v4d fr = x * GHA_INVPIO2 + GHA_TOINT;
++			const gha_v4i ni = (gha_v4i)fr;                       /* its low bits: the quadrant */
++			const gha_v4d fn = fr - GHA_TOINT;
++			gha_v4d y;
++			if (t[0] > GHA_9PIO4F) {                              /* the samples rise: so are the other three */
++				y = x - fn * GHA_PIO2F_1 - fn * GHA_PIO2F_1T;
++			} else {
++				const gha_v4i far = (gha_v4i)(x > GHA_9PIO4F);
++				const gha_v4d y1 = x - fn * GHA_PIO2;
++				const gha_v4d y2 = x - fn * GHA_PIO2F_1 - fn * GHA_PIO2F_1T;
++				y = (gha_v4d)(((gha_v4i)y2 & far) | ((gha_v4i)y1 & ~far));
++			}
++			const gha_v4d z = y * y, w = z * z, v = z * y;
++			const gha_v4d sn = (y + v * (GHA_SF1 + z * GHA_SF2)) + v * w * (GHA_SF3 + z * GHA_SF4);
++			const gha_v4d cs = ((1.0 + z * GHA_CF0) + w * GHA_CF1) + (w * z) * (GHA_CF2 + z * GHA_CF3);
++			const gha_v4i odd = -(ni & 1);
++			const gha_v4i rs = (((gha_v4i)cs & odd) | ((gha_v4i)sn & ~odd)) ^ ((ni & 2) << 62);
++			const gha_v4i rc = (((gha_v4i)sn & odd) | ((gha_v4i)cs & ~odd)) ^ (((ni + 1) & 2) << 62);
++			*(gha_v4fu*)(s + n) = __builtin_convertvector((gha_v4d)rs, gha_v4f);
++			*(gha_v4fu*)(c + n) = __builtin_convertvector((gha_v4d)rc, gha_v4f);
++		}
++		return;
++	}
++#endif
++	for (n = 0; n < sz; n++) {
++		float t = omega * n + phase;
++		s[n] = sinf(t);
++		c[n] = cosf(t);
++	}
++}
++
++/* sin(omega * i + phase), the product and sum in float and the sine in double, for i = 0 .. size-1 (a multiple of 4) */
++GHA_TGT static void GHA_K(sine_line)(float* buf, size_t size, float omega, float phase)
++{
++	size_t i;
++#ifdef GHA_MUSL_TRIG
++	if (omega >= 0 && phase >= 0 && omega * (float)size + phase < 1e6f) {
++		gha_v4f nf = {0, 1, 2, 3};
++		for (i = 0; i < size; i += 4, nf += 4.0f) {
++			const gha_v4f t = omega * nf + phase;
++			const gha_v4d x = __builtin_convertvector(t, gha_v4d);
++			const gha_v4d fr = x * GHA_INVPIO2 + GHA_TOINT;
++			const gha_v4i ni = (gha_v4i)fr;
++			const gha_v4d fn = fr - GHA_TOINT;
++			const gha_v4i near0 = (gha_v4i)(x < GHA_PIO4D);
++			const gha_v4d r = x - fn * GHA_PIO2D_1, w = fn * GHA_PIO2D_1T;
++			const gha_v4d y0 = r - w, y1 = (r - y0) - w;
++			const gha_v4d ay = (gha_v4d)((gha_v4i)y0 & 0x7fffffffffffffffLL);
++			/* close to a multiple of pi/2 the library reduces in more steps, close to an odd multiple of pi/4 it may choose
++			   the other quadrant: those samples are left to it */
++			const gha_v4i odd_one = (gha_v4i)(ay < x * 0x1p-13) | (gha_v4i)(ay > 0.7853);
++			const gha_v4d z = y0 * y0, zz = z * z, v = z * y0;
++			const gha_v4d rr = GHA_S2 + z * (GHA_S3 + z * GHA_S4) + z * zz * (GHA_S5 + z * GHA_S6);
++			const gha_v4d s0 = y0 + v * (GHA_S1 + z * rr);
++			const gha_v4d s1 = y0 - ((z * (0.5 * y1 - v * rr) - y1) - v * GHA_S1);
++			const gha_v4d sn = (gha_v4d)(((gha_v4i)s0 & near0) | ((gha_v4i)s1 & ~near0));
++			const gha_v4d cr = z * (GHA_C1 + z * (GHA_C2 + z * GHA_C3)) + zz * zz * (GHA_C4 + z * (GHA_C5 + z * GHA_C6));
++			const gha_v4d hz = 0.5 * z, cw = 1.0 - hz;
++			const gha_v4d cs = cw + (((1.0 - cw) - hz) + (z * cr - y0 * y1));
++			const gha_v4i odd = -(ni & 1);
++			const gha_v4i rs = (((gha_v4i)cs & odd) | ((gha_v4i)sn & ~odd)) ^ ((ni & 2) << 62);
++			*(gha_v4fu*)(buf + i) = __builtin_convertvector((gha_v4d)rs, gha_v4f);
++			if (odd_one[0] | odd_one[1] | odd_one[2] | odd_one[3]) {
++				int k;
++				for (k = 0; k < 4; k++)
++					if (odd_one[k]) buf[i + k] = sin(omega * (int)(i + k) + phase);
++			}
++		}
++		return;
++	}
++#endif
++	for (i = 0; i < size; i++) {
++		buf[i] = sin(omega * (int)i + phase);
++	}
++}
++
++/*
++ * The sums of one Newton step. In: the residual tmp (pcm at the start), the tones. Out: the three symmetric blocks a[b][i][j]
++ * (upper half; the diagonal of blocks 1 and 2 separately in dg) and the right side rhs[b][i], all before the factor 2.
++ */
++GHA_TGT static void GHA_K(step_sums)(struct gha_fast_buf* f, const float* pcm, const struct gha_info* info, size_t dim, size_t sz)
++{
++	const size_t groups = (dim + 3) / 4, stride = groups * 3;
++	size_t k, n, g, h, i, j;
++	float* restrict tmp = f->tmp;
++
++	memcpy(tmp, pcm, sz * sizeof(float));
++	for (k = 0; k < dim; k++) {
++		const float mag = info[k].magnitude;
++		const float* restrict s = f->s[k];
++		GHA_K(sincos_line)(info[k].frequency, info[k].phase, sz, f->s[k], f->c[k]);
++		for (n = 0; n < sz; n++)
++			tmp[n] -= mag * s[n];
++	}
++	for (; k < groups * 4; k++) {
++		memset(f->s[k], 0, sz * sizeof(float));
++		memset(f->c[k], 0, sz * sizeof(float));
++	}
++
++	for (g = 0; g < groups; g++) {
++		const float (*sg)[GHA_FAST_SZ] = (const float (*)[GHA_FAST_SZ])f->s + g * 4;
++		const float (*cg)[GHA_FAST_SZ] = (const float (*)[GHA_FAST_SZ])f->c + g * 4;
++		gha_v4d A = {0}, r0 = {0}, r1 = {0}, r2 = {0}, d0 = {0}, d1 = {0}, d2 = {0};
++		gha_v4d* w = f->w + g * 3;
++		for (k = 0; k < 4 && g * 4 + k < dim; k++) A[k] = info[g * 4 + k].magnitude;
++		{
++			const gha_v4d negA = -A;
++			for (n = 0; n < sz; n += 4) {
++				const gha_v4f s0 = *(const gha_v4f*)(sg[0] + n), s1 = *(const gha_v4f*)(sg[1] + n);
++				const gha_v4f s2 = *(const gha_v4f*)(sg[2] + n), s3 = *(const gha_v4f*)(sg[3] + n);
++				const gha_v4f c0 = *(const gha_v4f*)(cg[0] + n), c1 = *(const gha_v4f*)(cg[1] + n);
++				const gha_v4f c2 = *(const gha_v4f*)(cg[2] + n), c3 = *(const gha_v4f*)(cg[3] + n);
++				const gha_v4f sa = __builtin_shufflevector(s0, s1, 0, 4, 1, 5), sb = __builtin_shufflevector(s2, s3, 0, 4, 1, 5);
++				const gha_v4f sc = __builtin_shufflevector(s0, s1, 2, 6, 3, 7), sd_ = __builtin_shufflevector(s2, s3, 2, 6, 3, 7);
++				const gha_v4f ca = __builtin_shufflevector(c0, c1, 0, 4, 1, 5), cb = __builtin_shufflevector(c2, c3, 0, 4, 1, 5);
++				const gha_v4f cc = __builtin_shufflevector(c0, c1, 2, 6, 3, 7), cd_ = __builtin_shufflevector(c2, c3, 2, 6, 3, 7);
++				const gha_v4f S[4] = { __builtin_shufflevector(sa, sb, 0, 1, 4, 5), __builtin_shufflevector(sa, sb, 2, 3, 6, 7),
++				                       __builtin_shufflevector(sc, sd_, 0, 1, 4, 5), __builtin_shufflevector(sc, sd_, 2, 3, 6, 7) };
++				const gha_v4f C[4] = { __builtin_shufflevector(ca, cb, 0, 1, 4, 5), __builtin_shufflevector(ca, cb, 2, 3, 6, 7),
++				                       __builtin_shufflevector(cc, cd_, 0, 1, 4, 5), __builtin_shufflevector(cc, cd_, 2, 3, 6, 7) };
++				int q;
++				#pragma clang loop unroll(full)
++				for (q = 0; q < 4; q++, w += stride) {
++					const double nd = (double)(n + q);
++					const gha_v4d s = __builtin_convertvector(S[q], gha_v4d), c = __builtin_convertvector(C[q], gha_v4d);
++					const gha_v4d bw = negA * nd * c, bp = negA * c;
++					const gha_v4d bww = A * nd * nd * s;
++					const gha_v4f bpp = __builtin_convertvector(A * s, gha_v4f);
++					const float tf = tmp[n + q];
++					w[0] = s; w[1] = bw; w[2] = bp;
++					r0 += __builtin_convertvector(tf * -S[q], gha_v4d);
++					r1 += __builtin_convertvector(tf * __builtin_convertvector(bw, gha_v4f), gha_v4d);
++					r2 += __builtin_convertvector(tf * __builtin_convertvector(bp, gha_v4f), gha_v4d);
++					d0 += s * s;
++					d1 += (double)tf * bww + bw * bw;
++					d2 += __builtin_convertvector(tf * bpp, gha_v4d) + bp * bp;
++				}
++			}
++		}
++		for (k = 0; k < 4; k++) {
++			i = g * 4 + k;
++			f->rhs[0][i] = r0[k]; f->rhs[1][i] = r1[k]; f->rhs[2][i] = r2[k];
++			f->dg[0][i] = d0[k]; f->dg[1][i] = d1[k]; f->dg[2][i] = d2[k];
++		}
++	}
++
++	if (dim > 1) {
++		for (g = 0; g < groups; g++) {
++			gha_v4d own[3][2];
++			GHA_K(tile_own)(f->w + g * 3, stride, sz, own);
++			for (k = 0; k < 3; k++) {
++				double (*a)[GHA_FAST_DIM + 4] = f->a[k] + g * 4;
++				for (i = 0; i < 4; i++) {
++					j = (i + 1) & 3;
++					a[i][g * 4 + j] = a[j][g * 4 + i] = own[k][0][i];
++				}
++				a[0][g * 4 + 2] = a[2][g * 4 + 0] = own[k][1][0];
++				a[1][g * 4 + 3] = a[3][g * 4 + 1] = own[k][1][1];
++			}
++			for (h = g + 1; h < groups; h++) {
++				gha_v4d acc[3][4];
++				GHA_K(tile)(f->w + g * 3, f->w + h * 3, stride, sz, acc);
++				for (k = 0; k < 3; k++)
++					for (i = 0; i < 4; i++)
++						for (j = 0; j < 4; j++) {
++							f->a[k][g * 4 + i][h * 4 + j] = acc[k][i][j];
++							f->a[k][h * 4 + j][g * 4 + i] = acc[k][i][j];
++						}
++			}
++		}
++	}
++	for (k = 0; k < 3; k++)
++		for (i = 0; i < dim; i++)
++			f->a[k][i][i] = f->dg[k][i];
++}
++
++/* sle_solve (sle.c) for one block: a[i][d] is the right side. Only the elements that are read again are computed. */
++GHA_TGT static int GHA_K(solve_block)(double (*restrict a)[GHA_FAST_DIM + 4], int d, double* x)
++{
++	int i, j, k, index;
++	const float eps = 0.00001;
++	for (k = 0; k < d; k++) {
++		double max = fabs(a[k][k]);
++		index = k;
++		for (i = k + 1; i < d; i++) {
++			const double t = fabs(a[i][k]);
++			if (t > max) {
++				max = t;
++				index = i;
++			}
++		}
++		if (max < eps)
++			return -1;
++		if (index != k) {
++			for (j = k; j <= d; j++) {
++				const double t = a[k][j];
++				a[k][j] = a[index][j];
++				a[index][j] = t;
++			}
++		}
++		{
++			const double t = a[k][k];
++			for (j = k + 1; j <= d; j++)
++				a[k][j] /= t;
++		}
++		for (i = k + 1; i < d; i++) {
++			const double t = a[i][k];
++			if (fabs(t) < eps)
++				continue;
++			for (j = k + 1; j <= d; j++)
++				a[i][j] = a[i][j] / t - a[k][j];
++		}
++	}
++	for (k = d - 1; k >= 0; k--) {
++		x[k] = a[k][d];
++		for (i = 0; i < k; i++)
++			a[i][d] -= a[i][k] * x[k];
++	}
++	return 0;
++}
 diff -ruN a/src/main.cpp b/src/main.cpp
 --- a/src/main.cpp
 +++ b/src/main.cpp

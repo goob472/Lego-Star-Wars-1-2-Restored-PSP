@@ -14,7 +14,7 @@ def main():
     src, dst = sys.argv[1], sys.argv[2]
     if os.path.abspath(src) == os.path.abspath(dst): raise SystemExit('refusing to overwrite the input archive')
     d = TTDat(src)
-    files = {d.names[i]: d.read(i) for i in range(len(d.entries))}   # stored uncompressed by write_dat
+    files = {d.names[i]: d.part(i) for i in range(len(d.entries))}   # stored uncompressed by write_dat
     args = []
     for a in sys.argv[3:]:
         args += [l.strip() for l in open(a[1:])] if a.startswith('@') else [a]
@@ -25,7 +25,7 @@ def main():
         if v == '-':
             deleted += files.pop(k, None) is not None; continue
         replaced += k in files; added += k not in files
-        files[k] = open(v, 'rb').read()
+        files[k] = (v, 0, os.path.getsize(v))
     write_dat(dst, files)
     print('%s: %d added, %d replaced, %d deleted, %d files' % (dst, added, replaced, deleted, len(files)))
 

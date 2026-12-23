@@ -25,6 +25,8 @@ if FROZEN:                                        # bundled third-party tools (F
                      (('ffmpeg.exe', 'FFMPEG'), ('atracdenc.exe', 'ATRACDENC'))):
         p = os.path.join(BUNDLE, 'bin', exe)
         if os.path.isfile(p): os.environ.setdefault(var, p)
+    p = os.path.join(BUNDLE, 'bin', 'lswfast' + ('.dylib' if sys.platform == 'darwin' else '.dll'))      # our own: tools/fastlib
+    if os.path.isfile(p): os.environ.setdefault('LSW_FASTLIB', p)
 
 
 def run_script(argv):

@@ -72,6 +72,7 @@ CODE = ['LSW1-PSP/tools', 'work/diner/tools', 'work/diner/src', 'work/diner/buil
 CODE_FILES = ['tools/inject.py', 'tools/prxlayout.py', 'tools/ttdat.py', 'tools/sfo.py', 'tools/pspelf.py', 'tools/apply_msfix.py',
               'tools/apply_power.py', 'tools/allegrex_check.py', 'tools/mipsdis.py', 'tools/build_pspdat.py',
               'tools/harness/splines.py',   # make_night_area.py (area C's end of area D's door back)
+              'tools/fastlib/lswfast.c',
               'work/lsw1_levels/build/chars_lsw1.json']   # stable LSW1 character ids (gen_chars writes it once; never regenerate)
 DINER_MUSIC = ['dexinside', 'dexinside_ambience', 'dexoutside', 'dexoutside_ambience']
 XMB_TITLE = 'LEGO Star Wars I+II: The Video Game'   # #139: PARAM.SFO TITLE (DISC_ID stays ULUS10155: saves, PPSSPP settings)
@@ -81,15 +82,63 @@ class BuildError(Exception):
     pass
 
 
+FASTLIB = 'lswfast' + {'win32': '.dll', 'darwin': '.dylib'}.get(sys.platform, '.so')
+_arc = {}                                         # this process' open archives
+
+
 def _unpack_part(job):
-    """Worker: write these archive members (compressed ones) under out."""
+    """Worker: write these archive members under out (their folders are there)."""
     path, base, out, names = job
-    d = TTDat(path, base)
+    d = _arc.get(path) or _arc.setdefault(path, TTDat(path, base))
     for nm in names:
-        p = os.path.join(out, *nm.split('/')); os.makedirs(os.path.dirname(p), exist_ok=True)
-        with open(p, 'wb') as f: f.write(d.read(nm))
-    d.f.close()
+        with open(os.path.join(out, *nm.split('/')), 'wb') as f: f.write(d.read(nm))
     return len(names)
+
+
+def fastlib(log=print):
+    """The C library of the converters' slow loops (tools/fastlib/lswfast.c). Setup brings it; a checkout makes it here when it
+    is missing or was made from another source or with other options. Without a compiler the build runs the same loops in
+    Python: hours, not minutes."""
+    lib = os.path.join(PROJ, 'tools', 'fastlib', 'build', FASTLIB); src = os.path.join(PROJ, 'tools', 'fastlib', 'lswfast.c')
+    opts = ['-O2', '-std=c11', '-ffp-contract=off', '-shared', '-fPIC', '-s']; made = lib + '.made'
+    if not getattr(sys, 'frozen', False) and os.environ.get('LSW_FASTLIB') is None:
+        with open(src, 'rb') as f: want = hashlib.sha256(f.read() + ' '.join(opts).encode()).hexdigest()
+        if os.path.isfile(lib) and os.path.isfile(made) and open(made).read() == want: want = None
+    else: want = None
+    if want:
+        mac = sys.platform == 'darwin'
+        zig = os.path.join(PROJ, 'tools', *(('zig-aarch64-macos-0.17.1', 'zig') if mac else ('zig-x86_64-windows-0.17.1', 'zig.exe')))
+        cc = [zig, 'cc', '-target', 'aarch64-macos.12.0' if mac else 'x86_64-windows-gnu'] if os.path.isfile(zig) else \
+            [shutil.which('cc')] + ['-mmacosx-version-min=12.0'] * mac if os.name != 'nt' and shutil.which('cc') else None
+        os.makedirs(os.path.dirname(lib), exist_ok=True); tmp = lib + '.tmp'
+        p = cc and subprocess.run(cc + opts + [src, '-o', tmp], capture_output=True, text=True)
+        if p and not p.returncode:
+            try: os.replace(tmp, lib)
+            except PermissionError: raise BuildError('%s is in use: another build is running from this folder. Wait until it has finished.' % lib)
+            with open(made, 'w') as f: f.write(want)
+        else:
+            log('NOTE: %s was not built (%s): the build will take much longer' % (FASTLIB, p.stderr.strip()[-300:] if p else 'no Zig in tools'))
+            if os.path.isfile(lib): os.remove(lib)               # from another source: may not match the scripts any more
+    if os.path.isfile(lib): os.environ.setdefault('LSW_FASTLIB', lib)
+    import fastlib as F
+    if not F.lib: F.lib = F._load()
+    return bool(F.lib)
+
+
+def link(src, dst):
+    """dst becomes the same file as src (a hard link: no second copy of the big archives), or a copy where the drive has no
+    links. For files that nothing writes into afterwards: replace them, as here."""
+    if os.path.lexists(dst): os.remove(dst)
+    try: os.link(src, dst)
+    except OSError: shutil.copyfile(src, dst)
+
+
+def copy_sha256(src, dst):
+    """Copy and hash in one pass."""
+    h = hashlib.sha256()
+    with open(src, 'rb') as f, open(dst, 'wb') as o:
+        for b in iter(lambda: f.read(1 << 22), b''): h.update(b); o.write(b)
+    return h.hexdigest()
 
 
 def rm_readonly(func, path, exc):
@@ -158,13 +207,20 @@ class Build:
         json.dump(info, open(os.path.join(self.work, 'stage_%s.done' % st), 'w'), indent=1)
 
     def run(self, cmd, cwd=None, env=None):
-        self.log('>> ' + ' '.join(str(c) for c in cmd))
+        self.log('>> ' + ' '.join(str(c) for c in cmd)); t = time.time()
         p = subprocess.run([str(c) for c in cmd], cwd=cwd or self.root, env=dict(os.environ, **(env or {})),
                            capture_output=True, text=True, encoding='utf-8', errors='replace')
         if p.returncode:
             raise BuildError('%s failed (%d):\n%s' % (cmd[1] if len(cmd) > 1 else cmd[0], p.returncode,
                                                        '\n'.join((p.stdout + p.stderr).splitlines()[-20:])))
+        self.log('   %.1f s: %s' % (time.time() - t, ' '.join(os.path.basename(str(c)) for c in cmd[1:4] if c != '-I')))
         return p.stdout
+
+    def together(self, *chains):
+        """Run these functions at the same time (none needs what another makes). An error stops the stage once the others are through."""
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(len(chains)) as ex:
+            for f in [ex.submit(c) for c in chains]: f.result()
 
     # ---------------------------------------------------------------- A discs
     def check_release(self, k):
@@ -276,6 +332,7 @@ class Build:
             open(p, 'wb').write(res)
         d.f.close()
         dst = os.path.join(out, 'pspdat.dat')
+        if os.path.lexists(dst): os.remove(dst)              # a rerun: the converters' archive is the same file (link), never written into
         self.run([sys.executable, os.path.join(inst, 'tools', 'ttdat.py'), 'replace', find(psp, arc['path']), dst, mods], cwd=inst)
         h = sha256(dst)
         want = '5580dc64d870cef9fc73833283bd72e619f4f5b4b8d146631c6ba58d19fb016b'
@@ -289,8 +346,9 @@ class Build:
         L1 = os.path.join(self.root, 'LSW1-PSP'); W = os.path.join(L1, 'work'); B = os.path.join(L1, 'build')
         os.makedirs(W, exist_ok=True); os.makedirs(B, exist_ok=True)
         base = os.path.join(self.work, 'base', 'pspdat.dat')
-        shutil.copyfile(base, os.path.join(W, 'lsw2_pspdat.dat'))
-        n = self.unpack(base, 0, os.path.join(W, 'lsw2psp'))
+        link(base, os.path.join(W, 'lsw2_pspdat.dat'))
+        n, n1, n2 = self.unpack((base, os.path.join(W, 'lsw2psp'), None), (find(self.discs['lsw1_ps2'], 'GAME.DAT'), os.path.join(W, 'lsw1'), None),
+                                (find(self.discs['lsw2_ps2'], 'game.dat'), os.path.join(W, 'lsw2ps2'), ('chars/',)))
         d = TTDat(base)
         with open(os.path.join(W, 'lsw2psp_files.txt'), 'w', encoding='latin-1') as f:
             f.write('%d named of %d\n' % (len(d.files), len(d.entries)))
@@ -304,31 +362,34 @@ class Build:
             audio[sub] = sorted(x.rsplit('.', 1)[0].lower() for x in os.listdir(dd)) if dd else []
         json.dump(audio, open(os.path.join(B, 'lsw2_disc_audio.json'), 'w'))
         shutil.copyfile(find(self.discs['lsw1_ps2'], 'SLUS_210.83'), os.path.join(W, 'lsw1_SLUS_210.83.elf'))
-        n1 = self.unpack(find(self.discs['lsw1_ps2'], 'GAME.DAT'), 0, os.path.join(W, 'lsw1'))
-        n2 = self.unpack(find(self.discs['lsw2_ps2'], 'game.dat'), 0, os.path.join(W, 'lsw2ps2'), only=('chars/',))
         boot = os.path.join(self.root, 'work', 'inject', 'in'); os.makedirs(boot, exist_ok=True)
         shutil.copyfile(find(psp, 'PSP_GAME/SYSDIR/BOOT.BIN'), os.path.join(boot, 'BOOT.BIN'))
         self.log('extracted: LSW2 PSP %d, LSW1 PS2 %d, LSW2 PS2 chars %d files' % (n, n1, n2))
         return dict(lsw2psp=n, lsw1=n1, lsw2ps2_chars=n2, audio={k: len(v) for k, v in audio.items()})
 
-    def unpack(self, path, base, out, only=None):
-        d = TTDat(path, base)
-        names = sorted(x for x in d.files if not only or x.startswith(only))
-        packed = [nm for nm in names if d.entries[d.files[nm]][3]]          # RNC: decoded in Python, slow
-        for nm in names:
-            if nm in packed: continue
-            p = os.path.join(out, *nm.split('/')); os.makedirs(os.path.dirname(p), exist_ok=True)
-            with open(p, 'wb') as f: f.write(d.read(nm))
-        d.f.close()
-        if packed:                                                          # spread over the CPU cores
-            packed.sort(key=lambda nm: -d.entries[d.files[nm]][1])
-            jobs = max(1, min(8, os.cpu_count() or 1))
-            parts = [(path, base, out, packed[i::jobs]) for i in range(jobs)]
-            if jobs == 1: _unpack_part(parts[0])
-            else:
-                import multiprocessing
-                with multiprocessing.Pool(jobs) as pool: pool.map(_unpack_part, parts)
-        return len(names)
+    def unpack(self, *archives):
+        """[(archive, folder, None or the names' beginnings)] -> how many files of each. Spread over the CPU cores: most are
+        packed, and an antivirus looks at every new file while it is written."""
+        parts = []; count = []
+        for path, out, only in archives:
+            d = TTDat(path); d.f.close()
+            names = sorted((x for x in d.files if not only or x.startswith(only)), key=lambda x: d.entries[d.files[x]][0]); count.append(len(names))
+            for p in sorted({os.path.join(out, *x.split('/')[:-1]) for x in names}): os.makedirs(p, exist_ok=True)
+            part = []; size = 0                                             # in the order they lie on the disc, about 8 MB a part
+            for x in names:
+                part.append(x); size += d.entries[d.files[x]][2]
+                if size > 8 << 20: parts.append((path, 0, out, part)); part = []; size = 0
+            if part: parts.append((path, 0, out, part))
+        jobs = max(1, min(8, os.cpu_count() or 1))
+        if jobs == 1:
+            for x in parts: _unpack_part(x)
+        else:
+            import multiprocessing
+            with multiprocessing.Pool(jobs) as pool:
+                for _ in pool.imap_unordered(_unpack_part, parts): pass
+        for f in _arc.values(): f.f.close()
+        _arc.clear()
+        return count
 
 
     # ---------------------------------------------------------------- code
@@ -387,10 +448,11 @@ class Build:
         L1 = os.path.join(self.root, 'LSW1-PSP'); W = os.path.join(L1, 'work')
         base = os.path.join(self.work, 'base', 'pspdat.dat'); arc = os.path.join(W, 'lsw2_pspdat.dat')
         if not getattr(self.a, 'hd', False):
-            shutil.copyfile(base, arc)
-            return dict(archive=sha256(arc)[:12])
+            link(base, arc)                                 # st_base has just checked its hash
+            with open(os.path.join(self.work, 'stage_base.done')) as f: return dict(archive=json.load(f)['pspdat'][:12])
         ps2 = os.path.join(self.root, 'work', 'lsw2ps2')
-        n = self.unpack(find(self.discs['lsw2_ps2'], 'game.dat'), 0, ps2, only=('levels/', 'stuff/'))
+        if os.path.lexists(arc): os.remove(arc)              # may be the base archive itself (link): never written into
+        n, = self.unpack((find(self.discs['lsw2_ps2'], 'game.dat'), ps2, ('levels/', 'stuff/')))
         hd = os.path.join(self.work, 'hd'); shutil.rmtree(hd, ignore_errors=True); os.makedirs(hd)
         empty = os.path.join(hd, 'no_base_mods'); os.makedirs(empty)  # lsw2psp is extracted from the modded base already
         self.run([sys.executable, '-I', 'work/hd_tex/tools/build_hd.py', '--ps2', ps2, '--psp', os.path.join(W, 'lsw2psp'),
@@ -421,18 +483,47 @@ class Build:
         X = 'LSW1-PSP/work/lsw2psp'; D = 'work/diner/build'
         for d in ('diner', 'fr3', 'night', 'hubai', 'bridge5', 'walkway'): shutil.rmtree(os.path.join(R, D, d), ignore_errors=True)
         os.makedirs(os.path.join(R, D), exist_ok=True)
-        self.run([py, '-I', '../work/diner/tools/diner_chars.py', '../work/diner/build/diner'], cwd=L1, env=self.tools_env())
-        self.run([py, '-I', 'work/diner/tools/make_fr_data.py', X, D + '/fr3', '--chars=' + D + '/diner/chars.json'])
+        os.makedirs(os.path.join(R, D, 'diner', 'psc'), exist_ok=True)               # diner_install writes the scene there
         # free-roam Mos Eisley at night (fr_mode.c points areas A-D at these copies): A and B from the level itself,
         # C and D from make_fr_data.py's copies; the crowd's scripts come from the hub's ai folder
-        night = []
-        for a, src in (('a', X + '/levels/episode_iv/moseisley'), ('b', X + '/levels/episode_iv/moseisley'),
-                       ('c', D + '/fr3/levels/episode_iv/moseisley_fr'), ('d', D + '/fr3/levels/episode_iv/moseisley_fr')):
+        night = ['@' + D + '/night/pairs_night_moseisley_%s.txt' % a for a in 'abcd']
+        def night_area(a, src):
             self.run([py, '-I', 'work/diner/tools/make_night_area.py', '%s/moseisley_%s' % (src, a), D + '/night',
                       '--hub', X + '/levels/map/map/ai'])
-            night.append('@' + D + '/night/pairs_night_moseisley_%s.txt' % a)
+
+        def chars():
+            self.run([py, '-I', '../work/diner/tools/diner_chars.py', '../work/diner/build/diner'], cwd=L1, env=self.tools_env())
+            self.run([py, '-I', 'work/diner/tools/make_fr_data.py', X, D + '/fr3', '--chars=' + D + '/diner/chars.json'])
+            for a in 'cd': night_area(a, D + '/fr3/levels/episode_iv/moseisley_fr')
+
+        def bridge():
+            for a in 'ab': night_area(a, X + '/levels/episode_iv/moseisley')
+            # the bridge to the free-roam spaceport: a 4.45 x 1.4 collision deck from under the island edge (no gap at the
+            # corners), walls along it and across its far end, the door halfway along the visible walkway (x 69.75), and
+            # collision walls for the fences on both sides of its entrance
+            self.run([py, '-I', 'work/diner/tools/add_bridge.py', X + '/levels/map/map/map.psc', X + '/levels/map/map/map.ter',
+                      X + '/levels/map/map/map.txt', D + '/bridge5', '--x', '67.3', '--len', '4.45', '--width', '1.4',
+                      '--fence', '1.0', '--door-at', '2.45', '--walls',
+                      '67.42,-0.90,67.15,-0.36,1.0,60,-1.65;67.15,-0.36,66.85,0.18,1.0,60,-1.65;'
+                      '67.62,-2.42,67.32,-2.95,1.0,60,-1.65;67.32,-2.95,67.20,-3.55,1.0,60,-1.65'])
+            os.makedirs(os.path.join(R, D, 'walkway'), exist_ok=True)
+            self.run([py, '-I', 'work/diner/tools/add_walkway_inst.py', D + '/bridge5/map.psc',      # visible: x 67.75..71.75
+                      X + '/levels/episode_vi/endorbattle/endorbattle_a/endorbattle_a.psc', D + '/walkway/map_walk.psc',
+                      '--ter', D + '/bridge5/map.ter', '--x', '67.75', '--z', '-1.65', '--length', '4.0', '--width', '1.4'])
+            v = self.run([py, '-I', 'work/diner/tools/verify_walkway_inst.py', D + '/bridge5/map.psc', D + '/walkway/map_walk.psc'])
+            if 'ALL CHECKS PASSED' not in v: raise BuildError('walkway verify:\n' + v[-800:])
+            self.run([py, '-I', 'work/diner/tools/add_props_inst.py', D + '/walkway/map_walk.psc',   # Tatooine A's fence5, 2 a side
+                      X + '/levels/episode_iv/tatooine/tatooine_a/tatooine_a.psc', 'fence5', D + '/walkway/map.psc',
+                      '--at', '67.285,-0.630,116.6;67.000,-0.090,119.1;67.470,-2.685,-119.5;67.260,-3.250,-101.3',
+                      '--ter', D + '/bridge5/map.ter'])
+            self.hd_scene(os.path.join(R, D, 'walkway', 'map.psc'), 'levels/map/map/map.gsc')
+
+        def install():
+            self.run([py, '-I', '../work/diner/tools/diner_install.py', '../work/diner/build/diner'], cwd=L1, env=self.tools_env())
+
+        self.together(install, chars, bridge)
         # hub scripts: the parked landspeeder's idle script (lsw1_crowd.c) and its line in the hub's script list
-        hubai = os.path.join(R, D, 'hubai'); os.makedirs(hubai)
+        hubai = os.path.join(R, D, 'hubai'); os.makedirs(hubai, exist_ok=True)
         st = open(os.path.join(R, X, 'levels', 'map', 'map', 'ai', 'script.txt'), 'rb').read()
         if b'hubpark' not in st: st = st.rstrip(b'\r\n') + b'\r\nhubpark'
         open(os.path.join(hubai, 'script.txt'), 'wb').write(st)
@@ -440,27 +531,6 @@ class Build:
         open(os.path.join(hubai, 'hubpark.scp'), 'wb').write(park.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n'))   # CRLF, as the game's scripts
         with open(os.path.join(hubai, 'pairs_hubai.txt'), 'w') as f:
             for n in ('script.txt', 'hubpark.scp'): f.write('levels/map/map/ai/%s=%s\n' % (n, os.path.join(hubai, n)))
-        # the bridge to the free-roam spaceport: a 4.45 x 1.4 collision deck from under the island edge (no gap at the
-        # corners), walls along it and across its far end, the door halfway along the visible walkway (x 69.75), and
-        # collision walls for the fences on both sides of its entrance
-        self.run([py, '-I', 'work/diner/tools/add_bridge.py', X + '/levels/map/map/map.psc', X + '/levels/map/map/map.ter',
-                  X + '/levels/map/map/map.txt', D + '/bridge5', '--x', '67.3', '--len', '4.45', '--width', '1.4',
-                  '--fence', '1.0', '--door-at', '2.45', '--walls',
-                  '67.42,-0.90,67.15,-0.36,1.0,60,-1.65;67.15,-0.36,66.85,0.18,1.0,60,-1.65;'
-                  '67.62,-2.42,67.32,-2.95,1.0,60,-1.65;67.32,-2.95,67.20,-3.55,1.0,60,-1.65'])
-        os.makedirs(os.path.join(R, D, 'walkway'), exist_ok=True)
-        self.run([py, '-I', 'work/diner/tools/add_walkway_inst.py', D + '/bridge5/map.psc',      # visible: x 67.75..71.75
-                  X + '/levels/episode_vi/endorbattle/endorbattle_a/endorbattle_a.psc', D + '/walkway/map_walk.psc',
-                  '--ter', D + '/bridge5/map.ter', '--x', '67.75', '--z', '-1.65', '--length', '4.0', '--width', '1.4'])
-        v = self.run([py, '-I', 'work/diner/tools/verify_walkway_inst.py', D + '/bridge5/map.psc', D + '/walkway/map_walk.psc'])
-        if 'ALL CHECKS PASSED' not in v: raise BuildError('walkway verify:\n' + v[-800:])
-        self.run([py, '-I', 'work/diner/tools/add_props_inst.py', D + '/walkway/map_walk.psc',   # Tatooine A's fence5, 2 a side
-                  X + '/levels/episode_iv/tatooine/tatooine_a/tatooine_a.psc', 'fence5', D + '/walkway/map.psc',
-                  '--at', '67.285,-0.630,116.6;67.000,-0.090,119.1;67.470,-2.685,-119.5;67.260,-3.250,-101.3',
-                  '--ter', D + '/bridge5/map.ter'])
-        self.hd_scene(os.path.join(R, D, 'walkway', 'map.psc'), 'levels/map/map/map.gsc')
-        os.makedirs(os.path.join(R, D, 'diner', 'psc'), exist_ok=True)       # diner_install writes the scene there
-        self.run([py, '-I', '../work/diner/tools/diner_install.py', '../work/diner/build/diner'], cwd=L1, env=self.tools_env())
         hub = os.path.join(R, D, 'walkway', 'pairs_hub.txt')
         with open(hub, 'w') as f:
             for name, path in (('map.psc', D + '/walkway/map.psc'), ('map.ter', D + '/bridge5/map.ter'), ('map.txt', D + '/bridge5/map.txt')):
@@ -495,7 +565,6 @@ class Build:
             self.run([sys.executable, '-I', 'work/lsw1_levels/tools/pc_run_all.py', '--only', st, '--diner-archive', arc],
                      env=self.tools_env())
         out = {}
-        pd = os.path.join(R, 'work', 'lsw1_levels', 'build', 'pspdat.dat'); out['pspdat'] = sha256(pd)[:12]
         eb = os.path.join(R, 'work', 'inject', 'out_lsw1', 'EBOOT.BIN')
         if os.path.isfile(eb): out['eboot'] = sha256(eb)[:12]
         return out
@@ -577,7 +646,7 @@ class Build:
             if os.path.exists(d): os.chmod(d, os.stat(d).st_mode | stat.S_IWRITE)   # copied read-only from the disc on Windows
             open(d, 'wb').write(xmb[n])
         usr = os.path.join(out, 'PSP_GAME', 'USRDIR')
-        shutil.copyfile(os.path.join(self.root, 'work', 'lsw1_levels', 'build', 'pspdat.dat'), os.path.join(usr, 'pspdat.dat'))
+        pspdat = copy_sha256(os.path.join(self.root, 'work', 'lsw1_levels', 'build', 'pspdat.dat'), os.path.join(usr, 'pspdat.dat'))
         n = 0; seen = {}
         for lst, rel_base in ((os.path.join(self.root, 'work', 'diner', 'build', 'diner', 'audio_files.txt'), self.root),
                               (os.path.join(self.root, 'work', 'lsw1_levels', 'build', 'lsw1', 'audio_files.txt'), os.path.join(self.root, 'LSW1-PSP'))):
@@ -590,11 +659,11 @@ class Build:
             if not os.path.isfile(v): raise BuildError('audio source missing: %s (%s)' % (v, k))
             if not mkiso.psp_name(k): raise BuildError('a PSP cannot open a file with this name: %s' % k)
             d = os.path.join(usr, *k.split('/')); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copyfile(v, d); n += 1
-        return dict(eboot=hashlib.sha256(eb).hexdigest()[:12], pspdat=sha256(os.path.join(usr, 'pspdat.dat'))[:12], audio=n)
+        return dict(eboot=hashlib.sha256(eb).hexdigest()[:12], pspdat=pspdat[:12], audio=n)
 
     def st_iso(self):
         """Optional (--iso): the output folder as an ISO 9660 image next to it (<out>.iso) for a PSP with custom
-        firmware (copy to ms0:/ISO). Written by tools/mkiso.py and read back file by file (SHA-256)."""
+        firmware (copy to ms0:/ISO). Written by tools/mkiso.py and read back file by file."""
         if not getattr(self.a, 'iso', False): return dict(skipped=True)
         import mkiso
         out = os.path.normpath(os.path.abspath(self.a.out)); iso = out + '.iso'
@@ -610,6 +679,7 @@ class Build:
             for p in (self.work, os.path.abspath(self.a.out)):
                 if k not in self.images and inside(p, d): raise BuildError('%s is inside the disc folder %s. Choose another place.' % (p, d))
         os.makedirs(self.root, exist_ok=True)
+        fastlib(self.log)
         # The converters read about 90 experiment switches from the environment (GEN_*, MS_*, CHAR_*, HUB_*, LSW1_*,
         # ...); a leftover shell variable would silently change the game. Every one that is set goes into the log.
         exp = sorted(k for k in os.environ if k.startswith(('GEN_', 'MS_', 'CHAR_', 'HUB_', 'LSW1_', 'REFINE', 'TER_')))
@@ -621,6 +691,10 @@ class Build:
         for i, st in enumerate(STAGES[:stop + 1]):
             if not redo and self.done(st) and (self.a.stage is None or i < start): continue   # finished: skip unless restarted
             if not redo and self.images: self.read_images()                 # #19: only when a stage will run
+            if not redo:                                                   # what is out of date from here on must not count after a stop
+                for x in STAGES[i:]:
+                    p = os.path.join(self.work, 'stage_%s.done' % x)
+                    if os.path.exists(p): os.remove(p)
             redo = True                                                    # a redone stage invalidates the later ones
             if True:
                 t = time.time(); self.log('== stage %s' % st); self.progress(i / len(STAGES), 'Step %d of %d: %s' % (i + 1, len(STAGES), st))

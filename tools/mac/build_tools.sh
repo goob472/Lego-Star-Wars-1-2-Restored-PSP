@@ -12,8 +12,10 @@ INC="-I. -Ilib -Ilib/liboma/include -Ilib/fft/kissfft_impl -Ilib/libgha/include 
 DEF="-Dkiss_fft_scalar=float"
 CXXS="wav.cpp aea.cpp env.cpp transient_detector.cpp atrac1denc.cpp atrac/atrac1.cpp atrac/atrac1_dequantiser.cpp atrac/atrac_scale.cpp atrac/atrac_psy_common.cpp atrac/atrac1_bitalloc.cpp oma.cpp rm.cpp at3.cpp atrac3denc.cpp atrac/atrac3.cpp atrac/atrac3_bitstream.cpp atrac/at3p/at3p.cpp atrac/at3p/at3p_bitstream.cpp atrac/at3p/at3p_gha.cpp atrac/at3p/at3p_mdct.cpp atrac/at3p/at3p_tables.cpp lib/mdct/mdct.cpp lib/bs_encode/encode.cpp lib/bitstream/bitstream.cpp main.cpp help.cpp pcm_io_wavfile.cpp"
 CS="atrac/atrac3plus_pqf/atrac3plus_pqf.c atrac/at3p/ff/atrac3plusdsp.c lib/fft/kissfft_impl/kiss_fft.c lib/fft/kissfft_impl/tools/kiss_fftr.c lib/libgha/src/gha.c lib/libgha/src/sle.c lib/liboma/src/liboma.c"
-for f in $CS; do $CC -O2 -std=c11 -ffp-contract=off $INC $DEF -c $f -o "$OBJ/$(echo $f | tr / _).o"; done
-for f in $CXXS; do $CXX -O2 -std=c++17 -ffp-contract=off $INC $DEF -c $f -o "$OBJ/$(echo $f | tr / _).o"; done
+export CC CXX INC DEF OBJ                         # one compiler per core
+compile() { xargs -P "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" -I{} sh -c '$'"$1"' -O2 -ffp-contract=off $INC $DEF -c "$1" -o "$OBJ/$(echo "$1" | tr / _).o"' _ {}; }
+printf '%s\n' $CS | compile "CC -std=c11"
+printf '%s\n' $CXXS | compile "CXX -std=c++17"
 $CXX "$OBJ"/*.o -o "$OUT/atracdenc"; rm -rf "$OBJ"
 echo "built $OUT/vag2wav and $OUT/atracdenc"
 [ "$(uname -s)" = Darwin ] || exit 0

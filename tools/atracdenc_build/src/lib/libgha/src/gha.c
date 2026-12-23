@@ -6,6 +6,9 @@
 #include <tools/kiss_fftr.h>
 
 #include <stdlib.h>
+#include <stdint.h>
+#include <string.h>
+#include <float.h>
 
 #ifdef LIBGHA_PLATFORM_WINDOWS
 
@@ -25,7 +28,101 @@
  * Ref: http://www.apsipa.org/proceedings_2009/pdf/WA-L3-3.pdf
  */
 
+/*
+ * Fast paths (gha_kernel.h): the same arithmetic in the same order with vector instructions, chosen when the program starts.
+ * On Windows this program's sinf, cosf and sin come from Zig's runtime (a port of musl's); GHA_MUSL_TRIG computes exactly
+ * those, several at a time. Elsewhere the C library's own are called, so the results stay what they were there.
+ */
+#define GHA_FAST_SZ 128
+#define GHA_FAST_DIM 16
+
+typedef double gha_v4d __attribute__((vector_size(32)));
+typedef long long gha_v4i __attribute__((vector_size(32)));
+typedef float gha_v4f __attribute__((vector_size(16)));
+typedef float gha_v4fu __attribute__((vector_size(16), aligned(4)));
+
+struct gha_fast_buf {
+	gha_v4d w[GHA_FAST_SZ * (GHA_FAST_DIM / 4) * 3];
+	double a[3][GHA_FAST_DIM][GHA_FAST_DIM + 4];
+	double rhs[3][GHA_FAST_DIM];
+	double dg[3][GHA_FAST_DIM];
+	double x[3][GHA_FAST_DIM];
+	float s[GHA_FAST_DIM][GHA_FAST_SZ] __attribute__((aligned(32)));
+	float c[GHA_FAST_DIM][GHA_FAST_SZ] __attribute__((aligned(32)));
+	float tmp[GHA_FAST_SZ] __attribute__((aligned(32)));
+};
+
+#ifdef PLATFORM_WINDOWS
+#define GHA_MUSL_TRIG
+#endif
+#define GHA_TOINT (1.5 / DBL_EPSILON)
+#define GHA_INVPIO2 6.36619772367581382433e-01
+#define GHA_PIO2 1.57079632679489661923
+#define GHA_9PIO4F ((double)0x1.c463aap+2f)
+#define GHA_PIO2F_1 1.57079631090164184570e+00
+#define GHA_PIO2F_1T 1.58932547735281966916e-08
+#define GHA_SF1 -0x15555554cbac77.0p-55
+#define GHA_SF2 0x111110896efbb2.0p-59
+#define GHA_SF3 -0x1a00f9e2cae774.0p-65
+#define GHA_SF4 0x16cd878c3b46a7.0p-71
+#define GHA_CF0 -0x1ffffffd0c5e81.0p-54
+#define GHA_CF1 0x155553e1053a42.0p-57
+#define GHA_CF2 -0x16c087e80f1e27.0p-62
+#define GHA_CF3 0x199342e0ee5069.0p-68
+#define GHA_PIO4D 0x1.921fcp-1
+#define GHA_PIO2D_1 1.57079632673412561417e+00
+#define GHA_PIO2D_1T 6.07710050650619224932e-11
+#define GHA_S1 -1.66666666666666324348e-01
+#define GHA_S2 8.33333333332248946124e-03
+#define GHA_S3 -1.98412698298579493134e-04
+#define GHA_S4 2.75573137070700676789e-06
+#define GHA_S5 -2.50507602534068634195e-08
+#define GHA_S6 1.58969099521155010221e-10
+#define GHA_C1 4.16666666666666019037e-02
+#define GHA_C2 -1.38888888888741095749e-03
+#define GHA_C3 2.48015872894767294178e-05
+#define GHA_C4 -2.75573143513906633035e-07
+#define GHA_C5 2.08757232129817482790e-09
+#define GHA_C6 -1.13596475577881948265e-11
+
+#define GHA_K(name) gha_##name##_base
+#define GHA_TGT
+#include "gha_kernel.h"
+#undef GHA_K
+#undef GHA_TGT
+
+#if defined(__x86_64__)
+#include <cpuid.h>
+#define GHA_K(name) gha_##name##_avx2
+#define GHA_TGT __attribute__((target("avx2")))
+#include "gha_kernel.h"
+#undef GHA_K
+#undef GHA_TGT
+
+/* AVX2 in the processor and its registers kept by the system. ATRACDENC_SIMD=0 turns it off (for tests). */
+static int gha_has_avx2(void)
+{
+	static int known = -1;
+	if (known < 0) {
+		unsigned a, b, c, d, lo = 0, hi = 0;
+		const char* e = getenv("ATRACDENC_SIMD");
+		int ok = !(e && e[0] == '0') && __get_cpuid(1, &a, &b, &c, &d) && (c & (1u << 27)) && (c & (1u << 28));
+		if (ok) {
+			__asm__ volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0));
+			ok = (lo & 6) == 6 && __get_cpuid_count(7, 0, &a, &b, &c, &d) && (b & (1u << 5));
+		}
+		known = ok;
+	}
+	return known;
+}
+#define GHA_FAST(name) (gha_has_avx2() ? gha_##name##_avx2 : gha_##name##_base)
+#else
+#define GHA_FAST(name) gha_##name##_base
+#endif
+
 struct gha_ctx {
+	struct gha_fast_buf* fast;	/* aligned part of fast_mem */
+	void* fast_mem;
 	size_t size;
 	size_t max_loops;
 	kiss_fftr_cfg fftr;
@@ -91,9 +188,16 @@ gha_ctx_t gha_create_ctx(size_t size)
 	if (!ctx->fft_out)
 		goto exit_free_tmp_buf;
 
+	ctx->fast_mem = malloc(sizeof(struct gha_fast_buf) + 64);
+	if (!ctx->fast_mem)
+		goto exit_free_fft_out;
+	ctx->fast = (struct gha_fast_buf*)(((uintptr_t)ctx->fast_mem + 63) & ~(uintptr_t)63);
+
 	gha_init_window(ctx);
 
 	return ctx;
+exit_free_fft_out:
+	free(ctx->fft_out);
 exit_free_tmp_buf:
 	free(ctx->tmp_buf);
 exit_free_window:
@@ -126,6 +230,7 @@ void gha_set_upsample(gha_ctx_t ctx, int enable)
 
 void gha_free_ctx(gha_ctx_t ctx)
 {
+	free(ctx->fast_mem);
 	free(ctx->fft_out);
 	free(ctx->tmp_buf);
 	free(ctx->window);
@@ -242,6 +347,10 @@ static void gha_search_omega_newton(const FLOAT* pcm, size_t bin, size_t size, s
 static void gha_generate_sine(FLOAT* buf, size_t size, FLOAT omega, FLOAT phase)
 {
 	int i;
+	if (size % 4 == 0) {
+		GHA_FAST(sine_line)(buf, size, omega, phase);
+		return;
+	}
 	for (i = 0; i < size; i++) {
 		buf[i] = sin(omega * i + phase);
 	}
@@ -260,9 +369,51 @@ static void gha_estimate_magnitude(const FLOAT* pcm, const FLOAT* regen, size_t 
 	result->magnitude = t1 / t2;
 }
 
-int gha_adjust_info_newton_md(const FLOAT* pcm, struct gha_info* info, size_t dim, gha_ctx_t ctx, size_t sz)
+/* Keeps the tones' values in range after a Newton step */
+static void gha_newton_md_limits(struct gha_info* info, size_t dim, gha_ctx_t ctx)
 {
-	size_t loop;
+	size_t k;
+
+	for (k = 0; k < dim; k++) {
+		if ((info+k)->magnitude < 0) {
+			(info+k)->magnitude *= -1;
+			(info+k)->phase += M_PI;
+		}
+
+		if ((info+k)->magnitude > ctx->max_magnitude) {
+			//TODO: ???
+			(info+k)->magnitude = ctx->max_magnitude * 0.5;
+		}
+	}
+
+	for (k = 0; k < dim; k++) {
+		if ((info + k)->frequency < 0) {
+			//fprintf(stderr, "negative freq\n");
+			(info + k)->frequency *= -1;
+			(info + k)->phase = 2 * M_PI - (info + k)->phase;
+		}
+		while ((info + k)->frequency > M_PI * 2.0) {
+			//fprintf(stderr, "freq over\n");
+			(info + k)->frequency -= M_PI * 2.0;
+		}
+		if ((info + k)->frequency > M_PI) {
+			//fprintf(stderr, "freq ??\n");
+			(info + k)->frequency = 2 * M_PI - (info + k)->frequency;
+		}
+	}
+
+	for (k = 0; k < dim; k++) {
+		while ((info+k)->phase > M_PI * 2.0) {
+			(info+k)->phase -= M_PI * 2;
+		}
+		while ((info + k)->phase < 0) {
+			(info+k)->phase += M_PI * 2;
+		}
+	}
+}
+
+static int gha_newton_md_plain(const FLOAT* pcm, struct gha_info* info, size_t dim, gha_ctx_t ctx, size_t sz, size_t loop)
+{
 	size_t i, j, k, n;
 
 	size_t Msz = dim * 3 * (dim * 3 + 1) * sizeof(double);
@@ -281,7 +432,7 @@ int gha_adjust_info_newton_md(const FLOAT* pcm, struct gha_info* info, size_t di
 	// double here breaks precision if we have only float in work buffer
 	FLOAT* Bpp = alloca(sizeof(FLOAT) * dim * sz);
 
-	for (loop = 0; loop < ctx->max_loops; loop++) {
+	for (; loop < ctx->max_loops; loop++) {
 		memcpy(ctx->tmp_buf, pcm, sz * sizeof(FLOAT));
 
 		for (k = 0; k < dim; k++) {
@@ -403,42 +554,50 @@ int gha_adjust_info_newton_md(const FLOAT* pcm, struct gha_info* info, size_t di
 			(info+k)->phase -=     (fx0[k + dim * 2] * 0.8);
 		}
 
-		for (k = 0; k < dim; k++) {
-			if ((info+k)->magnitude < 0) {
-				(info+k)->magnitude *= -1;
-				(info+k)->phase += M_PI;
-			}
+		gha_newton_md_limits(info, dim, ctx);
+	}
+	return 0;
+}
 
-			if ((info+k)->magnitude > ctx->max_magnitude) {
-				//TODO: ???
-				(info+k)->magnitude = ctx->max_magnitude * 0.5;
+/*
+ * The same steps as gha_newton_md_plain. There the matrix ends up with nothing outside its three dim x dim blocks (magnitudes,
+ * frequencies, phases): the mixed parts are overwritten with the zeros of the lower half. So only the blocks are summed, each
+ * one's symmetric half once, and each block is solved by itself, with the same pivots.
+ */
+int gha_adjust_info_newton_md(const FLOAT* pcm, struct gha_info* info, size_t dim, gha_ctx_t ctx, size_t sz)
+{
+	size_t loop, i, j, k;
+	struct gha_fast_buf* f = ctx->fast;
+
+	if (dim == 0 || dim > GHA_FAST_DIM || sz > GHA_FAST_SZ || sz % 4)
+		return gha_newton_md_plain(pcm, info, dim, ctx, sz, 0);
+
+	for (loop = 0; loop < ctx->max_loops; loop++) {
+		double all = 0;
+		GHA_FAST(step_sums)(f, pcm, info, dim, sz);
+		memcpy(ctx->tmp_buf, f->tmp, sz * sizeof(FLOAT));
+		for (k = 0; k < 3; k++) {
+			for (i = 0; i < dim; i++) {
+				for (j = 0; j < dim; j++) {
+					f->a[k][i][j] *= 2;
+					all += fabs(f->a[k][i][j]);
+				}
+				f->a[k][i][dim] = f->rhs[k][i] * 2;
+				all += fabs(f->a[k][i][dim]);
 			}
 		}
-
-		for (k = 0; k < dim; k++) {
-			if ((info + k)->frequency < 0) {
-				//fprintf(stderr, "negative freq\n");
-				(info + k)->frequency *= -1;
-				(info + k)->phase = 2 * M_PI - (info + k)->phase;
-			}
-			while ((info + k)->frequency > M_PI * 2.0) {
-				//fprintf(stderr, "freq over\n");
-				(info + k)->frequency -= M_PI * 2.0;
-			}
-			if ((info + k)->frequency > M_PI) {
-				//fprintf(stderr, "freq ??\n");
-				(info + k)->frequency = 2 * M_PI - (info + k)->frequency;
-			}
+		if (!(all < 1e60))		/* not a number or out of all proportion: it would spread through the whole matrix */
+			return gha_newton_md_plain(pcm, info, dim, ctx, sz, loop);
+		for (k = 0; k < 3; k++) {
+			if (GHA_FAST(solve_block)(f->a[k], dim, f->x[k]))
+				return -1;
 		}
-
 		for (k = 0; k < dim; k++) {
-			while ((info+k)->phase > M_PI * 2.0) {
-				(info+k)->phase -= M_PI * 2;
-			}
-			while ((info + k)->phase < 0) {
-				(info+k)->phase += M_PI * 2;
-			}
+			(info+k)->magnitude -= (f->x[0][k] * 0.8);
+			(info+k)->frequency -= (f->x[1][k] * 0.8);
+			(info+k)->phase -=     (f->x[2][k] * 0.8);
 		}
+		gha_newton_md_limits(info, dim, ctx);
 	}
 	return 0;
 }

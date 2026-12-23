@@ -14,6 +14,7 @@ Other instances are looked at as they rest, and animated ones that rest next to 
 animation (a door's sign and lock light move with the door)."""
 import math
 import numpy as np
+import fastlib
 from animpose import spans, pose_at, pose_matrix, FLT_MAX
 
 NEAR = 0.05            # an animated instance this close at rest may move along
@@ -109,6 +110,9 @@ class Planner:
     def relation(self, q, e, q2, e2):
         """'on': face group e of part q lies on e2 of q2; 'front': closely in front of it; None"""
         g, n, n2 = self.g, e[0], e2[0]
+        if fastlib.lib:
+            r = fastlib.relations(e, fastlib.addresses((e2,)), g.XDECAL_GAP, g.GUARD_GAP)[0]
+            return self.met(r, q, e, q2, e2)
         dt = n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2]
         if abs(dt) < 0.995: return None
         c = [(e[2][a] + e[3][a]) / 2 for a in range(3)]
@@ -121,8 +125,15 @@ class Planner:
         else: r = 'front' if dt > 0 and e[5] and e2[5] and (e[5] > 0) == (e2[5] > 0) and off * (1 if e[5] > 0 else -1) > 0 else None
         return r if r and g.shapes_overlap(e, e2, ax) else None
 
+    def met(self, r, q, e, q2, e2):
+        """relation() from what fastlib.relations found"""
+        return 'front' if r == 2 else 'on' if r and self.c['front'](q, e, q2, e2, self.area.get(q), self.area.get(q2)) == 1 else None
+
     def own_guards(self, i, q):
         """parts of the same instance closely behind q that are ranked"""
+        if (i, q) not in self.guard and fastlib.lib:
+            A = lambda q2: fastlib.addresses(self.rest(i, q2)); a = A(q); g = self.g
+            self.guard[i, q] = [q2 for q2 in self.of.get(i, ()) if q2 != q and self.eff(q2) and fastlib.any_front(a, A(q2), g.XDECAL_GAP, g.GUARD_GAP)]
         if (i, q) not in self.guard:
             self.guard[i, q] = [q2 for q2 in self.of.get(i, ()) if q2 != q and self.eff(q2)
                                 and any(self.relation(q, e, q2, e2) == 'front' for e in self.rest(i, q) for e2 in self.rest(i, q2))]
@@ -130,10 +141,16 @@ class Planner:
 
     def table(self, L):
         """face groups [(key, group)] as arrays: normal, plane, low and high corner"""
+        if fastlib.lib: return (L, fastlib.table(L))
         return (L,) + tuple(np.array([e[a] for _k, e in L], float).reshape(len(L), -1) for a in range(4))
 
     def close(self, T, G, reach, par=0.995):
         """for each face group of G: those of table T parallel to it, over or under it and at most reach away"""
+        if fastlib.lib:
+            L, h = T; near = [[] for _e in G]
+            for j, x, off in fastlib.close(h, G, reach, par) if L and G else (): near[j].append((L[x], off))
+            yield from zip(G, near)
+            return
         L, n, d, lo, hi = T
         if not len(L) or not G: return
         k = np.nonzero((lo <= np.max([e[3] for e in G], 0) + reach).all(1) & (hi >= np.min([e[2] for e in G], 0) - reach).all(1))[0]
@@ -165,6 +182,17 @@ class Planner:
                 w = self.relation(q, e, k2[1], e2)
                 if w == 'front': r = max(r, min(top, b))
                 elif w == 'on' and (b or self.view.seen(key, m, e, k2, self.c['pose_m'][k2], e2)): r = max(r, min(top, b + 1))
+        if r < top and fastlib.lib:
+            M = [(j, q2, e2) for j in self.mates.get(i, ()) if not self.matrix(j, t)[1] for q2 in self.of.get(j, ()) if q2 != q for e2 in self.groups(j, q2, t)]
+            A = fastlib.addresses([x[2] for x in M])
+            for e in G if M else ():
+                R = fastlib.relations(e, A, self.g.XDECAL_GAP, self.g.GUARD_GAP)
+                for x in np.nonzero(R)[0].tolist():
+                    j, q2, e2 = M[x]
+                    if up.get((j, q2)) == 1: continue
+                    w = self.met(R[x], q, e, q2, e2)
+                    if w: up[j, q2] = max(up.get((j, q2), 0), int(w == 'on'))
+            G = ()
         for e in G if r < top else ():
             for j in self.mates.get(i, ()):                      # the ones that may move along, at the same frame
                 if self.matrix(j, t)[1]: continue
@@ -199,6 +227,9 @@ class Planner:
         """opaque surfaces the part would be drawn through at frame t with its rank from rest: [(face group of the surface,
         the part's, side)]"""
         reach = self.g.zbias(self.eff(q)) * VIEW_DIST ** 2 / (self.near * 65536); out = []
+        if fastlib.lib:
+            G = self.groups(i, q, t); L, h = self.still
+            return [(L[x][1], G[j], 1 if off > 0 else -1) for j, x, off in fastlib.close(h, G, reach, 0.9, True)] if L and G else out
         for e, near in self.close(self.still, self.groups(i, q, t), reach, 0.9) or ():
             ax = max(range(3), key=lambda a: abs(e[0][a]))
             out += [(e2, e, 1 if off > 0 else -1) for (_k, e2), off in near if abs(off) > 5e-4 and self.g.shapes_overlap(e, e2, ax)]
@@ -218,7 +249,9 @@ class Planner:
 
     def open_side(self, e, below, sg):
         """can the surface be seen where it covers the part (rays from it, away from the part, as contact_view's)?"""
-        v = self.view; S = v.points(e, below)
+        v = self.view
+        if fastlib.lib: return bool(fastlib.lib.lsw_open_side(e[7], below[7], sg, v.tris(v.st, v.lo, v.hi), self.g.XDECAL_GAP + 1e-3, v.RAY))
+        S = v.points(e, below)
         if not len(S): return False
         n = np.array(e[0]); a = np.eye(3)[int(np.argmin(np.abs(n)))]; a = np.cross(n, a); a /= np.linalg.norm(a); b = np.cross(n, a)
         for tilt, turn in [(0, 0)] + [(t, i * math.pi / 3 + t) for t in (0.61, 1.13) for i in range(6)]:

@@ -8,7 +8,7 @@ Specials (+0x6c/+0x70) are written empty for now (static geometry only).
 """
 import struct, math, sys, os
 sys.path.insert(0, os.path.dirname(__file__))
-import geom, emit, ms00
+import geom, emit, ms00, fastlib
 from nu20 import chunks
 
 NORM = 32443.0
@@ -467,12 +467,12 @@ DECAL_GAP = float(os.environ.get('GEN_DECAL_GAP', '0.03'))
 
 def _tris(strips):
     import numpy as np
-    out = []
+    V = np.array([v[:3] for st in strips for v in st], dtype=float).reshape(-1, 3); ix = []; o = 0
     for st in strips:
-        for j in range(len(st) - 2):
-            t = [st[j][:3], st[j + 1][:3], st[j + 2][:3]]
-            out.append(t if j % 2 == 0 else [t[0], t[2], t[1]])     # strip parity -> consistent winding
-    return np.array(out, dtype=float).reshape(-1, 3, 3)
+        for j in range(o, o + len(st) - 2):
+            ix.append((j, j + 1, j + 2) if (j - o) % 2 == 0 else (j, j + 2, j + 1))     # strip parity -> consistent winding
+        o += len(st)
+    return V[np.array(ix, dtype=int).reshape(-1, 3)] if ix else np.zeros((0, 3, 3))
 
 
 def push_decals(ps):
@@ -559,6 +559,7 @@ def shapes_overlap(e, e2, ax):
     """two plane groups of depth_layers (e[6]: their world triangles) cover a common area in the plane (projected along
     the normal's main axis ax). Only such faces can z-fight; bounding boxes alone also paired a sign's number with the
     status light ring around it (#57)."""
+    if fastlib.lib and len(e) > 7: return bool(fastlib.lib.lsw_shapes_overlap(e[7], e2[7], ax))
     o = [a for a in range(3) if a != ax]
     T = [tuple((v[o[0]], v[o[1]]) for v in t) for t in e[6]]; U = [tuple((v[o[0]], v[o[1]]) for v in t) for t in e2[6]]
     bu = [(min(q[0] for q in u), max(q[0] for q in u), min(q[1] for q in u), max(q[1] for q in u)) for u in U]
@@ -595,14 +596,20 @@ class contact_view:
             elif not floor_mirror(ins['m']): st.append(self.world(k[1], ins['m']))
         self.st = np.concatenate(st) if st else np.zeros((0, 3, 3))
         self.lo, self.hi = self.st.min(1), self.st.max(1)
-        self.cache = {}
+        self.cache = {}; self.idx = {}
 
     def world(self, pi, m):
         m = self.np.array(m, float).reshape(4, 4)
         return _tris(self.parts[pi]['strips']) @ m[:3, :3] + m[3, :3]
 
+    def tris(self, T, lo, hi):
+        """fastlib's handle of the triangles T"""
+        if id(T) not in self.idx: self.idx[id(T)] = (fastlib.tris(T, lo, hi), T)
+        return self.idx[id(T)][0]
+
     def hit(self, P, dr, T, lo, hi, L):
         """which of the rays P + t dr, 0 < t <= L, meet a triangle of T (Moller-Trumbore)"""
+        if fastlib.lib: return fastlib.hit(self.tris(T, lo, hi), P, dr, L)
         np = self.np; E = P + dr * L; out = np.zeros(len(P), bool)
         k = ((lo <= np.maximum(P, E).max(0)) & (hi >= np.minimum(P, E).min(0))).all(1)
         if not k.any(): return out
@@ -639,6 +646,9 @@ class contact_view:
 
     def seen(self, k, m, e, k2, m2, e2):
         """front part k (instance, part[, 'shown']) at matrix m, its face group e; the back part's k2, m2, e2"""
+        if fastlib.lib:
+            return bool(fastlib.lib.lsw_seen(e[7], e2[7], self.tris(*self.body(k, m)), self.tris(*self.body(k2, m2)), self.tris(self.st, self.lo, self.hi),
+                                             XDECAL_GAP + 1e-3, self.RAY, self.FAR))
         np = self.np; P = self.points(e, e2)
         if not len(P): return True                   # a sliver no sample fell into: keep the rank
         n = np.array(e[0]); own, back = self.body(k, m), self.body(k2, m2)
@@ -663,6 +673,7 @@ def zbias(r):
 
 def plane_groups(p, m):
     """The faces of part p at matrix m, by plane: [[normal, d, lo, hi, area, facing, triangles]] (depth_layers)."""
+    if fastlib.lib: return fastlib.plane_groups(p['strips'], m, XDECAL_GAP)
     def xf(m, v):
         return (v[0] * m[0] + v[1] * m[4] + v[2] * m[8] + m[12], v[0] * m[1] + v[1] * m[5] + v[2] * m[9] + m[13],
                 v[0] * m[2] + v[1] * m[6] + v[2] * m[10] + m[14])
@@ -734,6 +745,7 @@ def depth_layers(insts, parts, draws, mats):
         if sum(rows[i][q] * c[q] for q in range(3)) < 0: sc = -sc      # a mirrored instance stays mirrored
         m = list(m); m[4 * i:4 * i + 3] = [x * sc for x in c]
         return m
+    if fastlib.lib: fastlib.reset()
     surf = {}; tarea = {}                       # (inst, part[, 'shown']) -> [[normal, d, lo, hi, area]]; total area
     poses = []                                  # one instance's two poses never pair (k[0] / k[1]; the guard: len(k))
     for d in draws:
@@ -748,10 +760,53 @@ def depth_layers(insts, parts, draws, mats):
         if acc: surf[k] = acc; tarea[k] = sum(e[4] for e in acc)
     # coarse buckets (normal to 0.1, plane offset to 5 cm); the exact test is the distance of one face's centre to the
     # other's plane, so slightly tilted layers (the stools' glow discs: normal 0, 1, -0.01) still pair with the floor
+    faces = [(k, e) for k, cl in surf.items() for e in cl]
     buckets = {}
-    for k, cl in surf.items():
-        for e in cl:
+    if not fastlib.lib:
+        for k, e in faces:
             n = e[0]; buckets.setdefault((round(n[0], 1), round(n[1], 1), round(n[2], 1), round(e[1] / 0.05)), []).append((k, e))
+
+    def contacts():
+        """faces of two instances on one plane that cover a common area: (k, e, k2, e2)"""
+        if fastlib.lib:
+            for i, j in fastlib.depth_pairs(faces, XDECAL_GAP, GUARD_GAP): yield faces[i] + faces[j]
+            return
+        for bk, lst in buckets.items():
+            cand = lst + [x for dk in (-1, 1) for x in buckets.get(bk[:3] + (bk[3] + dk,), ())]
+            for i, (k, e) in enumerate(lst):
+                for k2, e2 in cand[i + 1:]:
+                    if k2[0] == k[0] or k2[1] == k[1]: continue
+                    n, n2 = e[0], e2[0]
+                    if abs(n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2]) < 0.995: continue
+                    c = [(e[2][a] + e[3][a]) / 2 for a in range(3)]
+                    if abs(n2[0] * c[0] + n2[1] * c[1] + n2[2] * c[2] - e2[1]) > XDECAL_GAP: continue
+                    ax = max(range(3), key=lambda a: abs(n[a]))
+                    if not all(min(e[3][a], e2[3][a]) - max(e[2][a], e2[2][a]) > 0.005 for a in range(3) if a != ax): continue
+                    if shapes_overlap(e, e2, ax): yield k, e, k2, e2
+
+    def guards():
+        """faces closely in front of another part's, both facing the same side: [(k, e, k2, e2, axis along which they cover a
+        common area, None when that is tested)]"""
+        ok = [tarea[k] <= XDECAL_AREA for k, _e in faces]
+        if fastlib.lib: return [faces[i] + faces[j] + (None,) for i, j in fastlib.depth_pairs(faces, XDECAL_GAP, GUARD_GAP, ok)]
+        out = []
+        for bk, lst in buckets.items():
+            cand = lst + [x for dk in (-1, 1) for x in buckets.get(bk[:3] + (bk[3] + dk,), ())]
+            for k, e in lst:
+                if tarea[k] > XDECAL_AREA or not e[5]: continue
+                for k2, e2 in cand:
+                    # other parts of the same instance too (#56: the episode doors), in the same pose only
+                    if k2[1] == k[1] or (k2[0] == k[0] and len(k2) != len(k)): continue
+                    n, n2 = e[0], e2[0]
+                    if n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2] < 0.995: continue
+                    if not e2[5] or (e[5] > 0) != (e2[5] > 0): continue             # both facing the same side
+                    f = 1 if e[5] > 0 else -1
+                    c = [(e[2][a] + e[3][a]) / 2 for a in range(3)]
+                    ahead = f * (n2[0] * c[0] + n2[1] * c[1] + n2[2] * c[2] - e2[1])    # k's face in front of k2's plane
+                    if not XDECAL_GAP < ahead <= GUARD_GAP: continue
+                    ax = max(range(3), key=lambda a: abs(n[a]))
+                    if all(min(e[3][a], e2[3][a]) - max(e[2][a], e2[2][a]) > 0.005 for a in range(3) if a != ax): out.append((k, e, k2, e2, ax))
+        return out
     gorder = {g: i for i, g in enumerate(sorted(set(m_['group'] for m_ in mats)))}
     mkey = lambda mi: (gorder.get(mats[mi]['group'], 0), mats[mi].get('ord', mi), mi)
     part_area = {}                              # part -> area at rest (the larger one, if it rests in two poses)
@@ -767,35 +822,23 @@ def depth_layers(insts, parts, draws, mats):
         aq, aq2 = part_area.get(q, 0) if aq is None else aq, part_area.get(q2, 0) if aq2 is None else aq2
         return 1 if aq * 2 <= aq2 else 2 if aq2 * 2 <= aq else 0
     on = {}                                     # front part -> back parts
-    seen = set(); view = None; hidden = set(); pose_m = dict(poses)
-    for bk, lst in buckets.items():
-        cand = lst + [x for dk in (-1, 1) for x in buckets.get(bk[:3] + (bk[3] + dk,), ())]
-        for i, (k, e) in enumerate(lst):
-            for k2, e2 in cand[i + 1:]:
-                if k2[0] == k[0] or k2[1] == k[1] or (k, k2, id(e), id(e2)) in seen: continue
-                seen.add((k, k2, id(e), id(e2)))
-                n, n2 = e[0], e2[0]
-                if abs(n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2]) < 0.995: continue
-                c = [(e[2][a] + e[3][a]) / 2 for a in range(3)]
-                if abs(n2[0] * c[0] + n2[1] * c[1] + n2[2] * c[2] - e2[1]) > XDECAL_GAP: continue
-                ax = max(range(3), key=lambda a: abs(n[a]))
-                if not all(min(e[3][a], e2[3][a]) - max(e[2][a], e2[2][a]) > 0.005 for a in range(3) if a != ax): continue
-                if not shapes_overlap(e, e2, ax): continue
-                ins, ins2 = insts[k[0]], insts[k2[0]]
-                if ins['obj'] == ins2['obj'] and ins['m'] == ins2['m']: continue
-                # which one PS2 shows. Exactly coplanar (<= 0.5 mm): its deep depth buffer ties, and the later draw
-                # wins - the later material in draw order (group, then order), as order_decals decides inside an object
-                # (the Diner's door signs: the purple face, material 103, over the lock plate's black field, 94/95, at
-                # the same z). A real gap of a few mm: PS2 resolves it by depth; the clearly smaller part is the layer
-                # on the surface's visible side (a stool's glow disc 2 mm over the floor). Otherwise left alone.
-                w = front(k[1], e, k2[1], e2, tarea[k], tarea[k2])
-                if not w: continue
-                fr, bk_ = (k, k2) if w == 1 else (k2, k)
-                if tarea[fr] > XDECAL_AREA: continue
-                if insts[fr[0]].get('anim') and VIEW_CONTACT and bk_[1] not in on.get(fr[1], ()):
-                    if view is None: view = contact_view(insts, parts, draws, mats)
-                    if not view.seen(fr, pose_m[fr], e if fr is k else e2, bk_, pose_m[bk_], e2 if fr is k else e): hidden.add((fr[1], bk_[1])); continue
-                on.setdefault(fr[1], set()).add(bk_[1])
+    view = None; hidden = set(); pose_m = dict(poses)
+    for k, e, k2, e2 in contacts():
+        ins, ins2 = insts[k[0]], insts[k2[0]]
+        if ins['obj'] == ins2['obj'] and ins['m'] == ins2['m']: continue
+        # which one PS2 shows. Exactly coplanar (<= 0.5 mm): its deep depth buffer ties, and the later draw
+        # wins - the later material in draw order (group, then order), as order_decals decides inside an object
+        # (the Diner's door signs: the purple face, material 103, over the lock plate's black field, 94/95, at
+        # the same z). A real gap of a few mm: PS2 resolves it by depth; the clearly smaller part is the layer
+        # on the surface's visible side (a stool's glow disc 2 mm over the floor). Otherwise left alone.
+        w = front(k[1], e, k2[1], e2, tarea[k], tarea[k2])
+        if not w: continue
+        fr, bk_ = (k, k2) if w == 1 else (k2, k)
+        if tarea[fr] > XDECAL_AREA: continue
+        if insts[fr[0]].get('anim') and VIEW_CONTACT and bk_[1] not in on.get(fr[1], ()):
+            if view is None: view = contact_view(insts, parts, draws, mats)
+            if not view.seen(fr, pose_m[fr], e if fr is k else e2, bk_, pose_m[bk_], e2 if fr is k else e): hidden.add((fr[1], bk_[1])); continue
+        on.setdefault(fr[1], set()).add(bk_[1])
     hidden = {x for x in hidden if x[1] not in on.get(x[0], ())}
     # A hidden contact is left out only where that leaves both its parts without a rank; otherwise it comes back. A back part
     # still ranked would be drawn in front of the animated part: Jedi_B's switch lamps (green_light_on2, part 472) and their
@@ -848,47 +891,33 @@ def depth_layers(insts, parts, draws, mats):
     for b, cs in ovc.items():                   # ... and a raised part's overlay copies follow it
         for c in cs: dfronts_of.setdefault(b, set()).add(c)
     if GUARD_GAP > XDECAL_GAP:
+        near = guards()
         for _ in range(4):
             ch = False
-            for bk, lst in buckets.items():
-                cand = lst + [x for dk in (-1, 1) for x in buckets.get(bk[:3] + (bk[3] + dk,), ())]
-                for k, e in lst:
-                    if tarea[k] > XDECAL_AREA or not e[5]: continue
-                    for k2, e2 in cand:
-                        # other parts of the same instance too (#56: the episode doors), in the same pose only
-                        if k2[1] == k[1] or (k2[0] == k[0] and len(k2) != len(k)): continue
-                        r2 = eff(k2[1])
-                        if r2 <= eff(k[1]): continue                                   # k must be the less biased one
-                        # the parts lying on k (and on those, ...) move up with it, each one rank above what it lies on;
-                        # not done when that would pass rank 4 (their order would tie and z-fight again)
-                        need = {k[1]: r2}; todo = [k[1]]; ok = True
-                        while todo and ok:
-                            b = todo.pop()
-                            for fr, up in [(q, 1) for q in fronts_of.get(b, ())] + [(q, 0) for q in dfronts_of.get(b, ())]:
-                                r = need[b] + up
-                                if max(need.get(fr, 0), eff(fr)) >= r: continue
-                                if r > 4: ok = False; break
-                                need[fr] = r; todo.append(fr)
-                        if not ok:
-                            # a part that lost its rank above still gets one where a ranked part lies closely behind it
-                            # (Kamino_F's mine04_a, 1.5 cm in front of a face of mine04_b): what it had, but below the parts
-                            # that lie on it (mine04_b does, in another plane)
-                            r = min([lost.get(k[1], 0)] + [eff(q) - 1 for q in fronts_of.get(k[1], ())] + [eff(q) for q in dfronts_of.get(k[1], ())])
-                            if r <= eff(k[1]): continue
-                            need = {k[1]: r}
-                        n, n2 = e[0], e2[0]
-                        if n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2] < 0.995: continue
-                        if not e2[5] or (e[5] > 0) != (e2[5] > 0): continue             # both facing the same side
-                        f = 1 if e[5] > 0 else -1
-                        c = [(e[2][a] + e[3][a]) / 2 for a in range(3)]
-                        ahead = f * (n2[0] * c[0] + n2[1] * c[1] + n2[2] * c[2] - e2[1])    # k's face in front of k2's plane
-                        if not XDECAL_GAP < ahead <= GUARD_GAP: continue
-                        ax = max(range(3), key=lambda a: abs(n[a]))
-                        if not all(min(e[3][a], e2[3][a]) - max(e[2][a], e2[2][a]) > 0.005 for a in range(3) if a != ax): continue
-                        if not shapes_overlap(e, e2, ax): continue
-                        for q, r in need.items():
-                            on.setdefault(q, set()); rank[q] = max(r, eff(q)); raised.add(q)
-                        ch = True
+            for k, e, k2, e2, ax in near:
+                r2 = eff(k2[1])
+                if r2 <= eff(k[1]): continue                                   # k must be the less biased one
+                # the parts lying on k (and on those, ...) move up with it, each one rank above what it lies on;
+                # not done when that would pass rank 4 (their order would tie and z-fight again)
+                need = {k[1]: r2}; todo = [k[1]]; ok = True
+                while todo and ok:
+                    b = todo.pop()
+                    for fr, up in [(q, 1) for q in fronts_of.get(b, ())] + [(q, 0) for q in dfronts_of.get(b, ())]:
+                        r = need[b] + up
+                        if max(need.get(fr, 0), eff(fr)) >= r: continue
+                        if r > 4: ok = False; break
+                        need[fr] = r; todo.append(fr)
+                if not ok:
+                    # a part that lost its rank above still gets one where a ranked part lies closely behind it
+                    # (Kamino_F's mine04_a, 1.5 cm in front of a face of mine04_b): what it had, but below the parts
+                    # that lie on it (mine04_b does, in another plane)
+                    r = min([lost.get(k[1], 0)] + [eff(q) - 1 for q in fronts_of.get(k[1], ())] + [eff(q) for q in dfronts_of.get(k[1], ())])
+                    if r <= eff(k[1]): continue
+                    need = {k[1]: r}
+                if ax is not None and not shapes_overlap(e, e2, ax): continue
+                for q, r in need.items():
+                    on.setdefault(q, set()); rank[q] = max(r, eff(q)); raised.add(q)
+                ch = True
             if not ch: break
     for pi in on: parts[pi]['xrank'] = rank.get(pi, 1)
     depth_layers.ctx = dict(surf=surf, view=view, pose_m=pose_m, front=front)      # moverank.plan
@@ -1624,7 +1653,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         struct.pack_into('<f', hdr, 0x0c, math.sqrt(sum(h * h for h in half)))
         struct.pack_into('<3f', hdr, 0x24, *cen); struct.pack_into('<3f', hdr, 0x30, *half)
         xf = lambda x, y, z, c=cen, h=half: tuple((q - c[i]) / h[i] * NORM for i, q in enumerate((x, y, z)))
-        if FLOATPOS: xf = lambda x, y, z: (x, y, z)
+        if FLOATPOS: xf = emit.as_is
         # LSW2's engine discards vertices with partial alpha (a PS2 alpha of 113/128 = 226 makes the whole Dexter's
         # Diner floor vanish; 254 draws it). LSW1 gives mostly-opaque surfaces partial alpha so the reflected room
         # shows through; on PSP they would disappear, so alpha >= GEN_OPAQUE_A (PS2 scale, 0x80 = 1.0) is made

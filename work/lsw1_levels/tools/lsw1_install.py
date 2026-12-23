@@ -51,6 +51,7 @@ CHAR_ALIAS = {'anakin_vader': 'darthvader'}      # as install_lsw1_levels.CHAR_A
 # (26 of 170 splines); the PSP only loads what the level .txt lists
 EXTRA_RESIDENTS = {'e3_01': ['DroidStarFighter']}
 P2_SHARE = set()                              # Podrace: player 2 shares player 1's pod; total flagged chars <= 7
+VEHICLE_SCENES = ('mtt', 'att', 'gunganbongo', 'royalnaboostarship')   # chars/<name>/<name>.gsc -> .psc (main)
 LEVEL_TEMPLATE = 'work/lsw2psp/levels/episode_iv/blockaderunner/blockaderunner.txt'   # any ONE LSW2 story level txt
 LANGS = ['english', 'french', 'german', 'italian', 'spanish', 'danish', 'dutch', 'japanese', 'polish', 'russian']
 # archive files this tool may write although LSW2 has them (shared, merged supersets of LSW2's file)
@@ -242,8 +243,18 @@ def main():
     else:
         from multiprocessing import Pool
         bad = 0
+        # The scenes converted one by one further down go through the pool too (gen_psc then finds them made), and the biggest
+        # start first: a big one started last would run on alone. The Diner's is the one diner_install.py has just made.
+        dpsc = out + '/psc/diner_episode4ending_a.psc'
+        if diner: I.reuse_psc(os.path.join(diner, 'psc', 'episode4ending_a.raw.psc'), dpsc)
+        extra = ([(lsw1_src('stuff/vehicle_things.gsc'), out + '/psc/lsw1_vehicle_things.psc'),
+                  (lsw1_src('levels/bonus/mini_runner/mini_runner.gsc'), out + '/psc/mini_runner.psc')] +
+                 [(lsw1_src('chars/%s/%s.gsc' % (c, c)), out + '/psc/char_%s.psc' % c) for c in VEHICLE_SCENES] +
+                 ([] if only else [(lsw1_src('stuff/ps2_bits.gsc'), out + '/psc/ps2_bits_l1.psc')]) +
+                 ([(I.HUB_SRC + '/map_e.gsc', dpsc)] if diner else []))
+        todo = sorted(jl + [j for j in extra if os.path.exists(j[0])], key=lambda j: -os.path.getsize(j[0]))
         with Pool(jobs) as pool:
-            for o, s in pool.imap_unordered(I.gen_psc, jl):
+            for o, s in pool.imap_unordered(I.gen_psc, todo):
                 if s.startswith('error'): print('  psc', o, s); bad += 1
         print('psc: %d scenes, %d errors' % (len(jl), bad))
         if bad: raise SystemExit('psc conversion errors')
@@ -267,7 +278,7 @@ def main():
         # LSW1's own hull too, over TT's .psc in the LSW2 archive. LSW2 never loads that file (its vehicle-scene loader
         # 0xff2c0 knows only the Falcon, Slave I and the shuttle), and drawn in the port's cuts it showed pink stripes and
         # left out the engine pods and parts of the underside; LSW1's converts like the others (one gloss instance).
-        for cn in ('mtt', 'att', 'gunganbongo', 'royalnaboostarship'):
+        for cn in VEHICLE_SCENES:
             cg = lsw1_src('chars/%s/%s.gsc' % (cn, cn))
             if not os.path.exists(cg): raise SystemExit('no %s: LSW1 extract incomplete' % cg)
             cpsc, st = I.gen_psc((cg, out + '/psc/char_%s.psc' % cn))
@@ -504,7 +515,7 @@ def main():
             os.makedirs(cutaudio.OUT, exist_ok=True)
             from concurrent.futures import ThreadPoolExecutor    # ffmpeg/atracdenc are processes: threads suffice
             with ThreadPoolExecutor(max(1, jobs)) as ex:
-                for r in ex.map(cutaudio.convert, [tr.lower() for tr in missing]): print('  cutaudio', r)
+                for r in ex.map(cutaudio.convert, cutaudio.longest_first([tr.lower() for tr in missing])): print('  cutaudio', r)
         except Exception as ex: warn('cutscene audio conversion skipped: %r' % ex)
     for c in sorted(cut_used):
         track, _ = I.CUT_AUDIO.get(c, (None, False))
