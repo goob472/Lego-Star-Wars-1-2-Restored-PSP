@@ -2152,12 +2152,13 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   so through the pot. Inside, Anakin was hardly ever stuck, and the pots stayed whole.
 - **Fix:** `pad_covered()`: no placing while a type-25 Force record that is not done has the pad's centre inside its box.
   He then walks against the pot, gets stuck and smashes it by LSW1's own script; after that he is placed as before.
+  (Since #116 nobody is placed on a pad any more, so the check is gone: he walks against the pot by himself.)
 - **Where:** of the 55 pads in LSW1's door triggers, 43 were checked against every solid object with a scene position; only
   these two have one on them. The other 12 are Kamino_C's floor dots (several objects each); no AI script there uses
   `GoToDoorTrigger`.
 - **Test:** `check_pots_173.py`, 5 of 5: both pots stand at the start, Anakin is never inside a standing one, he goes into
   `SmashPot` and breaks it, stands on the pad, and with player 1 on the other pad the door opens. In that run he broke both
-  pots himself. `control` (the check switched off): he is inside a standing pot and breaks none. `check_vader_168.py`
+  pots himself. `control` (the check switched off; gone since #116): he was inside a standing pot and broke none. `check_vader_168.py`
   (the area played through, a restart included) still passes, 5 of 5.
   Negotiations_A's pads still work with the AI partner (`check_doortrig.py`). The same test in Retake_B fails with and
   without the fix (enemies push player 1 off his pad), so it says nothing here.
@@ -2405,3 +2406,43 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   `build/test/check_covers.py [area ...]` (every bit drawn again lies on its original, looks like it, faces the covered side and
   never has fewer steps).
 - Not run: a real PSP.
+
+## Allies walk onto the door pads by themselves (issue #116; 2026-12-22)
+- **What was wrong:** the port's `GoToDoorTrigger` (`lsw1_cmds.c`) put an AI on top of its pad from 0.55 away, pulled it back to
+  the centre while the pad was down, and sent it in a straight line, off the nav route, after 1.5 s without progress. LSW1 does
+  none of this: its AI walks.
+- **Cause:** the goal range. LSW1 (0x2be4a0) calls the mover with goal range 0 (0x2be770-0x2be784); the port passed 0.2. The
+  mover stands still inside it (LSW1 0x2113c4-0x2113f4, PSP 0xdb004-0xdb05c), and the pads reach 0.1 to 0.2 (`range=`): the AIs
+  stopped at the edge, which looked like movers that cannot step up onto a pad.
+- **A second one:** an ally does not start a jump to a node somebody else holds (LSW1 0x2bbd90-0x2bbdd8, PSP 0x1b35f8-0x1b3668). The
+  port looked its pad up with the PSP's nav locator (0x1f58dc) on every call, and that locator also marks the node it finds as
+  held (0xd7288, 0xd7840; graph +0x58). So the ally held the node in front of its own pad against itself: in Kashyyyk_D, with player 1 on
+  `mini_pad_1`, it stood below the dais for good. LSW1's locator (0x20f038, 0x20e6d8) does not write that map.
+- **Fix:** goal range 0 to the pad's centre (gizmo +0x10), and the action rewritten after 0x2be4a0: its wait time counts with the
+  script's own time step, a pad lost to somebody else is searched again on the next call, the pad is looked up until it is located
+  and the record kept, nobody walks before that, and once the door is open and the wait time over the action does nothing more.
+  Looking up a bare position leaves the map of held nodes alone (`l1_nav_occ`; the search for silver studs in `lsw1_cmds2.c` too).
+  The placing, the pull-back, the straight line, `player_on()` and #173's `pad_covered()` are gone.
+- **Who stands on a pad:** LSW1's contact scan (0x294118) takes the nearest character that may open doors, from 0.9 of the pad's
+  range, and lets go beyond 1.1. The PSP names him only once the pad is fully down; `pad_who()` looks him up with the same two
+  distances until then, so two AIs do not take one pad.
+- **Allies that still wait:** level.scp blocks nav links until a puzzle is done (`CnxController ... off_flag=BLOCK`: Retake_E `flap1`,
+  `zipup_target1` and the lift; Kashyyyk_D `form_lift_a1`; Maul_D's button platform). That is LSW1's; the straight line ignored it.
+- **Test:** `check_doors_116.py AREA`, eight doors. Player 1 stands on one pad before the allies come. The allies press the other pads (read
+  from the port's record of the frame in which the trigger fires, `l1dt_fired`), nobody jumps near them, the door opens, and
+  player 1 is not pushed off until 3 seconds later. The test sets up what the scripts want first and starts the party near
+  the pads, without enemies (Kashyyyk_A's Wookiees come from their cages by themselves, about 50 seconds). All pass: Retake_B, Retake_E
+  and Kashyyyk_A 2 of 2, Kashyyyk_D with player 1 on either pad, Negotiations_A, Negotiations_C (`gate_door`, `mini_door`) and Maul_D
+  once each. Controls that must fail, and do: the old range (`short`) in Retake_B and Retake_E, the mark (`mark`) in Kashyyyk_D.
+  In one run with an earlier version of the test a clone fell off the ledge beside Retake_E's pads, soon after five
+  allies had been set down close together, and that door stayed shut; not seen in the other runs there.
+  `check_pots_173.py` (3 of 3), `check_vader_168.py` and `check_doortrig.py` pass on the same build. The pot test now also takes the jump
+  as proof of `SmashPot`: the state lasts one frame, and reading the memory missed it now and then.
+- **Enemies too:** Negotiations_C's two droidekas open their own gate with the same action. `check_droidekas_116.py`: they roll to a pad
+  each in about 2.3 seconds, the gate opens, they come through and it shuts again.
+- **The placing in the test** has to take the ally off its nav link completely: link 0 (packet +0x140) and the "on a link" flag off (+0x14a
+  bit 0), as the engine's locator does (0xd79e4). With the flag left on, 0x139638 reads through the empty link and the game stops
+  (Retake_B and Kashyyyk_D, now and then). The engine clears the flag before both calls that empty the link.
+- **A difference left:** LSW1 locates the pad one step per call, starting at the ally's own nav record, and nobody walks before that; the
+  port searches in one call. An ally can set off some frames earlier than on the PS2.
+- Not tested: a real PSP, a comparison with a PS2, Free Play, two players, the areas played through from their start.

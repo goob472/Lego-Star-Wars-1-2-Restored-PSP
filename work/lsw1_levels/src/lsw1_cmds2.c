@@ -26,6 +26,7 @@ extern char *GAMEL1_stristr(const char *s, const char *sub);
 extern u8 *GAMEL1_char_by_name(u32 aictx, const char *name);
 extern s32 GAMEL1_iama_resolve(u32 aictx, const char *name);
 extern char l1c2_iam[];
+extern void l1_nav_occ(u8 *g, u8 *save, int put);
 extern float GAMEL1_dist2(const float *a, const float *b, float *tmp3);
 extern char GAMEL1_ai_moveto[];
 /* game_syms_cmds2.txt */
@@ -371,7 +372,7 @@ static int coin_index(u8 *a, u8 *p) { u8 *l = STUD_LIST(a); return (l && p >= l)
 static void nav_locate1(u32 ctx, const float *pos, u8 *rec)
 {
     static u8 fc[0x2b8] __attribute__((aligned(4))), nb[0x1f0] __attribute__((aligned(4)));
-    bh_args a = BH_ARGS0; bh_ret r; int k; u8 *g = 0;
+    bh_args a = BH_ARGS0; bh_ret r; int k; u8 *g = 0, occ[0x20];
     if (ctx && *(u8 *volatile *)(ctx + 0xc) && **(u8 *volatile *)(ctx + 0xc)) g = *(u8 *volatile *)(*(u8 *volatile *)(ctx + 0xc) + 8);
     REC_FLAGS(rec) &= ~1u;
     if (!g) return;
@@ -382,7 +383,9 @@ static void nav_locate1(u32 ctx, const float *pos, u8 *rec)
     nb[0x10c] = 0xff;                                            /* path category: any (LSW1 passes 0xff; 0 = only edges of category 0) */
     for (k = 0; k < 0x18; k++) nb[0x13c + k] = rec[k];
     a.i[0] = ctx; a.i[1] = (u32)fc; a.i[2] = (u32)nb; a.i[3] = 1; a.i[4] = 1;
+    l1_nav_occ(g, occ, 0);                                       /* LSW1's locator does not mark the node as held (lsw1_cmds.c) */
     bh_call((void *)GAMEL1Q_nav_search, &a, &r);
+    l1_nav_occ(g, occ, 1);
     for (k = 0; k < 0x18; k++) rec[k] = nb[0x13c + k];
 }
 

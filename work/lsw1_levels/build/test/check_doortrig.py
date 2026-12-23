@@ -94,7 +94,7 @@ if os.environ.get('DT_PARTY') == '1' and not os.environ.get('DT_NOPLACE'):   # t
         c_ = base_ + i_ * C.CSTRIDE
         if c_ in (f.read_u32(0x2498dc), c2) or f.read_u32(c_ + 0x208) & 1 or not f.read_u32(c_ + 0x20c) & 1: continue
         f.write(c_ + 0x6c, struct.pack('<3f', pos[0] + 0.6 * (j_ - 1.5), pos[1] + 0.05, pos[2] - 2.0)); j_ += 1
-def trace_(n_=40, step_=3):                            # DT_TRACE=slot: that party member's position (and with DT_AI its pad, snap timer, script state)
+def trace_(n_=40, step_=3):                            # DT_TRACE=slot: that party member's position (and with DT_AI its pad, script state)
     ch_ = f.read_u32(0x2498dc + 4 * int(os.environ['DT_TRACE'])); rows = []
     for _ in range(n_):
         row_ = [round(v, 3) for v in struct.unpack('<3f', f.read(ch_ + 0x6c, 12))]
@@ -102,9 +102,9 @@ def trace_(n_=40, step_=3):                            # DT_TRACE=slot: that par
         if os.environ.get('DT_TRACE_Y'): row_.append([round(struct.unpack('<f', f.read(ch_ + o_ + 4, 4))[0], 3) for o_ in (0x90, 0x9c, 0xa8)])   # y of the other position copies
         if os.environ.get('DT_AI'):
             for i_ in range(24):
-                e_ = int(os.environ['DT_AI'], 16) + int(os.environ.get('DT_AI_SZ', '44')) * i_; cr_ = f.read_u32(e_)
+                e_ = int(os.environ['DT_AI'], 16) + int(os.environ.get('DT_AI_SZ', '40')) * i_; cr_ = f.read_u32(e_)
                 if 0x08800000 < cr_ < 0x0c000000 and f.read_u32(f.read_u32(cr_ + 0xac)) == ch_:
-                    row_ += [struct.unpack('<b', f.read(e_ + 8, 1))[0], round(struct.unpack('<f', f.read(e_ + 28, 4))[0], 2)]   # pad, snap timer
+                    row_ += [struct.unpack('<b', f.read(e_ + 8, 1))[0]]   # pad
         row_.append(C.cstr(f, f.read_u32(f.read_u32(ch_ + 0x2c0) + 0x18), 16))
         if os.environ.get('DT_DT'):                   # lsw1_cmds.c g_dt[0]: DT_DT = its address; each pad's state and reservation (resv)
             t_ = int(os.environ['DT_DT'], 16); np_ = int(os.environ.get('DT_NPAD', '5')); mp_ = int(os.environ.get('DT_MAXPAD', '12'))
@@ -145,15 +145,14 @@ while time.time() - t0 < limit:
     if os.environ.get('DT_AI'):                       # lsw1_cmds.c g_ai (GoToDoorTrigger users): DT_AI = its address
         base_ = f.read_u32(C.CHARS); rows = []
         for i_ in range(24):
-            e_ = int(os.environ['DT_AI'], 16) + int(os.environ.get('DT_AI_SZ', '44')) * i_; cr_ = f.read_u32(e_)   # sizeof l1_ai
+            e_ = int(os.environ['DT_AI'], 16) + int(os.environ.get('DT_AI_SZ', '40')) * i_; cr_ = f.read_u32(e_)   # sizeof l1_ai
             if not cr_: continue
             if not 0x08800000 < cr_ < 0x0c000000: rows.append(hex(cr_)); continue
             pp_ = f.read_u32(cr_ + 0xac); ch_ = f.read_u32(pp_) if 0x08800000 < pp_ < 0x0c000000 else 0
             party_ = [f.read_u32(0x2498dc + 4 * k_) for k_ in range(8)]
-            rows.append((party_.index(ch_) if ch_ and ch_ in party_ else None, struct.unpack('<b', f.read(e_ + 8, 1))[0],
-                         [round(x, 2) for x in struct.unpack('<3f', f.read(e_ + 16, 12))])
-                        + ((hex(cr_), round(struct.unpack('<f', f.read(e_ + 28, 4))[0], 2)) if os.environ.get('DT_AI_ALL') else ()))   # creature, snap timer
-        print('   g_ai (party slot, pad, target)', rows, flush=True)
+            rows.append((party_.index(ch_) if ch_ and ch_ in party_ else None, struct.unpack('<b', f.read(e_ + 8, 1))[0])
+                        + ((hex(cr_),) if os.environ.get('DT_AI_ALL') else ()))   # creature
+        print('   g_ai (party slot, pad)', rows, flush=True)
     if os.environ.get('DT_PARTY') == '1':             # where the party members are (story: they walk to the other pads)
         base_ = f.read_u32(C.CHARS); n_ = f.read_u32(C.NCHARS)
         print('   party', [([round(v, 2) for v in struct.unpack('<3f', f.read(c_ + 0x6c, 12))], C.cstr(f, f.read_u32(f.read_u32(c_ + 0x2c0) + 0x18), 16))
@@ -167,10 +166,10 @@ if os.environ.get('DT_DUMP') and not ok:            # DT_DUMP=dir: each party me
     for k_ in range(8):
         c_ = f.read_u32(0x2498dc + 4 * k_)
         if c_: open(os.path.join(os.environ['DT_DUMP'], 'char%d.bin' % k_), 'wb').write(f.read(c_, 0xf68))
-if os.environ.get('DT_SCAN') == '1' and not ok:                  # find lsw1_cmds.c g_ai (44-byte l1_ai {cr, dt, pad, wait, tgt, snapt, lastd, stall, straight}) by its contents
+if os.environ.get('DT_SCAN') == '1' and not ok:                  # find lsw1_cmds.c g_ai (40-byte l1_ai {cr, dt, pad, wait, rec}) by its contents
     party_ = [f.read_u32(0x2498dc + 4 * k_) for k_ in range(8)]
     lo_, hi_ = 0x260000, 0x500000; blob_ = b''.join(f.read(lo_ + q_, 0x10000) for q_ in range(0, hi_ - lo_, 0x10000)); seen_ = {}
-    for o_ in range(0, len(blob_) - 28, 4):
+    for o_ in range(0, len(blob_) - 16, 4):
         cr_ = struct.unpack_from('<I', blob_, o_)[0]
         if not 0x08800000 < cr_ < 0x0c000000 or cr_ in seen_: continue
         dtp_ = struct.unpack_from('<I', blob_, o_ + 4)[0]
@@ -182,8 +181,7 @@ if os.environ.get('DT_SCAN') == '1' and not ok:                  # find lsw1_cmd
         except Exception: continue
         if ch_ and ch_ in party_:
             seen_[cr_] = 1
-            print('   g_ai entry at', hex(lo_ + o_), 'party slot', party_.index(ch_), 'pad', struct.unpack_from('<b', blob_, o_ + 8)[0],
-                  'tgt', [round(x, 2) for x in struct.unpack_from('<3f', blob_, o_ + 16)], flush=True)
+            print('   g_ai entry at', hex(lo_ + o_), 'party slot', party_.index(ch_), 'pad', struct.unpack_from('<b', blob_, o_ + 8)[0], flush=True)
 if os.environ.get('DT_RAY') == '1':                   # is the way from each party member to each free pad blocked (engine ray)?
     import door_ray
     for c_ in (f.read_u32(0x2498dc + 4 * k_) for k_ in range(8)):
