@@ -72,6 +72,7 @@ try:
 
     check('Yoda tagged', cy and take(cy))
     if cy and U(G(0x2498dc)) == cy:
+        if f.read(cy + 0xd69, 1)[0] == 1: f.press('cross', frames=6); f.wait_frames(90)     # the computer had him hovering (#200): land first
         f.stick(1, 0); f.wait_frames(30); f.stick(0, 0); f.wait_frames(60)
         d0 = U(S['lsw1_chair_drawn']); seen, h = jump(cy)
         check('2. Yoda hovers (hoverin 0x4a / hover 0xf) and the chair is drawn', 0x4a in seen and U(S['lsw1_chair_drawn']) - d0 > 10,

@@ -2226,3 +2226,27 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
       stands in the solid tub `tub2`, and LSW1 has the test on for it too: it can be used once the tub is broken.
     - These were run before #182 was merged in; Temple_B/C, Cruiser_B/E, L1Vader_A and the Diner again after: none refused.
   - Not tested: a real PSP, a comparison with a PS2.
+
+## The computer's Yoda walked about with his lightsabre out (issue #200; 2026-12-22)
+
+- **Reported:** Dexter's Diner: should Yoda walk around with his lightsabre out or put away?
+- **LSW1: put away, and he hovers.** The AI's button step (LSW1 0x2b9ddc..0x2ba0d4 = PSP 0x1b1d8c..) brings a weapon out for a
+  fight or when a script asks (KeepWeaponOut), and presses the special button to put it away otherwise. Yoda (character 0xf)
+  has no rule of his own there but one: with the sabre away the computer presses jump so that he hovers, and jump again once
+  the sabre has to be out, is out or is on its way (0x2ba010). Not in Dooku_C (area 0x51, the Count Dooku fight).
+- **Cause:** LSW2 replaced that with "its Yoda (5) and his ghost (222), in a party slot (+0x290 != -1) and not driven by a
+  player, always have it out" (0x1b1ee8..0x1b1f1c). LSW1's Yoda behaves as 5 (+0xf64), so he got it, in the Diner and in
+  LSW1's levels alike; the hovering was missing.
+- **Fix:** `lsw1_yoda_ai` (src/lsw1_moves.c, hook 0x1b1f0c): no rule of his own, and LSW1's jump presses. LSW2's levels and the
+  ghost keep LSW2's rule.
+- **Also, for every character in the Diner:** having an opponent brings the weapon out everywhere but in the hub, where only
+  attacking does (LSW1 0x2b9e28: area 123; PSP 0x1b1df4: area 0xb0). The Diner is area 59 here, so the rule did not count:
+  `lsw1_crowd_weapon` (src/lsw1_crowd.c, hook 0x1b1df4), as #69 did for the opponent scan.
+- **Unchanged, as in LSW1:** guests strolling outside the Diner have their weapons out: party.scp's OutsideUpdate runs
+  KeepWeaponOut, and without a word after it that means TRUE in both games (LSW1 0x2cd170, PSP 0x1c4500).
+- **Test:** `build/test/check_yoda_200.py diner|level`: player 1 takes over Yoda, then the partner, which leaves Yoda to the
+  computer; 216 samples while the player walks and stands. Before: sabre out in 216, hovering in 0, in the Diner and in
+  Kashyyyk_A. After: out in 0, hovering in 216, in both. An opponent alone draws it in Kashyyyk_A and not in the Diner
+  (without the second hook it does). KeepWeaponOut set by hand: drawn and no hovering; cleared: away and hovering again.
+  check_diner_182.py lands him first now: he already hovers when he is taken over.
+- Not run: the Dooku_C exception (read from LSW1's code only).

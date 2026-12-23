@@ -9,6 +9,7 @@ wrap 0x00176670 lsw1_yoda_out,-
 wrap 0x00185db4 lsw1_yoda_height,-
 wrap 0x00185ef4 lsw1_yoda_jump,-
 wrap 0x00186534 lsw1_yoda_anim,-
+hook 0x001b1f0c lsw1_yoda_ai        # lb a0,0x290(s0) ; addiu a1,zero,-1: the AI's buttons, LSW2's "Yoda always has it out" (#200) = LSW1 0x2ba010
 wrap 0x000ff074 lsw1_yoda_chair,-@word:lsw1_moves_on   # character draw, jal 0xfe264 (its extras; a0 = fp): the hover chair (#163) = LSW1 0x22fcac -> 0x22f974
 word 0x002331e0 lsw1_yoda_speed     # jump table 0x2331e0[0] = character 5
 # two animations of different encodings blended (Yoda: LSW1 hover + LSW2 idle, jump2): each decoded alone, the poses blended

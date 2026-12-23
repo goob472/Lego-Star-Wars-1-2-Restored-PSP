@@ -26,6 +26,7 @@ enum { W_A0 = 4, W_A1 = 5, W_A2 = 6, W_S0 = 16, W_S1 = 17, W_S3 = 19, W_S4 = 20,
 #define W_T3 11
 #endif
 
+extern u8 *volatile GAME_cur_area;                      /* the area running, +0x11c its number */
 extern u8 *volatile GAMEM_chardb;                       /* 0x25bec8: +0x20 table, 0x48 bytes per character */
 extern void GAMEM_hover(u8 *c, int jump, int attack);   /* 0x1764ec */
 extern int  GAMEM_anim(u8 *anim, int action, int a, int b);   /* 0xe2434: is the action playing */
@@ -171,6 +172,27 @@ void lsw1_yoda_jump(u32 *regs)
     if (jump && st == 0 && !C8(c, 0x291) && !(C32(c, 0xd54) & 0x80000000u) && C16(c, 0xd42) == 0x4b && CF(c, 0x7c) > -1.25f) { leap(c, F_2_0, 1); return; }
     if (jump && st == 0x14 && !C8(c, 0x45) && CF(c, 8) < 18.0f && GAMEM_anim(c + 8, 0x4a, 1, 0)) { leap(c, F_3_1, 0); return; }
     GAMEM_hover(c, jump && st != 7, regs[W_T0] != 0);
+}
+/* Yoda driven by the computer (#200). The AI's button step for a character (PSP 0x1b1d8c.., LSW1 0x2b9ddc..) decides whether his
+ * weapon has to be out (s1; LSW1's s4) and presses attack to draw it or the special button to put it away. LSW2 added a rule
+ * LSW1 has not got: its Yoda (5) and his ghost (222), in a party slot and not driven by a player, always have it out
+ * (0x1b1ee8..0x1b1f1c). In LSW1 he has it out for the same reasons as everybody else (a fight, a script's KeepWeaponOut), and
+ * with it away the computer makes him hover (0x2ba010, character 0xf): it presses jump to start, and jump again to stop once
+ * the sabre has to be out, is out or is on its way, or in Dooku_C (LSW1 area 0x51), where he never hovers by himself.
+ * hook 0x1b1f0c (`lb a0,0x290(s0) ; addiu a1,zero,-1`, displaced), reached for 5 and 222 not driven by a player only:
+ * s0 = char, s1 = has to be out, a2 = 1, what 0x1b1f1c puts into s1 for a party slot. */
+#define DOOKU_C 312
+void lsw1_yoda_ai(u32 *regs)
+{
+    u8 *c = (u8 *)regs[W_S0], *area = GAME_cur_area; int st, hover;
+    if (!yoda(c)) return;
+    regs[W_A2] = regs[W_S1];                             /* no rule of his own */
+    st = CS8(c, 0xd7d);
+    hover = !regs[W_S1] && !(C32(c, 0xd54) & 0x80000u) && st != 7 && st != 6 && !C8(c, 0xd6a)
+            && !(area && *(volatile s32 *)(area + 0x11c) == DOOKU_C);
+    if (st == 0x14 || C8(c, 0xd69) == 1) { if (hover) return; }
+    else if (C8(c, 0xd69) == 3 || !hover) return;
+    C32((u8 *)C32(c, 0xbb0), 8) |= 0x40;                 /* jump pressed */
 }
 /* wrap 0x185db4 (jal 0x16d71c, gravity; f12 = hover height): LSW1 0x369200 */
 void lsw1_yoda_height(u32 *regs)
