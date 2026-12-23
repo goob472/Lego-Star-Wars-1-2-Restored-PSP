@@ -2543,5 +2543,5 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   `extract` and `iso` depend on what Windows still has in memory. All 293 files of the game folder are the same as before, with and
   without `--dev`.
 - **On macOS** (Apple M4, 10 cores, `--dev --iso`, from an empty work folder, with `coverpatch.py`): 2.7 minutes, of which `audio` 17 s,
-  `diner` 17 s, `lsw1` 121 s. All 293 files of the game folder are the same as from the code without this change. The library needs
-  `-ffp-contract=off` there, or the bytes differ. The encoder has no NEON kernel.
+  `diner` 17 s, `lsw1` 121 s. All 293 files of the game folder are the same as from the code without this change. The library is
+  built with `-ffp-contract=off`, because Apple Silicon would fuse multiply and add. The encoder has no NEON kernel.

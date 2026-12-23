@@ -156,7 +156,7 @@ class Planner:
 
     def arrays(self, L):
         """face groups [(key, group)] and their normals, planes, low and high corners as arrays"""
-        return (L,) + tuple(np.array([e[a] for _k, e in L], float).reshape(len(L), -1) for a in range(4))
+        return (L,) + tuple(np.array([e[a] for _k, e in L], float).reshape(len(L), 1 if a == 1 else 3) for a in range(4))
 
     def close(self, T, G, reach, par=0.995):
         """for each face group of G: those of table T parallel to it, over or under it and at most reach away"""

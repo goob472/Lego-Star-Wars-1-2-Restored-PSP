@@ -69,9 +69,11 @@ def plane_groups(strips, m, gap):
     import numpy as np
     f = _flat.get(id(strips))
     if f is None:
-        f = _flat[id(strips)] = (strips, np.array([v[:3] for s in strips for v in s], 'f8').reshape(-1, 3), np.array([len(s) for s in strips], 'i4'))
+        f = (strips, np.array([v[:3] for s in strips for v in s], 'f8').reshape(-1, 3), np.array([len(s) for s in strips], 'i4'))
         if not np.isfinite(f[1]).all(): raise ValueError('a vertex that is not a number')
+        _flat[id(strips)] = f
     m = np.array(m, 'f8'); out = ctypes.c_void_p()
+    if not np.isfinite(m).all(): raise ValueError('a matrix that is not a number')
     n = lib.lsw_plane_groups(f[1].ctypes.data, f[2].ctypes.data, len(f[2]), m.ctypes.data, gap, ctypes.byref(out))
     if not n: return []
     a = _view(out.value, n * 14).reshape(n, 14); q = _view(out.value, n * 14, 'i8').reshape(n, 14)[:, 11:].tolist()

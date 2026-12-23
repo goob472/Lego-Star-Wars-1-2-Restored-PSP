@@ -681,9 +681,9 @@ API void lsw_first(const struct boxes* b, const double (*p)[3], int64_t np, cons
 	int64_t i, k, r; int a;
 	for (r = 0; r < np; r++) {
 		double mn[3], mx[3], best = INFINITY; int32_t x = -1;
-		for (a = 0; a < 3; a++) {
+		for (a = 0; a < 3; a++) {                 /* the ray's box, a hair larger: the end of a ray may lie on a triangle */
 			const double y = p[r][a] + dr[a] * len;
-			mn[a] = p[r][a] < y ? p[r][a] : y; mx[a] = p[r][a] < y ? y : p[r][a];
+			mn[a] = (p[r][a] < y ? p[r][a] : y) - 1e-9; mx[a] = (p[r][a] < y ? y : p[r][a]) + 1e-9;
 		}
 		for (k = 0; k < b->nb; k++) {
 			if (!within(b->blo[k], b->bhi[k], mn, mx)) continue;
