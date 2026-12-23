@@ -5,7 +5,7 @@ sys.argv = [sys.argv[0], sys.argv[1], 'clock']
 import net_bench as B
 def main():
     S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.environ['SYMS']) if len(l.split()) == 2}
-    r = B.Relay().start()
+    back = B.keep_settings(); r = B.Relay().start()
     try:
         ps = B.launch(os.path.abspath(sys.argv[1])); p1, p2 = ps
         assert B.connect(ps, S); time.sleep(4); r.link(delay=0.5)
@@ -20,5 +20,5 @@ def main():
                 v.append(((k1 - k0) / 222e6 / (t1 - t0), (n1 - n0) / (t1 - t0)))
             r.link(delay=0.5); time.sleep(1.5)
             print('polls %4d long %6d: game clock / PC clock %s, turns per second %s' % (polls, long, ['%.2f' % x[0] for x in v], ['%d' % x[1] for x in v]), flush=True)
-    finally: B.killmine.killmine(); r.stop()
+    finally: B.killmine.killmine(); r.stop(); back()
 main()

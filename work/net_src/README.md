@@ -143,7 +143,7 @@ the game ran at 82 % speed on a link of 35 ms. On a PSP nothing of this runs (`k
   client sends its last 3 blocks along in every datagram (12 bytes).
 - The host pairs the two consoles' blocks. Half the difference of the two smallest values is the offset; what is left is how long
   the slowest frame of the block took in each direction. The last 90 pairs (12 s) are the window.
-- It takes the delay with the smallest cost: 10 per frame of delay + the number of blocks a minute that would still be late. A
+- It takes the delay with the smallest cost: 16 per frame of delay + the number of blocks a minute that would still be late. A
   delay of D frames covers a + b <= 2 D frame times (the two directions together: the consoles' starts settle in between).
   In PPSSPP 12 ms more are allowed, for the odd late packet only: the delay must cover the usual (median) times without them.
 - More delay at once when the window says so or when two pairs in a row need it; less after 2 s in which less would have done.

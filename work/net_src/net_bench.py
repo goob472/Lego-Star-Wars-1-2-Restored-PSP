@@ -23,12 +23,12 @@ SECS = float(os.environ.get('SECS', 14)); ST, SES = N.ST, N.SES
 LINKS = {                                   # one way, each direction: ms, +- ms, loss
     'lan':     dict(delay=0.5, jitter=0.4),
     'wifi':    dict(delay=3, jitter=3, loss=0.01),
-    'badwifi': dict(delay=5, jitter=5, loss=0.02, burst=0.002, burst_ms=60),
+    'badwifi': dict(delay=5, jitter=5, loss=0.02, burst=0.12, burst_ms=60),
     'near':    dict(delay=15, jitter=4, loss=0.003),
     'far':     dict(delay=35, jitter=10, loss=0.005),
     'lossy':   dict(delay=35, jitter=10, loss=0.05),
     'world':   dict(delay=75, jitter=15, loss=0.02),
-    'spiky':   dict(delay=20, jitter=5, loss=0.005, spike=0.002, spike_ms=120),
+    'spiky':   dict(delay=20, jitter=5, loss=0.005, spike=0.12, spike_ms=120),
 }
 
 
@@ -56,6 +56,18 @@ def launch(game):
 
 def syms(path): return {l.split()[1]: int(l.split()[0], 16) for l in open(path) if len(l.split()) == 2}
 def sy(f, S): return getattr(f, 'S', S)            # (player 2 may run another build: GAME2=, SYMS2=)
+
+
+INIS = [os.path.join(coop.HDIR, d, 'memstick', 'PSP', 'SYSTEM', 'ppsspp.ini') for d in ('PPSSPP', 'PPSSPP2')]
+
+
+def keep_settings():
+    """PPSSPP saves the relay's address and the volume 0 as its own: the next test would look for a server that is gone"""
+    was = [(p, open(p, 'rb').read()) for p in INIS if os.path.exists(p)]
+    def back():
+        time.sleep(2)
+        for p, b in was: open(p, 'wb').write(b)
+    return back
 
 
 def connect(ps, S):
@@ -167,7 +179,7 @@ def leave(ps, S):
 def main():
     game, label = os.path.abspath(ARGV[1]), ARGV[2]
     S = syms(os.environ['SYMS'])
-    r = Relay().start(); out = {}
+    back = keep_settings(); r = Relay().start(); out = {}
     try:
         ps = launch(game); p1, p2 = ps
         if os.environ.get('SYMS2'): p2.S = syms(os.environ['SYMS2'])
@@ -203,7 +215,7 @@ def main():
         if len(ARGV) > 3: json.dump(dict(label=label, links=out), open(ARGV[3], 'w'), indent=1)
         good = all(len(set(v['sync'].split('/'))) == 1 for v in out.values()); print('RESULT:', 'PASS' if good else 'FAIL (the consoles differ)'); return 0 if good else 1
     finally:
-        killmine.killmine(); r.stop()
+        killmine.killmine(); r.stop(); back()
         for n in (1, 2):
             try: os.remove(os.path.join(coop.HDIR, '_net%d.ini' % n))
             except OSError: pass

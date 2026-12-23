@@ -307,7 +307,7 @@ extern u32 net_tune[8];
 #define T_ALPHA net_tune[4]
 #define T_SLACK net_tune[5]
 #else
-#define T_ALPHA 10u
+#define T_ALPHA 16u
 #define T_SLACK 12u                              /* ms a packet may be too late: PPSSPP makes up for so short a wait */
 #endif
 struct blk { u32 id; u16 ref; short min, max; };   /* smallest, largest: relative to the block's first value */

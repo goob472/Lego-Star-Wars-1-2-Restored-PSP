@@ -28,10 +28,14 @@ class Relay:
                 self.udp[n, p] = s
 
     def link(self, delay=0, jitter=0, loss=0.0, burst=0.0, burst_ms=0, spike=0.0, spike_ms=0):
-        """burst: chance per datagram that everything of the next burst_ms is lost (Wi-Fi fades); spike: chance per datagram
-        that the link holds everything for spike_ms, then lets it go at once (bufferbloat)"""
+        """burst: how often a second everything of the next burst_ms is lost (Wi-Fi fades); spike: how often a second the link
+        holds everything for spike_ms, then lets it go at once (bufferbloat).  Both come at times that depend on nothing but the
+        link and the direction: per datagram, a build that sends twice as many would meet twice as many"""
         self.p = dict(delay=delay / 1e3, jitter=jitter / 1e3, loss=loss, burst=burst, burst_s=burst_ms / 1e3, spike=spike, spike_s=spike_ms / 1e3)
-        self.dead = {1: 0, 2: 0}; self.held = {1: 0, 2: 0}
+        self.dead = {1: 0, 2: 0}; self.held = {1: 0, 2: 0}; self.ev = {}; t = clock()
+        for n in (1, 2):
+            for i, (what, rate) in enumerate((('burst', burst), ('spike', spike))):
+                if rate: e = random.Random(100 * n + i); self.ev[n, what] = [t + e.expovariate(rate), e, rate]
 
     def start(self):
         ctypes.windll.winmm.timeBeginPeriod(1)
@@ -65,9 +69,10 @@ class Relay:
                     except OSError: break
                     now = clock(); q = self.p; rec = [n, now, None, len(data), data[:32]]
                     if self.keep: self.trace.append(rec)
+                    for what, until, secs in (('burst', self.dead, q['burst_s']), ('spike', self.held, q['spike_s'])):
+                        e = self.ev.get((n, what))
+                        while e and e[0] <= now: until[n] = e[0] + secs; e[0] += e[1].expovariate(e[2])
                     if now < self.dead[n] or self.rnd.random() < q['loss']: continue
-                    if q['burst'] and self.rnd.random() < q['burst']: self.dead[n] = now + q['burst_s']; continue
-                    if q['spike'] and now >= self.held[n] and self.rnd.random() < q['spike']: self.held[n] = now + q['spike_s']
                     due = max(now + q['delay'] + self.rnd.uniform(-q['jitter'], q['jitter']), self.held[n])
                     self.seq += 1; heapq.heappush(self.heap, (due, self.seq, n, p, data, rec))
 

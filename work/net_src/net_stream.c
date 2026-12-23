@@ -40,7 +40,7 @@ void *memcpy(void *, const void *, unsigned int);
 #define HDR    28
 #define MAGIC  0x324e534cu              /* "LSN2" (28-byte header) */
 #ifdef NET_TRACE                        /* test builds: changed by net_bench.py (TUNE=) while the game runs */
-u32 net_tune[8] = { 80, 135, 5, 1, 10, 12 }, net_spin_n;
+u32 net_tune[8] = { 80, 135, 5, 1, 16, 12 }, net_spin_n;
 #define SPIN_COUNT net_spin_n++
 #define T_POLLS  net_tune[0]
 #define T_LONG   net_tune[1]
@@ -350,7 +350,7 @@ int net_stream_ppsspp(void)
         bh_call((void *)GAMES_devctl, &a, &r);
         S.pc = r.v0 == 0 ? 1 : 2;
     }
-    return S.pc == 1 && T_POLLS;
+    return S.pc == 1 && T_POLLS > 0;
 }
 
 /* the main loop waits for the other console's packet: look at the socket at once and often.
