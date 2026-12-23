@@ -69,20 +69,22 @@ python tools/full_build.py --dev --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --
 
 ### How long it takes
 
-Measured on a dual-core (4 thread) laptop CPU from 2017, with other programs running: **35 minutes** for
-a full `--dev` build from a fresh clone. A current 6 or 8 core desktop should be much faster (not measured; an earlier note in this project records about 10 minutes).
+Measured on a dual-core (4 thread) laptop CPU from 2017 (i5-7300U, SSD) with nothing else running, with `--iso`: **11 minutes**
+for a full install with the packaged Setup, 12 minutes with `--dev`. It was 59 minutes before issue #82.
 
 | Stage | Time in that run | What it does |
 |---|---|---|
-| `discs`, `base`, `code`, `hd` (without `--hd`), `assemble` | under 20 seconds together | checks, base mod, copying |
-| `extract` | 3 minutes | unpacks the three discs' archives |
-| `audio` | 16 minutes | encodes the LSW1 music to ATRAC3plus |
-| `diner` | under 1 minute | walkway, free roam data, Dexter's Diner |
-| `lsw1` | 16 minutes | converts every LSW1 level, compiles and injects the code |
+| `discs`, `base`, `code`, `hd` (without `--hd`), `assemble`, `iso` | under 1 minute together | checks, base mod, copying, the image |
+| `extract` | 1 minute or less | unpacks the three discs' archives |
+| `audio` | 4 minutes | encodes the LSW1 music to ATRAC3plus |
+| `diner` | half a minute | walkway, free roam data, Dexter's Diner |
+| `lsw1` | 5 minutes (6 with `--dev`) | converts every LSW1 level and its cutscene audio; `--dev` compiles and injects the code |
+
+Without the library in `tools/fastlib` the build takes much longer; its log then has a NOTE that says why the library was not built.
 
 Finished stages are skipped on a rerun. After you change source or a converter, restart with `--stage code`: that
 copies the source into the build folder again and redoes every later stage, including `audio`, so it costs nearly
-the full time (about 32 minutes in that run).
+the full time.
 
 Files made from game data are created by the build and are never committed. One of them is a source file,
 `work/lsw1_levels/src/lsw1_vehicle_fsp.h`; the build generates it from the LSW1 disc.
