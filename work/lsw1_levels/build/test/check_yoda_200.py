@@ -4,14 +4,18 @@ LSW1 0x2b9ddc..0x2ba0d4: he has it out for the same reasons as everybody else (a
 hovers. LSW2's rule "Yoda in a party slot always has it out" (PSP 0x1b1ee8) must not count in the Diner or LSW1's levels.
   diner  the Diner: a Yoda guest is tagged, then the party member, which leaves Yoda to the computer in the party slot
   level  Kashyyyk_A: Yoda is player 1 and tags his partner
+  dooku  Dooku_C, the Count Dooku fight: there LSW1 never lets him hover by himself (0x2ba010, area 0x51). Dooku is taken
+         out of play, or Yoda would have his sabre out for the fight and not hover for that reason; with it away he must stay on
+         his feet
 Then the player walks about and stands; every 5 frames: his sabre (+0xc64, +0xd6a), hover (+0xd69), distance to the player.
-  tools/venv/Scripts/python.exe work/lsw1_levels/build/test/check_yoda_200.py diner|level
+  tools/venv/Scripts/python.exe work/lsw1_levels/build/test/check_yoda_200.py diner|level|dooku
 """
 import os, sys, struct
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools')); sys.path.insert(0, HERE)
 import check_level_end as C
 lt = C.lt; MODE = sys.argv[1] if len(sys.argv) > 1 else 'diner'
+AREA = 312 if MODE == 'dooku' else 282
 S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(C.ROOT, 'work', 'inject', 'out_lsw1', 'blob_symbols.txt')) if len(l.split()) == 2}
 G = lambda x: x + 0x08804000
 P1, P2 = G(0x2498dc), G(0x2498e0)
@@ -63,20 +67,34 @@ try:
         y = next((base + i * 0xf68 for i in range(min(n, 64)) if U(base + i * 0xf68 + 0x20c) & 1 and s16(base + i * 0xf68 + 0xf22) == yid), 0)
         check('a Yoda guest', y); check('player 1 takes over Yoda', y and tag(y), menu=f.menu_depth())
     else:
-        lv = next(l for l in C.man['levels'] if 282 in l['areas'])
+        lv = next(l for l in C.man['levels'] if AREA in l['areas'])
         for k in range(900):
-            if k % 120 == 0: f.write_u32(G(S['from_diner']), lv['id']); f.write_u32(lt.NEXT_LEVEL, 282)
-            if lt.area(f) == 282: break
+            if k % 120 == 0: f.write_u32(G(S['from_diner']), lv['id']); f.write_u32(lt.NEXT_LEVEL, AREA)
+            if lt.area(f) == AREA: break
             f.wait_frames(5)
         for k in range(12):
             if U(G(0x25c49c)) != 1 and k > 1: break
             f.press('start'); f.wait_frames(30)
-        check('in Kashyyyk_A', wait_area(282), area=lt.area(f)); f.wait_frames(240); y = U(P1)
+        check('in the area', wait_area(AREA), area=lt.area(f)); f.wait_frames(240); y = U(P1)
         for k in range(40):                                  # his intro cuts hold him: wait until the stick moves him
-            a0 = fl3(y + 0x6c); f.stick(1, 0); f.wait_frames(20); f.stick(0, 0); f.wait_frames(20); a1 = fl3(y + 0x6c)
+            a0 = fl3(U(P1) + 0x6c); f.stick(1, 0); f.wait_frames(20); f.stick(0, 0); f.wait_frames(20); a1 = fl3(U(P1) + 0x6c)
             if abs(a1[0] - a0[0]) + abs(a1[2] - a0[2]) > 0.01: break
             if k % 4 == 3: f.press('start'); f.wait_frames(30)
-        check('player 1 is Yoda', s16(y + 0xf64) == 5)
+        if MODE == 'dooku':                                  # Obi-Wan and Anakin start the fight, Yoda waits outside the party
+            base, n = U(G(0x25c558)), U(G(0x25de9c)); C_ = [base + i * 0xf68 for i in range(min(n, 64)) if U(base + i * 0xf68 + 0x20c) & 1]
+            y = next((c for c in C_ if s16(c + 0xf64) == 5), 0); DOOKU = next((c for c in C_ if s16(c + 0xf22) == 98), 0)
+            check('Yoda and Count Dooku', y and DOOKU)
+            # his script (party.scp) keeps him still until the message ActivateYoda, which Dooku's sends later in the fight. A
+            # message is a script variable: found by its name (0xdd17c: name +8, value f32 +0x28)
+            ctx = U(G(0x25c06c)); v = U(ctx + 0x10)
+            for _ in range(200):
+                if v < 0x08800000 or C.cstr(f, v + 8, 32) == 'ActivateYoda': break
+                v = U(v)
+            check('the message ActivateYoda', v > 0x08800000)
+            if v > 0x08800000: f.write(v + 0x28, struct.pack('<f', 1.0))
+            f.wait_frames(120); check('player 1 takes over Yoda', y and tag(y))
+            f.write_u32(DOOKU + 0x20c, U(DOOKU + 0x20c) & ~1); f.wait_frames(240)
+        check('Yoda is there', s16(y + 0xf64) == 5)
     slot_of = lambda: struct.unpack('b', f.read(y + 0x290, 1))[0]
     for _ in range(4):                                       # another guest may stand nearer than the one meant: again
         if U(P1) != y: tag(y)
@@ -99,8 +117,10 @@ try:
     print('  samples %d: sabre out %d, hovering %d, with an opponent %d, script keeps it out %d; actions %s; distance %.2f..%.2f'
           % (n, out, hov, sum(r[6] for r in rows), sum(r[7] != 0 for r in rows), acts, min(r[5] for r in rows), max(r[5] for r in rows)), flush=True)
     check('his sabre is away (at least 9 samples of 10)', out <= n // 10, out=out, of=n)
-    check('he hovers (at least 8 samples of 10)', hov >= n * 8 // 10, hovering=hov, of=n)
-    check('he keeps up with the player', sum(r[5] < 3 for r in rows) >= n * 8 // 10, near=sum(r[5] < 3 for r in rows), of=n)
+    if MODE == 'dooku': check('and he never hovers by himself', hov == 0, hovering=hov, of=n)
+    else: check('he hovers (at least 8 samples of 10)', hov >= n * 8 // 10, hovering=hov, of=n)
+    far = 6 if MODE == 'dooku' else 3                        # the script there follows at more of a distance
+    check('he keeps up with the player', sum(r[5] < far for r in rows) >= n * 8 // 10, near=sum(r[5] < far for r in rows), of=n)
     other = next((p for p in (U(P1 + 4 * i) for i in range(8)) if p > 0x08800000 and p != y), 0); top = 0.0
     # an opponent alone (+0x378), not attacking him. The engine clears the field each frame, so reading it back proves nothing;
     # that it counts: the same writes draw the sabre in a level, and in the Diner without lsw1_crowd_weapon
@@ -115,9 +135,18 @@ try:
     f.write_u32(y + 0xdcc, U(y + 0xdcc) & ~4)
     for k in range(120):                                     # put away, then hoverup, then he hovers
         f.wait_frames(5)
-        if f.read_f32(y + 0xc64) == 0 and u8(y + 0xd69) == 1: break
+        if f.read_f32(y + 0xc64) == 0 and (u8(y + 0xd69) == 1 or MODE == 'dooku' and k > 60): break
     f.wait_frames(120)                                       # and stays so
-    check('told no longer: away again, hovering', f.read_f32(y + 0xc64) < 0.5 and u8(y + 0xd69) == 1, sabre=f.read_f32(y + 0xc64), hover=u8(y + 0xd69), after=5 * k)
+    want = 0 if MODE == 'dooku' else 1
+    check('told no longer: away again, ' + ('hovering' if want else 'on his feet'), f.read_f32(y + 0xc64) < 0.5 and u8(y + 0xd69) == want, sabre=f.read_f32(y + 0xc64), hover=u8(y + 0xd69), after=5 * k)
+    if MODE == 'dooku':                                      # control: with the exception's area number changed he does hover
+        at = G(S['lsw1_yoda_ai']); code = struct.unpack('<160I', f.read(at, 640))
+        hit = [i for i, w in enumerate(code) if w & 0xffff == 312 and w >> 26 in (8, 9, 13, 14)]      # addi(u) / ori / xori with 312
+        for i in hit: f.write_u32(at + 4 * i, code[i] + 1000)
+        for k in range(120):
+            f.wait_frames(5)
+            if u8(y + 0xd69) == 1: break
+        check('control: without the exception he hovers', len(hit) == 1 and u8(y + 0xd69) == 1, hover=u8(y + 0xd69), patched=len(hit))
     print('RESULT: %s (%d of %d checks)' % ('PASS' if all(res) else 'FAIL', sum(res), len(res)), flush=True)
 finally:
     __import__('killmine').killmine()

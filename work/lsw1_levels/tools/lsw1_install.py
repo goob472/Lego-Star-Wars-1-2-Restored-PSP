@@ -237,7 +237,7 @@ def main():
             if not os.path.exists(g):
                 if no_psc: warn('no .gsc for %s (%s)' % (x['a']['name'], g)); continue
                 raise SystemExit('no .gsc for %s (%s): LSW1 extract incomplete' % (x['a']['name'], g))
-            jl.append((g, '%s/psc/%s.psc' % (out, x['rn'])))
+            jl.append((g, '%s/psc/%s.psc' % (out, x['rn']), scene_near(os.path.splitext(g)[0] + '.txt', x['an'])))
     if no_psc: print('psc: skipped (--no-psc)')
     else:
         from multiprocessing import Pool
@@ -636,13 +636,14 @@ FOG_LEN = 0x4c                                       # a fog entry of a .rtl (32
 # off; TT uses high values in its space areas). Not here: the Diner (map_e, the hub: tight cameras, no flicker
 # reported, keeps 0.1) and Negotiations_A (no settings block, so no near clip line to raise; open).
 PSP_NEARCLIP = {
-    'bonus_a': 0.5, 'bonus_b': 0.3, 'cruiser_a': 0.5, 'cruiser_d': 0.5, 'cruiser_e': 0.5, 'cruiser_g': 0.4,
-    'dogfight_a': 0.5, 'dooku_b': 0.5, 'dooku_c': 0.5, 'factory_b': 0.4, 'factory_d': 0.3, 'factory_e': 0.2,
-    'factory_g': 0.5, 'grievous_a': 0.3, 'gungan_a': 0.5, 'gungan_b': 0.5, 'jedi_b': 0.5, 'kamino_a': 0.5,
-    'kamino_c': 0.5, 'kamino_d': 0.5, 'kamino_e': 0.5, 'kamino_f': 0.4, 'kashyyyk_a': 0.5, 'kashyyyk_b': 0.5,
-    'kashyyyk_c': 0.5, 'kashyyyk_d': 0.5, 'maul_a': 0.5, 'maul_b': 0.5, 'maul_e': 0.3, 'maul_f': 0.5,
-    'negotiations_b': 0.5, 'negotiations_c': 0.5, 'rescue_a': 0.5, 'rescue_c': 0.5, 'rescue_e': 0.5, 'retake_a': 0.5,
-    'retake_b': 0.5, 'retake_d': 0.5, 'retake_e': 0.5, 'retake_f': 0.5, 'retake_g': 0.5, 'temple_b': 0.3,
+    'bonus_a': 0.5, 'bonus_b': 0.5, 'cruiser_a': 0.5, 'cruiser_b': 0.5, 'cruiser_c': 0.5, 'cruiser_d': 0.5,
+    'cruiser_e': 0.5, 'cruiser_g': 0.5, 'dogfight_a': 0.5, 'dooku_b': 0.5, 'dooku_c': 0.5, 'factory_b': 0.5,
+    'factory_d': 0.5, 'factory_e': 0.5, 'factory_f': 0.5, 'factory_g': 0.5, 'grievous_a': 0.5, 'gungan_a': 0.5,
+    'gungan_b': 0.5, 'gungan_c': 0.5, 'jedi_b': 0.5, 'kamino_a': 0.5, 'kamino_c': 0.5, 'kamino_d': 0.5,
+    'kamino_e': 0.5, 'kamino_f': 0.5, 'kashyyyk_a': 0.5, 'kashyyyk_b': 0.5, 'kashyyyk_c': 0.5, 'kashyyyk_d': 0.5,
+    'maul_a': 0.5, 'maul_b': 0.5, 'maul_d': 0.5, 'maul_e': 0.4, 'maul_f': 0.5, 'negotiations_b': 0.5,
+    'negotiations_c': 0.5, 'rescue_a': 0.5, 'rescue_c': 0.5, 'rescue_e': 0.5, 'retake_a': 0.5, 'retake_b': 0.5,
+    'retake_d': 0.5, 'retake_e': 0.5, 'retake_f': 0.5, 'retake_g': 0.5, 'temple_a': 0.5, 'temple_b': 0.5,
     'temple_c': 0.5, 'vader_a': 0.5, 'vader_b': 0.5, 'vader_c': 0.5}
 
 
@@ -658,6 +659,15 @@ def psp_nearclip(txt, area=''):
         if re.search(r'(?im)^\s*cut_scene_only\s*$', b): return b
         return re.sub(r'(?im)^(\s*nearclip\s*=\s*)(-?[\d.]+)', lambda k: k.group(1) + ('%g' % lo if float(k.group(2)) < lo else k.group(2)), b)
     return re.sub(r'(?is)settings_start.*?settings_end', one, t).encode('latin-1')
+
+
+def scene_near(path, area):
+    """The smallest near clip the area is played with (gen_disp: how deep its depth steps reach)"""
+    if not os.path.exists(path): return 0.1
+    t = psp_nearclip(open(path, 'rb').read(), area).decode('latin-1')
+    v = [float(x) for b in re.findall(r'(?is)settings_start.*?settings_end', t) if not re.search(r'(?im)^\s*cut_scene_only\s*$', b)
+         for x in re.findall(r'(?im)^\s*nearclip\s*=\s*(-?[\d.]+)', b)]
+    return max(min(v), 0.1) if v else 0.1
 
 
 def haze(rtl, txt):

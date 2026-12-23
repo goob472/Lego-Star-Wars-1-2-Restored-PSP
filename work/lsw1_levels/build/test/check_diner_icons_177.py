@@ -69,12 +69,16 @@ def run(sel):
 def fly(f, U, S, tag, hub, go):
     ws = f.ws; ws.settimeout(90)
 
+    stops = []                                          # stops that came in while waiting for another reply: not lost
+
     def tx(ev, **p): ws.send(json.dumps(dict(p, event=ev, ticket=ev)))
 
     def rx(ev):
+        if ev == 'cpu.stepping' and stops: return stops.pop(0)
         while True:
             m = json.loads(ws.recv())
             if m.get('event') == ev: return m
+            if m.get('event') == 'cpu.stepping': stops.append(m)
 
     def regs():
         tx('cpu.getAllRegs'); c = rx('cpu.getAllRegs')['categories'][0]
@@ -90,12 +94,19 @@ def fly(f, U, S, tag, hub, go):
     tx('cpu.breakpoint.remove', address=B + ANIM); rx('cpu.breakpoint.remove')
     drawn = {}                                          # the drawer's two portrait calls (return 0x1e7134 / 0x1e7168): character ids
     if a0 == ICONS:
-        tx('cpu.breakpoint.add', address=B + PORTRAIT, enabled=True); rx('cpu.breakpoint.add')
-        for k in range(60):
+        # The emulator mostly steps over a breakpoint hit again right after a stop at the same address, and the second call
+        # comes right after the first: so stop at the first call, then where it returns to, then at the second.
+        def stop(at):
+            tx('cpu.breakpoint.add', address=B + at, enabled=True); rx('cpu.breakpoint.add')
             tx('cpu.resume'); rx('cpu.stepping'); R = regs()
-            if R['ra'] - B in (0x1e7134, 0x1e7168): drawn[R['ra'] - B] = struct.unpack('<i', struct.pack('<I', R['a0']))[0]
+            tx('cpu.breakpoint.remove', address=B + at); rx('cpu.breakpoint.remove')
+            return R
+        for k in range(20):
+            R = stop(PORTRAIT)
+            if R['ra'] - B not in (0x1e7134, 0x1e7168): continue
+            drawn[R['ra'] - B] = struct.unpack('<i', struct.pack('<I', R['a0']))[0]
             if len(drawn) == 2: break
-        tx('cpu.breakpoint.remove', address=B + PORTRAIT); rx('cpu.breakpoint.remove')
+            if R['ra'] - B == 0x1e7134: stop(0x1e7134)
     tx('cpu.resume')
     f._last_tick = None
     check(tag + ': the fly-in starts as the hub loads', a0 == ICONS and area == hub,

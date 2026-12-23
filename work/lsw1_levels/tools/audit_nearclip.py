@@ -11,12 +11,8 @@ What it does, per gameplay area (lsw1_manifest.kind() == 'play': the 62 play are
   * Every animated instance (INST tail word 2 != 0) with an ALIB anim (IABL record +0x5c): obstacles' doors, gates, pads
     and lifts, Force objects, chain gadgets and ambient movers alike (obstacle obj= pieces are marked * in the output).
   * Its held poses: every key time of an anim node after which no channel changes until the next key, and the last key
-    (a door's open pose, a pad's pressed pose, a gate's raised pose, each stop of a multi-step chain). Channels 0-2:
-    world-space offsets from the instance position (alib.eject); 3-5: Euler angles (radians; their defaults are the
-    instance's), applied as the change from the rest pose about the object's own axes; 6-8: absolute, signed scale (a
-    mirrored instance has e.g. (1, -1, 1); the sign is taken out of the instance's rows once). Self-check: the rest
-    pose must give back each instance's own axes; it guards only the mirror sign (the rotation is INST's), and failures
-    are reported and left out. The anim's absolute rest angles are also compared with INST and counted (informational).
+    (a door's open pose, a pad's pressed pose, a gate's raised pose, each stop of a multi-step chain), as the game's own
+    code makes them (LSW1-PSP/tools/animpose.py). Self-check: how many instances start as INST has them (informational).
   * Its faces in each held pose against the scenery in its INST pose: instances that are not animated and whose special
     name the area's .txt / .for does not mention (those are other obstacle states, blow-up and Force pieces, shown and
     hidden by gameplay). A pair is two faces parallel within ~25 degrees (COS_PAR), either winding: the port draws
@@ -32,7 +28,7 @@ What it does, per gameplay area (lsw1_manifest.kind() == 'play': the 62 play are
   * Not new, so left to the static passes: what the rest pose has already at the same distance (a face sliding along its
     plane).
   * Not a z-fight: objects that rest on top of scenery within XDECAL_GAP (gen_disp.depth_layers draws them 16 steps
-    nearer wherever they move, so they win against a surface a few mm away without flicker: shadows, decals). "On top"
+    nearer while they lie there, so they win against a surface a few mm away without flicker: shadows, decals). "On top"
     is the sign of the gap along the static face's normal, so it depends on that face's winding, which is inconsistent
     in LSW1; gen_disp's real rank is not read. The values of kamino_a, factory_b, temple_b, rescue_e, dooku_c,
     grievous_a, retake_f, factory_e, kamino_f, cruiser_c, factory_a, factory_f and gungan_c change when the actual
@@ -44,7 +40,6 @@ What it does, per gameplay area (lsw1_manifest.kind() == 'play': the 62 play are
     the gap, 100 / (gap * 65536), rounded up to 0.1 and capped at NEAR_CAP 0.5: TT's PSP data never goes above 0.5 for
     on-foot areas whose PS2 near clip is ~0.021, the PSP GE drops whole triangles that cross the near plane, and
     specials are not guard-band clipped. Gaps the cap leaves open (under 3.1 mm at 10 units) are listed per area.
-    Poses whose rotation needs the Euler order are 'rotation?' and not counted.
 
 Camera distance: CAM_MID 10 units is inferred from one view in Retake_D (#115): the lattice (4.6 mm) showed with near
 0.1, where that is one step at 5.5 units, and the wall was clean with the live near clip at 0.4, where it is one step at
@@ -53,8 +48,7 @@ area asks for scales with the distance squared (12 units asks 1.44 times as much
 widens the search and sets the PS2 threshold. Surfaces seen from farther than CAM_MID can still z-fight.
 
 What it does not cover:
-  * poses between keys (a door passing a wall while it moves); the Euler order is not known (single-axis rotations with
-    the other angles 0 are exact, the rest is listed as 'rotation?' and not counted);
+  * poses between keys (a door passing a wall while it moves);
   * two moving objects against each other, and moving objects against named specials the .txt / .for mentions;
   * characters, pickups, particles, blow-up debris and scripted moves (positions set by code, .ai2 / .scp), and
     terrain-only platforms (.ter);
@@ -66,7 +60,7 @@ What it does not cover:
 PASS when Retake_D gate1 is reported (positive control) and every hit area has a PSP_NEARCLIP value at least its
 requirement (or an EXEMPT / EXEMPT_AREA entry); FAIL otherwise.
   tools/venv/Scripts/python.exe work/lsw1_levels/tools/audit_nearclip.py [LSW1 levels dir] [area ...] [-v]
-  (-v also lists every hit, the pairs that are only coplanar and the 'rotation?' ones)
+  (-v also lists every hit, and the pairs that are only coplanar)
 """
 import ast, glob, math, os, re, struct, sys
 import numpy as np
@@ -75,6 +69,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'LSW1-PSP', 'tools')); sys.path.insert(0, HERE)
 import geom, emit, alib
+from animpose import anim_nodes, held_poses, pose_matrix
 from nu20 import chunks
 from lsw1_manifest import kind
 
@@ -87,8 +82,7 @@ GAP_BIN = 2.5e-4                       # pairs are told apart by gap in 0.25 mm 
 XDECAL_GAP = 0.004                     # gen_disp.XDECAL_GAP
 RAY_LEN = 0.02                         # visibility rays: 2 cm in front of the static face
 NEAR_CAP = 0.5                         # PSP_NEARCLIP's ceiling (TT: at most 0.5 for on-foot areas with a PS2 near clip ~0.021)
-FLT_MAX = 3.0e38
-SELF_BAD = []; SELF_OK = [0, 0]; ANG = [0, 0]           # pose_matrix(M, rest, rest) == M check
+SELF = [0, 0]                                            # the pose at the first frame is INST's matrix: yes, no
 # (area, instance name) -> why a hit needs no near clip raise
 EXEMPT = {}
 # area -> why its hits are not fixed by PSP_NEARCLIP
@@ -114,81 +108,6 @@ def gameplay_near(txt):
         if re.search(r'(?im)^\s*cut_scene_only\s*$', b): continue
         v += [float(x) for x in re.findall(r'(?im)^\s*nearclip\s*=\s*(-?[\d.]+)', b)]
     return min(v) if v else None
-
-
-def anim_nodes(blk):
-    """ALIB anim block -> [(defaults[9], {channel: [(time, value)]})] per node (first element of each node)."""
-    U = lambda o: struct.unpack_from('<I', blk, o)[0]
-    R = lambda o: o + struct.unpack_from('<i', blk, o)[0] if U(o) else None
-    out = []; arr = R(0xc)
-    for i in range(U(8)):
-        N = R(arr + 4 * i)
-        if not U(N): continue
-        X = R(R(N + 8))
-        if X is None or blk[X + 0xc] != 9: continue
-        d = struct.unpack_from('<9f', blk, R(X + 4)); C = R(X + 8); ch = {}
-        for q in range(9):
-            Y = R(C + 4 * q) if C is not None else None
-            if Y is None: continue
-            ko = R(Y + 4)
-            ks = [struct.unpack_from('<4f', blk, ko + 16 * z) for z in range(U(Y + 8))]
-            if ks: ch[q] = [(k[0], k[3]) for k in ks]
-        out.append((d, ch))
-    return out
-
-
-def _val(keys, t):
-    if t <= keys[0][0]: return keys[0][1]
-    for (t0, v0), (t1, v1) in zip(keys, keys[1:]):
-        if t0 <= t <= t1: return v0 if t1 <= t0 else v0 + (v1 - v0) * (t - t0) / (t1 - t0)
-    return keys[-1][1]
-
-
-def held_poses(nodes):
-    """-> [(node, time, values[9])]: the rest pose (first key of node 0) first, then every held pose."""
-    out = []
-    for ni, (d, ch) in enumerate(nodes):
-        if not ch: continue
-        ts = sorted({k[0] for ks in ch.values() for k in ks})
-        val = lambda t: [(_val(ch[q], t) if q in ch else None) for q in range(9)]
-        for i, t in enumerate(ts):
-            v = val(t)
-            if i + 1 < len(ts):
-                v2 = val(ts[i + 1])
-                if any(a is not None and abs(a - b) > 1e-5 for a, b in zip(v, v2)): continue
-            out.append((ni, t, v))
-        if ni == 0: out.insert(0, (0, ts[0], val(ts[0])))
-    return out
-
-
-def _rot(e):
-    cx, sx, cy, sy, cz, sz = math.cos(e[0]), math.sin(e[0]), math.cos(e[1]), math.sin(e[1]), math.cos(e[2]), math.sin(e[2])
-    rx = np.array([[1, 0, 0], [0, cx, sx], [0, -sx, cx]]); ry = np.array([[cy, 0, -sy], [0, 1, 0], [sy, 0, cy]])
-    rz = np.array([[cz, sz, 0], [-sz, cz, 0], [0, 0, 1]])
-    return rx @ ry @ rz                  # row vectors: x first, then y, then z
-
-
-def pose_matrix(m, d, rest, v):
-    """Instance matrix m (4x4, row vectors) moved from the anim's rest values to values v (None: channel not keyed)
-    -> (matrix, exact): exact unless the rotation changes about more than one axis or about one axis while another
-    Euler angle is not 0 (then the unknown Euler order matters)."""
-    lin = m[:3, :3]; sc = np.linalg.norm(lin, axis=1)
-    if (sc < 1e-6).any(): return None, False     # collapsed (shown by scale) instances: not modelled
-    g = lambda vals, q, dflt: vals[q] if vals[q] is not None else (d[q] if d[q] < FLT_MAX else dflt)
-    # the anim's scale is signed (a mirrored instance has e.g. (1, -1, 1)): take the sign out of the rows with the rest
-    # scale, or the mirror is applied twice
-    rs = np.array([g(rest, 6 + i, sc[i]) for i in range(3)])
-    U = lin / (sc * np.where(rs < 0, -1.0, 1.0))[:, None]
-    s1 = np.array([g(v, 6 + i, sc[i]) for i in range(3)])
-    de = [g(v, 3 + i, 0.0) - g(rest, 3 + i, 0.0) for i in range(3)]
-    off = np.array([g(v, i, 0.0) for i in range(3)])
-    out = np.eye(4)
-    out[:3, :3] = np.diag(s1) @ _rot(de) @ U
-    out[3, :3] = m[3, :3] + off
-    ch = [i for i in range(3) if abs(de[i]) > 1e-4]
-    z = lambda x: abs(math.remainder(x, 2 * math.pi)) < 1e-3
-    exact = not ch or (len(ch) == 1 and all(z(g(v, 3 + i, 0.0)) and z(g(rest, 3 + i, 0.0)) for i in range(3) if i != ch[0]))
-    return out, exact
 
 
 def _inside(P, T, n):
@@ -339,36 +258,16 @@ def scene(gp, txt):
         k = struct.unpack_from('<I', gb, ia + 16 + 96 * r + 0x5c)[0] & 0xffff
         if k not in bl or not len(tris(K[inst])): continue
         nodes = anim_nodes(a[bl[k][0]:bl[k][1]])
-        if not nodes: continue
+        if not any(n[1] for n in nodes): continue
         hp = held_poses(nodes)
         if not hp: continue
         rest = hp[0][2]
-        # self-check 1, mirror sign: pose_matrix at rest must give back the instance's own axes. It takes the rotation from
-        # INST and only the sign from the anim's scale, so this guards the sign (a mirrored instance flipped twice) and
-        # nothing else. The length of an axis may differ: the anim's scale is absolute, and some objects rest collapsed
-        # (scale 0) until the anim shows them.
-        m0, _ = pose_matrix(M[inst], nodes[0][0], rest, rest)
-        if m0 is None: continue
-        r0, r1 = m0[:3, :3], M[inst][:3, :3]
-        l0, l1 = np.linalg.norm(r0, axis=1), np.linalg.norm(r1, axis=1)
-        ax = l0 > 1e-6
-        if ax.any() and np.abs(r0[ax] / l0[ax, None] - r1[ax] / l1[ax, None]).max() > 1e-3:
-            SELF_BAD.append('%s %s: rest pose %s, INST %s' % (os.path.basename(gp), names.get(inst, 'inst %d' % inst),
-                                                            np.round(m0[:3, :3], 3).tolist(), np.round(M[inst][:3, :3], 3).tolist()))
-            continue                                                         # its poses would be wrong
-        SELF_OK[0] += 1
-        if np.abs(l0 - l1).max() > 1e-3 * max(1.0, l1.max()): SELF_OK[1] += 1
-        # self-check 2, informational: the anim's absolute rest angles (channels 3-5, x then y then z) and signed scale
-        # against INST's axes. Not used for the poses (they apply angle changes to INST), so a mismatch here only says
-        # the Euler order or a shared anim (one anim, several instances turned differently) makes the angles unusable.
-        d0 = nodes[0][0]; gv = lambda q, df: rest[q] if rest[q] is not None else (d0[q] if d0[q] < FLT_MAX else df)
-        sg = np.array([gv(6 + q, 1.0) for q in range(3)])
-        ra = np.diag(np.where(sg < 0, -1.0, 1.0)) @ _rot([gv(3 + q, 0.0) for q in range(3)])
-        if ax.all(): ANG[0 if np.abs(ra - r1 / l1[:, None]).max() < 1e-3 else 1] += 1
+        # The pose at the first frame is the instance's own matrix, except where an anim starts turned (Jedi_B's switch lamps).
+        m0 = pose_matrix(M[inst], rest)
+        SELF[0 if np.abs(m0 - M[inst]).max() < 1e-3 else 1] += 1
         T0 = tris(K[inst]); seen = set(); before = None
         for ni_, t, v in hp[1:]:
-            mm, exact = pose_matrix(M[inst], nodes[ni_][0], rest, v)
-            if mm is None: continue
+            mm = pose_matrix(M[inst], v)
             TA = xf(T0, mm)
             if np.abs(TA - xf(T0, M[inst])).max() < 1e-3: continue          # no move
             key = tuple(np.round(mm.ravel(), 4))
@@ -401,7 +300,7 @@ def scene(gp, txt):
                 if sum(b[1] for b in bins) < MIN_AREA: continue
                 found.append(dict(inst=inst, name=names.get(inst, 'inst %d' % inst), obstacle=names.get(inst, '').lower() in obst,
                                   node=ni_, t=t, other=j, oname=names.get(j, 'obj %d' % K[j]), bins=sorted(bins, key=lambda b: abs(b[0])),
-                                  move=tuple(float(x) for x in mm[3, :3] - M[inst][3, :3]), exact=exact))
+                                  move=tuple(float(x) for x in mm[3, :3] - M[inst][3, :3])))
     return found
 
 
@@ -418,7 +317,7 @@ def main():
         tp = os.path.splitext(gp)[0] + '.txt'
         if os.path.exists(tp): areas.append((an, gp, open(tp, 'rb').read().decode('latin-1')))
     if not areas: sys.exit('no LSW1 gameplay areas under %s' % src)
-    need = {}; opened = {}; noline = set(); control = False; ncop = 0; nrot = 0; nhit = 0
+    need = {}; opened = {}; noline = set(); control = False; ncop = 0; nhit = 0
     print('areas %d, camera %g / %g units, gap limit %.1f mm' % (len(areas), CAM_MID, CAM_FAR, GAP_MAX * 1000))
     for an, gp, txt in areas:
         own = gameplay_near(txt)
@@ -439,14 +338,9 @@ def main():
                 continue
             req = CAM_FAR ** 2 / (abs(g) * 65536); req10 = CAM_MID ** 2 / (abs(g) * 65536)
             area = sum(o for gg, o, _ in h['bins'] if ps2 <= abs(gg) < step)
-            cls = 'HIT' if h['exact'] else 'rotation?'
-            line = '%-14s %-22s n%d t=%-5g -> %-22s gap %6.2f mm  area %6.1f cm2 (coplanar %5.1f)  move (%.2f %.2f %.2f)  near %.2f @%g, %.2f @%g  %s' % (
+            line = '%-14s %-22s n%d t=%-5g -> %-22s gap %6.2f mm  area %6.1f cm2 (coplanar %5.1f)  move (%.2f %.2f %.2f)  near %.2f @%g, %.2f @%g' % (
                 an, h['name'] + ('*' if h['obstacle'] else ''), h['node'], h['t'], h['oname'], g * 1000, area * 1e4, cop * 1e4,
-                *h['move'], req10, CAM_MID, req, CAM_FAR, cls)
-            if cls != 'HIT':
-                nrot += 1
-                if verbose: print('  ' + line)
-                continue
+                *h['move'], req10, CAM_MID, req, CAM_FAR)
             nhit += 1
             if verbose: print('  ' + line)
             if an == 'retake_d' and h['name'].lower() == 'gate1' and abs(g) < 0.005: control = True   # 4.6 mm, the wall's front
@@ -457,13 +351,9 @@ def main():
             if v > need.get(an, (0.0,))[0]: need[an] = (v, line.split(None, 1)[1])
             if full > NEAR_CAP: opened.setdefault(an, []).append((abs(g), h['name'], h['oname'], area))
             if own is None: noline.add(an)
-    print('hits %d%s; pairs only coplanar (LSW1 too) %d, rotation order unknown %d' % (
-        nhit, '' if verbose else ' (-v lists them all, and the others)', ncop, nrot))
-    print('self-check: %d animated instances give back their INST axes at rest (%d of them with another length: the '
-          'anim\'s own scale, e.g. collapsed until shown), %d do not (left out)' % (SELF_OK[0], SELF_OK[1], len(SELF_BAD)))
-    for x in SELF_BAD: print('  ' + x)
-    print('  (informational) the anim\'s absolute rest angles rebuild INST\'s axes for %d, not for %d (Euler order, shared '
-          'anims); the poses use angle changes on INST instead' % tuple(ANG))
+    print('hits %d%s; pairs only coplanar (LSW1 too) %d' % (
+        nhit, '' if verbose else ' (-v lists them all, and the others)', ncop))
+    print('self-check: %d animated instances start as INST has them, %d turned or moved' % tuple(SELF))
     bad = []
     if not control and (not only or 'retake_d' in only): bad.append('positive control missing: retake_d gate1 not reported (the audit is wrong)')
     for an, (v, why) in sorted(need.items()):

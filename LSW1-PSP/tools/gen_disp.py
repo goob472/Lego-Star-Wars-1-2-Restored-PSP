@@ -269,7 +269,7 @@ def _cut_names(src_path, _cache={}):
 
 
 def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
-    gen.clones = []; gen.light_pairs = []
+    gen.clones = []; gen.light_pairs = []; gen.anims = {}
     gen.direct = scene is not None               # a ready scene (ghg2phg's character models): no depth_layers
     if scene is not None:
         return _gen_core(name=name, **scene)
@@ -404,6 +404,15 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
             specs.append(dict(m=struct.unpack_from('<16f', gsc_bytes, r), tail=struct.unpack_from('<4I', gsc_bytes, r + 64)))
         bound, _ = anim_plan(gsc_bytes, keep_names)
         for spc in specs: spc['bind'] = spc['tail'][0] in bound
+        if 'IABL' in c and 'ALIB' in c:              # {instance: (IABL record, its anim)} of what the engine animates
+            import alib, animpose
+            lib = gsc_bytes[c['ALIB'][0]:sum(c['ALIB'])]; bl = alib.blocks(lib); ia = c['IABL'][0]; nodes = {}
+            nrec = struct.unpack_from('<I', gsc_bytes, ia + 8)[0]
+            for k, i in enumerate([i for i, ins in enumerate(insts) if ins['anim']][:nrec]):
+                n = struct.unpack_from('<H', gsc_bytes, ia + 16 + 96 * k + 0x5c)[0]
+                if i not in bound or n not in bl: continue
+                if n not in nodes: nodes[n] = animpose.anim_nodes(lib[slice(*bl[n])])
+                if nodes[n]: gen.anims[i] = (k, nodes[n])
     # Space / sky backdrops built as specials (#131, Battle over Coruscant: the planet and cloud layers, triangle edges
     # 1886-4026 units, flags 0x2d): the special draw loop (BOOT 0x14350 -> 0x137e4 -> 0x33600) never calls the engine's
     # guard-band clipper (0x3ed4c, static pass 0x13bc8 only), and the PSP GE drops a triangle that crosses the near plane
@@ -521,6 +530,8 @@ XDECAL_AREA = float(os.environ.get('GEN_XDECAL_AREA', '0.5'))     # ... and only
 GUARD_GAP = float(os.environ.get('GEN_GUARD_GAP', '0.03'))        # front guard reach (world units); 0 = off (#57)
 
 VIEW_CONTACT = os.environ.get('GEN_VIEW_CONTACT', '1') == '1'     # animated parts: a rank only from a contact that can be seen (#150)
+
+MOVE_RANK = os.environ.get('GEN_MOVE_RANK', '1') == '1'           # animated parts: the rank follows the animation (moverank.py)
 
 
 def floor_mirror(m):
@@ -645,6 +656,44 @@ class contact_view:
         return False
 
 
+def zbias(r):
+    """depth steps a part of rank r is drawn nearer"""
+    return DECAL_ZBIAS + 4 * (r - 1) if r else 0
+
+
+def plane_groups(p, m):
+    """The faces of part p at matrix m, by plane: [[normal, d, lo, hi, area, facing, triangles]] (depth_layers)."""
+    def xf(m, v):
+        return (v[0] * m[0] + v[1] * m[4] + v[2] * m[8] + m[12], v[0] * m[1] + v[1] * m[5] + v[2] * m[9] + m[13],
+                v[0] * m[2] + v[1] * m[6] + v[2] * m[10] + m[14])
+    acc = {}
+    det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8])
+    for st in p['strips']:
+        W = [xf(m, v) for v in st]
+        for i in range(len(W) - 2):
+            A, B_, C = W[i], W[i + 1], W[i + 2]
+            u = [B_[a] - A[a] for a in range(3)]; w = [C[a] - A[a] for a in range(3)]
+            n = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
+            l2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2]
+            if l2 < 1e-14: continue
+            l = math.sqrt(l2); n = (n[0] / l, n[1] / l, n[2] / l)
+            # facing: the side the triangle's winding shows (strip parity, a mirrored instance reverses it), +1 = along
+            # the stored normal n (below), -1 = against it; summed per plane for the front guard
+            fs = (1 if i % 2 == 0 else -1) * (1 if det >= 0 else -1)
+            if n[max(range(3), key=lambda a: abs(n[a]))] < 0: n = (-n[0], -n[1], -n[2]); fs = -fs
+            dd = n[0] * A[0] + n[1] * A[1] + n[2] * A[2]
+            key = (round(n[0], 2), round(n[1], 2), round(n[2], 2), round(dd / XDECAL_GAP))
+            e = acc.get(key)
+            if e is None: e = acc[key] = [n, dd, list(A), list(A), 0.0, 0, []]
+            e[5] += fs; e[6].append((A, B_, C))
+            for P in (A, B_, C):
+                for a in range(3):
+                    if P[a] < e[2][a]: e[2][a] = P[a]
+                    if P[a] > e[3][a]: e[3][a] = P[a]
+            e[4] += l / 2
+    return list(acc.values())
+
+
 def depth_layers(insts, parts, draws, mats):
     """Coplanar layers BETWEEN instances, which order_decals (one object at a time) does not see. PS2 resolves them
     with its deep depth buffer and draw order; on the PSP's 16-bit buffer they z-fight and flicker as the camera moves:
@@ -695,32 +744,8 @@ def depth_layers(insts, parts, draws, mats):
         p = parts[k[1]]
         if k in surf or p.get('sprite') or not p['strips']: continue
         if floor_mirror(m): continue
-        acc = {}
-        det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8])
-        for st in p['strips']:
-            W = [xf(m, v) for v in st]
-            for i in range(len(W) - 2):
-                A, B_, C = W[i], W[i + 1], W[i + 2]
-                u = [B_[a] - A[a] for a in range(3)]; w = [C[a] - A[a] for a in range(3)]
-                n = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
-                l2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2]
-                if l2 < 1e-14: continue
-                l = math.sqrt(l2); n = (n[0] / l, n[1] / l, n[2] / l)
-                # facing: the side the triangle's winding shows (strip parity, a mirrored instance reverses it), +1 = along
-                # the stored normal n (below), -1 = against it; summed per plane for the front guard
-                fs = (1 if i % 2 == 0 else -1) * (1 if det >= 0 else -1)
-                if n[max(range(3), key=lambda a: abs(n[a]))] < 0: n = (-n[0], -n[1], -n[2]); fs = -fs
-                dd = n[0] * A[0] + n[1] * A[1] + n[2] * A[2]
-                key = (round(n[0], 2), round(n[1], 2), round(n[2], 2), round(dd / XDECAL_GAP))
-                e = acc.get(key)
-                if e is None: e = acc[key] = [n, dd, list(A), list(A), 0.0, 0, []]
-                e[5] += fs; e[6].append((A, B_, C))
-                for P in (A, B_, C):
-                    for a in range(3):
-                        if P[a] < e[2][a]: e[2][a] = P[a]
-                        if P[a] > e[3][a]: e[3][a] = P[a]
-                e[4] += l / 2
-        if acc: surf[k] = list(acc.values()); tarea[k] = sum(e[4] for e in acc.values())
+        acc = plane_groups(p, m)
+        if acc: surf[k] = acc; tarea[k] = sum(e[4] for e in acc)
     # coarse buckets (normal to 0.1, plane offset to 5 cm); the exact test is the distance of one face's centre to the
     # other's plane, so slightly tilted layers (the stools' glow discs: normal 0, 1, -0.01) still pair with the floor
     buckets = {}
@@ -729,6 +754,18 @@ def depth_layers(insts, parts, draws, mats):
             n = e[0]; buckets.setdefault((round(n[0], 1), round(n[1], 1), round(n[2], 1), round(e[1] / 0.05)), []).append((k, e))
     gorder = {g: i for i, g in enumerate(sorted(set(m_['group'] for m_ in mats)))}
     mkey = lambda mi: (gorder.get(mats[mi]['group'], 0), mats[mi].get('ord', mi), mi)
+    part_area = {}                              # part -> area at rest (the larger one, if it rests in two poses)
+    for k, x in tarea.items(): part_area[k[1]] = max(part_area.get(k[1], 0), x)
+
+    def front(q, e, q2, e2, aq=None, aq2=None):
+        """1: face group e of part q lies on e2 of part q2, 2: the reverse, 0: left alone (see below)"""
+        n, n2 = e[0], e2[0]
+        gap = e[1] - e2[1] if n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2] > 0 else e[1] + e2[1]
+        if abs(gap) <= 0.0005:
+            ka, kb = mkey(parts[q]['mat']), mkey(parts[q2]['mat'])
+            return 0 if ka == kb else 1 if ka > kb else 2
+        aq, aq2 = part_area.get(q, 0) if aq is None else aq, part_area.get(q2, 0) if aq2 is None else aq2
+        return 1 if aq * 2 <= aq2 else 2 if aq2 * 2 <= aq else 0
     on = {}                                     # front part -> back parts
     seen = set(); view = None; hidden = set(); pose_m = dict(poses)
     for bk, lst in buckets.items():
@@ -751,14 +788,9 @@ def depth_layers(insts, parts, draws, mats):
                 # (the Diner's door signs: the purple face, material 103, over the lock plate's black field, 94/95, at
                 # the same z). A real gap of a few mm: PS2 resolves it by depth; the clearly smaller part is the layer
                 # on the surface's visible side (a stool's glow disc 2 mm over the floor). Otherwise left alone.
-                gap = e[1] - e2[1] if n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2] > 0 else e[1] + e2[1]
-                if abs(gap) <= 0.0005:
-                    ka, kb = mkey(parts[k[1]]['mat']), mkey(parts[k2[1]]['mat'])
-                    if ka == kb: continue
-                    fr, bk_ = (k, k2) if ka > kb else (k2, k)
-                elif tarea[k] * 2 <= tarea[k2]: fr, bk_ = k, k2
-                elif tarea[k2] * 2 <= tarea[k]: fr, bk_ = k2, k
-                else: continue
+                w = front(k[1], e, k2[1], e2, tarea[k], tarea[k2])
+                if not w: continue
+                fr, bk_ = (k, k2) if w == 1 else (k2, k)
                 if tarea[fr] > XDECAL_AREA: continue
                 if insts[fr[0]].get('anim') and VIEW_CONTACT and bk_[1] not in on.get(fr[1], ()):
                     if view is None: view = contact_view(insts, parts, draws, mats)
@@ -859,6 +891,7 @@ def depth_layers(insts, parts, draws, mats):
                         ch = True
             if not ch: break
     for pi in on: parts[pi]['xrank'] = rank.get(pi, 1)
+    depth_layers.ctx = dict(surf=surf, view=view, pose_m=pose_m, front=front)      # moverank.plan
     depth_layers.pairs = {fr: set(b) for fr, b in on.items()}      # for tests (sign_layers.py): front part -> back parts
     if raised: print('  depth layers: %d parts raised to the rank of a ranked part behind them (front guard)' % len(raised))
     copies = {}
@@ -1310,6 +1343,27 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             print('  warning: Force light partner instance %d shares object %d with instances %s: they are biased too' % (pi_, po, others))
         gen.light_ranks.append((pi_, max(new)))
     if gen.light_ranks: print('  Force light partners given their lights\' depth rank: ' + ', '.join('instance %d rank %d' % x for x in gen.light_ranks))
+    # Ranks that follow the animation (moverank.py): such a (instance, part) gets its own copy of the part when other
+    # instances draw it too, as the depth command is in the mesh's list.
+    zsteps = {}
+    if MOVE_RANK and not gen.direct and os.environ.get('GEN_DEPTH_LAYERS', '1') == '1' and getattr(gen, 'anims', None):
+        import moverank
+        given = {ent_first[li] for pr in getattr(gen, 'light_pairs', ()) for li in [pr[0]] if li in ent_first}
+        given |= {ii for ii, ins in enumerate(insts) if ins['obj'] in SCENE_XRANK_OBJS.get(name.lower(), ())}
+        zsteps = moverank.plan(sys.modules[__name__], depth_layers.ctx, insts, parts, draws, mats,
+                               {ent_first[li]: x for li, x in gen.anims.items() if li in ent_first}, given, getattr(gen, 'near', 0.1))
+        users = {}
+        for d in draws: users.setdefault(d['part'], set()).add(d['inst'])
+        nc_ = 0
+        for (ii, pi), st_ in sorted(zsteps.items()):
+            q = pi
+            if users[pi] != {ii}:
+                q = len(parts); parts.append(dict(parts[pi])); nc_ += 1; users[pi].discard(ii)
+                for d in draws:
+                    if d['inst'] == ii and d['part'] == pi: d['part'] = q
+            parts[q]['zsteps'] = (gen.anims[ent_log[ii]][0], st_)
+        if zsteps: print('  depth layers: %d animated parts change rank as they move (%d part copies)' % (len(zsteps), nc_))
+    gen.zsteps = zsteps
     miss = SCENE_SKIP_DRAWS.get(name.lower(), set()) - skipped
     if miss:      # a rule that matches nothing means the scene's numbering changed and the draw is back
         raise SystemExit('gen_disp: %s: SCENE_SKIP_DRAWS entries match no draw: %s' % (name, sorted(miss)))
@@ -1548,13 +1602,14 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
 
     def put_mesh(pi, blk, org):
         k = (bytes(blk), org)
+        if parts[pi].get('zsteps'): k = (k, pi)              # its depth command is changed in game: not shared
         if dedup and k in mesh_at and not parts[pi].get('sprite'): B.labels[('mesh', pi)] = mesh_at[k]; return
         B.align(16); base = B.here(); B.raw(blk); B.labels[('mesh', pi)] = mesh_at[k] = base + org
     # Only meshes that something draws (a 0x82 record) or a sprite table names are written. The rest were dead weight in
     # level scenes (issue #75): lower-detail LOD objects no instance uses (scene LOD is off), originals of parts that a
     # pass replaced by an edited copy (decal / depth layers), parts of hidden static instances. Nothing points at them.
     # GEN_KEEP_UNDRAWN=1 writes them all as before. Character models (gen.direct) are left as they were.
-    used_parts = {d['part'] for d in draws}
+    used_parts = {d['part'] for d in draws}; zwords = []
     keep_all = gen.direct or os.environ.get('GEN_KEEP_UNDRAWN') == '1'
     for pi, p in enumerate(parts):
         if not keep_all and pi not in used_parts and not p.get('sprite'): continue
@@ -1630,7 +1685,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         # unchanged. Floor reflections (depth_layers) go REFL_ZBIAS steps farther the same way.
         # (layers above the first only need to clear their neighbours' rounding: 4 steps each on top of DECAL_ZBIAS)
         r_ = max(1 if p.get('decal_front') else 0, p.get('xrank', 0))
-        zb = (DECAL_ZBIAS + 4 * (r_ - 1) if r_ else 0) - (REFL_ZBIAS if p.get('refl_back') else 0)
+        zb = zbias(r_) - (REFL_ZBIAS if p.get('refl_back') else 0)
         if zb:
             pre_ = [0x47 << 24 | emit.f24(ZPOS_ENGINE + zb)] + list(pre_)
             post_ = list(post_) + [0x47 << 24 | emit.f24(ZPOS_ENGINE)]
@@ -1654,6 +1709,11 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             pre_ = list(pre_) + [0xe7000001]; post_ = [0xe7000000] + list(post_)
         blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex, pre_, post_, rgb1x=rgb1x)
         put_mesh(pi, blk, org)
+        if p.get('zsteps') and zb:
+            at = [o for o in range(0, len(blk) - 3, 4) if struct.unpack_from('<I', blk, o)[0] == 0x47 << 24 | emit.f24(ZPOS_ENGINE + zb)
+                  and any(struct.unpack_from('<I', blk, q)[0] == 0x47 << 24 | emit.f24(ZPOS_ENGINE) for q in range(o + 4, len(blk) - 3, 4))]
+            zwords.append((B.labels[('mesh', pi)] - org + at[0], p['zsteps'][0],
+                           [(t, 0x47 << 24 | emit.f24(ZPOS_ENGINE + zbias(r))) for t, r in p['zsteps'][1]]))
 
     # SPRITES: per instance, its billboard parts (tables written after the matrix blocks)
     spr_inst = {}
@@ -1749,6 +1809,15 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             B.align(16); B.label(('sprB', pi)); B.raw(parts[pi]['sprite']['vbuf'])
     B.align(16)
     B.label('t7cbuf'); B.raw(bytes(4 * ninst + 16))   # runtime u32[count] buffer of the +0x7c struct
+    # ZSTP: the depth commands lsw1_zsteps.c changes as an animation moves its part. Per command {u32 its offset in this
+    # chunk, u16 IABL record, u16 step count}, then per step {f32 from this frame on, u32 the command}. The chunk's last 16
+    # bytes point to it: 'ZSTP', u32 offset of the table, u32 number of commands, 0.
+    if zwords:
+        B.align(16); tab = B.here()
+        for at, rec_, st_ in zwords:
+            B.u32(at); B.u16(rec_); B.u16(len(st_))
+            for t, w in st_: B.f32(t); B.u32(w)
+        B.align(16); B.raw(b'ZSTP'); B.u32(tab); B.u32(len(zwords)); B.u32(0)
 
     # ---------------- resolve ----------------
     for (at, t, tgt, cmd, base) in recs:
@@ -2142,10 +2211,12 @@ def vent_splines(pb, gsc_path, log=print):
     return bytes(pb), changes
 
 
-def build_scene(gsc_path, template_psc, out_path):
+def build_scene(gsc_path, template_psc, out_path, near=0.1):
     """Replace MS00 + DISP (+TST0 converted) of a template PSP scene with ones generated from a PS2 scene.
-    Other chunks (NTBL, SST0, INID, PORT, BNDS, IABL, TAS0, ALA3, DNO2) come from the template for now."""
+    Other chunks (NTBL, SST0, INID, PORT, BNDS, IABL, TAS0, ALA3, DNO2) come from the template for now.
+    near: the near clip distance the area is played with."""
     import tst0
+    gen.near = near
     from nu20 import replace_chunk
     gb = open(gsc_path, 'rb').read(); pb = open(template_psc, 'rb').read()
     gc = {t: (p, s) for t, p, s in chunks(gb)[0]}
