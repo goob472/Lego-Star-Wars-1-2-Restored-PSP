@@ -1,3 +1,4 @@
 hook 0x001873b8 lsw1_crowd_tag           # tag button 0x1871dc: the Diner searches everybody, as the Cantina
 hook 0x001379ac lsw1_crowd_hit_sides      # damage 0x137694: `lw a0,0xdcc(s0) ; lui a1,0x100`; t0 = area (its +0x11c read at 0x1379bc): LSW1's damage rules for the Diner's guests (#43, #63)
 hook 0x001aca64 lsw1_crowd_opponent       # hostility test 0x1ac9c4 (`ori t1,zero,0xb0 ; lw t2,0x11c(t0)`, t0 = area): its hub rule (no player as target) in the Diner, as LSW1 0x2b8a40 / 0x2b8ce4 (#69), and in the FR spaceport
+hook 0x001b1df4 lsw1_crowd_weapon         # the AI's button step: `lw a0,0x11c(a0) ; ori a1,zero,0xb0`: an opponent alone does not draw the weapon in the Diner, as in LSW1 0x2b9e28 (#200)
