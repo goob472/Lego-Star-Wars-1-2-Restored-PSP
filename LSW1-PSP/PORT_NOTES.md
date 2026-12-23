@@ -2508,3 +2508,40 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **Test:** `build/test/check_netmsg_209.py GAME_DIR one|two`, from the strings the game hands to its text draw. Real, with two
   emulators: hosting, searching, a join without an answer, a join, the start, the host gone. Only set in memory: WLAN off, no
   network, network lost, sleep mode. Not run: a host that refuses, a real PSP.
+
+## A faster build with the same bytes (issue #82; 2026-12-23)
+- **Where the time went** (profiles of the unchanged build): the tone search of the ATRAC3plus encoder, and Python loops over single
+  triangles in the scene converter: plane groups, which groups lie on or closely in front of which, what can be seen from where
+  (`gen_disp.depth_layers`, `moverank`), vertex normals. The Diner's scene alone took about 8 minutes, and was made twice.
+- **`tools/fastlib/lswfast.c`**, loaded through `LSW1-PSP/tools/fastlib.py`: those loops in C. Each function does what the
+  Python one does, no fused multiply-add; the outputs were compared, not only the code. `sum()` in Python 3.12 and newer carries the rounding error along, and `math.hypot` has its
+  own method: both are rebuilt in C. The cosines of the sight rays come from Python, because Zig's differ in the last digit.
+  The Python versions are still there and run when there is no library (`LSW_FASTLIB=0`).
+- **The surfaces drawn again over moving parts** (`coverpatch.py`, issue #150) came in after these measurements and took longer than
+  all the rest: their ray search, the test for tilted surfaces in front and the clipped overlap test are in C too, and the search
+  through the still surfaces looks at the boxes first. All 113 scenes with the library, and 7 of them without it, are the same to the last byte.
+- **atracdenc:** libgha's tone search takes several samples at a time (`gha_kernel.h`; AVX2 is chosen while it runs, `ATRACDENC_SIMD=0`
+  turns it off) and solves the three blocks of its matrix, which has nothing outside them, instead of the whole. The frame packer
+  counts a unit's bits once per frame instead of on every attempt to make the frame fit, and writes them only for the one that
+  does. Same frames.
+- **All CPU cores:** unpacking the discs, the characters, the scenes that were converted one by one (vehicles, the Diner's, the autosave
+  icon), the diner stage's three chains, the compilers of the PSP code and of atracdenc. Scenes, characters and tracks start with the
+  biggest.
+- **Not done twice any more:** the Diner's scene, the texture decoding of a scene (3 times), copies and hashes of the 866 MB archive
+  (hard links now; whoever rebuilds the base archive deletes it first, a link must never be written into).
+- **A stage that is run again** takes the "finished" marks of itself and the later ones away first: stopped halfway, it counted as done.
+- **If you change one of these loops,** change the Python and the C version, then run `work/lsw1_levels/build/test/check_fastlib_82.py
+  WORKDIR --archive GAME.DAT` (LSW1's, for the unpacking). The library is made again when its source changes; raise `ABI` in both files when a function's arguments change.
+- **Measured** (i5-7300U, 2 cores, 4 threads; one run after the other, nothing else running; seconds):
+
+  | | discs | base | extract | code | audio | hd | diner | lsw1 | assemble | iso | all |
+  |---|---|---|---|---|---|---|---|---|---|---|---|
+  | before, without `--dev` | 0 | 5 | 123 | 1 | 566 | 4 | 527 | 2284 | 11 | 16 | 58.9 min |
+  | after, packaged Setup.exe | 0 | 4 | 61 | 1 | 260 | 0 | 28 | 281 | 9 | 8 | 10.9 min |
+  | after, `--dev` from a clean clone | 0 | 6 | 12 | 1 | 250 | 0 | 30 | 360 | 10 | 28 | 11.6 min |
+
+  `extract` and `iso` depend on what Windows still has in memory. All 293 files of the game folder are the same as before, with and
+  without `--dev`.
+- **On macOS** (Apple M4, 10 cores, `--dev --iso`, from an empty work folder, with `coverpatch.py`): 2.7 minutes, of which `audio` 17 s,
+  `diner` 17 s, `lsw1` 121 s. All 293 files of the game folder are the same as from the code without this change. The library is
+  built with `-ffp-contract=off`, because Apple Silicon would fuse multiply and add. The encoder has no NEON kernel.

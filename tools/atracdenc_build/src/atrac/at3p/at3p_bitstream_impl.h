@@ -105,34 +105,39 @@ public:
 private:
 };
 
-class TQuantUnitsEncoder : public TDumper {
+class TQuantUnitsEncoder : public IBitStreamPartEncoder {
 public:
     TQuantUnitsEncoder() = default;
     EStatus Encode(void* frameData, TBitAllocHandler& ba) override;
+    void Dump(NBitStream::TBitStream& bs) override;
+    uint32_t GetConsumption() const noexcept override { return BitsUsed; }
     static void EncodeQuSpectra(const int* qspec, const size_t num_spec, const size_t idx,
         std::vector<std::pair<uint16_t, uint8_t>>& data);
+    // Number of bits EncodeQuSpectra would write
+    static size_t CountQuSpectra(const int* qspec, const size_t num_spec, const size_t idx);
     static void EncodeCodeTab(bool useFullTable, size_t channels,
         size_t numQuantUnits, const std::vector<std::pair<uint8_t, uint8_t>>& specTabIdx,
         std::vector<std::pair<uint16_t, uint8_t>>& data);
 
 private:
-    class TUnit {
-    public:
-        static size_t MakeKey(size_t ch, size_t qu, size_t worlen);
-        TUnit(size_t qu, size_t wordlen);
-        size_t GetOrCompute(const float* val, std::vector<std::pair<uint16_t, uint8_t>>& res);
-        const std::vector<int>& GetMantisas() const { return Mantisas; }
-
-    private:
-        uint32_t Wordlen;
-        float Multiplier;
-        uint16_t ConsumedBits; // Number of bits consumed by QuSpectr
-
+    // A quant unit of the current frame: its mantisas, the shortest code table for them and the size with it.
+    // This does not depend on how many units the frame gets, so it is computed once per frame, not on every attempt
+    // to fit the frame, and the bits themselves are written only for the attempt that fits.
+    struct TUnit {
+        bool Ready = false;
+        uint32_t Wordlen = 0;
+        uint8_t TabIdx = 0;
+        size_t Bits = 0;
         std::vector<int> Mantisas;
+
+        void Compute(size_t qu, uint32_t wordlen, const float* val);
     };
-    // The key is <ch_id, unit_id, wordlen>
-    // will be used to cache unit encoding result duting bit allocation
-    std::map<size_t, TUnit> UnitBuffers;
+
+    TUnit Units[2][32];
+    size_t NumChannels = 0;
+    size_t NumQuantUnits = 0;
+    std::vector<std::pair<uint8_t, uint8_t>> SpecTabIdx;
+    uint32_t BitsUsed = 0;
 };
 
 class TTonalComponentEncoder : public TDumper {

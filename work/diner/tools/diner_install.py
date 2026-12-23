@@ -20,7 +20,7 @@ Differences from install_hub:
         streams live outside pspdat (USRDIR\audio\_music): listed in <out>/audio_files.txt  install_music
         (needs LSW1-PSP's `tools/cutaudio.py --music` output in build/musicaudio)
 """
-import os, re, sys
+import os, re, shutil, sys
 sys.path.insert(0, os.path.join(os.getcwd(), 'tools'))
 import install_lsw1_levels as I
 import forcefile, terfix
@@ -65,8 +65,9 @@ def main():
     fix = lambda d: rx.sub(AREA, d.decode('latin-1')).encode('latin-1')
 
     gsc = src + '/map_e.gsc'
-    psc, st = I.gen_psc((gsc, os.path.join(out, 'psc', AREA + '.psc')))
+    raw, st = I.gen_psc((gsc, os.path.join(out, 'psc', AREA + '.raw.psc')))      # lsw1_install.py uses it again
     if st.startswith('error'): raise SystemExit('Diner psc: ' + st)
+    psc = os.path.join(out, 'psc', AREA + '.psc'); shutil.copyfile(raw, psc)
     I.hub_special_names(psc)
     put('%s/%s.psc' % (AREA_DIR, AREA), open(psc, 'rb').read())
     ptl, _ = I.ptl_add_shared(open(src + '/map_e.ptl', 'rb').read(),

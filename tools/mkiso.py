@@ -1,7 +1,7 @@
 r"""Make a PSP UMD-style ISO9660 image from a game folder (UMD_DATA.BIN + PSP_GAME/...), and verify one.
 
     python tools/mkiso.py make FOLDER OUT.iso [--volid NAME]
-    python tools/mkiso.py verify OUT.iso FOLDER          (reads the image back: every file's SHA-256, and opens each the PSP's way)
+    python tools/mkiso.py verify OUT.iso FOLDER          (reads the image back: every byte of every file, and opens each the PSP's way)
 
 Plain ISO9660 (2048-byte sectors, one primary volume descriptor, no Joliet), as UMD dumps are: file names keep
 their case and carry no ';1' version, the system identifier is "PSP GAME". Files are stored in one extent each
@@ -9,7 +9,6 @@ their case and carry no ';1' version, the system identifier is "PSP GAME". Files
 driver (isofs.prx) compares names as zero-terminated text, and that field starts with zeros. Without it a name with an
 odd number of letters runs into the next record, so EBOOT.BIN is "not found" (80010002, #12). PPSSPP uses the stored length. Pure Python, no dependencies (bundled into Setup.exe).
 """
-import hashlib
 import os
 import struct
 import sys
@@ -228,12 +227,13 @@ def verify(iso, folder):
         lba, size = tree[rel]
         if psp_name(rel) and psp_open(f, rel) != lba: bad.append(rel + ' (a PSP would not find it)'); continue
         if size != os.path.getsize(p): bad.append(rel + ' (size)'); continue
-        h1, h2 = hashlib.sha256(), hashlib.sha256(); f.seek(lba * SECTOR); left = size
-        with open(p, 'rb') as i:
+        f.seek(lba * SECTOR); left = size
+        with open(p, 'rb') as i:                                 # byte for byte: no hash needed with both at hand
             while left:
-                c = f.read(min(left, 1 << 22)); h1.update(c); left -= len(c); h2.update(i.read(len(c)))
-                if not c: break
-        if h1.digest() != h2.digest(): bad.append(rel + ' (data)')
+                c = f.read(min(left, 1 << 22))
+                if not c or c != i.read(len(c)): break
+                left -= len(c)
+        if left: bad.append(rel + ' (data)')
     return len(tree), bad
 
 

@@ -35,12 +35,16 @@ class TTDat:
     def read(s,name_or_idx):
         i=s.files[name_or_idx.lower()] if isinstance(name_or_idx,str) else name_or_idx
         d=s.raw(i); return d if not s.entries[i][3] else decompress(d,s.entries[i][2])
+    def part(s,i):
+        """entry i for write_dat: where its bytes lie, or the bytes when it is packed"""
+        off,zs,us,fl=s.entries[i]; return s.read(i) if fl else (s.path,s.base+off,zs)
 def decompress(d,us):
     from rnc import unpack
     return unpack(d)
 
 def write_dat(out,files):
-    """files: dict 'dir/sub/name.ext' -> bytes (stored uncompressed). Builds tree in the
+    """files: dict 'dir/sub/name.ext' -> bytes or (path, offset, size) of the bytes, copied without holding the whole
+    archive in memory (stored uncompressed). Builds tree in the
     same order TT's tool does: within each dir, files (sorted) first, then subdirs (sorted)."""
     root={}
     for k,v in files.items():
@@ -60,16 +64,27 @@ def write_dat(out,files):
         nodes[idx][0]=last; return idx
     emit('',root,0)
     with open(out,'wb') as f:
-        f.write(b'\0'*0x800); ents=[]
+        f.write(b'\0'*0x800); ents=[]; src=(None,None); pos=0x800
         for j,b in enumerate(data):
-            pos=f.tell(); f.write(b); ents.append((pos,len(b),len(b),0))
-            if j<len(data)-1: f.write(b'\0'*((-f.tell())%0x800))
+            if isinstance(b,tuple):
+                if src[0]!=b[0]:
+                    if src[1]: src[1].close()
+                    src=(b[0],open(b[0],'rb'))
+                src[1].seek(b[1]); n=left=b[2]
+                while left:
+                    c=src[1].read(min(left,1<<23))
+                    if not c: raise EOFError('%s ends too early'%b[0])
+                    f.write(c); left-=len(c)
+            else: n=len(b); f.write(b)
+            ents.append((pos,n,n,0)); pos+=n
+            if j<len(data)-1: f.write(b'\0'*(-pos%0x800)); pos+=-pos%0x800
+        if src[1]: src[1].close()
         tab=bytearray(struct.pack('<II',0xFFFFFFFF,len(ents)))
         for e in ents: tab+=struct.pack('<IIII',*e)
         tab+=struct.pack('<I',len(nodes))
         for a,b,o in nodes: tab+=struct.pack('<hhI',a,b,o)
         tab+=struct.pack('<I',len(names))+names
-        toff=f.tell(); f.write(tab); f.seek(0); f.write(struct.pack('<II',toff,len(tab)))
+        toff=pos; f.write(tab); f.seek(0); f.write(struct.pack('<II',toff,len(tab)))
 
 if __name__=='__main__':
     d=TTDat(sys.argv[1]); print(len(d.files),'named of',len(d.entries))

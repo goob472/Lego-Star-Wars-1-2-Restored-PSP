@@ -16,7 +16,7 @@ plan() returns the covers and changes zsteps for the parts raised; apply() makes
 import math, struct, types
 import numpy as np
 from animpose import FLT_MAX
-import moverank, emit, terfix
+import moverank, emit, terfix, fastlib
 
 MOST = 12              # pieces of one demand at most
 TOP = 48               # depth steps at most
@@ -46,13 +46,15 @@ def fan(n):
 
 
 def around(v, S, L):
-    """the triangles of the still scenery v within L of points S"""
+    """the triangles of the still scenery v within L of points S (fastlib finds them by itself: all)"""
+    if fastlib.lib: return v
     S = np.atleast_2d(S); k = np.nonzero((v.lo <= S.max(0) + L).all(1) & (v.hi >= S.min(0) - L).all(1))[0]
     return types.SimpleNamespace(st=v.st[k], lo=v.lo[k], hi=v.hi[k])
 
 
 def first(S, dr, v, L):
     """[(the triangle of the still scenery v each ray S + t dr meets first or -1, t)], 0 < t <= L"""
+    if fastlib.lib: return fastlib.first(v.tris(v.st, v.lo, v.hi), S, dr, L)
     E = S + dr * L; k = np.nonzero(((v.lo <= np.maximum(S, E).max(0)) & (v.hi >= np.minimum(S, E).min(0))).all(1))[0]
     T = v.st[k]; a, e1, e2 = T[:, 0], T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]; h = np.cross(dr, e2); d = (e1 * h).sum(1); ok = np.abs(d) > 1e-12
     k, a, e1, e2, h, f = k[ok], a[ok], e1[ok], e2[ok], h[ok], 1 / d[ok]
@@ -95,7 +97,7 @@ class Covers:
         self.k = moverank.VIEW_DIST ** 2 / (near * 65536)            # one depth step at that distance
         mat = lambda q: P.mats[P.parts[q]['mat']]
         self.blend = lambda q: bool(mat(q).get('blend') or mat(q).get('glass'))
-        self.fixed = P.table([(k, e) for k, e in P.all[0] if len(k) == 2 and not P.insts[k[0]].get('anim')])
+        self.fixed = P.arrays([(k, e) for k, e in P.all[0] if len(k) == 2 and not P.insts[k[0]].get('anim')])
         self.tops = np.array([P.top(k[1]) for k, _e in self.fixed[0]])
         self.cuts = old.cuts if old else {}
         self.by = {}; self.more = 0.0                                # how much shows through: per part, and by raising others
@@ -112,8 +114,8 @@ class Covers:
         if len(S) > POINTS: S = S[np.linspace(0, len(S) - 1, POINTS).astype(int)]
         if not len(S): return False
         n = np.array(e2[0]); S = S + sg * n * (self.P.g.XDECAL_GAP + 1e-3); lo, hi = S.min(0) - CLOSE, S.max(0) + CLOSE
-        x = np.nonzero((v.lo[:, 0] <= hi[0]) & (v.hi[:, 0] >= lo[0]) & (v.lo[:, 1] <= hi[1]) & (v.hi[:, 1] >= lo[1]) & (v.lo[:, 2] <= hi[2]) & (v.hi[:, 2] >= lo[2]))[0]
-        near = v.st[x], v.lo[x], v.hi[x]
+        x = slice(None) if fastlib.lib else np.nonzero((v.lo[:, 0] <= hi[0]) & (v.hi[:, 0] >= lo[0]) & (v.lo[:, 1] <= hi[1]) & (v.hi[:, 1] >= lo[1]) & (v.lo[:, 2] <= hi[2]) & (v.hi[:, 2] >= lo[2]))[0]
+        near = (v.st, v.lo, v.hi) if fastlib.lib else (v.st[x], v.lo[x], v.hi[x])
         for dr in fan(sg * n):
             if not v.hit(S, dr, *near, CLOSE).all(): self.open[k] = self.in_play(S, sg * n); break
         return self.open[k]
@@ -162,8 +164,8 @@ class Covers:
     def movers(self, rec, t):
         """the face groups of the animated parts: those that may move along with instance rec at frame t of it, the others at rest"""
         P = self.P; near = {rec} | set(P.mates.get(rec, ())); sp = lambda q: P.parts[q].get('sprite')
-        if 'rest' not in self.box: self.box['rest'] = P.table([((j, q), e) for j in P.anims for q in P.of.get(j, ()) if not sp(q) for e in P.rest(j, q)])
-        if (rec, t) not in self.box: self.box[rec, t] = P.table([((j, q), e) for j in near for q in P.of.get(j, ()) if not sp(q) for e in P.groups(j, q, t)])
+        if 'rest' not in self.box: self.box['rest'] = P.arrays([((j, q), e) for j in P.anims for q in P.of.get(j, ()) if not sp(q) for e in P.rest(j, q)])
+        if (rec, t) not in self.box: self.box[rec, t] = P.arrays([((j, q), e) for j in near for q in P.of.get(j, ()) if not sp(q) for e in P.groups(j, q, t)])
         return (self.box[rec, t], None), (self.box['rest'], near)
 
     def moving(self, rec, t, e2, lo, hi, sg, steps, o, ax):
@@ -171,11 +173,13 @@ class Covers:
         P = self.P; n = np.array(e2[0]); l2, h2 = np.maximum(lo, e2[2])[o], np.minimum(hi, e2[3])[o]
         for (L, d, _p, lo3, hi3), near in self.movers(rec, t):
             if not len(L): continue
-            off = (((lo3 + hi3) / 2) @ n - e2[1]) * sg
-            for x in np.nonzero((np.abs(d @ n) >= .9) & (off > 5e-4) & (off <= self.reach(steps)) & (lo3[:, o] < h2).all(1) & (hi3[:, o] > l2).all(1))[0]:
-                (j, q), e = L[x]
+            a, b = o; near2 = np.nonzero((lo3[:, a] < h2[0]) & (lo3[:, b] < h2[1]) & (hi3[:, a] > l2[0]) & (hi3[:, b] > l2[1]))[0]      # few are
+            if not len(near2): continue
+            off = (((lo3[near2] + hi3[near2]) / 2) @ n - e2[1]) * sg
+            for y in np.nonzero((np.abs(d[near2] @ n) >= .9) & (off > 5e-4) & (off <= self.reach(steps)))[0]:
+                (j, q), e = L[near2[y]]
                 if near and j in near: continue
-                if P.g.shapes_overlap(clipped(e, lo, hi, o), e2, ax): yield (j, q), bool(near), float(off[x]), steps
+                if overlap(P, e, lo, hi, o, e2, ax): yield (j, q), bool(near), float(off[y]), steps
 
     def covered(self, M, t):
         """those of moving's parts that have too few steps now"""
@@ -256,6 +260,9 @@ class Covers:
         """how much of surface e2, between lo and hi, has the tilted e3 in front of it, closer than reach"""
         l, h = np.maximum(np.maximum(lo, e2[2]), e3[2])[o], np.minimum(np.minimum(hi, e2[3]), e3[3])[o]
         if (h <= l).any(): return 0.0
+        if fastlib.lib:
+            L, H = np.zeros(3), np.zeros(3); L[o], H[o] = l, h
+            return fastlib.lib.lsw_hidden(e3[7], e2[7], ax, sg, reach, L.ctypes.data, H.ctypes.data) / len(GRID) * float((h - l).prod()) / abs(e2[0][ax])
         X = l + GRID * (h - l); far = lambda e: (e[1] - X @ np.array(e[0])[o]) / e[0][ax]      # where the line through X along axis ax meets the plane
         off = (far(e3) - far(e2)) * e2[0][ax] * sg; k = (off > 5e-4) & (off <= reach)
         for e in (e2, e3):
@@ -277,14 +284,17 @@ class Covers:
             new[k] = (e2, lo, hi, steps)
             n = np.array(e2[0]); ax = int(np.argmax(np.abs(n))); o = [a for a in range(3) if a != ax]
             M += self.moving(rec, t, e2, lo, hi, sg, steps, o, ax)
-            L = self.fixed
+            L, tops = self.fixed, self.tops; a, b = o; l2, h2 = np.maximum(lo, e2[2]), np.minimum(hi, e2[3])
+            near = np.nonzero((tops < steps + LAYER) & (L[3][:, a] < h2[a]) & (L[3][:, b] < h2[b]) & (L[4][:, a] > l2[a]) & (L[4][:, b] > l2[b]))[0]      # few are
+            if not len(near): continue
+            L, tops = [L[0]] + [y[near] for y in L[1:]], tops[near]
             d3 = L[1] @ n; mid = (np.maximum(lo, e2[2]) + np.minimum(hi, e2[3])) / 2
             far = (L[2][:, 0] - L[1] @ mid) / np.where(np.abs(d3) < .5, 1, d3) - (e2[1] - n @ mid)      # of parallel ones: how far apart, here; tilted ones are looked at below
             mid3, half = (L[3] + L[4]) / 2 @ n * sg - e2[1] * sg, (L[4] - L[3]) / 2 @ np.abs(n)
             flat = (np.abs(d3) >= .9) & ((np.abs(d3) >= .9999) | (np.abs(mid3) <= half + self.reach(steps)))
-            lean = (np.abs(d3) >= LEAN) & (np.abs(d3) < .9999) & (np.abs(L[1][:, ax]) > .05) & (self.tops < steps) & (mid3 + half > 5e-4) & (mid3 - half < self.reach(steps))
-            for x in np.nonzero((flat | lean) & (self.tops < steps + LAYER) & ((np.abs(d3) < .9999) | (np.abs(far) < self.reach(steps) + .01)) & (L[3][:, o] < np.minimum(hi, e2[3])[o]).all(1) & (L[4][:, o] > np.maximum(lo, e2[2])[o]).all(1))[0]:
-                k3, e3 = L[0][x]; r3 = P.top(k3[1])
+            lean = (np.abs(d3) >= LEAN) & (np.abs(d3) < .9999) & (np.abs(L[1][:, ax]) > .05) & (tops < steps) & (mid3 + half > 5e-4) & (mid3 - half < self.reach(steps))
+            for x in np.nonzero((flat | lean) & ((np.abs(d3) < .9999) | (np.abs(far) < self.reach(steps) + .01)))[0]:
+                k3, e3 = L[0][near[x]]; r3 = P.top(k3[1])
                 if k3 == key or r3 >= steps + LAYER: continue
                 l3, h3 = np.maximum(lo, e3[2]), np.minimum(hi, e3[3]); c3 = (l3 + h3) / 2
                 c3[ax] = (e3[1] - sum(e3[0][a] * c3[a] for a in o)) / e3[0][ax]
@@ -293,7 +303,7 @@ class Covers:
                 if lean[x] and self.hidden(e3, e2, lo, hi, sg, o, ax, self.reach(steps - r3)) >= moverank.MIN_AREA / 2: want = max(want if flat[x] and 0 <= off <= P.g.XDECAL_GAP else 0, steps)
                 elif not flat[x] or r3 >= want or not -5e-4 <= off <= self.reach(steps - r3): continue
                 elif off <= 5e-4 and r3 <= base and P.c['front'](k3[1], e3, key[1], e2, P.area.get(k3[1]), P.area.get(key[1])) != 1: continue
-                if not P.g.shapes_overlap(clipped(e3, lo, hi, o), e2, ax): continue
+                if not overlap(P, e3, lo, hi, o, e2, ax): continue
                 if self.blend(k3[1]):                                      # can't be drawn twice: raised itself, if it can be
                     up = self.may_rise(k3, want, rec, t)
                     if up is None: return None, 'blend', None
@@ -305,10 +315,23 @@ class Covers:
         return new, [(k, rest, off, n) for (k, rest, n), off in few.items()], soft
 
 
+def triangles(e):
+    """the face group's triangles as a list (fastlib has them as an array)"""
+    return e[6] if isinstance(e[6], list) else e[6].tolist()
+
+
 def clipped(e, lo, hi, o):
     """face group e with only the triangles that reach into the box"""
-    T = [t for t in e[6] if all(min(v[a] for v in t) < hi[a] and max(v[a] for v in t) > lo[a] for a in o)]
+    T = [t for t in triangles(e) if all(min(v[a] for v in t) < hi[a] and max(v[a] for v in t) > lo[a] for a in o)]
     return e[:6] + [T]
+
+
+def overlap(P, e, lo, hi, o, e2, ax):
+    """does face group e, clipped to the box, cover some of e2?"""
+    if fastlib.lib and len(e) > 7 and len(e2) > 7:
+        lo, hi = np.asarray(lo, float), np.asarray(hi, float)
+        return bool(fastlib.lib.lsw_clipped_overlap(e[7], e2[7], ax, lo.ctypes.data, hi.ctypes.data))
+    return P.g.shapes_overlap(clipped(e, lo, hi, o), e2, ax)
 
 
 def showing(C, i, G, steps):
@@ -436,7 +459,7 @@ def bits(P, c, normal):
     """the triangles of a cover as strips, turned to its side"""
     p = P.parts[c['part']]; m = P.insts[c['inst']]['m']; want = {}; out = []
     for e, lo, hi in c['planes']:
-        for t in e[6]: want.setdefault(t, []).append((e, lo, hi))
+        for t in triangles(e): want.setdefault(tuple(map(tuple, t)), []).append((e, lo, hi))
     xf = lambda v: (v[0] * m[0] + v[1] * m[4] + v[2] * m[8] + m[12], v[0] * m[1] + v[1] * m[5] + v[2] * m[9] + m[13], v[0] * m[2] + v[1] * m[6] + v[2] * m[10] + m[14])
     def mix(T, w):
         s = lambda k: float(sum(x * v[k] for x, v in zip(w, T))); r = [tuple(sum(x * v[5][k] for x, v in zip(w, T)) for k in range(4))]

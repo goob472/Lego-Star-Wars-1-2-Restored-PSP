@@ -7,7 +7,8 @@ app starts those without unpacking. Bundled:
   code/   our build scripts, laid out like the project (full_build.CODE + CODE_FILES + the installer repo's delta/ttdat
           and its LSW2 mod data installer/data/main.js) and tools/release_data (EBOOT delta)
   the window's library: Qt through PySide6 (LGPL 3; pip install PySide6-Essentials==6.12.1), the same on Windows and macOS
-  bin/    ffmpeg.exe (GPL; LICENSE + SOURCE.txt) and atracdenc.exe (LGPL-2.1; LICENSE) for the LSW1 audio
+  bin/    ffmpeg.exe (GPL; LICENSE + SOURCE.txt) and atracdenc.exe (LGPL-2.1; LICENSE) for the LSW1 audio, and lswfast (ours:
+          the converters' slow loops in C, tools/fastlib)
 On a Mac the same command builds dist/LSW1-2-Restored-PSP-Setup-macOS/Setup.app (+ zip); use tools/mac/build_setup_mac.sh, which prepares
 everything. bin/ then holds vag2wav (ours, replaces FFmpeg for the audio), atracdenc and a small FFmpeg (LGPL; for the XMB
 background), all from tools/mac/build_tools.sh.
@@ -44,6 +45,8 @@ def stage():
         d = os.path.join(code, rel); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(os.path.join(PROJ, rel), d)
     shutil.copytree(os.path.join(HERE, 'release_data'), os.path.join(code, 'tools', 'release_data'))
     b = os.path.join(STAGE, 'bin'); os.makedirs(b)
+    os.environ.pop('LSW_FASTLIB', None)           # the one that goes into the package is made and checked here
+    if not FB.fastlib(): raise SystemExit('tools/fastlib was not built: the package would take hours for a build')
     if MAC:                                       # the programs themselves: --add-binary in main(), so that they are signed as code
         shutil.copy2(os.path.join(HERE, 'mac', 'vag2wav.c'), os.path.join(b, 'vag2wav-SOURCE.c'))
         for n in ('ffmpeg-LICENSE.txt', 'ffmpeg-SOURCE.txt'): shutil.copy2(os.path.join(PROJ, 'build_setup', 'mac', 'bin', n), b)
@@ -52,6 +55,7 @@ def stage():
         shutil.copy2(os.path.join(FFMPEG_DIR, 'LICENSE.txt'), os.path.join(b, 'ffmpeg-LICENSE.txt'))
         open(os.path.join(b, 'ffmpeg-SOURCE.txt'), 'w').write(FFMPEG_SOURCE)
         shutil.copy2(os.path.join(ATRAC, 'build', 'atracdenc.exe'), b)
+        shutil.copy2(os.path.join(HERE, 'fastlib', 'build', FB.FASTLIB), b)
     setup_legal.write(os.path.join(STAGE, 'licenses'))
     shutil.copy2(os.path.join(ATRAC, 'LICENSE'), os.path.join(b, 'atracdenc-LICENSE.txt'))
     if os.path.isfile(os.path.join(ATRAC, 'README.md')): shutil.copy2(os.path.join(ATRAC, 'README.md'), os.path.join(b, 'atracdenc-README.md'))
@@ -107,7 +111,8 @@ def main():
            '--paths', os.path.join(code, 'LSW1-PSP', 'tools'), '--paths', os.path.join(code, 'tools'),   # LSW1-PSP first: full_build needs ITS ttdat (class TTDat); tools/ttdat.py is the installer repo's script, run as a file
            ] + (['--osx-bundle-identifier', 'io.github.lsw12-restored-psp.setup', '--add-binary', os.path.join(mac, 'vag2wav') + sep + 'bin',
                  '--add-binary', os.path.join(mac, 'atracdenc') + sep + 'bin',
-                 '--add-binary', os.path.join(mac, 'ffmpeg') + sep + 'bin'] if MAC else []) \
+                 '--add-binary', os.path.join(mac, 'ffmpeg') + sep + 'bin',
+                 '--add-binary', os.path.join(HERE, 'fastlib', 'build', FB.FASTLIB) + sep + 'bin'] if MAC else []) \
         + (['--hidden-import', 'compression.zstd'] if sys.version_info >= (3, 14) else []) \
         + [os.path.join(HERE, 'setup_app.py')]                       # discimg's CHD codecs: lzma, zstd (#19)
     print(' '.join(cmd), flush=True)

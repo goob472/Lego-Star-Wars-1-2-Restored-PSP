@@ -216,8 +216,11 @@ def decode_packet(o,s,e):
     """walk DMA tags of a part packet; returns batches {'v':[(x,y,z,u,v,(r,g,b,a),adc)],'prog':n}.
     Handles VU programs 768 (V4-16 @3), 786 (V3-16 @262 + packed uv), float (V4-32)."""
     out=[]; p=s; row=(0,0,0,0); C=None; cur={}; mode=0
-    fb=lambda f: struct.unpack('<I',struct.pack('<f',f))[0]
-    bf=lambda i: struct.unpack('<f',struct.pack('<I',i&0xffffffff))[0]
+    def on_row(q,row,c,n):
+        """[(x,y,z,flag)] -> positions: the row register's float bits + the integers, as a float, - the centre"""
+        a,b,d=struct.unpack('<3I',struct.pack('<3f',*row[:3])); W=[]; adc=[]; c0,c1,c2=c[:3]
+        for x,y,z,f in q: W+=((a+x)&0xffffffff,(b+y)&0xffffffff,(d+z)&0xffffffff); adc.append(bool(f))
+        return [(x-c0,y-c1,z-c2,f) for (x,y,z),f in zip(struct.iter_unpack('<3f',struct.pack('<%dI'%(3*n),*W)),adc)]
     def flush(prog):
         nonlocal cur
         P=cur.get('pos')
@@ -253,18 +256,15 @@ def decode_packet(o,s,e):
                 elif f=='V4-16' and a==3:
                     # STMOD 1 (offset): VIF adds the row register's float bits as integers -> pos = float(row+q) - C[1:4]
                     # (C = V4-32 @2). Plain /2048 left these parts 8-12x too large (floating giant decals).
-                    cur['pos']=[]
-                    for k in range(n):
-                        x,y,z,w=struct.unpack_from('<hhhH',pl,k*8)
-                        if mode==1 and C: cur['pos'].append(tuple(bf(fb(row[t])+q)-C[t+1] for t,q in enumerate((x,y,z)))+(bool(w&0x8000),))
-                        else: cur['pos'].append((x/2048,y/2048,z/2048,bool(w&0x8000)))
+                    q=struct.iter_unpack('<hhhH',pl[:n*8])
+                    if mode==1 and C: cur['pos']=on_row(((x,y,z,w&0x8000) for x,y,z,w in q),row,C[1:4],n)
+                    else: cur['pos']=[(x/2048,y/2048,z/2048,bool(w&0x8000)) for x,y,z,w in q]
                 elif f=='V3-16' and a==262:
                     # centre = the V4-32 @257 vector of the batch (VU 786 subtracts it). The old guess (row unless a
                     # C component > 1) left 173 batches around the origin, off by up to the full C-row difference
                     # (rescue_outro obj 257, cruiser_outro2, maul_d, ...): with C every vertex of all 58,284 LSW1
                     # V3-16 batches lies inside its object's OBJ0 bounds, with the row 53,915 batches do not
-                    c=C if C else row
-                    cur['pos']=[tuple(bf(fb(row[t])+q)-c[t] for t,q in enumerate(struct.unpack_from('<hhh',pl,k*6)))+(False,) for k in range(n)]
+                    cur['pos']=on_row(((x,y,z,0) for x,y,z in struct.iter_unpack('<hhh',pl[:n*6])),row,C if C else row,n)
                 elif f=='V4-32' and a in (3,262) and n>1:
                     cur['pos']=[]
                     for k in range(n):
@@ -272,15 +272,15 @@ def decode_packet(o,s,e):
                         cur['pos'].append((x,y,z,bool(w&0x8000)))
                         if a==3: cur.setdefault('nx',[]).append(struct.unpack_from('<f',pl,k*16+12)[0])   # MATFIX: raw w = nx
                         if a==262: cur.setdefault('uvw',[]).append(w)
-                elif f=='V2-16' and a==4: cur['uv']=[(x/4096,y/4096) for x,y in (struct.unpack_from('<hh',pl,k*4) for k in range(n))]
+                elif f=='V2-16' and a==4: cur['uv']=[(x/4096,y/4096) for x,y in struct.iter_unpack('<hh',pl[:n*4])]
                 elif f=='V4-16' and a==4:   # uv + second (lightmap) uv
-                    q=[struct.unpack_from('<hhhh',pl,k*8) for k in range(n)]
+                    q=list(struct.iter_unpack('<hhhh',pl[:n*8]))
                     cur['uv']=[(x/4096,y/4096) for x,y,_,_ in q]; cur['uv2']=[(z/4096,w/4096) for _,_,z,w in q]
                     if 'nx' in cur:   # MATFIX: zw = ny,nz (VU ITOF12 after the VIF offset mode adds the row as integers)
                         rz,rw=(struct.unpack('<2i',struct.pack('<2f',*row[2:4])) if mode==1 else (0,0))
                         cur['nrm']=[(cur['nx'][k],(z+rz)/4096,(w+rw)/4096) for k,(_,_,z,w) in enumerate(q) if k<len(cur['nx'])]
                 elif f=='S-32' and a==262 and info['mask']: cur['uvw']=list(struct.unpack_from(f'<{n}I',pl,0))
-                elif f=='V4-8' and a in (5,261,6): cur['col']=[tuple(pl[k*4:k*4+4]) for k in range(n)]
+                elif f=='V4-8' and a in (5,261,6): cur['col']=list(struct.iter_unpack('4B',pl[:n*4]))
                 # VU 772/774 sprites (STCYCL 0x103 triples): centre V3-32 @4, size V2-32 @5 (774: half width, half
                 # height; 772: clip-space half extents), RGBA V4-8 @6
                 elif f=='V3-32' and a==4: cur['spos']=[struct.unpack_from('<3f',pl,k*12) for k in range(n)]

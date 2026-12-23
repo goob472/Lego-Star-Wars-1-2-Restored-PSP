@@ -356,111 +356,126 @@ void TQuantUnitsEncoder::EncodeQuSpectra(const int* qspec, const size_t num_spec
     }
 }
 
-size_t TQuantUnitsEncoder::TUnit::MakeKey(size_t ch, size_t qu, size_t worlen) {
-    ASSERT(qu < 32);
-    ASSERT(worlen < 8);
-    return (ch << 8) | (qu << 3) | worlen;
+size_t TQuantUnitsEncoder::CountQuSpectra(const int* qspec, const size_t num_spec, const size_t idx)
+{
+    const Atrac3pSpecCodeTab *tab = &atrac3p_spectra_tabs[idx];
+    const std::array<TVlcElement, 256>& vlcTab = HuffTabs.VlcSpecs[idx];
+
+    const size_t numCoeffs = tab->num_coeffs;
+    const uint32_t bitsCoeff = tab->bits;
+    const uint32_t mask = (1u << bitsCoeff) - 1;
+    const size_t groupSz = tab->group_size * numCoeffs;
+
+    size_t bits = (tab->group_size != 1) ? (num_spec + groupSz - 1) / groupSz : 0;
+    uint32_t all = 0;
+
+    for (size_t pos = 0; pos < num_spec; pos += numCoeffs) {
+        uint32_t val = 0;
+        for (size_t i = 0; i < numCoeffs; i++) {
+            const int t = qspec[pos + i];
+            if (tab->is_signed) {
+                val |= (uint32_t(t) & mask) << (bitsCoeff * i);
+            } else {
+                val |= uint32_t(std::abs(t)) << (bitsCoeff * i);
+                bits += (t != 0);
+            }
+        }
+        all |= val;
+        bits += vlcTab[val & 255].Len;
+    }
+    ASSERT(all <= 255);
+    return bits;
 }
 
-TQuantUnitsEncoder::TUnit::TUnit(size_t qu, size_t wordlen)
-    : Wordlen(wordlen)
-    , Multiplier(1.0f / atrac3p_mant_tab[wordlen])
+void TQuantUnitsEncoder::TUnit::Compute(size_t qu, uint32_t wordlen, const float* val)
 {
     Mantisas.resize(TScaleTable::SpecsPerBlock[qu]);
-}
+    QuantMantisas(val, 0, Mantisas.size(), 1.0f / atrac3p_mant_tab[wordlen], false, Mantisas.data());
 
-size_t TQuantUnitsEncoder::TUnit::GetOrCompute(const float* val, std::vector<std::pair<uint16_t, uint8_t>>& res)
-{
-    QuantMantisas(val, 0, Mantisas.size(), Multiplier, false, Mantisas.data());
-
-    std::vector<std::pair<uint16_t, uint8_t>> tmp;
-
-    size_t bestTab = 0;
-    size_t consumed = std::numeric_limits<size_t>::max();
-
-    for (size_t i = 0, tabIndex = Wordlen - 1; i < 8; i++, tabIndex += 7) {
-
-        EncodeQuSpectra(Mantisas.data(), Mantisas.size(), tabIndex, tmp);
-
-        size_t t = std::accumulate(tmp.begin(), tmp.end(), 0,
-            [](size_t acc, const std::pair<uint8_t, uint16_t>& x) noexcept -> size_t
-                { return acc + x.second; });
-
-        if (t < consumed) {
-            consumed = t;
-            ConsumedBits = t;
-            bestTab = i;
-            res.clear();
-            res.swap(tmp);
-            tmp.clear();
-        } else {
-            tmp.clear();
+    Bits = std::numeric_limits<size_t>::max();
+    for (size_t i = 0, tabIndex = wordlen - 1; i < 8; i++, tabIndex += 7) {
+        const size_t t = CountQuSpectra(Mantisas.data(), Mantisas.size(), tabIndex);
+        if (t < Bits) {
+            Bits = t;
+            TabIdx = i;
         }
     }
-    return bestTab;
+    Wordlen = wordlen;
+    Ready = true;
+}
+
+static size_t GetNumPwrSpec(size_t numQuantUnits)
+{
+    return atrac3p_subband_to_num_powgrps[atrac3p_qu_to_subband[numQuantUnits - 1]];
 }
 
 IBitStreamPartEncoder::EStatus TQuantUnitsEncoder::Encode(void* frameData, TBitAllocHandler&)
 {
     auto specFrame = TSpecFrame::Cast(frameData);
-    std::vector<
-            std::vector<std::pair<uint16_t, uint8_t>>> data;
-    for (size_t ch = 0; ch < specFrame->Chs.size(); ch++) {
-        auto& chData = specFrame->Chs.at(ch);
-        auto scaledBlocks = chData.Sce.ScaledBlocks;
+    size_t bits = 0;
 
-        for (size_t qu = 0; qu < specFrame->NumQuantUnits; qu++) {
-            size_t len = (ch == 0) ?
+    NumChannels = specFrame->Chs.size();
+    NumQuantUnits = specFrame->NumQuantUnits;
+
+    for (size_t ch = 0; ch < NumChannels; ch++) {
+        const auto& scaledBlocks = specFrame->Chs.at(ch).Sce.ScaledBlocks;
+
+        for (size_t qu = 0; qu < NumQuantUnits; qu++) {
+            const uint32_t len = (ch == 0) ?
                 specFrame->WordLen.at(qu).first :
                 specFrame->WordLen.at(qu).second;
 
-            size_t key = TUnit::MakeKey(ch, qu, len);
-
-            TUnit* unit;
-            //  try_emplace
-            auto it = UnitBuffers.find(key);
-            if (it == UnitBuffers.end()) {
-                unit = &(UnitBuffers.emplace(key, TUnit(qu, len)).first->second);
-            } else {
-                unit = &it->second;
+            TUnit& unit = Units[ch][qu];
+            if (!unit.Ready || unit.Wordlen != len) {
+                unit.Compute(qu, len, scaledBlocks.at(qu).Values.data());
             }
-
-            const float* values = scaledBlocks.at(qu).Values.data();
-
-            data.push_back(std::vector<std::pair<uint16_t, uint8_t>>());
-            auto tabIdx = unit->GetOrCompute(values, data.back());
+            bits += unit.Bits;
 
             if (ch == 0) {
-                specFrame->SpecTabIdx[qu].first = tabIdx;
+                specFrame->SpecTabIdx[qu].first = unit.TabIdx;
             } else {
-                specFrame->SpecTabIdx[qu].second = tabIdx;
+                specFrame->SpecTabIdx[qu].second = unit.TabIdx;
             }
         }
-        if (true /*frame.NumUsedQuantUnits > 2*/) {
-            size_t numPwrSpec = atrac3p_subband_to_num_powgrps[atrac3p_qu_to_subband[specFrame->NumQuantUnits - 1]];
-            data.push_back(std::vector<std::pair<uint16_t, uint8_t>>());
-            auto& t = data.back();
-            for (size_t i = 0; i < numPwrSpec; i++) {
-                t.emplace_back(15, 4);
-            }
-        }
+        bits += GetNumPwrSpec(NumQuantUnits) * 4;
     }
 
-    {
-        std::vector<std::pair<uint16_t, uint8_t>> tabIdxData;
-        EncodeCodeTab(true, specFrame->Chs.size(), specFrame->NumQuantUnits, specFrame->SpecTabIdx, tabIdxData);
-        for (size_t i = 0; i < tabIdxData.size(); i++) {
-            Insert(tabIdxData[i].first, tabIdxData[i].second);
-        }
-    }
-
-    for (const auto& x : data) {
-        for (size_t i = 0; i < x.size(); i++) {
-            Insert(x[i].first, x[i].second);
-        }
-    }
+    SpecTabIdx = specFrame->SpecTabIdx;
+    BitsUsed = bits + 1 + NumChannels * (4 + NumQuantUnits * 3); // see EncodeCodeTab
 
     return EStatus::Ok;
+}
+
+void TQuantUnitsEncoder::Dump(NBitStream::TBitStream& bs)
+{
+    std::vector<std::pair<uint16_t, uint8_t>> data;
+
+    EncodeCodeTab(true, NumChannels, NumQuantUnits, SpecTabIdx, data);
+
+    for (size_t ch = 0; ch < NumChannels; ch++) {
+        for (size_t qu = 0; qu < NumQuantUnits; qu++) {
+            const TUnit& unit = Units[ch][qu];
+            EncodeQuSpectra(unit.Mantisas.data(), unit.Mantisas.size(), unit.TabIdx * 7 + unit.Wordlen - 1, data);
+        }
+        if (true /*frame.NumUsedQuantUnits > 2*/) {
+            data.insert(data.end(), GetNumPwrSpec(NumQuantUnits), {15, 4});
+        }
+    }
+
+    uint32_t bits = 0;
+    for (const auto& x : data) {
+        bs.Write(x.first, x.second);
+        bits += x.second;
+    }
+    ASSERT(bits == BitsUsed);
+
+    // the next frame starts over
+    for (auto& ch : Units) {
+        for (auto& unit : ch) {
+            unit.Ready = false;
+        }
+    }
+    BitsUsed = 0;
 }
 
 static std::vector<IBitStreamPartEncoder::TPtr> CreateEncParts()

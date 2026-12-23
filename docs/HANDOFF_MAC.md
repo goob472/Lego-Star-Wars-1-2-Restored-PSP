@@ -66,6 +66,7 @@ copies by hand. The repository never holds game data.
 | PPSSPP 1.20.4 | PPSSPP 2.0, built from source at tag `v2.0` with `tools/ppsspp/ppsspp_2.0_lsw.patch`: `PPSSPPHeadless` for the tests, `PPSSPPSDL` (windowed) for play tests and `PPSSPP_WINDOW=1` tests (since 2026-12-16; the 1.20.4 build, section 4, is retired) |
 | FFmpeg | audio: not needed, `tools/mac/vag2wav.c` replaces it; XMB background: `tools/mac/build_tools.sh` builds a small one |
 | `atracdenc.exe` | `sh tools/mac/build_tools.sh build_setup/mac/bin` |
+| `tools/fastlib/build/lswfast.dll` (the converters' slow loops in C, #82) | `lswfast.dylib`: `full_build.py` and `build_setup.py` make it themselves, with Zig or `cc` |
 | Xcode | only the command line tools: `xcode-select --install` |
 | Ghidra, JDK | only for new reverse engineering; the decompiled code is already in `work/dump_*` |
 
