@@ -1,7 +1,7 @@
 """Issue #174 with two consoles (ad-hoc, both clients launched by tools/harness/coop.py launch): the right stick of either player.
 The game's camera averages the sticks of the players (0x106204, as the PS2's), so one stick held right turns by 15 / 2 = 7.5
 degrees, both by 15, on both consoles alike; the session stays healthy. PASS/FAIL from memory.
-NOT YET RUN to the end: the two emulators never got connected on the machine it was written on.
+Run on macOS with two headless PPSSPP 2.0 (--instance=1 / 2 --realtime) and PPSSPP's own relay server (ext/aemu_postoffice).
 usage: KEEP_EMU=1 coop.py launch GAME_FOLDER, coop_rstick_174.py OUT, coop.py kill"""
 import os, sys, struct
 HERE = os.path.dirname(os.path.abspath(__file__))

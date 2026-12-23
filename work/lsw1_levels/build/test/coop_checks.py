@@ -37,8 +37,9 @@ def lobby(f):
     f.press("start", 6); f.wait_frames(30)
     for _ in range(3): f.press("down", 6); f.wait_frames(8)
     f.press("cross", 6); f.wait_frames(90)
-lobby(p1); p1.press("cross", 6); p1.wait_frames(180)
-lobby(p2); p2.wait_frames(120); p2.press("down", 6); p2.wait_frames(10); p2.press("cross", 6)
+lobby(p1); until(lambda: p1.read_u32(0x3ace18) == 2, 30, "P1 has the list")      # the network takes a while to join: before the list, X does nothing
+p1.press("cross", 6); until(lambda: p1.read_u32(0x3ace18) == 1, 15, "P1 hosts")
+lobby(p2); until(lambda: p2.read_u32(0x3ace18) == 2 and p2.read_u32(0x3acdf8 + 0x82c) > 0, 40, "P2 finds the game"); p2.press("down", 6); p2.wait_frames(10); p2.press("cross", 6)
 R['connect'] = until(lambda: p1.read_u32(0x3ace18) == 3 and p2.read_u32(0x3ace18) == 4 and p1.menu_depth() == 0 and p2.menu_depth() == 0, 60, "co-op connected")
 time.sleep(8); p1.press("start"); time.sleep(3)
 if p1.menu_depth() > 0: p1.press("cross"); time.sleep(2)

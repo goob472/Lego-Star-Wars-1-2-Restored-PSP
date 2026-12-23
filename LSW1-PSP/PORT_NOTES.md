@@ -2395,5 +2395,9 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **Test:** `check_rstick_174.py AREA`: 11/11 in the Cantina (176), the Diner (59), Negotiations_A (199), Kashyyyk_A (282), Vader_B (317),
   LSW2's areas 23 and 54, a podrace (226) and a gunship (265): 15 / 10 degrees the right way and back, nothing in the dead zone
   or without a stick. 54, 265 and 282 ran an earlier version of the test, which did not check the direction.
-- Not tested: **two players** (`coop_rstick_174.py` is ready, but the two emulators did not get connected on the machine used), a
-  real PS Vita, a real PSP, a controller in PPSSPP's own window (the stick was set through its debugger).
+- **Two players**, `coop_rstick_174.py`, two headless emulators on macOS through PPSSPP's relay server: either stick alone 7.5 degrees, both
+  15, one each way 0, let go 0, the same on both consoles, and the session stays healthy.
+- **Other readers of the right stick:** 0x1d7f70 makes direction bits of it (0x36d080 +0x18 / +0x1c / +0x20) that nothing was found to read;
+  the free cameras 0xa65c4 and 0xa6bdc, called through 0xa6f94 by what look like the engine's built-in editors ("Grass Editor", "Object
+  Editor"). Not checked whether the released game can open those.
+- Not tested: a real PS Vita, a real PSP, a controller in PPSSPP's own window (the stick was set through its debugger).
