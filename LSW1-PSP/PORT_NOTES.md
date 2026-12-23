@@ -2395,16 +2395,43 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
     - `GEN_COVERS=0` turns it off.
 - **Scan again** (62 play areas and the Diner; seen from 10 units): 27 clear cases are left of 149, of which 103 can be seen from
   a place one can walk to. At rest (not counted before) 87 of 433; the area showing through went from 19.4 to 3.6 m^2.
-- **Left:** a part with one face on a surface and another just behind the same surface (Kashyyyk_D pods), blended decals in the
-  way that can not be drawn twice, too many surfaces or moving parts in the way (Kamino_C speakers, Rescue_A bricks), and gaps below
-  what the 16 bit depth buffer tells apart (Maul_A droid rack, 1.8 mm; Cruiser_A `doorbit32`, 2.1 mm).
+- **What was left of it** (issue #212; the same scan of 63 areas: 27 moving parts clearly through a surface, 87 at rest, 3.58
+  square units in all). Covering more was not the way: most of these parts had more steps than they need.
+  - **Steps nobody needs** (`moverank.py`). A face asks for steps only if it can be seen in front of what it lies on. A brick's
+    bottom 2 mm in the floor, or one brick's bottom on another's top, has the part's own body on its other side (13 rays, 0.5
+    units) and is never seen there (`buried`). Only opaque parts count as body.
+    - A surface with steps of its own would then come through the part's other faces, so those ask for as many of them as their
+      distance leaves (`ahead`): a brick 7.6 cm high on a brick with 28 steps.
+    - `contact_view` calls a contact unseen that has only the sky over it; now it also counts if one can walk with a view of it.
+    - A neighbour that moves along counts with the steps it needs itself in that pose, not with its rank at rest: a pile of
+      bricks pushed itself up to the highest rank.
+    - A part that shows through nothing used to keep its rank even when a decal on it did show; now all parts of the instance
+      come down together (the Diner's doors: 16 steps to 4).
+    - Two faces of about the same size within 4 mm, neither of them a layer: the same steps as the other, so that their own
+      depth decides.
+  - **Parts cut in two** (`LSW1-PSP/tools/facesplit.py`). A lamp of a hundred faces got steps for the one that touches a wall. The
+    faces that lie on something in some pose, or stand closely in front of such a face, keep the steps; the others are a part of
+    their own and get what they need themselves, mostly nothing. Every triangle is still drawn once, with the normals of the whole
+    part. Only for what covers can't solve, and only where less shows through altogether. Not cut: parts that are the base of
+    another one with the same faces (`ovbase`), sprites.
+  - **Blended surfaces in the way** of a cover get the steps only for the triangles that are there, if the whole can't.
+  - A face behind several surfaces counts once, not once for each.
+- **Left:** 24 moving and 54 at rest, 1.89 square units. A part that touches one surface and stands behind another with the same
+  face, or whose cover would hide yet another moving part (Kashyyyk_D's pods, Negotiations_A, Kamino_E); surfaces 1 to 3 mm apart,
+  which 16 bits can't tell apart from there (the Diner's doors in their frames, Kashyyyk_B's bridge). More and deeper covers
+  don't help: with three times the limits one area of 13 got better.
+  - Looked at the other way too (a still surface with steps through an animated part): 13 areas 0.27 before and 0.26 after, five
+    machines in Kamino_D 90 cm^2 each worse. A few single places are worse than before too: Kashyyyk_B's bridge 142 cm^2 (was 22),
+    a wall part of Kamino_F 165 (54), two pairs in Rescue_A 104 each and one in Maul_E 67 (0).
 - **Cost:** 1 to 5 % more vertices in a frame where there are covers; scenes grow by 2 to 8 %. The conversion plans them once per
   scene (minutes for the largest, then cached).
 - **Test:** `build/test/check_move_rank.py [area ...]` (every command is the one for its frame, also after each animation is
   set to each of its steps), `build/test/check_anim_pose.py [area]` and, without the emulator, `build/test/check_rank_holds.py
   [area ...]` (a part that stands still keeps the steps it needs while its neighbours move on: Jedi_B's `lego_plat18`) and
   `build/test/check_covers.py [area ...]` (every bit drawn again lies on its original, looks like it, faces the covered side and
-  never has fewer steps).
+  never has fewer steps), `build/test/check_split_212.py [area ...]` (the pieces of a cut part are together the part) and
+  `build/test/check_depth_picture_212.py [area ...]` (draws the scene with the PSP's depth and with exact depth: what comes
+  through what, both ways).
 - Not run: a real PSP.
 
 ## Allies walk onto the door pads by themselves (issue #116; 2026-12-22)
