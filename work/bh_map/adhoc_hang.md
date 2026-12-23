@@ -1,5 +1,9 @@
 # LEGO Star Wars II (PSP, ULUS10155) - Wireless Lobby / Create Game hang on "Accessing network..."
 
+> **Correction (2026-12-23, #209):** the text ids are known now (table 0x36ef68). State 0 shows 1508 "Connecting to network...";
+> 1512 "Accessing network..." is state 1, the **host waiting for a player to join**, so it is no sign of a hang. The table is in
+> `LSW1-PSP/PORT_NOTES.md`, "The Wireless Lobby's messages".
+
 Static analysis only (no emulator was run). Tags: **[F]** = fact read from the decompile/asm/PPSSPP source, **[H]** = hypothesis/guess.
 Addresses are Ghidra/PSP vaddrs of BOOT.BIN (file offset = vaddr + 0x74). Sources: `work/dump_psp/<entry>.c`, `work/asm_psp/<entry>.asm`, `work/inject/in/BOOT.BIN` (stub/NID tables), PPSSPP v1.20.4 sources (raw.githubusercontent.com/hrydgard/ppsspp/v1.20.4/Core/HLE/{sceNetAdhoc.cpp,proAdhoc.cpp,sceNet.cpp,NetAdhocCommon.h}, Core/Config.cpp).
 

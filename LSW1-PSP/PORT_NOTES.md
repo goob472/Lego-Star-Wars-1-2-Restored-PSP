@@ -2375,3 +2375,39 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   set to each of its steps), `build/test/check_anim_pose.py [area]` and, without the emulator, `build/test/check_rank_holds.py
   [area ...]` (a part that stands still keeps the rank it needs while its neighbours move on: Jedi_B's `lego_plat18`).
 - Not run: a real PSP.
+
+## The Wireless Lobby's messages (issue #209; 2026-12-23)
+
+- **Texts by id:** `0x36ef68` is the table text id -> string, so the lobby draw 0x10dfc0's variables are ids: `DAT_00370708` =
+  1512 and so on. That settles which text each state (0x3acdf8 +0x20) shows; `work/bh_map/adhoc_hang.md` had to guess and
+  had it wrong: "Accessing network..." is the **host waiting for a player**, not the connection being made.
+
+| State | LSW2 | Now |
+|---|---|---|
+| 0 joining the ad-hoc network | 1508 Connecting to network... | the same |
+| 1 hosting | 1512 Accessing network... | 360 Waiting for a player to join... |
+| 2 list, no game found | (nothing) | 361 Searching for games... |
+| 2 list, join under way (0x25d1a4) | (nothing) | 1510 Connecting to host... (in LSW2's files, never shown) |
+| 1 or 2, the ad-hoc layer reports the network lost | as if nothing had happened | 1509 Connection to network lost |
+| 3 host, a player joined | 1513 Communicating with network... | 362 A player joined. Starting the game... |
+| 4 client, accepted | 1513 Communicating with network... | 363 Connected to host. Starting the game... |
+| 5, error 1 / 2 / 3 | 1518 WLAN switch off / 1517 Connect to network failed / 1528 Connection to other player lost. | the same |
+| 5, error 4 | 1515 You have been rejected from the host | 364 Could not join the game. |
+| 5, error 5 | 1509 Connection to network lost | 365 Connection lost: the system entered sleep mode. |
+
+- **Error 4** is one code for three things: the host refused (message 5, 0xeff98), it left during the join, or it did not
+  answer for about 10 s (0x2075f0, 0xee580). The text is true for all of them. **Error 5** is only raised by the power
+  callback 0x4d57c.
+- **Lost network:** the game notices it only by an ad-hoc error event (0x54ff0). When PPSSPP loses its ad-hoc server without
+  an event (`work/bh_map/adhoc_hang.md`), the lobby goes on saying that it waits or searches, as before.
+- **Code:** `src/lsw1_netmsg.c` changes the string of four draw calls and draws one line on the list screen. It sends nothing and
+  writes no game state, so consoles with and without it play together.
+- **Texts:** `src/text_netmsg.json`, in the six languages that have LSW2's network texts (English, French, Spanish, German, Italian,
+  Danish), with the words LSW2 uses in each. LSW2's own strings are unchanged.
+- **The other network text**, 1523 "Please wait - the host is saving progress." (0x10e680), says what happens and stays.
+- **Not covered:** a console that waits for the other one in the middle of a level stands still without a message, for up to 20 s
+  (net_fix.c N6), then shows 1528. The game draws nothing during that wait.
+- LSW2's own: "Create Game" can still be chosen while a join is under way; the join's timer then ends the new game too.
+- **Test:** `build/test/check_netmsg_209.py GAME_DIR one|two`, from the strings the game hands to its text draw. Real, with two
+  emulators: hosting, searching, a join without an answer, a join, the start, the host gone. Only set in memory: WLAN off, no
+  network, network lost, sleep mode. Not run: a host that refuses, a real PSP.
