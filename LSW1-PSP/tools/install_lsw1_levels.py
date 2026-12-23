@@ -344,8 +344,8 @@ def hub_special_names(path):
 def gen_psc(job):
     gsc, out = job[:2]; near = job[2] if len(job) > 2 else 0.1       # near: the area's near clip in game (moverank)
     # stale when the source scene or the generator itself (gen_disp / tst0 / nu20) is newer than the cached psc;
-    # the area .txt too: its teleport blocks name the vent splines gen_disp.vent_splines rewrites (#113)
-    deps = [gsc] + [os.path.join(os.path.dirname(os.path.abspath(__file__)), m) for m in ('gen_disp.py', 'tst0.py', 'nu20.py', 'geom.py', 'emit.py', 'ms00.py', 'obj0.py', 'vif.py', 'refine.py', 'moverank.py', 'animpose.py')] + [os.path.splitext(gsc)[0] + e for e in ('.fsp', '.for', '.txt')] + [os.path.join(os.path.dirname(os.path.abspath(__file__)), 'forcefile.py')]
+    # the area .txt too: its teleport blocks name the vent splines gen_disp.vent_splines rewrites (#113); the .ter: where one can walk (coverpatch)
+    deps = [gsc] + [os.path.join(os.path.dirname(os.path.abspath(__file__)), m) for m in ('gen_disp.py', 'tst0.py', 'nu20.py', 'geom.py', 'emit.py', 'ms00.py', 'obj0.py', 'vif.py', 'refine.py', 'moverank.py', 'animpose.py', 'coverpatch.py', 'terfix.py')] + [os.path.splitext(gsc)[0] + e for e in ('.fsp', '.for', '.txt', '.ter')] + [os.path.join(os.path.dirname(os.path.abspath(__file__)), 'forcefile.py')]
     mark = out + '.near'; old = open(mark).read() if os.path.exists(mark) else ''     # and when it was made for another near clip
     if os.path.exists(out) and old == '%g' % near and os.path.getmtime(out) > max(os.path.getmtime(d) for d in deps if os.path.exists(d)):
         return out, 'cached'

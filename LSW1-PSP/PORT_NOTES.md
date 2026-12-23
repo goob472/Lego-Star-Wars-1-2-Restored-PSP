@@ -1419,16 +1419,16 @@ Negotiations (area 199) played no music; sound effects were fine.
     beyond a few units whatever the near clip: see #150 at the end.
   - Result: 1942 hits in 53 areas (doors and gates sliding into walls and floors, pressed floor buttons, lifts, chain
     gadgets, Force pieces). Retake_D's gate1 against the wall's front face above the arch (4.6 mm) is among them.
-- **#115, fix:** `lsw1_install.PSP_NEARCLIP` gives 51 of those areas the smallest near clip (in 0.1 steps) that makes
+- **#115, fix:** `lsw1_install.PSP_NEARCLIP` gives 52 of those areas the smallest near clip (in 0.1 steps) that makes
   one depth step at 10 units no larger than the area's narrowest gap, 100 / (gap * 65536), capped at 0.5: 0.4
-  (Maul_E), 0.5 (50). dogfight_a keeps the 0.5 it got from the older numbers. The vehicle and space areas (dogfight_a, cruiser_d) follow the same rule:
+  (Maul_E), 0.5 (51). dogfight_a keeps the 0.5 it got from the older numbers. The vehicle and space areas (dogfight_a, cruiser_d) follow the same rule:
   their cameras are farther off, so 0.5 is a small risk there, and TT uses high values in its space areas. The cap: TT's
   own PSP data never goes above 0.5 for on-foot areas whose PS2 near clip is ~0.021 (moseisley_b 0.5, a few 0.2, most
   0.1), the PSP GE drops whole triangles that cross the near plane, and specials are not guard-band clipped. Other areas
   keep 0.1; cutscene blocks are untouched.
   - Not raised: the Diner (map_e, the hub: tight cameras, no flicker reported; `diner_install` calls `psp_nearclip`
-    without an area, so it keeps 0.1) and Negotiations_A (would get the 0.5 cap; its doors' 0.7-0.9 mm gaps need more.
-    It has no settings block, so the engine's default near clip applies and `psp_nearclip` has no line to raise; open).
+    without an area, so it keeps 0.1). Negotiations_A has no settings block, so the engine's default applied; since
+    2026-12-23 `psp_nearclip` adds one with the 0.5 cap (its doors' 0.7-0.9 mm gaps need more).
   - Left open by the 0.5 cap (pairs with gaps under 3.1 mm at 10 units; the audit names them):
     bonus_a 26, 0.9-2.7 mm; bonus_b 2, 1.9-2.3 mm; cruiser_a 11, 0.5-3.0 mm; cruiser_b 4, 1.1-2.0 mm; cruiser_c 3,
     1.2-2.0 mm; cruiser_d 19, 0.4-2.8 mm; cruiser_e 4, 0.9-2.0 mm; cruiser_g 6, 0.5-2.0 mm; dooku_b 17, 0.5-3.0 mm;
@@ -2349,8 +2349,8 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   is a cubic Hermite curve over keys (time, 1/dt, slope, value); flag byte +0xc: bit 0 stepped, bit 1 nearest key; a node holds
   32 frames, node = (int(t) - 1) >> 5. `LSW1-PSP/tools/animpose.py` has it. The earlier estimates here and in the near clip
   audit had z the wrong way and guessed the turns, so their counts (214 parts) are not comparable.
-- **Fix, converter:** `LSW1-PSP/tools/moverank.py` works out for each ranked animated part the rank it needs along its
-  animation, by the same rules as at rest (`depth_layers`: lies on a surface that can be seen, or closely in front of a ranked
+- **Fix, converter:** `LSW1-PSP/tools/moverank.py` works out for each ranked animated part the depth steps it needs along
+  its animation (steps of the depth buffer, not whole ranks: rank 1 is 16 of them, each further one 4), by the same rules as at rest (`depth_layers`: lies on a surface that can be seen, or closely in front of a ranked
   one), against what stands still and against the parts that move along at the same frame.
   - A part goes below its rank at rest only in poses where at least 25 cm^2 of it would show through a surface that can be
     seen from 10 units. Never above it; between two keys the lower one.
@@ -2358,6 +2358,8 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   - Parts that each need to be over the other (one face lies on it, another behind it) get the same rank: their own depth
     decides, as in LSW1.
   - While a part stands still its neighbours may arrive or leave: the frames at which they start and stop count too.
+  - The pose a part rests in is looked at like the others (2026-12-23): instances share parts, and the rank may be there for
+    another one's sake (Dooku_B's `platbonus_04b`, Grievous_A's blast pieces).
   - Parts shrunk to a point at rest (Kamino's dots) are planned from the first frame they show.
   - Instances that share a part get their own copy of it. `GEN_MOVE_RANK=0` turns it off (output as before, byte for byte,
     checked for five scenes). The cached .psc is made again when the area's near clip changes (`<psc>.near`).
@@ -2367,11 +2369,39 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **Scan** (62 play areas and the Diner, no emulator; held poses, seen from 10 units): the area showing through goes from
   30.7 to 14.2 m^2; parts clearly pulled through a surface (over 25 cm^2, and more than twice what they gain by contact) from
   276 to 149, in the Diner from 37 to 10.
-- **Open:** those 149. Most need the rank for the surface they lie on and are just behind another one in the same pose
-  (Kamino_C's `side1_dot1_on` and `speaker01a_pc4`, Negotiations_C's `mtt1_flap`), or need a lower rank that still reaches
-  through (Rescue_A's bricks, Kashyyyk_A's bridge switches). One depth offset per part can't serve both sides. In about 40
-  the surfaces are less than 3.1 mm apart, which the 16-bit buffer can't separate at 10 units at all.
+- **Those 149** (2026-12-23): most need the steps for the surface they lie on while another surface is just in front of them.
+  One offset per part can't serve both, so three more things are done.
+  - **Negotiations_A's near clip** (52 of them): its .txt has no settings block, so it played with the engine's 0.15.
+    `psp_nearclip` adds a block with 0.5, as in the other areas; the parser (0x197d38) sets only what a block names.
+  - **Steps over an unranked surface** stay 16 (DECAL_ZBIAS), a layer over a ranked one 4; a decal of its own object gets by
+    with 4 (same matrix, no rounding between the two).
+  - **Covers** (`LSW1-PSP/tools/coverpatch.py`): the bit of the fixed surface that covers the part is drawn a second time, with
+    the part's steps or a layer (4) more, only while the part is there (same 'ZSTP' table). Same triangles, material and place:
+    only the depth order changes. One-sided, turned to the side the part is covered from.
+    - What lies on that bit, or closely in front of it, is drawn again too. A blended decal can't be drawn twice: it gets the
+      steps itself for that time if it then shows through nothing; else nothing is drawn again for that pose.
+    - Tilted surfaces in front of a bit count too (to 72 degrees, 25 cm^2 of them): in the Diner, with its near clip of 0.1,
+      the bits cut strips out of door frames and panels before that.
+    - A bit is a little larger than the part behind it (seen at a slant), but ends at a wall that stands on the surface: behind
+      it, it showed as a line along the wall's edge.
+    - Each bit keeps its own box, frames and steps, as it was looked at. Only what is on in the same frames with the same steps
+      becomes one part (put together otherwise, a bit hides what was never looked at).
+    - Animated parts in the way are raised along if that leaves less showing through altogether, and so is what is in front of
+      those (at most 30 for one surface).
+    - Poses an instance stays in: at the start, at the end, between two equal keys. Not the ones it only passes.
+    - Only where a camera can see it: from the covered side there is an open place within 9 units with floor to walk on (the
+      .ter's level quads) in sight within 16. The backs of walls and the undersides of floors are left alone.
+    - `GEN_COVERS=0` turns it off.
+- **Scan again** (62 play areas and the Diner; seen from 10 units): 27 clear cases are left of 149, of which 103 can be seen from
+  a place one can walk to. At rest (not counted before) 87 of 433; the area showing through went from 19.4 to 3.6 m^2.
+- **Left:** a part with one face on a surface and another just behind the same surface (Kashyyyk_D pods), blended decals in the
+  way that can not be drawn twice, too many surfaces or moving parts in the way (Kamino_C speakers, Rescue_A bricks), and gaps below
+  what the 16 bit depth buffer tells apart (Maul_A droid rack, 1.8 mm; Cruiser_A `doorbit32`, 2.1 mm).
+- **Cost:** 1 to 5 % more vertices in a frame where there are covers; scenes grow by 2 to 8 %. The conversion plans them once per
+  scene (minutes for the largest, then cached).
 - **Test:** `build/test/check_move_rank.py [area ...]` (every command is the one for its frame, also after each animation is
   set to each of its steps), `build/test/check_anim_pose.py [area]` and, without the emulator, `build/test/check_rank_holds.py
-  [area ...]` (a part that stands still keeps the rank it needs while its neighbours move on: Jedi_B's `lego_plat18`).
+  [area ...]` (a part that stands still keeps the steps it needs while its neighbours move on: Jedi_B's `lego_plat18`) and
+  `build/test/check_covers.py [area ...]` (every bit drawn again lies on its original, looks like it, faces the covered side and
+  never has fewer steps).
 - Not run: a real PSP.
