@@ -57,13 +57,13 @@ def places(f):
     b = f.read_u32(0x25c558); return [f.read(b + i * 0xf68 + 0x6c, 12).hex() for i in range(2)]
 
 
-def walk(ps, on):
-    for f, d in zip(ps, ((-1, 0.4), (1, -0.4))): f.stick(d[0] * on, d[1] * on)
+def walk(ps, on):                      # away from the bar and back: its shop opens a menu, and then nobody walks
+    for f, d in zip(ps, ((1, -0.4), (1, -0.2))): f.stick(d[0] * on, d[1] * on)
 
 
-def in_step(ps, name):
+def in_step(ps, name, way=1):
     """both players walk: the frame counters run on together, and on one same frame both consoles have both at the same place"""
-    old = places(ps[0]); walk(ps, 1); a = [f.read_u32(FRAME) for f in ps]; time.sleep(3); b = [f.read_u32(FRAME) for f in ps]
+    old = places(ps[0]); walk(ps, way); a = [f.read_u32(FRAME) for f in ps]; time.sleep(3); b = [f.read_u32(FRAME) for f in ps]
     report(name + ': both run on', all(y - x > 30 for x, y in zip(a, b)) and abs(b[0] - b[1]) < 12, frames=[y - x for x, y in zip(a, b)])
     for f in ps: f.pausing = True; f.call('cpu.breakpoint.add', address=N.BASE + 0x128c7c, enabled=True)
     time.sleep(0.6); c = [f.read_u32(FRAME) for f in ps]
@@ -75,7 +75,7 @@ def in_step(ps, name):
     p = [places(f) for f in ps]; moved = [x != y for x, y in zip(old, p[0])]
     for f in ps: f.call('cpu.breakpoint.remove', address=N.BASE + 0x128c7c)
     for f in ps: go(f)
-    report(name + ': same frame, same places', c[0] == c[1] and p[0] == p[1] and all(moved), frame=c, moved=moved)
+    report(name + ': same frame, same places', c[0] == c[1] and p[0] == p[1] and all(moved) and not ps[0].menu_depth(), frame=c, moved=moved, menu=ps[0].menu_depth())
     walk(ps, 0)
 
 
@@ -90,7 +90,7 @@ def wait(ps):
         shot(b, 'wait_' + n[-2:]); time.sleep(0.5)
         report(n + ' says that it waits', s == text(b, 366) and 1.0 < d < 3.5, drawn=s, after=round(d, 1))
         report(n + ' really waits', b.read_u32(FRAME) == fr and b.read_u32(ST) != 5)
-        go(a); time.sleep(2); in_step(ps, n)
+        go(a); time.sleep(2); in_step(ps, n, 1 if a is p1 else -1)
         time.sleep(1); shot(b, 'after_' + n[-2:])
     halt(p1); t = time.time(); until(lambda: p2.read_u32(ST) == 5, 40, 'P2 gives up')
     report('P1 stays away: the game ends as before', p2.read_u32(ERR) == 3 and 15 < time.time() - t < 30, after=round(time.time() - t, 1))
