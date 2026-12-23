@@ -62,7 +62,7 @@ try:
     check('1. both pots stand on their pads', all(not done(n) and box[n][0][0] < PADS[n][0] < box[n][1][0]
           and box[n][0][2] < PADS[n][2] < box[n][1][2] for n in PADS), box={n: [[round(x, 2) for x in v] for v in box[n]] for n in PADS})
 
-    # 2-4: every frame-pair for up to 25 s
+    # 2-4: every frame-pair, up to 3000 of them
     inside = []; seen = set(); first = None; down = None; near = 9.0; ys = []
     for t in range(3000):
         if t % 3 == 0 and near >= 0.4 or first and t % 3 == 0: f.teleport(*WAIT, hold=0.02)

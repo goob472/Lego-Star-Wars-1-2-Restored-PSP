@@ -67,8 +67,11 @@ def creature(c):                                        # the AI packet of a cha
             except Exception: pass
 CR = {c: creature(c) for c in party[1:]}; print('packets', ['%x' % (v or 0) for v in CR.values()], flush=True)
 def place(c, x, y, z):
-    # off the nav link and route it was on, as the engine does when it loses its place (0xd63c8): a placed ally would keep them
-    if CR.get(c): f.write_u32(CR[c] + 0x140, 0); f.write(CR[c] + 0x10c, bytes([0xff, 0]))
+    # off the nav link and route it was on, as the engine does when it loses its place (0xd79e4 "on a link" off, 0xd63c8): a placed
+    # ally would keep them. With the flag left on, 0x139638 reads through the empty link and the game stops
+    if CR.get(c):
+        f.write(CR[c] + 0x14a, struct.pack('<H', struct.unpack('<H', f.read(CR[c] + 0x14a, 2))[0] & ~1))
+        f.write_u32(CR[c] + 0x140, 0); f.write(CR[c] + 0x10c, bytes([0xff, 0]))
     q = V(c + 0x6c)
     for o in (0x6c, 0x90, 0x9c, 0xa8):
         w = V(c + o); f.write(c + o, struct.pack('<3f', w[0] + x - q[0], w[1] + y - q[1], w[2] + z - q[2]))
@@ -142,12 +145,13 @@ AT = next((tuple(float(x) for x in o[3:].split(',')) for o in opt if o.startswit
 cx = sum(v[0] for v in P.values()) / len(P); cz = sum(v[2] for v in P.values()) / len(P); cy = min(v[1] for v in P.values())
 dp = V(D + 0x10); vx, vz = cx - dp[0], cz - dp[2]; n = (vx * vx + vz * vz) ** .5 or 1.0; vx /= n; vz /= n
 import base64
-def freeze(on):                                          # stop the game: placing and sampling happen between two of its instructions
-    f.pausing = True
+FRAME = 0x08804000 + 0x128c7c                            # the engine's per-frame update
+def freeze(on):                                          # stop the game between two frames: stopped inside one, a character can
+    f.pausing = True                                     # be in the middle of the path code, which reads the link place() clears
     if on:
-        for k in range(500):
-            if k % 5 == 0: f._send('cpu.stepping', {})       # asked again: now and then one is lost
-            if f.call('cpu.status').get('stepping'): return
+        f.call('cpu.breakpoint.add', address=FRAME, enabled=True)
+        for k in range(2000):
+            if f.call('cpu.status').get('stepping'): f.call('cpu.breakpoint.remove', address=FRAME); return
         raise SystemExit('the game does not stop')
     f._send('cpu.resume', {})
     for k in range(50):

@@ -2408,4 +2408,11 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   allies had been set down close together, and that door stayed shut; not seen in the other runs there.
   `check_pots_173.py` (3 of 3), `check_vader_168.py` and `check_doortrig.py` pass on the same build. The pot test now also takes the jump
   as proof of `SmashPot`: the state lasts one frame, and reading the memory missed it now and then.
+- **Enemies too:** Negotiations_C's two droidekas open their own gate with the same action. `check_droidekas_116.py`: they roll to a pad
+  each in about 2.3 seconds, the gate opens, they come through and it shuts again.
+- **The placing in the test** has to take the ally off its nav link completely: link 0 (packet +0x140) and the "on a link" flag off (+0x14a
+  bit 0), as the engine's locator does (0xd79e4). With the flag left on, 0x139638 reads through the empty link and the game stops
+  (Retake_B and Kashyyyk_D, now and then). The engine clears the flag before both calls that empty the link.
+- **A difference left:** LSW1 locates the pad one step per call, starting at the ally's own nav record, and nobody walks before that; the
+  port searches in one call. An ally can set off some frames earlier than on the PS2.
 - Not tested: a real PSP, a comparison with a PS2, Free Play, two players, the areas played through from their start.
