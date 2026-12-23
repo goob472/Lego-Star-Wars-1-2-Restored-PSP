@@ -14,12 +14,26 @@ See PORT_NOTES.md "Characters".
 """
 import os, struct, sys, math, json, hashlib
 sys.path.insert(0, os.path.dirname(__file__))
-import chargeom, tst0, ms00, gen_disp, emit, disp
+import chargeom, tst0, ms00, gen_disp, emit, disp, fastlib
 
 U = lambda b, o: struct.unpack_from('<I', b, o)[0]
 
 
 def f24(x): return struct.unpack('<I', struct.pack('<f', x))[0] >> 8
+
+
+def vertices(vsz, F, uv, box, n, p):
+    """character vertices: s16 uv in the box (u0, size, v0, size), s8 normal, s16 position (weights left 0)"""
+    import numpy as np
+    out = np.zeros((len(p), vsz), 'u1'); uv = np.array(uv, float).reshape(-1, 2)
+    def put(o, a, t): a = np.ascontiguousarray(a, t); out[:, o:o + a.itemsize * a.shape[1]] = a.view('u1').reshape(len(a), -1)
+    t = np.stack([np.rint((uv[:, 0] - box[0]) / box[1] * 32767), np.rint((uv[:, 1] - box[2]) / box[3] * 32767)], 1)
+    if not (np.abs(t) < 32768).all(): raise struct.error('uv out of range')
+    put(F['uv'][0], t, '<i2')
+    l = np.sqrt(sum3(n[:, 0] * n[:, 0], n[:, 1] * n[:, 1], n[:, 2] * n[:, 2])); l[l == 0] = 1.0
+    put(F['n'][0], np.clip(np.rint(n / l[:, None] * 127), -127, 127), 'i1')
+    put(F['p'][0], np.clip(np.rint(p), -32768, 32767), '<i2')
+    return out.tobytes()
 
 
 def encode_skinned(strips_all, palette):
@@ -38,24 +52,16 @@ def encode_skinned(strips_all, palette):
     hdr += struct.pack('<i', -1)
     hdr += bytes((-len(hdr)) % 16)
     blk = bytearray(hdr); va0 = len(blk); counts = []
-    for s in strips_all:
-        for v in s:
-            rec = bytearray(vsz)
-            o, f, cnt = F['w']
-            ws = [min(128, v['w'].get(b, 0)) for b in palette]
-            tot = sum(ws)
-            if tot and tot != 128: ws = [int(round(x * 128 / tot)) for x in ws]
-            if not tot: ws[0] = 128
-            struct.pack_into(f'<{cnt}B', rec, o, *ws)
-            o, f, _ = F['uv']
-            struct.pack_into('<hh', rec, o, int(round((v['uv'][0] - u0) / su * 32767)), int(round((v['uv'][1] - v0) / sv * 32767)))
-            o, f, _ = F['n']
-            n = v['n']; l = math.sqrt(sum(c * c for c in n)) or 1.0
-            struct.pack_into('<bbb', rec, o, *[max(-127, min(127, int(round(c / l * 127)))) for c in n])
-            o, f, _ = F['p']
-            struct.pack_into('<hhh', rec, o, *[max(-32768, min(32767, int(round(c)))) for c in v['pos']])
-            blk += rec
-        counts.append(len(s))
+    V = [v for s in strips_all for v in s]; counts = [len(s) for s in strips_all]
+    rec = bytearray(vertices(vsz, F, [v['uv'] for v in V], (u0, su, v0, sv), table([v['n'] for v in V]), table(pts)))
+    o, f, cnt = F['w']; put = struct.Struct(f'<{cnt}B').pack_into
+    for at, v in zip(range(o, len(rec), vsz), V):
+        ws = [min(128, v['w'].get(b, 0)) for b in palette]
+        tot = sum(ws)
+        if tot and tot != 128: ws = [int(round(x * 128 / tot)) for x in ws]
+        if not tot: ws[0] = 128
+        put(rec, at, *ws)
+    blk += rec
     blk += bytes((-len(blk)) % 4)
     origin = len(blk)
     L = [0x48 << 24 | f24(su), 0x49 << 24 | f24(sv), 0x4a << 24 | f24(u0), 0x4b << 24 | f24(v0), 0x12000000 | vt]
@@ -87,12 +93,32 @@ def encode_rigid(batches):
 def f24v(x): return struct.unpack('<f', struct.pack('<I', f24(x) << 8))[0]
 
 
+def sum3(a, b, c):
+    """Python's sum() of three floats (it carries the rounding error along since 3.12), for arrays"""
+    import numpy as np
+    s = 0.0 + a; e = 0.0
+    for x in (b, c):
+        t = s + x; e = e + np.where(np.abs(s) >= np.abs(x), (s - t) + x, (x - t) + s); s = t
+    return np.where((e != 0) & np.isfinite(e), s + e, s)
+
+
+def turn(M, p):
+    """for each row p of an array: [sum(p[k] * M[c][k] for k in range(3)) for c in range(3)]"""
+    import numpy as np
+    return np.stack([sum3(p[:, 0] * M[c][0], p[:, 1] * M[c][1], p[:, 2] * M[c][2]) for c in range(3)], 1)
+
+
+def table(rows):
+    import numpy as np
+    return np.array(rows, float).reshape(-1, 3)
+
+
 def rigid_points(strips_all, S, bone):
     """bind-space vertex dicts -> (position, normal, uv) in the bone's own space"""
     R, t = bind_matrix(S, bone)                      # p_bind = p_local . R + t (row vectors), R orthonormal
-    loc = lambda p: [sum((p[k] - t[k]) * R[c][k] for k in range(3)) for c in range(3)]
-    rot = lambda n: [sum(n[k] * R[c][k] for k in range(3)) for c in range(3)]
-    return [[(loc([c / 2048.0 for c in v['pos']]), rot(v['n']), v['uv']) for v in s] for s in strips_all]
+    V = [v for s in strips_all for v in s]
+    L = iter(list(zip(turn(R, table([v['pos'] for v in V]) / 2048.0 - table(t)).tolist(), turn(R, table([v['n'] for v in V])).tolist(), [v['uv'] for v in V])))
+    return [[next(L) for _ in s] for s in strips_all]
 
 
 def rigid_box(pts):
@@ -123,18 +149,9 @@ def encode_rigid_bone(strips_all, S, bone, box=None):
     for i in range(3): struct.pack_into('<I', hdr, 0x30 + 4 * i, f24(half[i]) << 8)
     for i in range(3): struct.pack_into('<I', hdr, 0x3c + 4 * i, f24(cen[i]) << 8)
     blk = bytearray(hdr); va0 = len(blk); counts = []
-    for s in L_:
-        for p, n, uv in s:
-            rec = bytearray(vsz)
-            o, f, _ = F['uv']
-            struct.pack_into('<hh', rec, o, int(round((uv[0] - u0) / su * 32767)), int(round((uv[1] - v0) / sv * 32767)))
-            o, f, _ = F['n']
-            l = math.sqrt(sum(c * c for c in n)) or 1.0
-            struct.pack_into('<bbb', rec, o, *[max(-127, min(127, int(round(c / l * 127)))) for c in n])
-            o, f, _ = F['p']
-            struct.pack_into('<hhh', rec, o, *[max(-32768, min(32767, int(round((p[i] - cen[i]) / half[i] * 32442.0)))) for i in range(3)])
-            blk += rec
-        counts.append(len(s))
+    V = [v for s in L_ for v in s]
+    blk += vertices(vsz, F, [v[2] for v in V], (u0, su, v0, sv), table([v[1] for v in V]), (table([v[0] for v in V]) - table(cen)) / table(half) * 32442.0)
+    counts = [len(s) for s in L_]
     blk += bytes((-len(blk)) % 4)
     origin = len(blk)
     L = [0x48 << 24 | f24(su), 0x49 << 24 | f24(sv), 0x4a << 24 | f24(u0), 0x4b << 24 | f24(v0), 0x12000000 | vt]
@@ -204,19 +221,18 @@ def rigid_to_skinned(g, batches, bone):
     into bind space; only a batch without them falls back to the direction from the part centre (the old guess for
     every vertex: rigid heads, hands, hair and droid parts were lit by a ball's normals)."""
     R, t = bind_matrix(g, bone)
-    xf = lambda p: [sum(p[k] * R[k][c] for k in range(3)) + t[c] for c in range(3)]
-    rot = lambda p: [sum(p[k] * R[k][c] for k in range(3)) for c in range(3)]
+    M = [[R[k][c] for k in range(3)] for c in range(3)]
     data_n = os.environ.get('CHAR_DATA_NORMALS', '1') == '1'
     strips = emit.ps2_strips(dict(batches=batches), normals=data_n)
-    pts = [xf(v[:3]) for s in strips for v in s]
+    V = [v for s in strips for v in s]
+    pts = (turn(M, table([v[:3] for v in V])) + table(t)).tolist()
     cen = [sum(p[i] for p in pts) / len(pts) for i in range(3)] if pts else [0, 0, 0]
-    out = []
+    out = []; P = iter(pts); own = [v[6] if len(v) > 6 else (0.0, 0.0, 0.0) for v in V]; N = iter(turn(M, table(own)).tolist())
     for s in strips:
         q = []
         for vx in s:
-            x, y, z, u, v, c = vx[:6]
-            p = xf((x, y, z))
-            n = rot(vx[6]) if len(vx) > 6 and any(vx[6]) else [p[i] - cen[i] for i in range(3)]
+            u, v = vx[3:5]; p = next(P); n = next(N)
+            if not (len(vx) > 6 and any(vx[6])): n = [p[i] - cen[i] for i in range(3)]
             # final s16 position here, so that the facing test sees what the GE gets
             q.append(dict(pos=tuple(float(max(-32768, min(32767, int(round(c_ * 2048))))) for c_ in p), uv=(u, v), n=n, w={bone: 128}))
         out.append(q)
@@ -298,8 +314,17 @@ def lift_decals(geoms, mats, texs, lift=4.0):
         n *= sg[:, None]; d = (n * P[:, 0]).sum(1); lo = P.min(1); hi = P.max(1)
         seet = [see_through(m[2][0]) for m in ms]
         buckets = {}
-        for i in np.nonzero(ok)[0]: buckets.setdefault((tuple(np.round(n[i], 1)), int(np.floor(d[i] / 2))), []).append(i)
+        nr, dr = np.round(n, 1).tolist(), np.floor(d / 2)
+        for i in np.nonzero(ok)[0].tolist(): buckets.setdefault((tuple(nr[i]), int(dr[i])), []).append(i)
         up = set()
+        if fastlib.lib:
+            i4 = lambda a: np.array(a, 'i4'); at = lambda a: a.ctypes.data; mark = np.zeros(len(tris), 'u1')
+            n0, lo, hi = (np.ascontiguousarray(a, 'f8') for a in (n0, lo, hi)); lay = i4([t[0] for t in tris]); mat = i4([ms[t[0]][2][0] for t in tris])
+            see = np.array([seet[t[0]] for t in tris], 'u1')
+            for (nk, dk), L in buckets.items():
+                ix = i4(L + buckets.get((nk, dk + 1), []))
+                if len(ix) > 1: fastlib.lib.lsw_prints(at(n0), at(d), at(lo), at(hi), at(lay), at(mat), at(see), at(ix), len(L), len(ix), at(mark))
+            up = set(np.nonzero(mark)[0].tolist()); buckets = {}
         for (nk, dk), L in buckets.items():
             cand = L + buckets.get((nk, dk + 1), [])          # a plane on a bucket edge: its pair can sit in the next one
             for x in range(len(L)):
@@ -319,6 +344,30 @@ def lift_decals(geoms, mats, texs, lift=4.0):
                 v['pos'] = tuple(float(round(c + lift * q / l_)) for c, q in zip(v['pos'], nv))
         lifted += len(moved)
     return lifted
+
+
+_ahead = {}                       # what convert_ahead has made: arguments -> result
+_key = lambda g, name, target, keep: (hashlib.sha256(g).digest(), name, target and hashlib.sha256(target).digest(), keep)
+
+
+def _ahead_job(job):
+    try: return _key(*job), convert(*job)
+    except Exception: return None, None                  # convert() again where it is needed says what is wrong
+
+
+def convert_ahead(jobs):
+    """[(g, name, target, keep)]: convert these models on all CPU cores and keep the results for convert_made."""
+    n = min(os.cpu_count() or 1, len(jobs), 8)
+    if n < 3: return
+    import multiprocessing
+    with multiprocessing.Pool(n) as pool:
+        for k, r in pool.imap_unordered(_ahead_job, sorted(jobs, key=lambda j: -len(j[0]))):
+            if k: _ahead[k] = r
+
+
+def convert_made(g, name, target=None, keep=None):
+    """convert(), from convert_ahead's results when it is among them"""
+    return _ahead.pop(_key(g, name, target, keep), None) or convert(g, name, target, keep)
 
 
 def convert(g, name='char', target=None, keep=None):

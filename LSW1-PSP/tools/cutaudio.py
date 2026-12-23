@@ -8,7 +8,7 @@ ffmpeg decodes/joins the VAGs; ext/atracdenc (patched: AT3P_FRAMESZ) encodes raw
 Sony codec-config bytes 0x28,0x5c that the PSP decoder reads: frame size = ((cfg & 0x3ff) + 1) * 8).
 """
 import sys, os, glob, struct, subprocess
-from multiprocessing import Pool
+from multiprocessing.pool import ThreadPool
 SRC = 'work/lsw1/audio/_cutscenes/pl2_ps2'
 OUT = 'build/cutaudio'
 ENC = os.environ.get('ATRACDENC') or os.path.abspath('ext/atracdenc/build/src/atracdenc.exe')
@@ -75,6 +75,12 @@ def convert(name):
     return name, 'ok %d frames' % (len(raw) // FRAME)
 
 
+def longest_first(todo):
+    """A long track started last would keep one core busy while the others have nothing left to do."""
+    size = lambda n: os.path.getsize(os.path.join(SRC, n + '_l.vag')) if os.path.exists(os.path.join(SRC, n + '_l.vag')) else 0
+    return sorted(todo, key=size, reverse=True)
+
+
 def names():
     return sorted({os.path.basename(p)[:-6] for p in glob.glob(SRC + '/*_l.vag')})
 
@@ -82,11 +88,11 @@ def names():
 if __name__ == '__main__':
     if '--music' in sys.argv:
         sys.argv.remove('--music'); SRC = MUSIC_SRC; OUT = MUSIC_OUT
-        os.environ['CUTAUDIO_MUSIC'] = '1'   # pool workers re-import this module
+        os.environ['CUTAUDIO_MUSIC'] = '1'   # riff()
     os.makedirs(OUT, exist_ok=True)
     if '--rewrap' in sys.argv:   # headers only (music loop chunk), no re-encode
         for f in sorted(glob.glob(OUT + '/*.at3')): rewrap(f, OUT == MUSIC_OUT)
         print('rewrapped', OUT); sys.exit()
     todo = sys.argv[1:] or names()
-    with Pool() as p:
-        for n, s in p.imap_unordered(convert, todo): print(n, s)
+    with ThreadPool(os.cpu_count()) as p:              # the work is done by the programs it starts
+        for n, s in p.imap_unordered(convert, longest_first(todo)): print(n, s)

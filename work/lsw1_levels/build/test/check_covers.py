@@ -88,7 +88,7 @@ def area(an):
         sides = {}                                           # the surface's triangle, in the world -> the sides it is covered from
         for s, c in C[i, o]:
             for e, _l, _h in c['planes']:
-                for t in e[6]: sides.setdefault(t, []).append(np.array(e[0]) * s)
+                for t in np.asarray(e[6]).tolist(): sides.setdefault(tuple(map(tuple, t)), []).append(np.array(e[0]) * s)
         m_ = P.insts[i]['m']; xf = lambda v: tuple(v[0] * m_[a] + v[1] * m_[4 + a] + v[2] * m_[8 + a] + m_[12 + a] for a in range(3))
         for s in p['strips']:
             for k in range(len(s) - 2):

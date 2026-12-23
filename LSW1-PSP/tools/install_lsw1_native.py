@@ -73,47 +73,12 @@ def main(only):
             if best is None or sc > best[0]: best = (sc, k, parts, t)
         return best
 
-    anim_done = set()
-    for folder, name, txt in characters():
-        if only and name.lower() not in only:
-            continue
-        if name.lower() in lsw2_reg:               # LSW2 already ships TT's own PSP version: keep it
-            report.append(dict(name=name, folder=folder, native_lsw2=reg[name.lower()]['name'])); continue
-        g = open(os.path.join(SRC, folder, name + '.ghg'), 'rb').read()
-        if any(a.startswith('chars/%s/' % folder.lower()) and a.endswith('.an3') for a in lsw2):
-            tp = lsw2_template(folder, g)           # folder shared with LSW2 animations: re-bind onto its skeleton
-            if tp:
-                _, tname, parts, tg = tp
-                try:
-                    b, info = ghg2phg.convert(g, name, target=tg)
-                except Exception as e:
-                    report.append(dict(name=name, folder=folder, error=repr(e))); continue
-                arcdir = 'chars/' + folder.lower()
-                tl = open(txt, 'rb').read().decode('latin-1')
-                layers = [l.strip() for l in tl.splitlines() if l.strip().lower().startswith('layers_')]
-                import char_lod_txt   # LSW1's own LOD distances (the template's txt would give LSW2's)
-                own_l = layers + char_lod_txt.psp_lines(tl)
-                # the engine follows one txt_file only: a template that is itself 'txt_file=<other> + lines' (LSW2's ShaakTi.txt
-                # is txt_file="kiadimundi") left the character on the default box, 0.5 above the floor (#124: Jedi_B's generic
-                # Jedi bob). Follow the chain as lsw1_chars_install.py does for the copies (#83).
-                tfile, extra = parts[2][:-4], []
-                for _ in range(4):
-                    ent = reg.get(tfile.lower())
-                    if not ent: break
-                    rl = [l.strip() for l in ent['data'].decode('latin-1').splitlines() if l.strip()]
-                    nx = [l.split('"')[1] for l in rl if l.lower().startswith('txt_file="')]
-                    if not nx or nx[0].lower() not in reg: break
-                    have = {l.split('=')[0].lower() for l in own_l + extra if '=' in l}
-                    extra = [l for l in rl if not l.lower().startswith('txt_file="') and l.split('=')[0].lower() not in have] + extra
-                    tfile = reg[nx[0].lower()]['name'].split(BS)[-1][:-4]
-                tdata = ('txt_file="%s"\r\n\r\n' % tfile + '\r\n'.join(extra + own_l) + '\r\n').encode('latin-1')
-                put(arcdir + '/' + name.lower() + '.phg', b); put(arcdir + '/' + name.lower() + '.txt', tdata)
-                tf = TTDat_raw(arcdir + '/' + tname + '.fpk')
-                if tf: put(arcdir + '/' + name.lower() + '.fpk', tf)
-                reg[name.lower()] = dict(name=parts[0] + BS + parts[1] + BS + name + '.txt', data=tdata)
-                report.append(dict(name=name, folder=folder, size=len(b), template=tname, live=info['live'],
-                                   bones=info['bones']))
-                continue
+    def shared_template(folder, g):
+        """the LSW2 character whose skeleton g takes: in a folder shared with LSW2 animations"""
+        if any(a.startswith('chars/%s/' % folder.lower()) and a.endswith('.an3') for a in lsw2): return lsw2_template(folder, g)
+
+    def skeleton(folder, txt):
+        """-> animations, model whose skeleton is borrowed (None: its own), how many bones to keep"""
         anims = sorted(glob.glob(os.path.join(SRC, folder, '*.ani')))
         target = None
         if not anims:                       # LSW1 'variant=<group>': borrow that folder's animations + skeleton
@@ -132,9 +97,57 @@ def main(only):
                 else:
                     anims = []
         cnt = collections.Counter(struct.unpack_from('<H', open(a, 'rb').read(), 0x10)[0] for a in anims)
-        keep = cnt.most_common(1)[0][0] if cnt else None     # cut trailing bones the animations never drive
+        return anims, target, cnt.most_common(1)[0][0] if cnt else None     # cut trailing bones the animations never drive
+
+    chosen = [(folder, name, txt) for folder, name, txt in characters() if not only or name.lower() in only]
+    ahead = []                                  # the conversions the loop below asks for, on all cores
+    for folder, name, txt in chosen:
+        if name.lower() in lsw2_reg: continue
+        g = open(os.path.join(SRC, folder, name + '.ghg'), 'rb').read(); tp = shared_template(folder, g)
+        ahead.append((g, name, tp[3], None) if tp else (g, name) + skeleton(folder, txt)[1:])
+    ghg2phg.convert_ahead(ahead)
+
+    anim_done = set()
+    for folder, name, txt in chosen:
+        if name.lower() in lsw2_reg:               # LSW2 already ships TT's own PSP version: keep it
+            report.append(dict(name=name, folder=folder, native_lsw2=reg[name.lower()]['name'])); continue
+        g = open(os.path.join(SRC, folder, name + '.ghg'), 'rb').read()
+        tp = shared_template(folder, g)         # folder shared with LSW2 animations: re-bind onto its skeleton
+        if tp:
+            _, tname, parts, tg = tp
+            try:
+                b, info = ghg2phg.convert_made(g, name, target=tg)
+            except Exception as e:
+                report.append(dict(name=name, folder=folder, error=repr(e))); continue
+            arcdir = 'chars/' + folder.lower()
+            tl = open(txt, 'rb').read().decode('latin-1')
+            layers = [l.strip() for l in tl.splitlines() if l.strip().lower().startswith('layers_')]
+            import char_lod_txt   # LSW1's own LOD distances (the template's txt would give LSW2's)
+            own_l = layers + char_lod_txt.psp_lines(tl)
+            # the engine follows one txt_file only: a template that is itself 'txt_file=<other> + lines' (LSW2's ShaakTi.txt
+            # is txt_file="kiadimundi") left the character on the default box, 0.5 above the floor (#124: Jedi_B's generic
+            # Jedi bob). Follow the chain as lsw1_chars_install.py does for the copies (#83).
+            tfile, extra = parts[2][:-4], []
+            for _ in range(4):
+                ent = reg.get(tfile.lower())
+                if not ent: break
+                rl = [l.strip() for l in ent['data'].decode('latin-1').splitlines() if l.strip()]
+                nx = [l.split('"')[1] for l in rl if l.lower().startswith('txt_file="')]
+                if not nx or nx[0].lower() not in reg: break
+                have = {l.split('=')[0].lower() for l in own_l + extra if '=' in l}
+                extra = [l for l in rl if not l.lower().startswith('txt_file="') and l.split('=')[0].lower() not in have] + extra
+                tfile = reg[nx[0].lower()]['name'].split(BS)[-1][:-4]
+            tdata = ('txt_file="%s"\r\n\r\n' % tfile + '\r\n'.join(extra + own_l) + '\r\n').encode('latin-1')
+            put(arcdir + '/' + name.lower() + '.phg', b); put(arcdir + '/' + name.lower() + '.txt', tdata)
+            tf = TTDat_raw(arcdir + '/' + tname + '.fpk')
+            if tf: put(arcdir + '/' + name.lower() + '.fpk', tf)
+            reg[name.lower()] = dict(name=parts[0] + BS + parts[1] + BS + name + '.txt', data=tdata)
+            report.append(dict(name=name, folder=folder, size=len(b), template=tname, live=info['live'],
+                               bones=info['bones']))
+            continue
+        anims, target, keep = skeleton(folder, txt)
         try:
-            b, info = ghg2phg.convert(g, name, target=target, keep=keep)
+            b, info = ghg2phg.convert_made(g, name, target=target, keep=keep)
         except Exception as e:
             report.append(dict(name=name, folder=folder, error=repr(e))); continue
         arcdir = 'chars/' + folder.lower()

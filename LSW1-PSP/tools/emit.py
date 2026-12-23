@@ -1,7 +1,7 @@
 """PS2 OBJ0 part -> PSP DISP mesh (GE list, VTYPE 0x116), and DISP mesh replacement."""
 import struct, os,sys,os
 sys.path.insert(0,os.path.dirname(__file__))
-import geom,disp
+import geom,disp,fastlib
 
 def f24(x): return struct.unpack('<I',struct.pack('<f',x))[0]>>8
 
@@ -104,6 +104,8 @@ def _normals(strips, orient=None):
         return tuple(n)
     return get
 
+def as_is(x, y, z): return (x, y, z)
+
 def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pre=(), extra_post=(), clip=None, rgb1x=False, oneside=False):
     """Build a PSP mesh block in the given vtype (0x116 / 0x19e / 0x1a2 family).
     xform(x,y,z)->(X,Y,Z) in target units (s16 for pos fmt 2, float for pos fmt 3).
@@ -114,9 +116,12 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pr
     vsz,F=disp.vlayout(vtype)
     us=[v[3] for s in strips for v in s] or [0]; vs_=[v[4] for s in strips for v in s] or [0]
     u0,u1,v0,v1=min(us),max(us),min(vs_),max(vs_); su=(u1-u0) or 1.0; sv=(v1-v0) or 1.0
-    nrm=_normals(strips, orient) if 'n' in F else None
-    blk=bytearray(header); va0=len(blk); counts=[]; spheres=[]
-    for s in strips:
+    blk=bytearray(header); va0=len(blk); counts=[]; spheres=[]; todo=strips
+    if fastlib.lib and xform is as_is and set(F)<={'uv','c','n','p'} and F['p'][1]=='f' and F.get('uv',(0,'h'))[1] in 'hf' and os.environ.get('GEN_FLIPN')!='1':
+        r=fastlib.mesh(strips, F, vsz, (u0,su,v0,sv), orient, rgb1x, os.environ.get('GEN_DATA_NORMALS','1')=='1')
+        if r: blk+=r[0]; spheres=r[1]; counts=[len(s) for s in strips]; todo=()
+    nrm=_normals(strips, orient) if 'n' in F and todo else None
+    for s in todo:
         pts=[]
         for vx in s:
             x,y,z,u,v,c=vx[:6]   # MATFIX: vx[6] = PS2 data normal when present
