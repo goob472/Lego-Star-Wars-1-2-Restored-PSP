@@ -150,7 +150,8 @@ def create(ps, back=False):
     seen_ = set(); t = time.time()
     while time.time() - t < 5: seen_.add(p2.read_u32(SOCK)); time.sleep(0.1)
     name = 'Back' if back else 'Create Game'
-    report(name + ' as the check begins: the state follows, a socket is there', p2.read_u32(ST) == p2.read_u32(WANT) == (2 if back else 1) and p2.read_u32(SOCK) < 256, sockets=sorted(seen_))
+    report(name + ' as the check begins: the state follows, a socket is there', p2.read_u32(ST) == p2.read_u32(WANT) == (2 if back else 1) and p2.read_u32(SOCK) < 256 and 0xffffffff in seen_,
+           sockets=sorted(seen_), before_table=[p2.read_u32(x) for x in (0x2a7b70, 0x2a7b74)])     # (0x5549c(-1) reads these two: 0 = harmless)
     if back: p1.press('cross', 6); until(lambda: p1.read_u32(ST) == 1, 10, 'P1 hosts')
     a = p2 if back else p1; ok = until(lambda: a.read_u32(GAMES) == 1, 20, 'the game is found')
     report(name + ': the other one\'s list is right after it', ok)
