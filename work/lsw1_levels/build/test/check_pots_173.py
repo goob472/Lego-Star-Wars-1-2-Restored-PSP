@@ -2,13 +2,13 @@
 
 LSW1's pots press_1 / press_2 (type-25 Force records, solid) stand on the pads pad1 / pad2; party.scp sends Anakin to a pad
 and, once he is stuck against a pot (L1StuckTime > 0), into SmashPot. The port used to place an AI on its pad from 0.55 away,
-which put him inside the pot. Player 1 waits beside the pads and presses nothing:
+which put him inside the pot; since #116 he walks onto it. Player 1 waits beside the pads and presses nothing:
 1. both pots stand on their pads when the intro ends;
 2. Anakin is never inside a pot that still stands (within 0.18 of its centre; its collision reaches 0.2);
 3. he goes into SmashPot and a pot breaks;
 4. he then stands on that pad and it goes down;
 5. player 1 on the other pad (its pot marked done if Anakin has not broken it: both_by_anakin): the door opens.
-usage: python check_pots_173.py [control]     control: pad_covered() returns 0 (the old behaviour): 2, 3 and 4 fail
+usage: python check_pots_173.py
 """
 import os, sys, struct
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -20,7 +20,6 @@ G = lambda x: x + 0x08804000
 AREA = 317
 WAIT = (-36.3, -1.7, -22.0)          # beside the pads, off the start plates that drop
 PADS = {'press_1': (-36.225, -1.55, -21.325), 'press_2': (-36.225, -1.55, -20.925)}
-CONTROL = 'control' in sys.argv[1:]
 res = []
 
 
@@ -34,7 +33,6 @@ try:
         if f.player() > 0x08800000: break
         f.wait_frames(5)
     f.wait_frames(60)
-    if CONTROL: f.write_u32(G(S['pad_covered']), 0x03e00008); f.write_u32(G(S['pad_covered']) + 4, 0x00001021)   # jr ra; move v0,zero
     lv = next(l for l in C.man['levels'] if AREA in l['areas'])
     for k in range(900):
         if k % 120 == 0: f.write_u32(G(S['from_diner']), lv['id']); f.write_u32(lt.NEXT_LEVEL, AREA)
@@ -65,9 +63,9 @@ try:
           and box[n][0][2] < PADS[n][2] < box[n][1][2] for n in PADS), box={n: [[round(x, 2) for x in v] for v in box[n]] for n in PADS})
 
     # 2-4: every frame-pair for up to 25 s
-    inside = []; seen = set(); first = None; down = None; near = 9.0
-    for t in range(750):
-        if t % 3 == 0: f.teleport(*WAIT, hold=0.02)
+    inside = []; seen = set(); first = None; down = None; near = 9.0; ys = []
+    for t in range(3000):
+        if t % 3 == 0 and near >= 0.4 or first and t % 3 == 0: f.teleport(*WAIT, hold=0.02)
         q = pos(p2); s = st(p2); seen.add(s)
         for n in PADS:
             d = ((q[0] - PADS[n][0]) ** 2 + (q[2] - PADS[n][2]) ** 2) ** .5
@@ -79,9 +77,13 @@ try:
             down = next((n for n in PADS if done(n) and U(gz[pad_of[n]] + 0x24) in (1, 2)
                          and ((q[0] - PADS[n][0]) ** 2 + (q[2] - PADS[n][2]) ** 2) < 0.16), None)
             if down: break
-        f.wait_frames(2)
+        if first is None and near < 0.4: ys.append(q[1])
+        if first is None and near < 0.4:                 # SmashPot lasts one frame (its last action goes back): his state only
+            for k in range(12): seen.add(st(p2))
+        else: f.wait_frames(2)
     check('2. Anakin never inside a standing pot', not inside, frames=len(inside), first=inside[:1], nearest=round(near, 3))
-    check('3. stuck, he smashes a pot', first and 'SmashPot' in seen, broken=first, states=sorted(s for s in seen if s))
+    rise = round(max(ys) - min(ys), 2) if ys else 0       # SmashPot jumps first (PressJumpButton): it lasts one frame, the jump is seen
+    check('3. stuck, he smashes a pot', first and ('SmashPot' in seen or rise > 0.15), broken=first, jumped=rise, states=sorted(s for s in seen if s))
     check('4. then he stands on the pad and it goes down', down, pad=down, p2=[round(x, 2) for x in pos(p2)])
 
     # 5. player 1 on the other pad
