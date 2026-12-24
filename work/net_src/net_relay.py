@@ -15,7 +15,7 @@ SERVER = '127.0.0.9'; TCP = 27312; clock = time.perf_counter
 
 class Relay:
     def __init__(self, ports=(11024,), seed=1):
-        self.ports, self.rnd, self.trace, self.clients, self.on = ports, random.Random(seed), [], {}, True
+        self.seed = seed; self.ports, self.rnd, self.trace, self.clients, self.on = ports, random.Random(seed), [], {}, True
         self.lock = threading.Lock(); self.heap = []; self.seq = 0; self.keep = False
         self.link()
         self.udp = {}
@@ -32,10 +32,10 @@ class Relay:
         holds everything for spike_ms, then lets it go at once (bufferbloat).  Both come at times that depend on nothing but the
         link and the direction: per datagram, a build that sends twice as many would meet twice as many"""
         self.p = dict(delay=delay / 1e3, jitter=jitter / 1e3, loss=loss, burst=burst, burst_s=burst_ms / 1e3, spike=spike, spike_s=spike_ms / 1e3)
-        self.dead = {1: 0, 2: 0}; self.held = {1: 0, 2: 0}; self.ev = {}; t = clock()
+        self.rnd.seed(self.seed); self.dead = {1: 0, 2: 0}; self.held = {1: 0, 2: 0}; self.ev = {}; t = clock()
         for n in (1, 2):
             for i, (what, rate) in enumerate((('burst', burst), ('spike', spike))):
-                if rate: e = random.Random(100 * n + i); self.ev[n, what] = [t + e.expovariate(rate), e, rate]
+                if rate: e = random.Random(1000 * self.seed + 100 * n + i); self.ev[n, what] = [t + e.expovariate(rate), e, rate]
 
     def start(self):
         ctypes.windll.winmm.timeBeginPeriod(1)

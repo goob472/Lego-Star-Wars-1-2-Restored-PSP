@@ -146,7 +146,8 @@ the game ran at 82 % speed on a link of 35 ms. On a PSP nothing of this runs (`k
 - It takes the delay with the smallest cost: 16 per frame of delay + the number of blocks a minute that would still be late. A
   delay of D frames covers a + b <= 2 D frame times (the two directions together: the consoles' starts settle in between).
   In PPSSPP 12 ms more are allowed, for the odd late packet only: the delay must cover the usual (median) times without them.
-- More delay at once when the window says so or when two pairs in a row need it; less after 2 s in which less would have done.
+- More delay at once when the window says so or when two pairs in a row need it; less after 2 s in which less would have done:
+  when a link gets better at once, up to about 14 s later, when the window has forgotten the worse one.
   Range 0-12 frames in PPSSPP (0 only when the times are within about 6 ms), 1-12 on a PSP.
 - A packet that comes while the receiving console itself stood still says nothing about the link and is not counted.
 - A new level starts with the delay the last one ended with. Before, every level started again at 3 frames.

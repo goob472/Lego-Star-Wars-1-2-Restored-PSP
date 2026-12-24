@@ -424,7 +424,11 @@ static void blocks_reset(int all)                /* a new level: the frame numbe
     bl_cur.id = bl_done = bl_paired = 0; low_n = prev_need = 0; per_n = 0;
     if (all) { bh_n = bh_w = 0; last_d = 0; }
 }
-void net_delay_link_lost(void) { blocks_reset(1); }   /* net_stream.c: ad hoc is gone */
+void net_delay_link_lost(void)                   /* net_stream.c: ad hoc is gone */
+{
+    blocks_reset(1);
+    if (opt_own_set && !opt_shadow_set) GAME_opt_coop_delay = (unsigned char)opt_own;   /* the host's byte came, but the transfer did not end */
+}
 
 static u32 auto_meta(void) { u32 m = want_meta; want_meta = 0; return m; }   /* goes into this frame's packet */
 

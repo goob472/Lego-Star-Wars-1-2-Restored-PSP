@@ -2,13 +2,16 @@
 net_relay.py between them.  GAME_DIR needs a NET_TRACE=1 build; its blob_symbols.txt is given in SYMS.
 
 For each link both players walk; from the game's own trace (net_trace.c), per console:
-  fps      frames per second            stall   share of the frames that had to wait over 2 ms for the other console
+  fps      frames per second            stall   share of the frames that had to wait over 2 ms for the other console, on
+                                        the game's clock (that runs fast while an older build waits: not for comparing builds)
   p99/max  frame time, ms               judder  frames per minute that took over 25 ms (a missed 60 Hz picture)
   lag      from taking a player's buttons to the frame that plays them, ms (mean / p95)
   settle   seconds from the change of the link to the first second without a frame over 25 ms (either console)
   sync     every frame's check value is the same on both consoles
-and from the relay: datagrams and bytes per second, one way.   env LINKS="lan far" picks links, SECS= the time of each, OPTION= the option byte of
-Co-op Input Delay (128 Off, 1 Auto; in builds before that 0 Off), LEVEL= links on which both change the level first,
+and from the relay: datagrams and bytes per second, one way.   env LINKS="lan far" picks links, SECS= the time measured on each, after WARM= s on it (16:
+Auto looks back 12 s, so the link before is forgotten), OPTION= the option byte of
+Co-op Input Delay (128 Off, 1 Auto; in builds before that 0 Off), SEED= another pattern of losses,
+LEVEL= links on which both change the level first,
 GAME2= SYMS2= another build for player 2, OPTION2= its option byte."""
 import json, os, struct, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -19,7 +22,7 @@ import coop, killmine
 from fast import Fast
 from net_relay import Relay, SERVER, clock
 import check_netmsg_209 as N
-SECS = float(os.environ.get('SECS', 14)); ST, SES = N.ST, N.SES
+SECS = float(os.environ.get('SECS', 14)); ST, SES = N.ST, N.SES; WARM = float(os.environ.get('WARM', '16'))
 LINKS = {                                   # one way, each direction: ms, +- ms, loss
     'lan':     dict(delay=0.5, jitter=0.4),
     'wifi':    dict(delay=3, jitter=3, loss=0.01),
@@ -179,7 +182,7 @@ def leave(ps, S):
 def main():
     game, label = os.path.abspath(ARGV[1]), ARGV[2]
     S = syms(os.environ['SYMS'])
-    back = keep_settings(); r = Relay().start(); out = {}
+    back = keep_settings(); r = Relay(seed=int(os.environ.get('SEED', '1'))).start(); out = {}
     try:
         ps = launch(game); p1, p2 = ps
         if os.environ.get('SYMS2'): p2.S = syms(os.environ['SYMS2'])
@@ -192,7 +195,7 @@ def main():
         if os.environ.get('LEAVE') and not leave(ps, S): print('RESULT: FAIL (leaving)'); return 1
         for name in ([] if os.environ.get('LEAVE') else os.environ.get('LINKS', ' '.join(LINKS)).split()):
             n0 = [f.read_u32(sy(f, S)['net_trace_n']) for f in ps]; r.link(**LINKS[name]); r.trace.clear(); r.keep = True; t0 = time.time(); k = 0
-            while time.time() - t0 < SECS:
+            while time.time() - t0 < WARM + SECS:
                 for f, d in zip(ps, walk[k % 4]): f.stick(*d)
                 k += 1; time.sleep(2)
             for f in ps: f.stick(0, 0)
@@ -202,8 +205,10 @@ def main():
             for i, t in enumerate(ts):                      # a door went to another level: the times are of the last one only
                 k = max([j for j in range(1, len(t)) if t[j][0] < t[j - 1][0]] or [0])
                 if k: print('  P%d: the level changed in the run, %d frames before it' % (i + 1, k), flush=True); ts[i] = t[k:]
-            sts = [starts(r.trace, i) for i in (1, 2)]; se = settle(sts); res = dict(settle=se[0], early=se[1], sync='%d/%d' % (len(both) - len(bad), len(both)))
-            late = [[x for x in t if sts[i].get(x[0], 0) - min(sts[i].values()) > 4e3] for i, t in enumerate(ts)]        # the first 4 s belong to `settle`
+            sts = [starts(r.trace, i) for i in (1, 2)]; sts = [{k: v for k, v in st.items() if k in {x[0] for x in t}} if len(t) < len(st) - 2 else st for st, t in zip(sts, ts)]
+            se = settle(sts); res = dict(settle=se[0], early=se[1], sync='%d/%d' % (len(both) - len(bad), len(both)))
+            late = [[x for x in t if sts[i].get(x[0], 0) - min(sts[i].values()) > WARM * 1e3] for i, t in enumerate(ts)]   # (the delay of the link before is gone by then)
+            if any(f.read_u32(SES + 0x54) or f.read_u32(ST) == 5 for f in ps): print('RESULT: FAIL (connection lost)'); return 1
             if min(map(len, late)) < 60: print('%-8s sync %s, too few frames for the times' % (name, res['sync'])); out[name] = res; continue
             for i, t in enumerate(late): res['P%d' % (i + 1)] = measure(t, sts[i])
             res['net'] = dict(dg_s=round(len(r.trace) / 2 / el), bytes_s=round(sum(x[3] for x in r.trace) / 2 / el))
@@ -211,9 +216,10 @@ def main():
             print('%-8s settle %4.1f (%2d) sync %-9s| ' % (name, res['settle'], res['early'], res['sync']) + ' | '.join('%5.1f fps %3d%% stall %4.1f%% p99 %5.1f max %5.1f judder %4d lag %5.1f/%5.1f D %.1f' % tuple(
                 res[p][q] for q in ('fps', 'speed', 'stall', 'p99', 'max', 'judder', 'lag', 'lag95', 'delay')) for p in ('P1', 'P2')) + ' | %(dg_s)d/s %(bytes_s)d B/s' % res['net'], flush=True)
             if os.environ.get('KEEP'): json.dump(dict(ts=ts, relay=[[x[0], x[1], x[2], x[3], x[4].hex()] for x in r.trace]), open(os.environ['KEEP'] + '_' + name + '.json', 'w'))
-            if any(f.read_u32(SES + 0x54) or f.read_u32(ST) == 5 for f in ps): print('RESULT: FAIL (connection lost)'); return 1
+            gone = [sum(x[0] not in st for x in t) for t, st in zip(late, sts)]
+            if max(gone) > 1: print('  frames whose start the relay did not see (not in the times):', gone, flush=True)
         if len(ARGV) > 3: json.dump(dict(label=label, links=out), open(ARGV[3], 'w'), indent=1)
-        good = all(len(set(v['sync'].split('/'))) == 1 for v in out.values()); print('RESULT:', 'PASS' if good else 'FAIL (the consoles differ)'); return 0 if good else 1
+        good = all(len(set(v['sync'].split('/'))) == 1 and int(v['sync'].split('/')[0]) > 60 for v in out.values()); print('RESULT:', 'PASS' if good else 'FAIL (the consoles differ, or nothing to compare)'); return 0 if good else 1
     finally:
         killmine.killmine(); r.stop(); back()
         for n in (1, 2):
