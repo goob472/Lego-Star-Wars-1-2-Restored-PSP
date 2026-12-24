@@ -23,14 +23,14 @@ def ranks(scene):
     gb = open(g, 'rb').read(); c = {t: (q, s) for t, q, s in nu20.chunks(gb)[0]}; cap = []
     orig = gen_disp.depth_layers
 
-    def spy(insts, parts, draws, mats):
-        r = orig(insts, parts, draws, mats); cap.append([(p['obj'], p.get('xrank', 0)) for p in parts]); return r
+    def spy(insts, parts, draws, mats, *alike):
+        r = orig(insts, parts, draws, mats, *alike); cap.append([(p['obj'], p.get('xrank', 0)) for p in parts]); return r
     gen_disp.depth_layers = spy
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             gen_disp.gen(gb, scene + '.gsc', keep_names=gen_disp.force_names(g) | gen_disp.obstacle_names(g), src_path=g)
     finally: gen_disp.depth_layers = orig
-    parts = cap[0]; sp, nt = c['SPEC'][0], c['NTBL'][0]; out = {}
+    parts = cap[-1]; sp, nt = c['SPEC'][0], c['NTBL'][0]; out = {}
     for k in range(struct.unpack_from('<I', gb, sp + 8)[0]):
         inst, no = struct.unpack_from('<II', gb, sp + 16 + k * 80 + 64)
         o = struct.unpack_from('<I', gb, c['INST'][0] + 16 + inst * 80 + 64)[0] & 0xffff

@@ -23,8 +23,8 @@ for k in range(ns):
 
 got = {}
 orig = gen_disp.depth_layers
-def spy(insts, parts, draws, mats):
-    r = orig(insts, parts, draws, mats)
+def spy(insts, parts, draws, mats, *alike):
+    r = orig(insts, parts, draws, mats, *alike); got.clear()       # the last run counts (facesplit.still)
     for d in draws:
         got.setdefault(d['inst'], {})[d['part']] = parts[d['part']].get('xrank')
     return r

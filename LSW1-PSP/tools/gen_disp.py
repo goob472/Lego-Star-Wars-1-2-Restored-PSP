@@ -708,7 +708,7 @@ def plane_groups(p, m):
     return list(acc.values())
 
 
-def depth_layers(insts, parts, draws, mats):
+def depth_layers(insts, parts, draws, mats, alike=()):
     """Coplanar layers BETWEEN instances, which order_decals (one object at a time) does not see. PS2 resolves them
     with its deep depth buffer and draw order; on the PSP's 16-bit buffer they z-fight and flicker as the camera moves:
     the Diner's door-lock lights on their sign faces, the stools' glow discs 2 mm over the floor, and every object
@@ -724,7 +724,9 @@ def depth_layers(insts, parts, draws, mats):
         anyway: the rank is the part's own, so it goes
         wherever the animation takes it. Retake_D's portcullis gate1 got one for faces hidden inside the arch and was
         then drawn through the wall it is raised into, 4.6 mm behind the wall's face.
+    alike: pairs of parts that are one object in two states (facesplit.still): no rank over each other.
     Positions in the world are unchanged. Returns (layer parts, reflection copies)."""
+    root = lambda q: parts[q]['like'] if 'cut' in parts[q] else q
     def xf(m, v):
         return (v[0] * m[0] + v[1] * m[4] + v[2] * m[8] + m[12], v[0] * m[1] + v[1] * m[5] + v[2] * m[9] + m[13],
                 v[0] * m[2] + v[1] * m[6] + v[2] * m[10] + m[14])
@@ -761,6 +763,12 @@ def depth_layers(insts, parts, draws, mats):
         if floor_mirror(m): continue
         acc = plane_groups(p, m)
         if acc: surf[k] = acc; tarea[k] = sum(e[4] for e in acc)
+    # the pieces of a cut part (facesplit) count as large as the whole: which of two parts lies on the other goes by their size
+    whole = {}
+    for k in surf:
+        if 'cut' in parts[k[1]]: w = (k[0], parts[k[1]]['like']) + k[2:]; whole[w] = whole.get(w, 0) + tarea[k]
+    for k in surf:
+        if 'cut' in parts[k[1]]: tarea[k] = whole[(k[0], parts[k[1]]['like']) + k[2:]]
     # coarse buckets (normal to 0.1, plane offset to 5 cm); the exact test is the distance of one face's centre to the
     # other's plane, so slightly tilted layers (the stools' glow discs: normal 0, 1, -0.01) still pair with the floor
     faces = [(k, e) for k, cl in surf.items() for e in cl]
@@ -813,7 +821,7 @@ def depth_layers(insts, parts, draws, mats):
     gorder = {g: i for i, g in enumerate(sorted(set(m_['group'] for m_ in mats)))}
     mkey = lambda mi: (gorder.get(mats[mi]['group'], 0), mats[mi].get('ord', mi), mi)
     part_area = {}                              # part -> area at rest (the larger one, if it rests in two poses)
-    for k, x in tarea.items(): part_area[k[1]] = max(part_area.get(k[1], 0), x)
+    for k, x in [*tarea.items(), *whole.items()]: part_area[k[1]] = max(part_area.get(k[1], 0), x)
 
     def front(q, e, q2, e2, aq=None, aq2=None):
         """1: face group e of part q lies on e2 of part q2, 2: the reverse, 0: left alone (see below)"""
@@ -824,11 +832,13 @@ def depth_layers(insts, parts, draws, mats):
             return 0 if ka == kb else 1 if ka > kb else 2
         aq, aq2 = part_area.get(q, 0) if aq is None else aq, part_area.get(q2, 0) if aq2 is None else aq2
         return 1 if aq * 2 <= aq2 else 2 if aq2 * 2 <= aq else 0
+    touch = {}                       # part -> its faces that lie on another part's
     on = {}                                     # front part -> back parts
     view = None; hidden = set(); pose_m = dict(poses)
     for k, e, k2, e2 in contacts():
         ins, ins2 = insts[k[0]], insts[k2[0]]
-        if ins['obj'] == ins2['obj'] and ins['m'] == ins2['m']: continue
+        if ins['obj'] == ins2['obj'] and ins['m'] == ins2['m'] or alike and (insts[k[0]]['flags'] & insts[k2[0]]['flags'] & 0x20 and (root(k[1]), root(k2[1])) in alike): continue
+        touch.setdefault(k[1], []).append((k, e, k2[1])); touch.setdefault(k2[1], []).append((k2, e2, k[1]))
         # which one PS2 shows. Exactly coplanar (<= 0.5 mm): its deep depth buffer ties, and the later draw
         # wins - the later material in draw order (group, then order), as order_decals decides inside an object
         # (the Diner's door signs: the purple face, material 103, over the lock plate's black field, 94/95, at
@@ -893,6 +903,7 @@ def depth_layers(insts, parts, draws, mats):
         dfronts_of[b] |= {c for fr in dfronts_of[b] for c in ovc.get(fr, ())}
     for b, cs in ovc.items():                   # ... and a raised part's overlay copies follow it
         for c in cs: dfronts_of.setdefault(b, set()).add(c)
+    near = []
     if GUARD_GAP > XDECAL_GAP:
         near = guards()
         for _ in range(4):
@@ -923,6 +934,7 @@ def depth_layers(insts, parts, draws, mats):
                 ch = True
             if not ch: break
     for pi in on: parts[pi]['xrank'] = rank.get(pi, 1)
+    depth_layers.left = {k[1] for k, _e, k2, _e2, _ax in near if eff(k2[1]) > eff(k[1])}; depth_layers.touch = touch      # parts the guard could not raise (facesplit.still)
     depth_layers.ctx = dict(surf=surf, view=view, pose_m=pose_m, front=front)      # moverank.plan
     depth_layers.pairs = {fr: set(b) for fr, b in on.items()}      # for tests (sign_layers.py): front part -> back parts
     if raised: print('  depth layers: %d parts raised to the rank of a ranked part behind them (front guard)' % len(raised))
@@ -1311,7 +1323,10 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
                     draws.append(dict(base_draw, mat=pm))
 
     if os.environ.get('GEN_DEPTH_LAYERS', '1') == '1' and not gen.direct:   # level scenes (not ghg2phg's character models)
-        nl_, nc_ = depth_layers(insts, parts, draws, mats)
+        import facesplit
+        nl_, nc_ = facesplit.still(sys.modules[__name__], insts, parts, draws, mats, obj_parts, norm,
+                                    {q for a_, b_ in getattr(gen, 'light_pairs', ()) for li in [a_, *b_] if li < len(linsts) for q in obj_parts[insts[ent_first[li]]['obj']]})
+        if facesplit.still.cuts: print('  depth layers: %d still parts cut in two, for the faces in front of what lies on them' % len(facesplit.still.cuts))
         print('  depth layers: %d parts on other instances\' surfaces, %d reflection part copies' % (nl_, nc_))
     # Objects drawn with the decal depth bias (first layer, DECAL_ZBIAS steps nearer) though nothing marks them a decal
     # front: their own surface sits close in front of a biased decal_front overlay, and the bias put the overlay in
@@ -1684,7 +1699,9 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             p['strips'] = [[v[:5] + ((v[5][0], v[5][1], v[5][2], 0x80 if thr <= v[5][3] < 0x80 else v[5][3]),) + v[6:]
                             for v in s_] for s_ in p['strips']]
         # 8888 vertex colour when the mesh uses partial alpha (glass, fog, shadows); 5551 otherwise
-        orig = parts[p['like']]['strips'] if 'like' in p else p['strips']       # a bit drawn again (coverpatch) must look the same
+        o_ = p
+        while 'like' in o_: o_ = parts[o_['like']]
+        orig = o_['strips']       # a bit drawn again (coverpatch) must look the same
         cols = [v[5] for s_ in orig for v in s_]
         # all-black prelight = engine-lit (material colour). LSW1 often stores alpha 0 with it (opaque on PS2,
         # where the material decides blending), so alpha is ignored here (those floors/walls were invisible).

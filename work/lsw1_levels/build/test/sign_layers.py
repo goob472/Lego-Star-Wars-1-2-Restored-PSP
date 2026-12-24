@@ -38,8 +38,8 @@ for i in range(struct.unpack_from('<I', gb, sp + 8)[0]):
 
 got = {}; PARTS = []; MATS = []
 orig = gen_disp.depth_layers
-def capture(insts, parts, draws, mats):
-    r = orig(insts, parts, draws, mats)
+def capture(insts, parts, draws, mats, *alike):
+    r = orig(insts, parts, draws, mats, *alike)
     PARTS.append(parts); MATS.append(mats)
     for d in draws:
         p = parts[d['part']]

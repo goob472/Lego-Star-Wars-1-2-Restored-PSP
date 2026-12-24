@@ -40,7 +40,8 @@ def area(an):
         return new
     made = facesplit.made
     def both(base, cuts, norm, mats):
-        parts, draws = made(base, cuts, norm, mats); D = collections.Counter((d['inst'], parts[d['part']]['like'] if 'cut' in parts[d['part']] else d['part'], d['part'], d['mat']) for d in draws)
+        parts, draws = made(base, cuts, norm, mats); own = lambda q: parts[q]['like'] if 'cut' in parts[q] and q >= len(base[0]) else q      # (what facesplit.still cut before is a part of its own)
+        D = collections.Counter((d['inst'], own(d['part']), d['part'], d['mat']) for d in draws)
         want = collections.Counter((d['inst'], d['part'], d['mat']) for d in base[1]); got = collections.Counter((i, q, m) for i, q, _p, m in D)
         if set(want) != set(got) or any(D[x] != want[x[0], x[1], x[3]] for x in D): bad.append('draws')
         if any(len({p for i, q, p, _m in D if (i, q) == k}) not in (1, 2) for k in cuts): bad.append('a cut part is not two')      # one: none of its faces needs steps

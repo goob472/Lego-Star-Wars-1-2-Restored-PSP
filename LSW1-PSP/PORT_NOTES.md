@@ -2572,3 +2572,29 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **On macOS** (Apple M4, 10 cores, `--dev --iso`, from an empty work folder, with `coverpatch.py`): 2.7 minutes, of which `audio` 17 s,
   `diner` 17 s, `lsw1` 121 s. All 293 files of the game folder are the same as from the code without this change. The library is
   built with `-ffp-contract=off`, because Apple Silicon would fuse multiply and add. The encoder has no NEON kernel.
+
+## The Diner's door lights at a distance (issue #89, 2026-12-23)
+
+- **Seen:** the red lights over the chapter doors break up a few steps away and are gone from about four units on. It looked like a
+  level of detail that switches too early.
+- **Cause:** depth steps, not LOD (the scene has no LOD in use) and not the clip guard. A lock light is one part: a black plate and the lamps on it. The
+  sign's face lies on the plate and is drawn 28 depth steps nearer, the light 20. The lamps stand 7 mm in front of that face; eight
+  steps are more than that from 4 units away, so the face hid them. The front guard could not raise the light: the sign's face lies on
+  it, and its dark twin too, and no rank was left above.
+- **Fix** (`facesplit.still`, around `gen_disp.depth_layers`): a still part that the front guard cannot raise is cut in two, the faces
+  something lies on and the others, and the guard raises the others. A twin of it (the light, lit and dark: the same triangles in the
+  same place, both switched by the game) gets the same cut, and the two need no steps over each other. Each cut is tried against the
+  scene without it: what comes through what among the still surfaces, as far as the steps reach at 3, 6 and 10 units (`wrong`). It
+  stays only if clearly less is wrong; else the part is as before. Which of two parts lies on the other goes by their size: a piece
+  counts as large as the whole part. Force lights with a lit partner (#101) stay whole: both take one rank.
+- **Why each cut is tried:** a cut that the guard's 3 cm alone called good drew Rescue_B's window panes through each other: they stand
+  9 to 15 cm apart in a row, and the halves had 28 and 16 steps where all had 24.
+- **Elsewhere:** the rule runs for every scene and cuts 33 parts in 15 scenes: seven in the Diner, the others in Gungan_C, Rescue_A, C and
+  E, Cruiser_G, Podrace_A and B, the podrace's intro and outro, and the cutscenes ep1_failedneg_intro2, kamino_intro2, l1darthmaul_intro,
+  rescue_intro2 and rescue_intro4. All other scenes are the same to the byte.
+- **Known:** Rescue_C's tubs (tub1 to tub4) are drawn slightly worse than before (wrong pixels around one of them at 6 units: 4.9 to
+  5.4 %), and a cut part of Cruiser_G better up to 6 units and worse beyond (at 8 units: 11.9 to 14.1 %). `wrong` only compares parallel faces. Trying
+  more distances (2 to 12 units) kept both cuts and added others, so it was left at three.
+- **The arches** of the doors, in the same report, are complete at the reported places (picture from PPSSPP's software renderer).
+- **Test:** `build/test/check_door_lights_89.py` (each light from up to 12 places, 2 to 6 units away, with the PSP's depth and with
+  exact depth: 19 of 40 lights before, 40 of 40 now).

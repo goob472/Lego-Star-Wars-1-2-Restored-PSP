@@ -15,6 +15,8 @@ import moverank, coverpatch, emit
 ROUNDS = 3             # how often parts are cut, at most
 GAIN = 5e-4            # a cut must leave this much less (square units)
 LEAST = 5e-4           # a face this much in front of one with steps goes with it (square units)
+VIEWS = 3.0, 6.0, 10.0 # still parts: how far away they are looked at (units)
+SHOWS = 2e-3           # ... and how much less a cut must leave wrong there (square units)
 DIRS = [np.array([math.sin(t) * math.cos(a), math.cos(t), math.sin(t) * math.sin(a)]) for t, n in ((0, 1), (.6, 6), (1.1, 10), (math.pi / 2, 12), (math.pi - 1.1, 10), (math.pi - .6, 6), (math.pi, 1)) for a in [i * 2 * math.pi / n + t for i in range(n)]]
 
 
@@ -195,3 +197,100 @@ def plan(g, ctx, insts, parts, draws, mats, anims, given, near, ter, norm):
     if cuts: parts[:] = ps; draws[:] = ds; C.P.parts, C.P.draws = parts, draws
     plan.cuts = cuts
     return z, C
+
+
+def wrong(g, insts, parts, near, which):
+    """after depth_layers: {(instance, whole part) of what is behind, of what is in front: area} where a still surface has so many more steps than
+    one in front of it that it comes through, looked at from VIEWS (their mean); only pairs with one of the parts `which` (instance, whole part)"""
+    root = lambda q: parts[q]['like'] if 'cut' in parts[q] else q; ctx = g.depth_layers.ctx; unit = 1 / (near * 65536)
+    F = [(k, e) for k, G in ctx['surf'].items() if len(k) == 2 and not insts[k[0]].get('anim') for e in G if e[5]]
+    if not F: return {}
+    steps = np.array([g.zbias(max(1 if parts[k[1]].get('decal_front') else 0, parts[k[1]].get('xrank', 0))) for k, _e in F], float); reach = steps.max() * VIEWS[-1] ** 2 * unit
+    n = np.array([e[0] for _k, e in F]); d = np.array([e[1] for _k, e in F]); lo = np.array([e[2] for _k, e in F]); hi = np.array([e[3] for _k, e in F]); c = (lo + hi) / 2
+    f = np.array([1. if e[5] > 0 else -1. for _k, e in F]); mine = np.array([(k[0], root(k[1])) in which for k, _e in F]); view = None; out = {}
+    near_by = {}
+    for a in np.nonzero(mine)[0]:
+        i = F[a][0][0]
+        if i not in near_by:                                         # what is near the instance at all
+            own = np.array([y for y in np.nonzero(mine)[0] if F[y][0][0] == i]); near_by[i] = np.nonzero(((lo <= hi[own].max(0) + reach) & (hi >= lo[own].min(0) - reach)).all(1))[0]
+        N = near_by[i]; ax = int(np.argmax(np.abs(n[a]))); o = [x for x in range(3) if x != ax]
+        k = N[((lo[N] <= hi[a] + reach) & (hi[N] >= lo[a] - reach)).all(1) & ((np.minimum(hi[N], hi[a]) - np.maximum(lo[N], lo[a]))[:, o] > .005).all(1) & (steps[N] != steps[a])]
+        k = k[(k > a) | ~mine[k]]; dot = n[k] @ n[a]; k = k[(np.abs(dot) > .995) & (np.sign(dot) * f[k] == f[a])]
+        for b, t in zip(k.tolist(), (f[a] * (c[k] @ n[a] - d[a])).tolist()):              # how far b lies in front of a
+            x, y = (a, b) if t > 0 else (b, a); more = (steps[x] - steps[y]) * unit
+            if abs(t) <= g.XDECAL_GAP or more * VIEWS[-1] ** 2 <= abs(t): continue        # one plane: depth_layers' ranks; x behind y
+            (kx, ex), (ky, ey) = F[x], F[y]
+            if not g.shapes_overlap(ey, ex, ax): continue
+            if view is None: view = g.contact_view(insts, parts, ctx['draws'], ctx['mats'])
+            if not view.seen(ky, ctx['pose_m'][ky], ey, kx, ctx['pose_m'][kx], ex): continue
+            w = (kx[0], root(kx[1])), (ky[0], root(ky[1])); out[w] = out.get(w, 0) + min(ex[4], ey[4]) * sum(more * v * v > abs(t) for v in VIEWS) / len(VIEWS)
+    return out
+
+
+def still(g, insts, parts, draws, mats, obj_parts, norm, whole=()):
+    """gen_disp.depth_layers, with parts of still objects cut in two where one rank is not enough (issue #89): a lock light of the Diner is
+    a black plate and the lamps on it. The sign's face lies on the plate and has more steps than it, and the lamps, 7 mm in front of that
+    face, had the plate's: from 4 units away the face hid them. The faces something lies on, or that lie on something, are one part; the
+    others are one of their own that the front guard can raise. Where such a part has a twin (the same triangles in the same place, both
+    switched by the game: the light, lit and dark), they need no steps over each other, only one of them is shown.
+    Both only where less is wrong afterwards (wrong()); all else is as depth_layers alone makes it. whole: parts that stay as they are (a Force
+    light and its lit partner take one rank together). -> what depth_layers returns; parts, draws, obj_parts are changed"""
+    near = getattr(g.gen, 'near', 0.1); at = {}
+    for d in draws: at.setdefault(d['part'], set()).add(d['inst'])
+    moving = {q for q, I in at.items() if any(insts[i].get('anim') for i in I)}; refused = moving | set(whole) | {p['ovbase'] for p in parts if 'ovbase' in p}
+    def run(todo):
+        """todo: {part: which triangles are its first half, None: not cut}, with their twins -> depth_layers' result, parts, draws, new numbers, ranks"""
+        ps, ds = [dict(p) for p in parts], [dict(d) for d in draws]; names = {}
+        for q, keep in sorted(todo.items()):
+            if keep is None: continue
+            names[q] = []
+            for k, x in sorted(pieces(ps[q], [bool(k) for k in keep], q, norm, mats).items(), reverse=True): names[q].append(len(ps)); ps.append(dict(x, cut=k, like=q))
+        ds = [dict(d, part=x) for d in ds for x in names.get(d['part'], (d['part'],))]
+        r = g.depth_layers(insts, ps, ds, mats, {(a, b) for a in todo for b in twins(a)} | {(b, a) for a in todo for b in twins(a)}); g.depth_layers.ctx.update(mats=mats, draws=ds)
+        return r, ps, ds, names, {q: tuple(ps[x].get('xrank', 0) for x in names.get(q, (q,))) for q in range(len(parts))}
+    same = {}
+    def twins(q):
+        if q not in same:
+            key = lambda x: [[v[:3] for v in s] for s in parts[x]['strips']]; clear = lambda x: mats[parts[x]['mat']].get('blend') or mats[parts[x]['mat']].get('glass'); same[q] = []
+            near_ = lambda x: any(insts[i]['flags'] & insts[j]['flags'] & 0x20 and max(abs(u - v) for u, v in zip(insts[i]['m'], insts[j]['m'])) <= 1e-3 for i in at[q] for j in at[x])
+            if not clear(q): same[q] = [x for x in at if x != q and x not in moving and len(parts[x]['strips']) == len(parts[q]['strips']) and not clear(x) and near_(x) and key(x) == key(q)]
+        return same[q]
+    def halves_(q, touch):
+        """the first half of part q: its faces that lie on another part's or another part's on them (None: it has only such, or none)"""
+        p = parts[q]
+        if q in refused or p.get('sprite') or p.get('decal_front') or p.get('dfronts') or 'block' in p or 'ovbase' in p: return None
+        _at, W0 = corners(p); keep = np.zeros(len(W0), bool)
+        for m, t in touch: keep[where([[None] * 6 + [t]], placed(W0, m))[0]] = True
+        return keep if keep.any() and not keep.all() else None
+    def change(todo):
+        """{pair: how much more is wrong with todo than without}, over all parts that get other steps"""
+        r = run(todo); a = r[4]; which = {(i, q) for q in at for i in at[q] if a[q] != ranks[q] or q in todo}
+        if not which <= old[0]: old[0] |= which; b = run({}); old[1] = wrong(g, insts, b[1], near, old[0]); r = run(todo)
+        now = wrong(g, insts, r[1], near, which); was = {x: v for x, v in old[1].items() if x[0] in which or x[1] in which}
+        return {x: now.get(x, 0) - was.get(x, 0) for x in {**now, **was}}
+    r = run({}); ranks = r[4]; old = [set(), {}]; lost = sorted(q for q in g.depth_layers.left if q not in refused); done = {}
+    if lost:
+        w = {}; pose = g.depth_layers.ctx['pose_m']; touch = {q: [(pose[k], np.array(e[6], float)) for k, e, q2 in g.depth_layers.touch.get(q, ()) if q2 not in twins(q)] for q in lost}      # (copies: the next run frees them)
+        old[:] = [{(i, q) for q in lost for i in at[q]}, None]; old[1] = wrong(g, insts, r[1], near, old[0])
+        for (_b, x), v in old[1].items(): w[x[1]] = w.get(x[1], 0) + v
+        new = {}
+        for q in lost:
+            if w.get(q, 0) < SHOWS: continue
+            h = halves_(q, touch[q])
+            if h is not None: new[q] = h
+        for q in list(new):
+            for x in twins(q):
+                if x not in new and x not in refused: new[x] = halves_(x, [(pose_, t) for pose_, t in touch.get(q, ())])
+        new = {q: h for q, h in new.items() if h is not None}
+        while new:
+            ch = change(new); gain = lambda x: (sum(v for v in x if v > 0), -sum(v for v in x if v < 0)); own = {q: gain([v for y, v in ch.items() if {q, *twins(q)} & {y[0][1], y[1][1]}]) for q in new}
+            bad = {q for q, (more, less) in own.items() if less - more < SHOWS or more > less / 10}
+            if bad: new = {q: h for q, h in new.items() if not {q, *twins(q)} & bad}; continue
+            more, less = gain(ch.values())
+            if less - more >= SHOWS and more <= less / 10: done = new
+            break
+    r, ps, ds, names, _ranks = run(done)                              # again: what comes next takes depth_layers' own
+    parts[:] = ps; draws[:] = ds; still.cuts = done
+    for q, n in names.items():
+        o = parts[q]['obj']; obj_parts[o] = [x for y in obj_parts[o] for x in (n if y == q else (y,))]
+    return r
