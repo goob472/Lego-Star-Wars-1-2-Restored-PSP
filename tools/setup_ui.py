@@ -33,7 +33,7 @@ import discimg
 import setup_legal
 
 TITLE = 'LEGO Star Wars I+II Restored PSP'
-VERSION = '0.7.3'                    # this Setup's release: set it to the release tag (without the v) before building one
+VERSION = '0.7.4'                    # this Setup's release: set it to the release tag (without the v) before building one
 GAME = 'LSW1-2 Restored PSP'
 ISO = '%s v%s.iso' % (GAME, VERSION)    # the file name of the finished game
 NEED_GB = 12                         # free space a build needs: the discs' files, the work files, the game and its .iso
