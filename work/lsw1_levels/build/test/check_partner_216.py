@@ -194,16 +194,22 @@ try:
                 r = figures(me, log, c)
                 check('  %s wants %.2f and stops there' % (name(c), want(c)), r['want'] == [want(c)] and max(r['stops']) < want(c) + 0.3, want=r['want'], stops=r['stops'], far=r['far'])
     elif MODE == 'scripts':
-        scan(False); D, J, N = 'Droid', 'Jedi', 'NonJedi'
+        D, J, N = 'Droid', 'Jedi', 'NonJedi'; f.press('start', 6); f.wait_frames(60)      # the Diner, from the Cantina's pause menu
+        for _ in range(min(U(G(S['lsw1_pd_index'])), 9)): f.press('down'); f.wait_frames(15)
+        f.press('cross')
+        for k in range(1200):
+            if lt.area(f) == 59 and U(lt.NEXT_LEVEL) == 0xffffffff and f.player() > 0x08800000: break
+            f.wait_frames(5)
+        f.wait_frames(300); got = {name(c): script(c) for c in party()}; check('in the Diner', lt.area(f) == 59 and U(G(S['lsw1_moves_on'])), area=lt.area(f))
+        check('  its partners run its own script', len(got) > 1 and {v.lower() for v in list(got.values())[1:]} == {'party'}, got=got); scan(False)
         for area, fp, want in ((283, 0, {'Yoda': J, 'Chewbacca': N, 'Wookie': N}),                                          # nothing in the level
                                (237, 0, {'QuiGonJinn': J, 'captainpanaka': N, 'PadmeBattle': N, 'r2d2': D, 'Anakin_Boy': N}),
                                (214, 0, {'Amidala': N, 'captainpanaka': N, 'QuiGonJinn': J}),                               # the level's nonjedi.scp and jedi.scp
                                (254, 0, {'anakin_padawan': J, 'PadmeGeo': N, 'r2d2': 'R2D2', 'C3PO': 'C3PO'}),              # the level's by name
                                (282, 0, {'Yoda': 'party', 'Chewbacca': 'party', 'Wookie': 'Wookie'}),                       # the level's party.scp and wookie.scp
                                (283, 1, 'Freeplay'),                                                                        # Free Play: the level's freeplay.scp
-                               (316, 0, 'party'), (317, 1, 'party'),                                                        # Vader_B has none: its party.scp in Free Play too
-                               (176, 0, 'party')):                                                                          # the Diner
-            check('in area %d%s' % (area, ', Free Play' if fp else ''), go(area, area != 176, fp), area=lt.area(f)); got = {name(c): script(c) for c in party()}
+                               (316, 0, 'party'), (317, 1, 'party')):                                                       # Vader_B has none: its party.scp in Free Play too
+            check('in area %d%s' % (area, ', Free Play' if fp else ''), go(area, True, fp), area=lt.area(f)); got = {name(c): script(c) for c in party()}
             check('  the scripts are the ones LSW1 chooses', got and ({v.lower() for v in got.values()} == {want.lower()} if isinstance(want, str) else all(got.get(k, '').lower() == v.lower() for k, v in want.items())), got=got)
     else:
         for area in (38, 43):                                # five partners each, on foot, LSW2's GeneralParty (distance 1) for all

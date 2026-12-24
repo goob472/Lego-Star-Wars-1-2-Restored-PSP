@@ -922,6 +922,8 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
   other part, and the Force builds both. With `control` (the rubble's flags put back) its glow is at y -1.33. `force_glow.py`
   now also checks the whole-group flag; `ALL=1` takes every group: 223 of 227 right. The other four are not from this change:
   three L1Maul_F groups are not loaded there, and L1Vader_A's `prop_3` has no object in the scene.
+- **Test:** `check_piles_159.py` (27/27) builds with the Force, as player 1, the 22 piles whose targets change (byte 0x800, five areas): Kamino_C
+  g4-8, g10, g11; Kamino_E g1-6; Jedi_B g2-6 (it starts as R2-D2, so the test tags over to Mace Windu first); Dooku_B g0, g2; Temple_B g14, g15.
 - **Cost:** a pile without the flag is measured piece by piece (one part each, not the whole group): Rescue_A 38.4 -> 39.8 %
   of a frame, Temple_A 25.5 -> 26.4 %, both at 60 fps in PPSSPP.
 
@@ -2162,7 +2164,8 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   (the area played through, a restart included) still passes, 5 of 5.
   Negotiations_A's pads still work with the AI partner (`check_doortrig.py`). The same test in Retake_B fails with and
   without the fix (enemies push player 1 off his pad), so it says nothing here.
-- Not compared with a PS2, not run on a real PSP; Free Play not tested.
+- **Free Play:** `check_pots_173.py freeplay` (5 of 5; there he walks to the pot as soon as the level is there, without an intro).
+- Not compared with a PS2, not run on a real PSP.
 
 ## Ruin of the Jedi: the Force reached levers through the red fields (issue #167; 2026-12-22)
 - **Report:** in the second-to-last area a Force lever works although a red force field stands in front of it; a button
@@ -2192,8 +2195,10 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   `jangofield_terr`, which LSW1's level.scp opens too (field_2b's platform moves from y 1.94 to 4.51 within 20 frames; the ray through
   jangofield_terr is stopped at first and no longer a moment later). This fix touches neither doors nor collision.
   Other glowing fields in LSW1's files have no solid part there either (Kamino_A's minikit field, the glow layers in
-  Kamino_C/E, Gunship's shields and lasers). Maul_E/F's laser gates are moved into place by the level code (not looked at
-  here).
+  Kamino_C/E, Gunship's shields and lasers, Maul_F's red walls `laser_01_*` and `laser_door`).
+- **Maul_E's four laser gates:** each stops the ray all over its middle until the Force has worked both of its pots, then lets it through
+  (`check_gates_167.py`, 10 of 10). The partner starts on the second pot as soon as player 1 uses the first (jedi.scp) and lets go of it when
+  player 1 is done; the pot then swings back, and the next use of it takes a little longer than a second.
 - **Not changed:** the converter raises Force reaches under 3.0 to 3.0 (the levers' is 1.75-1.85 in LSW1); see the reach note.
 - **Tests:**
   - `check_fields_167.py`: 12 of 12; with the old bit put back (`control`) 0 of 12.
