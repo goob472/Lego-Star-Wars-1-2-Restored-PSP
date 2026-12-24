@@ -121,14 +121,41 @@ Built by `work/lsw1_levels/build_lsw1.sh` (`-DNET_STREAM`); `work/bh_src/build_b
 - `wrap 0xeee08` (the manager's PdpRecv in 0xeec2c) takes our datagrams out (magic "LSN2") and hands the frames in
   order to `net_delay_push_remote`. Everything else reaches the manager unchanged; its own keepalive pings keep
   the peer timeout working.
-- While the game waits for the other console, `net_sleep_watch` repeats the latest datagram every 15 ms, so two
-  consoles waiting on each other's lost datagram cannot deadlock.
+- While the game waits for the other console, `net_sleep_watch` repeats the latest datagram every 5 ms in PPSSPP and
+  every 15 ms on a PSP, so two consoles waiting on each other's lost datagram cannot deadlock.
+- In PPSSPP each frame's datagram is sent a second time after the drawing (`net_stream_late`, wrap 0xf67c4), so a lost
+  one is covered some ms later instead of with the next frame. That is about 120 datagrams a second instead of 60.
 - Frame numbers restart at each "RESET Network" (level load, between the two barriers). Datagrams carry the
   sender's reset count; after a reset only a newer count is taken, so packets still in flight from before it are
   never used. Everything is cleared while ad hoc is not connected.
 - Both consoles still consume the same packets on the same frames: what the game simulates is unchanged.
 
-**Auto input delay** (`net_delay.c`):
+**Waiting in PPSSPP** (`net_stream_spin`): the game waits with thread delays of 5 us. In PPSSPP each of them costs the game 0.2 ms
+of its own time and the PC almost none, so the game's clock runs ahead of the real one while it waits (1.5 times as fast,
+`net_wait_clock.py`), and PPSSPP then holds it back at a later picture. With the delay Off a wait of 1 ms cost a whole picture:
+40 fps on a perfect link. Now the wait looks at the socket 80 times per turn, which costs the PC time and the game little, so both
+clocks stay together. Waits over 16 ms get fewer looks, and so do links where every wait is that long: with 80 looks all the time
+the game ran at 82 % speed on a link of 35 ms. On a PSP nothing of this runs (`kemulator:` devctl 3 tells them apart).
+
+**Auto input delay, measured arrivals** (`net_delay.c`, 2026-12-23):
+- Each console notes for every frame how long after its start on the other console it arrived. The clocks' unknown offset is in
+  that number, with opposite signs on the two consoles. Per block of 8 frames it keeps the smallest and the largest value; the
+  client sends its last 3 blocks along in every datagram (12 bytes).
+- The host pairs the two consoles' blocks. Half the difference of the two smallest values is the offset; what is left is how long
+  the slowest frame of the block took in each direction. The last 90 pairs (12 s) are the window.
+- It takes the delay with the smallest cost: 16 per frame of delay + the number of blocks a minute that would still be late. A
+  delay of D frames covers a + b <= 2 D frame times (the two directions together: the consoles' starts settle in between).
+  In PPSSPP 12 ms more are allowed, for the odd late packet only: the delay must cover the usual (median) times without them.
+- More delay at once when the window says so or when two pairs in a row need it; less after 2 s in which less would have done:
+  when a link gets better at once, up to about 14 s later, when the window has forgotten the worse one.
+  Range 0-12 frames in PPSSPP (0 only when the times are within about 6 ms), 1-12 on a PSP.
+- A packet that comes while the receiving console itself stood still says nothing about the link and is not counted.
+- A new level starts with the delay the last one ended with. Before, every level started again at 3 frames.
+- The frame time without the waits is measured and sent too, so the delay fits games that run below 60 fps.
+- The decision travels and is applied as described below.
+
+**Auto input delay from the waits** (`auto_decide`, the first version; used only while the other console runs a build without the
+measurement):
 - Starts at 3 frames. Each console counts, per half second (30 frames, or 500 ms when the frame rate is down), the
   frames whose remote packet was not there yet (stalls), how long they waited on average (each wait counted up to
   100 ms), and the fewest packets queued ahead (depth). The client sends its numbers in every datagram.
@@ -145,9 +172,12 @@ Built by `work/lsw1_levels/build_lsw1.sh` (`-DNET_STREAM`); `work/bh_src/build_b
   packets: +k plays the previous packets k more times, -k drops one extra packet of each player on each of the next
   k frames. Both consoles keep consuming identical packets.
 
-**Option and lobbies:** "Co-op Input Delay" is Off or Auto (no fixed delays any more). Option byte
-0x36e88d: 0 Off, the menu stores 1 for Auto, and any other value reads as Auto, so a save that held a fixed delay
-(1-3) plays with Auto. The ad-hoc groups are STARWNT0 (Off) and STARWNTA (Auto). The LSW1 hook (lsw1_coop.c) makes
+**Option and lobbies:** "Co-op Input Delay" is Auto or Off (no fixed delays any more). Option byte
+0x36e88d: 0x80 Off, the menu stores 1 for Auto, and any other value reads as Auto. That includes the 0 of every save made
+before 2026-12-23, when 0 was Off and the default: Auto is the default now, and who wants Off sets it once more. At a join the
+host's save block goes to the client with this byte in it, so `net_opt_transfer` (called by lsw1_coop.c) sends the old values (0 Off, 1 Auto)
+and gives both consoles their own byte back: with the raw byte a build from before and this one read each other's setting wrong,
+took different delays and the games drifted apart at once. The ad-hoc groups are STARWNT0 (Off) and STARWNTA (Auto). The LSW1 hook (lsw1_coop.c) makes
 them L1ARWNTn; the HD build's patch_lobby.py turns the template into STARHNT0, so its groups end as L1ARHNTn. Builds before the input stream (other group
 names) never meet these.
 
@@ -159,7 +189,12 @@ names) never meet these.
   frames, the longest gap, and the lowest frame rate over any second. `net_stream_test.py` reports them for the first
   6 s after each link change (Auto adapting) and for the 14 s after (steady play).
 - Measured on PPSSPP 1.20.4 (two emulators on one PC): single player has no gap over 18 ms in 60 s. In co-op both
-  emulators' ad hoc delivery pauses about 190 ms one or two times per 15 s (sometimes about 1 s), in both
-  directions at once (no datagram arrives although both consoles resend every 15 ms); the build before the input
-  stream shows the same pauses. No input delay a player would accept hides those.
-- `opt_auto_test.py`: the Options menu item toggles Off, Auto, Off, Auto and Accept stores Auto.
+  emulators' ad hoc delivery pauses about 190 ms one or two times per 15 s. **Those pauses were the test's own**
+  (found 2026-12-23): the test emulators run without sound, and without sound PPSSPP does not pace the time in which a game shows no
+  picture (`DoFrameIdleTiming`), so one emulator runs ahead. With sound on (volume 0) they are gone. Measure co-op
+  only with sound on, as `net_bench.py` does.
+- `opt_auto_test.py`: the Options menu item toggles Auto, Off, Auto, Off and Accept stores Auto.
+- `net_bench.py GAME_DIR LABEL [OUT.json]`: two clients through `net_relay.py`, a relay on this PC that delays, drops and bunches the
+  datagrams, for eight kinds of link. Per link: fps, game speed, late pictures per minute, the time from a player's buttons to the
+  picture that plays them, all on the PC's clock, and whether the two games are the same on every frame. Needs a build with
+  `NET_TRACE=1` (test only). `LEVEL=far` also changes the level. `net_relay.py` alone tests itself.

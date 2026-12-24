@@ -2631,3 +2631,29 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **The arches** of the doors, in the same report, are complete at the reported places (picture from PPSSPP's software renderer).
 - **Test:** `build/test/check_door_lights_89.py` (each light from up to 12 places, 2 to 6 units away, with the PSP's depth and with
   exact depth: 19 of 40 lights before, 40 of 40 now).
+
+## Co-op: 60 fps by default, less delay (2026-12-23)
+- **How it works:** `work/net_src/README.md`, "Co-op input stream and Auto input delay". In short: Auto is the default and measures how late
+  every frame arrives in both directions; in PPSSPP a waiting game looks at the socket instead of sleeping, and every datagram goes out twice.
+- **The option byte 0x36e88d:** 0x80 is Off, everything else Auto, also the 0 of every older save. Older builds read 0 as Off, so the byte is
+  sent in their values when a player joins (`net_opt_transfer`).
+- **Measured** with `work/net_src/net_bench.py`: two PPSSPP 1.20.4 on one PC, 20 s per link after 16 s on it, the average of two rounds with different
+  losses, the builds in turns. Lag: from the buttons to the picture that plays them. Both consoles were the same on every frame.
+
+  | Link (one way) | Default (Off before, Auto now): fps | its lag, ms | Auto before and now: lag, ms | late pictures a minute | Off before and now: fps |
+  |---|---|---|---|---|---|
+  | under 1 ms | 40 → 60 | 25 → 17 | 33 → 17 | 0 → 1 | 40 → 60 |
+  | Wi-Fi | 38 → 60 | 26 → 24 | 50 → 24 | 10 → 1 | 38 → 60 |
+  | bad Wi-Fi: 5 ms, 2 % lost, fades of 60 ms | 37 → 59 | 27 → 38 | 63 → 38 | 28 → 32 | 37 → 59 |
+  | 15 ms | 30 → 60 | 33 → 33 | 58 → 33 | 3 → 0 | 30 → 53 |
+  | 35 ms | 22 → 60 | 45 → 67 | 83 → 67 | 0 → 0 | 22 → 27 |
+  | 35 ms, 5 % lost | 21 → 60 | 47 → 67 | 92 → 67 | 5 → 0 | 21 → 26 |
+  | 75 ms, 2 % lost | 12 → 60 | 87 → 100 | 134 → 100 | 2 → 1 | 12 → 13 |
+  | 20 ms, held for 120 ms now and then | 30 → 60 | 34 → 54 | 78 → 54 | 12 → 15 | 30 → 38 |
+
+  The new default costs lag on slow links (the third column) for its 60 fps; Off is still there. With Off the game's own speed was 96 % at 15 ms and on the last link, 100 % on the others.
+- **On a PSP** only the default and the measuring apply. Run in PPSSPP with the PPSSPP parts off (once, five links), Auto was about as before:
+  the same lag on three links, 16 ms more on Wi-Fi, 4 ms less at 35 ms. Not run on a real PSP or PS Vita.
+- **Traps for tests:** the emulators need sound (volume 0 will do), or PPSSPP does not pace them; a walk in the Cantina can end in the bar's shop, whose
+  menu stops both players; losses and spikes must come by time, not per datagram, or the build that sends more meets more of them;
+  Auto looks back 12 s, so a new link needs that long before it is measured.

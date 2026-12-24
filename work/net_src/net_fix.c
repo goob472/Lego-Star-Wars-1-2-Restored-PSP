@@ -68,6 +68,9 @@ void lagsim_flush(void);                          /* test-only latency simulator
 
 /* ---- N3 connect watchdog: jal 0x00207574 (was jal GAME_adhoc_poll) ---------------------------
  * Called once per network update.  Outside states 2/4 it costs two loads and a compare. */
+#ifdef NET_STREAM
+void net_stream_poll(void);                       /* net_stream.c */
+#endif
 static u32 n3_since;      /* ms when the current state 2/4 was first seen, 0 = not timing */
 static u32 n3_state;      /* state that n3_since belongs to */
 
@@ -75,6 +78,9 @@ void net_adhoc_poll(void)
 {
     u32 st, now;
     GAME_adhoc_poll();
+#ifdef NET_STREAM
+    net_stream_poll();
+#endif
     LAGSIM_FLUSH();
     st = GAME_adhoc_state;
     if (st != 2 && st != 4) { n3_since = 0; return; }
@@ -107,6 +113,7 @@ void net_advert_clamp_pre(u32 *regs)
  * main-loop frame counter or the local barrier counter has moved. */
 #ifdef NET_STREAM
 void net_stream_idle(void);                       /* net_stream.c */
+int  net_stream_spin(void);
 #endif
 static u32 n6_start, n6_calls, n6_progress;
 u32 net_sync_max_ms;                             /* longest single wait seen (diagnostics for the test harness) */
@@ -132,6 +139,7 @@ int net_sleep_watch(u32 usec)
     LAGSIM_FLUSH();
 #ifdef NET_STREAM
     net_stream_idle();                                   /* repeat our latest input datagram while waiting */
+    if (usec == 5 && net_stream_spin()) return 0;        /* the main loop's wait (5 us), PPSSPP only */
 #endif
     return GAME_sceKernelDelayThread(usec);
 }

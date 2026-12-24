@@ -1,0 +1,4 @@
+# net_trace.c (test only)
+GAME_sys_time        0x00218758   # sceKernelGetSystemTime (SceKernelSysClock *)
+GAME_sys_time2usec   0x00218838   # sceKernelSysClock2USec (clock, u32 *seconds, u32 *us)
+GAMET_players        0x0025c558   # players' array, 0xf68 each

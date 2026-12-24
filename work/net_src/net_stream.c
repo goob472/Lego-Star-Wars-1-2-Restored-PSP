@@ -11,10 +11,13 @@
  *  - each packet is sent as the bytes that differ from the previous frame's packet (lossless; the pad record
  *    changes little from frame to frame), typically a few bytes instead of 0xd8;
  *  - each datagram carries the peer's next expected frame (the ack), a send time and an echo of the peer's last
- *    send time, from which the round trip time is measured (diagnostics), and this console's last 60-frame
- *    window of waits and queue depth (for the Auto input delay, net_delay.c);
+ *    send time (round trip time, diagnostics), the age of its newest frame and this console's frame time (so the
+ *    other one can measure how late a frame arrives), this console's last window of waits and queue depth (for the
+ *    Auto delay with a build that has no measured arrivals), and from the client its last measured blocks (net_delay.c);
  *  - while the game waits for the other console (main-loop sleep, net_fix.c net_sleep_watch) the latest datagram
- *    is sent again every 15 ms, so two consoles waiting on each other's lost datagram never deadlock.
+ *    is sent again every 5 ms (a real PSP: 15), so two consoles waiting on each other's lost datagram never deadlock;
+ *  - in PPSSPP every frame's datagram goes out once more after the drawing (net_stream_late), and a waiting game
+ *    looks at the socket all the time instead of sleeping (net_stream_spin, where the reason is).
  * Received packets are decoded in frame order and handed to net_delay.c (net_delay_push_remote), which queues them
  * exactly as the stock dispatcher case 0 did (input delay included).  Everything the game simulates is unchanged:
  * both consoles still consume the same packets on the same frames.
@@ -33,9 +36,26 @@ void *memcpy(void *, const void *, unsigned int);
 #define PKT    0xd8
 #define HIST   64                       /* frames kept on each side (power of two) */
 #define MAXDG  0x100                    /* datagram size cap (the game's own are <= 0xff) */
+#define TRAILER 12                      /* room for net_delay_blocks_out after the frames */
 #define HDR    28
 #define MAGIC  0x324e534cu              /* "LSN2" (28-byte header) */
-#define RESEND_MS 15
+#ifdef NET_TRACE                        /* test builds: changed by net_bench.py (TUNE=) while the game runs */
+u32 net_tune[8] = { 80, 135, 5, 1, 16, 12 }, net_spin_n;
+#define SPIN_COUNT net_spin_n++
+#define T_POLLS  net_tune[0]
+#define T_LONG   net_tune[1]
+#define RESEND_MS net_tune[2]
+#define T_SECOND net_tune[3]
+#else
+#define T_POLLS  80u                    /* PPSSPP: looks at the socket per turn of the wait loop. The game's clock against the PC's while
+                                           it waits (net_wait_clock.py): 0-40 looks 1.5 x, 80 1.2 x, 160 0.7 x; 0: as on a PSP */
+#define T_LONG   135u                   /* PPSSPP: after so long a wait (in 1/8 ms, 16 ms) an eighth of the looks; and from the start of the
+                                           wait after two waits in a row that were 5/8 longer still, until some short ones: on a link
+                                           that is always slow (delay Off) the game must not run in slow motion */
+#define RESEND_MS 5u                    /* PPSSPP: while waiting, the latest datagram again after so long (a PSP: 15) */
+#define SPIN_COUNT ((void)0)
+#define T_SECOND 1                      /* PPSSPP: every frame's datagram once more after the drawing */
+#endif
 
 extern u32  GAME_net_time_ms(void);                 /* 0x000f25d0 */
 extern void GAME_net_pdp_send(void);                /* 0x0005561c (sock, data, len, mac*, port in t0) */
@@ -43,8 +63,15 @@ extern void GAME_net_pdp_recv(void);                /* 0x00055570 (sock, buf, le
 extern u8   GAME_net_peer_addr[];                   /* 0x003acbb0: the peer's MAC (6) and port (u16 at +6) */
 extern volatile u32 GAME_adhoc_state;               /* 0x0025b1a0: 3 = connected */
 void net_delay_push_remote(const u8 *pkt, u32 meta);  /* net_delay.c */
+void net_delay_arrive(u32 frame, u32 late);           /* net_delay.c: ms from the frame's start there to its arrival here (mod 65536) */
+u32  net_delay_blocks_out(u8 *o);                      /* net_delay.c: this console's last measurements, bytes written */
+void net_delay_blocks_in(const u8 *p, u32 n);
+void net_delay_link_lost(void);
+u32  net_delay_period(void);                          /* this console's frame time without waits, 1/3 ms */
+extern int GAMES_devctl(void);                       /* 0x00218928 sceIoDevctl(dev, cmd, in, inlen, out, outlen) */
 int  net_delay_window(u32 *stalls, u32 *depth, u32 *wait);   /* net_delay.c: this console's last window */
 
+#define MQ 8
 /* all state in one structure (one base address: the blob relocator wants few distinct lui/lo groups) */
 static struct ns {
     u8  txh[HIST][PKT], rxh[HIST][PKT], zero[PKT], dg[MAXDG], rb[0x200], txm[HIST];
@@ -54,7 +81,10 @@ static struct ns {
     int srtt8, rttvar4, rtt_n;                   /* round trip (ms x 8, deviation ms x 4), as TCP does (diagnostics) */
     int peer_win; u8 peer_stalls, peer_depth, peer_wait;   /* the other console's last window (Auto input delay) */
     u16 my_epoch, peer_epoch, min_epoch, seen_max, echo_t;
+    u32 looked, peer_per, tx_at, turns, turn_frame, slow, pc, second;
+
 } S = { .sock = -1 };
+static struct { u8 mq[MQ][MAXDG], mq_mac[MQ][8]; u32 mq_len[MQ], mq_port[MQ], mq_n, mq_r; } Q;   /* the manager's datagrams, read while spinning */
 
 /* diagnostics (read by the test harness): sent, received, frames in, old epoch, bad, resent, largest datagram,
  * round trip ms, deviation ms; frame pacing, counted per co-op frame here: frames, gaps over 25 ms (a missed 60 Hz
@@ -96,8 +126,13 @@ static void check_live(void)                        /* outside a connection: for
 {
     if (GAME_adhoc_state == 3) { if (!S.live) { S.live = 1; S.my_epoch = (u16)GAME_net_time_ms(); } return; }
     if (!S.live) return;
-    S.live = 0; clear_session(); S.min_set = S.seen_any = 0; S.sock = -1; S.have_echo = 0; S.srtt8 = S.rttvar4 = S.rtt_n = 0;
+    S.live = 0; clear_session(); net_delay_link_lost(); Q.mq_n = Q.mq_r = 0; S.min_set = S.seen_any = 0; S.sock = -1; S.have_echo = 0; S.srtt8 = S.rttvar4 = S.rtt_n = 0;
 }
+
+void net_stream_poll(void) { check_live(); }         /* every network update (net_fix.c): the end of a connection is seen also when the
+                                                       socket is closed before ad hoc is, as when a player leaves through the menu */
+
+int net_stream_ppsspp(void);
 
 void net_stream_reset(void)                         /* from net_delay_reset (RESET Network) */
 {
@@ -148,8 +183,8 @@ __attribute__((noinline)) static void send_dg(void)
     for (k = first; k < S.tx_next && cnt < 255; k++) {
         const u8 *base = k ? S.txh[(k - 1) & (HIST - 1)] : S.zero;
         int n;
-        if (pos + 1 >= MAXDG) break;
-        n = encode(S.dg + pos + 1, MAXDG - pos - 1, S.txh[k & (HIST - 1)], base);
+        if (pos + 1 >= MAXDG - TRAILER) break;
+        n = encode(S.dg + pos + 1, MAXDG - TRAILER - pos - 1, S.txh[k & (HIST - 1)], base);
         if (n < 0) break;
         S.dg[pos] = S.txm[k & (HIST - 1)]; pos += 1 + n; cnt++;
     }
@@ -160,7 +195,9 @@ __attribute__((noinline)) static void send_dg(void)
         if (net_delay_window(&st, &dp, &wt)) {          /* (0xff = none yet) */
             S.dg[22] = (u8)(st > 254 ? 254 : st); S.dg[23] = (u8)(dp > 254 ? 254 : dp); S.dg[24] = (u8)(wt > 255 ? 255 : wt);
         } else S.dg[22] = S.dg[23] = S.dg[24] = 0xff;
-        S.dg[25] = S.dg[26] = S.dg[27] = 0; }
+        k = now - S.tx_at;                              /* the newest frame's age; not 0: this build measures arrivals */
+        S.dg[25] = (u8)(k > 254 ? 255 : k + 1); S.dg[27] = (u8)(net_delay_period() / 2);
+        S.dg[26] = (u8)net_delay_blocks_out(S.dg + pos); pos += S.dg[26]; }
     if ((u32)pos > ns_stat[NS_BYTES_MAX]) ns_stat[NS_BYTES_MAX] = pos;
     a.i[0] = (u32)S.sock; a.i[1] = (u32)S.dg; a.i[2] = (u32)pos; a.i[3] = (u32)GAME_net_peer_addr; a.i[4] = rd16(GAME_net_peer_addr + 6);
     bh_call((void *)GAME_net_pdp_send, &a, &r);
@@ -173,13 +210,14 @@ void net_stream_send_frame(const u8 *pkt, u32 meta)
     check_live();
     pace(GAME_net_time_ms());
     memcpy(S.txh[S.tx_next & (HIST - 1)], pkt, PKT); S.txm[S.tx_next & (HIST - 1)] = (u8)meta; S.tx_next++;
+    S.tx_at = GAME_net_time_ms(); S.second = 1;
     send_dg();
 }
 
 /* net_sleep_watch (the game is waiting for the other console): repeat the latest datagram every RESEND_MS */
 void net_stream_idle(void)
 {
-    if (S.tx_next && S.sock >= 0 && GAME_net_time_ms() - S.last_send >= RESEND_MS) { ns_stat[NS_RESENT]++; send_dg(); }
+    if (S.tx_next && S.sock >= 0 && GAME_net_time_ms() - S.last_send >= (net_stream_ppsspp() ? RESEND_MS : 15)) { ns_stat[NS_RESENT]++; send_dg(); }
 }
 
 __attribute__((noinline)) static void rtt_sample(int m)
@@ -222,6 +260,8 @@ __attribute__((noinline)) static void process(const u8 *d, int len)
     S.echo_t = rd16(d + 16); S.echo_at = now; S.have_echo = 1;
     if (d[22] != 0xff) { S.peer_stalls = d[22]; S.peer_depth = d[23]; S.peer_wait = d[24]; S.peer_win = 1; }
     first = rd32(d + 8);
+    if (d[25]) S.peer_per = d[27] * 2;
+    if (d[25] && d[26] && d[26] <= len - HDR) net_delay_blocks_in(d + len - d[26], d[26]);
     if (first > S.rx_next || S.rx_next - first > HIST - 1) { ns_stat[NS_BAD]++; return; }   /* no base to decode against */
     for (i = 0, k = first; i < cnt; i++, k++) {
         const u8 *base = k ? S.rxh[(k - 1) & (HIST - 1)] : S.zero;
@@ -231,7 +271,14 @@ __attribute__((noinline)) static void process(const u8 *d, int len)
         n = decode(d + pos, len - pos, k == S.rx_next ? S.rxh[k & (HIST - 1)] : 0, base);
         if (n < 0) { ns_stat[NS_BAD]++; return; }
         pos += n;
-        if (k == S.rx_next) { net_delay_push_remote(S.rxh[k & (HIST - 1)], meta); S.rx_next++; ns_stat[NS_FRAMES_IN]++; }
+        if (k == S.rx_next) {
+            if (d[25] && S.tx_next && k >= 8 && now - S.looked <= 50 + net_delay_period() / 3) {   /* (not when this console itself stood still) */
+                /* its start there: the newest frame's, a 60 Hz frame earlier for each before it */
+                u32 j = first + cnt - 1 - k, at = now - S.looked <= 20 ? S.looked : now;
+                /* it came at some time since the last look at the socket; when it was waited for, that is a moment ago */
+                net_delay_arrive(k, (u16)(at - rd16(d + 16) + (d[25] - 1) + (j * (d[27] ? d[27] * 2 : 50) + 1) / 3));
+            }
+            net_delay_push_remote(S.rxh[k & (HIST - 1)], meta); S.rx_next++; ns_stat[NS_FRAMES_IN]++; }
     }
 }
 
@@ -245,6 +292,12 @@ void net_recv_pre(u32 *regs)
     check_live();
     S.sock = (int)regs[4];
     regs[67] = 1;
+    if (Q.mq_n) {                                       /* read while spinning: in their order, before anything newer */
+        u32 q = Q.mq_r, m = Q.mq_len[q] < regs[6] ? Q.mq_len[q] : regs[6];
+        memcpy((void *)regs[5], Q.mq[q], m); memcpy((void *)regs[7], Q.mq_mac[q], 6);
+        *(u16 *)regs[8] = (u16)Q.mq_port[q];
+        Q.mq_r = (q + 1) % MQ; Q.mq_n--; regs[2] = m; return;
+    }
     for (i = 0; i < 32; i++) {
         bh_args a = BH_ARGS0; bh_ret r; int n;
         a.i[0] = regs[4]; a.i[1] = (u32)S.rb; a.i[2] = sizeof S.rb; a.i[3] = regs[7]; a.i[4] = regs[8];
@@ -261,8 +314,76 @@ void net_recv_pre(u32 *regs)
             memcpy((void *)regs[5], S.rb, m); regs[2] = m;
             return;
         }
+        S.looked = GAME_net_time_ms();
         regs[2] = r.v0;
         return;
     }
     regs[2] = 0x80000001u;                              /* "nothing to read" for the manager this time */
+}
+
+/* the socket once: 1 = something was there.  Ours is taken in, the manager's waits in Q.mq for its own receive loop */
+__attribute__((noinline)) static int poll_once(void)
+{
+    static u8 mac[8]; static u32 port;
+    bh_args a = BH_ARGS0; bh_ret r; int n;
+    a.i[0] = (u32)S.sock; a.i[1] = (u32)S.rb; a.i[2] = sizeof S.rb; a.i[3] = (u32)mac; a.i[4] = (u32)&port;
+    bh_call((void *)GAME_net_pdp_recv, &a, &r);
+    n = (int)r.v0;
+    if (n <= 0) return 0;
+    if (n >= 24 && (rd32(S.rb) & 0x00ffffffu) == (MAGIC & 0x00ffffffu)) {
+        if (rd32(S.rb) == MAGIC && n >= HDR && same_mac(mac)) process(S.rb, n);
+    } else {
+        u32 q = (Q.mq_r + Q.mq_n) % MQ;
+        if (n > MAXDG) n = MAXDG;
+        memcpy(Q.mq[q], S.rb, n); memcpy(Q.mq_mac[q], mac, 6); Q.mq_len[q] = (u32)n; Q.mq_port[q] = port & 0xffff; Q.mq_n++;
+    }
+    return 1;
+}
+
+u32 net_stream_peer_period(void) { return S.peer_per; }
+
+int net_stream_ppsspp(void)
+{
+    if (!S.pc) {
+        bh_args a = BH_ARGS0; bh_ret r;
+        a.i[0] = (u32)"kemulator:"; a.i[1] = 3;             /* EMULATOR_DEVCTL__IS_EMULATOR */
+        bh_call((void *)GAMES_devctl, &a, &r);
+        S.pc = r.v0 == 0 ? 1 : 2;
+    }
+    return S.pc == 1 && T_POLLS > 0;
+}
+
+/* the main loop waits for the other console's packet: look at the socket at once and often.
+ * In PPSSPP a thread delay of 5 us costs the game 0.2 ms of its time and the PC almost none. So the game's clock ran ahead of the real
+ * one while it waited, until PPSSPP held it at the next picture but one: a wait of 1 ms could cost a whole picture. Reading the socket
+ * costs the PC time and the game little, so the two clocks stay together and only the wait itself is lost.
+ * 1 = the packet is here: go on without the delay. */
+int net_stream_spin(void)
+{
+    u32 i, n, tight, have = S.rx_next;
+    SPIN_COUNT;
+    if (!S.live || S.sock < 0 || !T_POLLS || !net_stream_ppsspp()) return 0;
+    if (S.turn_frame != S.tx_next) {                    /* a new frame's wait: was the last one long? */
+        if (S.turns > T_LONG + T_LONG * 5 / 8) S.slow = S.slow > 5 ? 8 : S.slow + 3; else if (S.slow) S.slow--;
+        S.turn_frame = S.tx_next; S.turns = 0;
+    }
+    tight = S.slow < 4 && S.turns < T_LONG; n = tight ? T_POLLS : T_POLLS / 8;
+    S.turns += tight ? 3 : 2;                           /* 1/8 ms of the PC's time (net_wait_clock.py) */
+    for (i = 0; i < n && Q.mq_n < MQ; i++)
+        if (poll_once() && S.rx_next != have) return 1;
+    S.looked = GAME_net_time_ms();
+    return 0;
+}
+
+/* wrap 0x000f67c4 (pre): the frame is simulated and drawn. Its datagram once more: a lost one is covered some ms later, not only
+ * with the next frame; and a look at the socket, so arrivals are timed twice per frame */
+void net_stream_late(u32 *regs)
+{
+    int i;
+    (void)regs;
+    if (!S.live || S.sock < 0 || !S.second) return;
+    S.second = 0;
+    for (i = 0; i < 4 && Q.mq_n < MQ && poll_once(); i++) ;
+    S.looked = GAME_net_time_ms();
+    if (T_SECOND && net_stream_ppsspp()) send_dg();     /* (what 60 more sends a second cost a PSP is not known) */
 }
