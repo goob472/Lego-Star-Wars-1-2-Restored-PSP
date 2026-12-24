@@ -20,3 +20,6 @@ wrap 0x00102d98 lsw1_stick_tilt_pre,-     # 0x102650: jal 0xacc4 rotating (0, 0,
 # vents (#182): young Anakin's / young Boba's jump into and out of the vent instead of the crawl
 hook 0x00182ad4 lsw1_vent_in        # sh a0,0xd42(s3) ; sb zero,0xd73(s3)
 hook 0x00182824 lsw1_vent_out       # sb zero,0xd73(s3) ; addiu a1,sp,28
+# the partners (#216): the script each of them runs, and the script's own distance for all, no 0.2 more per party slot
+wrap 0x00114f10 lsw1_party_script,-  # area start 0x1149cc: jal 0xcba2c (run a script by name; t0 = name, s1 -> character) = LSW1 0x23ae74
+hook 0x001c73b8 lsw1_follow_range   # add.s f12,f12,f13 ; move a1,a3

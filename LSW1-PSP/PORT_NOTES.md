@@ -2673,3 +2673,28 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **Traps for tests:** the emulators need sound (volume 0 will do), or PPSSPP does not pace them; a walk in the Cantina can end in the bar's shop, whose
   menu stops both players; losses and spikes must come by time, not per datagram, or the build that sends more meets more of them;
   Auto looks back 12 s, so a new link needs that long before it is measured.
+
+## The computer's partners: their scripts and their distance (issue #216; 2026-12-24)
+- **Reported:** in Kashyyyk_B, with the player as the Wookiee, Yoda as the computer's partner stands still instead of coming along. That was
+  over with #200 (he hovers): in the build before this change he hovers in 430 of 430 samples beside the Wookiee and in 443 of 443 beside
+  Chewbacca, falls at most 2.5 and 4.2 behind while they run and is 0.8 to 1.0 away at every stop, also beside the clone walker. How he follows still differed from LSW1 in two ways.
+- **The script:** when a level has no script for a party character, LSW1 gives him the game's own for his kind, `scripts\Jedi`,
+  `NonJedi` or `Droid` (0x23ad00..0x23ae74); in a level that has them, the level's own of the same names. The PSP (0x114d64..0x114ee8) looks for
+  `Jedi` / `Blaster` / `NoWeapon` and gives everybody LSW2's `GeneralParty` in the end. So Yoda in Kashyyyk_B, and every partner in a level
+  without scripts, behaved as in LSW2, and Rescue_A/B's `nonjedi.scp` was never run. Fix: `lsw1_party_script` (wrap 0x114f10), LSW1's
+  order: Freeplay, the character's name, his kind, `party`, the game's own for his kind.
+- **The distance:** LSW2's FollowPlayer (0x1c7140) adds 0.2 more to the script's distance for each partner after the first (table
+  0x3815f0); LSW1's (0x2ce460) uses the script's for all. Fix: `lsw1_follow_range` (hook 0x1c73b8).
+- **Only in LSW1's levels and the Diner** (`lsw1_moves_on`); LSW2's keep both. In the Diner the partners run its `party` script as before.
+- **Not hovering is right** while his sabre is out for a fight and for some seconds after it, or after a shot at him, which starts that time again (+0xdb0; PSP 0x1b1d8c.. = LSW1 0x2b9ddc..), and for
+  about a second, with the change back into the hover, after a jump out of it onto a ledge (0x279e10); then he hovers again.
+- **LSW1's own gap, left as it is:** in Kashyyyk_C the Wookiee can pace to and fro at (5.3, -50.7) while the player is far ahead. The path
+  node 9 at (4.55, -50.84) is set 0.28 above the ground: its heights start at -3.35, the ground is at -3.43. Coming from node 10 he
+  leaves the range of link 11 (9 to 10) at x 5.33, no link holds him there, the nearest one is link 12, and that takes him back to node 10. The .ai2 and
+  .ter are LSW1's files, and its routines do the same with them: the height used (LSW1 0x25b634 = PSP 0x134160), the test for a link
+  (0x20cbb0 = 0xd69d0, both ranges only where the circles overlap), the nearest link (0x20d948 = 0xd79e4, set_link 0x20ecf0 = 0xd61bc) and the
+  step onto the next link (0x20e6d8 = 0xd8a20, node 9's heights up to its whole radius). The two height routines have the same form but
+  subtract different fields; that the values agree was not compared. The build before this change does the same. With the player at (-5.3, -43.0) he
+  paces, with the player at (1.3, -46.4) he walks past.
+- **Test:** `build/test/check_partner_216.py yoda|party|scripts|lsw2` (19, 14, 18 and 8 checks; in regress_all.sh). `check_doors_116.py AREA freeplay` runs
+  the door pads in Free Play: all eight doors pass. Retake_B's and Retake_E's six pads ask for two there (`freeplay_count=2` in LSW1's files).

@@ -2,13 +2,15 @@
 
 One area per run. What LSW1's scripts want before the allies go to the pads is set up first (SETUP); the party starts near the
 pads, player 1 stands on one of them.
-1. in the frame the door's trigger fires, an ally is on every other pad (the port's own record, l1dt_fired);
+1. in the frame the door's trigger fires, an ally is on every other pad (the port's own record, l1dt_fired); in Free Play on as many
+   as the trigger's freeplay_count asks for (2 at Retake_B's and Retake_E's six pads: player 1 and one ally);
 2. nobody is placed: within 1.0 of the pads no ally moves further between two samples than it can run (0.15 + 3 a game second,
    at most 0.4 in a sample over 0.12 s), from the moment the party is set down; placing moved it up to 0.55 at once;
 3. the door opens;
 4. player 1, put on his pad once and before the allies come, is not pushed off it until 3 seconds after the door has opened;
 5. a pad on the ally's own or a neighbouring path is found on the first call: the search begins where the ally is (LSW1 0x2be6a4).
-usage: python check_doors_116.py AREA [short] [mark] [rate] [zero] [secs=N] [p1=PAD]
+usage: python check_doors_116.py AREA [freeplay] [short] [mark] [rate] [zero] [secs=N] [p1=PAD]
+  freeplay: the same in Free Play, where the allies run the level's freeplay.scp
   mark (control): l1dt_mark = 1, the pad looked up on every call with the PSP's locator, which marks the node at the pad as held:
   Kashyyyk_D with p1=mini_pad_1 fails (the ally waits for the node in front of mini_pad_2 to be free).
   short (control): l1dt_short = 1, goal range 0.2, the port before #116 without its placing. Fails where the pads reach only 0.1
@@ -41,16 +43,21 @@ txt = next(os.path.join(d, x) for d, _, fs in os.walk(root) for x in fs if x == 
 cur = []; pads = []
 for l in open(txt, errors='replace'):
     l = l.strip()
-    if l == 'doortrigger_start': cur = []
+    if l == 'doortrigger_start': cur = []; count = 0
+    elif l.startswith('freeplay_count='): count = int(l.split('=')[1])
     elif l == 'doortrigger_end':
-        if 'door="%s"' % door in cur: pads = [x.split('"')[1].lower() for x in cur if x.startswith('trigger')]
+        if 'door="%s"' % door in cur: pads = [x.split('"')[1].lower() for x in cur if x.startswith('trigger')]; NEED = min(count or len(pads), len(pads)) if 'freeplay' in opt else len(pads)
     else: cur.append(l)
 f = C.start(); U = f.read_u32
 V = lambda x, n=3: struct.unpack('<%df' % n, f.read(x, 4 * n))
 rd = lambda v: [round(x, 2) for x in v]
 f.write_u32(f.sym('l1dt_short'), int(SHORT)); f.write_u32(f.sym('l1dt_mark'), int(MARK)); f.write_u32(f.sym('l1ar_rate_off'), int(RATE)); f.write_u32(f.sym('l1dt_zero'), int(ZERO))
-aid = C.AREA[area]['id']; f.write_u32(lt.NEXT_LEVEL, aid)
-print(name, 'reached', lt.wait_area(f, aid, 150, presses_max=0), 'short', SHORT, flush=True); f.wait_frames(120)
+aid = C.AREA[area]['id']
+if 'freeplay' in opt:                                    # a new save has no Free Play party (the loader needs one): the level's own, from its story
+    lv = next(l for l in C.man['levels'] if aid in l['areas']); other = next(x for x in lv['areas'] if x not in (aid, C.AREA['kashyyyk_b']['id']))   # not Kashyyyk_B: Kashyyyk_A's caged Wookiees are gone after it
+    f.write_u32(lt.NEXT_LEVEL, other); lt.wait_area(f, other, 150, presses_max=0); f.wait_frames(300); f.write_u32(C.FREEPLAY, 1)
+f.write_u32(lt.NEXT_LEVEL, aid)
+print(name, 'reached', lt.wait_area(f, aid, 150, presses_max=0), 'short', SHORT, 'freeplay', U(C.FREEPLAY), flush=True); f.wait_frames(120)
 a = U(lt.CUR_AREA); arr = U(a + 0x250)
 gz = {C.cstr(f, g, 32).lower(): g for g in struct.unpack('<%dI' % U(a + 0x1cc), f.read(arr, 4 * U(a + 0x1cc)))}
 pads = [p for p in pads if p in gz]; P = {p: V(gz[p] + 0x10) for p in pads}; D = gz[door]
@@ -88,7 +95,8 @@ def clear(keep=None):
     for i in range(min(U(C.NCHARS), 64)):
         c = base + i * C.CSTRIDE
         if (CREW or U(c + 0x208) & 1) and c not in party and U(c + 0x20c) & 1 and ctype(c) != keep:
-            f.write_u32(c + 0x20c, U(c + 0x20c) & ~1)
+            f.write_u32(c + 0x20c, U(c + 0x20c) & ~1); r = U(c + 0xbb0)
+            if 0x08800000 < r < 0x0c000000: f.write(r + 0x5a, struct.pack('<H', struct.unpack('<H', f.read(r + 0x5a, 2))[0] & ~1))      # its controller record back, as the game does (0x132974)
             for o in (0x6c, 0x90, 0x9c, 0xa8): f.write(c + o, struct.pack('<3f', 0, -500.0, 0))
 CLEAR = 'clear' in opt; MID = 'mid' in opt
 OPEN = next((o[5:].split(',') for o in opt if o.startswith('open=')), [])   # doors LSW1's scripts want open first, in this order
@@ -223,8 +231,8 @@ if U(f.sym('l1dt_fired')) == D:                          # the port's own record
 else: who = {}
 print('end door', opened, [(ctype(c), state(c), rd(prev[c])) + last[c] for c in party[1:]], flush=True)
 reach = V(gz[mine] + 0x40, 1)[0] ** .5
-ok = [bool(who) and None not in who.values(), not big and not before, opened is not None, off < 1.1 * reach]
-print('1 pads pressed by allies', who, '| 2 placed', big[:4], 'top speed %.1f, longest step over 0.3 took %.3f s, pads down before %s' % (top, slow, before), '| 3 door opens after', opened, '| 4 player 1 at most %.3f off (reach %.2f)' % (off, reach))
+ok = [bool(who) and sum(v is not None for v in who.values()) >= NEED - 1, not big and not before, opened is not None, off < 1.1 * reach]
+print('1 pads pressed by allies', who, 'needed', NEED - 1, '| 2 placed', big[:4], 'top speed %.1f, longest step over 0.3 took %.3f s, pads down before %s' % (top, slow, before), '| 3 door opens after', opened, '| 4 player 1 at most %.3f off (reach %.2f)' % (off, reach))
 near = [U(f.sym('l1dt_near') + 4 * i) for i in (0, 1)]; ok.append(MARK or (near[1] <= 1 and near[0] >= NEAR))
 print('5 the last pad was found after %d calls; %d pads on the ally\'s own or a neighbouring link, after at most %d' % (U(f.sym('l1dt_steps')), *near))
 print('RESULT', name, 'short' if SHORT else 'mark' if MARK else 'rate' if RATE else 'zero' if ZERO else 'fixed', 'PASS' if all(ok) else 'FAIL', ok, flush=True)
