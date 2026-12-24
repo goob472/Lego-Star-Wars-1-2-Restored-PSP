@@ -369,7 +369,7 @@ static int coin_index(u8 *a, u8 *p) { u8 *l = STUD_LIST(a); return (l && p >= l)
  * PSP twin 0xd79e4(ctx, char, nav block, n, 1): same body on a nav block whose record is at +0x13c. Set up as the
  * PSP's own locator for a bare position does (0x1f58dc: zeroed char 0x2b8 with the position at +0x6c and the block at
  * +4, zeroed block 0x1f0 with the position at +0x130), but with LSW1's n = 1 and the caller's record carried over. */
-static void nav_locate1(u32 ctx, const float *pos, u8 *rec)
+void l1_nav_locate1(u32 ctx, const float *pos, u8 *rec)
 {
     static u8 fc[0x2b8] __attribute__((aligned(4))), nb[0x1f0] __attribute__((aligned(4)));
     bh_args a = BH_ARGS0; bh_ret r; int k; u8 *g = 0, occ[0x20];
@@ -389,6 +389,17 @@ static void nav_locate1(u32 ctx, const float *pos, u8 *rec)
     for (k = 0; k < 0x18; k++) rec[k] = nb[0x13c + k];
 }
 
+/* where a search begins: at the AI's own place on the graph, not yet located, else at the start of the graph (LSW1 0x2be3e8-0x2be454
+ * for a stud, 0x2be6a4-0x2be71c for a door pad) */
+void l1_nav_start(u32 ctx, const u8 *cr, u8 *rec)
+{
+    int k; u8 *own = CR_ROUTE(cr), *g = 0;
+    if (ctx && *(u8 *volatile *)(ctx + 0xc)) g = *(u8 *volatile *)(*(u8 *volatile *)(ctx + 0xc) + 8);
+    if (!(REC_FLAGS(own) & 1) || REC_GRAPH(own) != g) { memset(rec, 0, 0x18); return; }
+    for (k = 0; k < 0x18; k++) rec[k] = own[k];
+    REC_FLAGS(rec) &= ~1u;
+}
+
 /* LSW1 0x2be1f0. With a target (char +0x640) that is not flagged unreachable: 1 once its record is located; else one
  * locator step; located -> coin +0x3b |= 2, coin +0x3d = first node of the edge, return 1; step back at the value it
  * started from (char +0x648: every node tried) -> coin +0x3b |= 1 and the target is dropped; else 0.
@@ -398,7 +409,7 @@ static void nav_locate1(u32 ctx, const float *pos, u8 *rec)
  * flag is left as it is, as LSW1). Returns 0 that frame. */
 float l1c2_located_c(void *res, u8 *cr)
 {
-    l2_ai *s; u8 *c = cr_char(cr), *a = GAME_cur_area, *l, *t, *g = 0; int i; float bd = 3.4028235e38f, tmp[3]; u32 ctx;
+    l2_ai *s; u8 *c = cr_char(cr), *a = GAME_cur_area, *l, *t; int i; float bd = 3.4028235e38f, tmp[3]; u32 ctx;
     (void)res;
     if (!c || !a || !(s = ai2(cr, 1))) return 0.0f;
     s->chr = c; ctx = ai_ctx();
@@ -407,7 +418,7 @@ float l1c2_located_c(void *res, u8 *cr)
         int k = coin_index(a, t);
         if (!(*coin_fl(k) & 1)) {
             if (REC_FLAGS(s->rec) & 1) return 1.0f;
-            nav_locate1(ctx, (float *)t, s->rec);
+            l1_nav_locate1(ctx, (float *)t, s->rec);
             if (REC_FLAGS(s->rec) & 1) {
                 *coin_fl(k) |= 2;
                 *coin_node(k) = REC_EDGE(s->rec) ? *(volatile u8 *)(REC_EDGE(s->rec) + 0x10) : 0;   /* LSW1 edge byte 0 */
@@ -419,19 +430,14 @@ float l1c2_located_c(void *res, u8 *cr)
     }
     l = STUD_LIST(a);
     if (!l) return 0.0f;
-    if (ctx && *(u8 *volatile *)(ctx + 0xc)) g = *(u8 *volatile *)(*(u8 *volatile *)(ctx + 0xc) + 8);
     for (i = 0; i < STUD_COUNT(a); i++) {
-        u8 *p = l + i * 0x34; float d; int k;
+        u8 *p = l + i * 0x34; float d;
         if (!STUD_ACTIVE(p) || (*coin_fl(i) & 1)) continue;
         d = GAMEL1_dist2(C_POS2(c), (float *)p, tmp);
         if (!(d < bd)) continue;
         bd = d; s->coin = p;
-        if (!(*coin_fl(i) & 2)) {
-            if ((REC_FLAGS(CR_ROUTE(cr)) & 1) && REC_GRAPH(CR_ROUTE(cr)) == g) {
-                for (k = 0; k < 0x18; k++) s->rec[k] = CR_ROUTE(cr)[k];
-                REC_FLAGS(s->rec) &= ~1u;
-            } else memset(s->rec, 0, 0x18);
-        } else { REC_EDGE(s->rec) = 0; REC_STEP(s->rec) = *coin_node(i); }
+        if (!(*coin_fl(i) & 2)) l1_nav_start(ctx, cr, s->rec);
+        else { REC_EDGE(s->rec) = 0; REC_STEP(s->rec) = *coin_node(i); }
         s->c_start = (u8)REC_STEP(s->rec);
     }
     return 0.0f;

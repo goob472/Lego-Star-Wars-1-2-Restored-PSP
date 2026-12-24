@@ -52,8 +52,9 @@ try:
         sp = U(c + 0x2c0); return C.cstr(f, U(sp + 0x18), 24) if 0x08800000 < sp < 0x0c000000 else None
     pos = lambda c: [round(x, 2) for x in struct.unpack('<3f', f.read(c + 0x6c, 12))]
     F = lambda x: round(struct.unpack('<f', f.read(x, 4))[0], 3)
+    at = pos(p2)
     for t in range(60):                    # the intro cut: Anakin starts walking when it ends
-        if abs(pos(p2)[2] + 22.93) > 0.1: break
+        if abs(pos(p2)[2] - at[2]) > 0.1: break
         f.wait_frames(30)
     a = U(lt.CUR_AREA); bp, bn = U(a + 0x7f8), U(a + 0x7fc)
     rec = {C.cstr(f, U(bp + i * 200 + 8), 24): bp + i * 200 for i in range(bn)}

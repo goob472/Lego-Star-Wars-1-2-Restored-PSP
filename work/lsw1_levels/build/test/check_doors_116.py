@@ -6,12 +6,17 @@ pads, player 1 stands on one of them.
 2. nobody is placed: within 1.0 of the pads no ally moves further between two samples than it can run (0.15 + 3 a game second,
    at most 0.4 in a sample over 0.12 s), from the moment the party is set down; placing moved it up to 0.55 at once;
 3. the door opens;
-4. player 1, put on his pad once and before the allies come, is not pushed off it until 3 seconds after the door has opened.
-usage: python check_doors_116.py AREA [short] [mark] [secs=N] [p1=PAD]
+4. player 1, put on his pad once and before the allies come, is not pushed off it until 3 seconds after the door has opened;
+5. a pad on the ally's own or a neighbouring path is found on the first call: the search begins where the ally is (LSW1 0x2be6a4).
+usage: python check_doors_116.py AREA [short] [mark] [rate] [zero] [secs=N] [p1=PAD]
   mark (control): l1dt_mark = 1, the pad looked up on every call with the PSP's locator, which marks the node at the pad as held:
   Kashyyyk_D with p1=mini_pad_1 fails (the ally waits for the node in front of mini_pad_2 to be free).
   short (control): l1dt_short = 1, goal range 0.2, the port before #116 without its placing. Fails where the pads reach only 0.1
   (Retake_B, Retake_E); a pad that reaches 0.2 can still be pressed from its edge.
+  rate (control): l1ar_rate_off = 1, characters off screen are moved in full every tenth frame, as the PSP does: in Kashyyyk_A
+  the Wookiee from the cage beyond the gap mostly rides to and fro on the zip line for ever and the door stays shut.
+  zero (control): l1dt_zero = 1, the search begins at the start of the graph: check 5 fails in Negotiations_C, where an
+  ally's pad always lies on its own or a neighbouring path.
 An ally that jumps more than 3 away in the first seconds, on a script started before, is put back at the pads (printed).
 setup words: clear = enemies taken out, mid = start in the middle of the pads, at=X,Y,Z = start there, open=DOOR,... = doors open first,
 force=OBJECT [stand=X,Y,Z] = player 1 builds it with the Force first, crew=TYPE = these characters go to the pads too,
@@ -26,7 +31,8 @@ AREAS = {'negotiations_a': 'mini_door1', 'negotiations_c': 'gate_door', 'negotia
 SETUP = {'negotiations_a': 'clear mid', 'negotiations_c': 'clear', 'negotiations_c2': 'clear open=pod_door1n,pod_door2n',
          'retake_b': 'clear at=-2.88,0.02,3.06', 'retake_e': 'clear at=-22.2,6.45,-55.3 force=flap1 stand=-20.31,6.45,-47.2', 'l1maul_d': 'clear mid open=pad1',
          'kashyyyk_a': 'clear crew=67 secs=90', 'kashyyyk_d': 'clear force=form_lift_a1 at=-29.75,1.9,-38.09'}
-name = sys.argv[1]; opt = SETUP[name].split() + sys.argv[2:]; SHORT = 'short' in opt; MARK = 'mark' in opt
+name = sys.argv[1]; opt = SETUP[name].split() + sys.argv[2:]; SHORT = 'short' in opt; MARK = 'mark' in opt; RATE = 'rate' in opt; ZERO = 'zero' in opt
+NEAR = name == 'negotiations_c'                          # here an ally's pad lies on its own or a neighbouring path
 secs = next((int(a[5:]) for a in reversed(opt) if a.startswith('secs=')), 20)
 area = name.rstrip('2') if name.endswith('c2') else name
 door = AREAS[name]
@@ -42,7 +48,7 @@ for l in open(txt, errors='replace'):
 f = C.start(); U = f.read_u32
 V = lambda x, n=3: struct.unpack('<%df' % n, f.read(x, 4 * n))
 rd = lambda v: [round(x, 2) for x in v]
-f.write_u32(f.sym('l1dt_short'), int(SHORT)); f.write_u32(f.sym('l1dt_mark'), int(MARK))
+f.write_u32(f.sym('l1dt_short'), int(SHORT)); f.write_u32(f.sym('l1dt_mark'), int(MARK)); f.write_u32(f.sym('l1ar_rate_off'), int(RATE)); f.write_u32(f.sym('l1dt_zero'), int(ZERO))
 aid = C.AREA[area]['id']; f.write_u32(lt.NEXT_LEVEL, aid)
 print(name, 'reached', lt.wait_area(f, aid, 150, presses_max=0), 'short', SHORT, flush=True); f.wait_frames(120)
 a = U(lt.CUR_AREA); arr = U(a + 0x250)
@@ -219,5 +225,7 @@ print('end door', opened, [(ctype(c), state(c), rd(prev[c])) + last[c] for c in 
 reach = V(gz[mine] + 0x40, 1)[0] ** .5
 ok = [bool(who) and None not in who.values(), not big and not before, opened is not None, off < 1.1 * reach]
 print('1 pads pressed by allies', who, '| 2 placed', big[:4], 'top speed %.1f, longest step over 0.3 took %.3f s, pads down before %s' % (top, slow, before), '| 3 door opens after', opened, '| 4 player 1 at most %.3f off (reach %.2f)' % (off, reach))
-print('RESULT', name, 'short' if SHORT else 'mark' if MARK else 'fixed', 'PASS' if all(ok) else 'FAIL', ok, flush=True)
+near = [U(f.sym('l1dt_near') + 4 * i) for i in (0, 1)]; ok.append(MARK or (near[1] <= 1 and near[0] >= NEAR))
+print('5 the last pad was found after %d calls; %d pads on the ally\'s own or a neighbouring link, after at most %d' % (U(f.sym('l1dt_steps')), *near))
+print('RESULT', name, 'short' if SHORT else 'mark' if MARK else 'rate' if RATE else 'zero' if ZERO else 'fixed', 'PASS' if all(ok) else 'FAIL', ok, flush=True)
 __import__('killmine').killmine(); sys.exit(0 if all(ok) else 1)

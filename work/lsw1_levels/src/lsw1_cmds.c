@@ -16,7 +16,7 @@ extern void GAMEL1_gizmo_lock(const char *name, u8 *g);
 extern void GAMEL1_gizmo_unlock(const char *name, u8 *g);
 extern void GAMEL1_gizmo_close(const char *name, u8 *g);
 extern void GAMEL1_gizmo_pos(u8 *g, float *out3);
-extern float GAMEL1_dist2(const float *a, const float *b, float *tmp3);
+extern float GAMEL1_dist2xz(const float *a, const float *b, float *tmp3);
 extern int GAMEL1_stricmp(const char *a, const char *b);
 extern char *GAMEL1_stristr(const char *s, const char *sub);
 extern u8 *GAMEL1_char_by_name(u32 aictx, const char *name);
@@ -57,7 +57,7 @@ static l1_dt g_dt[L1_MAX_DT]; static int g_ndt;
 __attribute__((noinline)) static l1_dt *dt_at(int i) { return &g_dt[i]; }
 static u8 *g_b_area; static s32 g_b_id = -1; static void *g_b_gz;
 
-typedef struct { u8 *cr; l1_dt *dt; s8 pad; float wait; u8 rec[0x18]; } l1_ai;   /* rec: nav location record of the pad (LSW1 char +0x64c) */
+typedef struct { u8 *cr; l1_dt *dt; s8 pad; float wait; u8 rec[0x18]; u32 calls; const u8 *from; } l1_ai;   /* rec: nav location record of the pad (LSW1 char +0x64c) */
 #define L1_MAX_AI 24
 static l1_ai g_ai[L1_MAX_AI];
 __attribute__((noinline)) static l1_ai *ai_at(int i) { return &g_ai[i]; }
@@ -217,17 +217,28 @@ void l1_nav_occ(u8 *g, u8 *save, int put)
     if (g) for (k = 0; k < 0x20; k++) if (put) *(volatile u8 *)(g + 0x58 + k) = save[k]; else save[k] = *(volatile u8 *)(g + 0x58 + k);
 }
 volatile u32 l1dt_mark;                                  /* test: 1 = look the pad up on every call and leave the mark, as before */
+extern void l1_nav_locate1(u32 ctx, const float *pos, u8 *rec), l1_nav_start(u32 ctx, const u8 *cr, u8 *rec);      /* lsw1_cmds2.c */
+volatile u32 l1dt_zero;                                  /* test: 1 = the search begins at the start of the graph, not at the ally */
+volatile u32 l1dt_steps, l1dt_near[2];                   /* test: calls it took to find the last pad; pads found on the ally's own or a neighbouring link: how many, most calls */
+/* 1 once the pad is located. LSW1 (0x20f038 with n = 1) looks at the link the record names and those of its two ends, then at the links
+ * of one more node, the next one on each call, and does not walk on the call that finds the pad. The record begins as the ally's own
+ * place (l1_nav_start), so a pad on its own or a neighbouring link is found at once; one further away takes up to a call a node. */
 __attribute__((noinline)) static int pad_locate(l1_ai *s, float *pos)
 {
-    u8 occ[0x20], *ar = GAME_cur_area, *ter, *g = 0;
+    u8 *ar = GAME_cur_area, *ter;
     if (l1dt_mark) memset(s->rec, 0, sizeof s->rec);
     if (*(volatile u16 *)(s->rec + 0xe) & 1) return 1;
     if (!ar || !(ter = *(u8 *volatile *)(ar + 0x26c))) return 0;
-    if (*(u8 *volatile *)(ter + 0xc)) g = *(u8 *volatile *)(*(u8 *volatile *)(ter + 0xc) + 8);
-    if (!l1dt_mark) l1_nav_occ(g, occ, 0);
-    GAMEL1_nav_locate(ter, pos, s->rec, 0);
-    if (!l1dt_mark) l1_nav_occ(g, occ, 1);
-    return *(volatile u16 *)(s->rec + 0xe) & 1;
+    if (l1dt_mark) { GAMEL1_nav_locate(ter, pos, s->rec, 0); return *(volatile u16 *)(s->rec + 0xe) & 1; }
+    s->calls++; l1_nav_locate1((u32)ter, pos, s->rec);
+    if (*(volatile u16 *)(s->rec + 0xe) & 1) {
+        const u8 *a = s->from, *b = *(const u8 *const *)(s->rec + 4);            /* links; +0x10, +0x11: the nodes at their ends */
+        l1dt_steps = s->calls;
+        if (a && b && (a == b || a[0x10] == b[0x10] || a[0x10] == b[0x11] || a[0x11] == b[0x10] || a[0x11] == b[0x11])) {
+            l1dt_near[0]++; if (s->calls > l1dt_near[1]) l1dt_near[1] = s->calls;
+        }
+    }
+    return 0;
 }
 
 /* ---------------- actions ---------------- */
@@ -266,11 +277,11 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)
             float d;
             p = t->pad[i];
             if (!p || t->resv[i] > 0.0f || pad_taken(p, me)) continue;
-            d = GAMEL1_dist2(CR_POS(cr), (float *)(p + 0x10), tmp);
+            d = GAMEL1_dist2xz(CR_POS(cr), (float *)(p + 0x10), tmp);
             if (d < bd) { bd = d; best = i; }
         }
         if (best < 0) return 0;
-        s->pad = (s8)best; memset(s->rec, 0, sizeof s->rec);
+        s->pad = (s8)best; s->calls = 0; l1_nav_start(GAME_cur_area ? *(volatile u32 *)(GAME_cur_area + 0x26c) : 0, cr, s->rec); s->from = *(volatile u16 *)(cr + 0x14a) & 1 ? *(const u8 *const *)(cr + 0x140) : 0; if (l1dt_zero) memset(s->rec, 0, sizeof s->rec);
     }
     p = t->pad[s->pad];
     if (!p || pad_taken(p, me)) { s->pad = -1; return 0; }
@@ -278,8 +289,7 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)
     {
         /* The mover's third pointer is a 0x18-byte nav location record of the target (LSW1 0x213088 / PSP 0xda018 copy it into
          * the creature). LSW1 looks the pad up (0x20f038) until it is located, does not walk before that, and keeps the record
-         * (0x2be760-0x2be7a4). The PSP's locator for a bare position is 0x1f58dc(ter = *(area+0x26c), pos, rec, 0), located =
-         * u16 rec+0xe bit 0 (as PSP 0x1c7960 does before 0xda018), and answers at once. */
+         * (0x2be760-0x2be7a4): pad_locate(). Located = u16 rec+0xe bit 0 (as PSP 0x1c7960 before 0xda018). */
         bh_args a = BH_ARGS0; bh_ret r; float *tgt = (float *)(p + 0x10);
         if (!pad_locate(s, tgt)) return 0;
         a.i[0] = (u32)cr; a.i[1] = (u32)tgt; a.i[2] = (u32)s->rec; a.i[3] = 1;
