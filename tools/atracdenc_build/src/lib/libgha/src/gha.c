@@ -30,8 +30,7 @@
 
 /*
  * Fast paths (gha_kernel.h): the same arithmetic in the same order with vector instructions, chosen when the program starts.
- * On Windows this program's sinf, cosf and sin come from Zig's runtime (a port of musl's); GHA_MUSL_TRIG computes exactly
- * those, several at a time. Elsewhere the C library's own are called, so the results stay what they were there.
+ * sinf, cosf and sin are detmath.h's (musl's) on every system; the vector forms compute exactly those, several at a time.
  */
 #define GHA_FAST_SZ 128
 #define GHA_FAST_DIM 16
@@ -52,9 +51,6 @@ struct gha_fast_buf {
 	float tmp[GHA_FAST_SZ] __attribute__((aligned(32)));
 };
 
-#ifdef PLATFORM_WINDOWS
-#define GHA_MUSL_TRIG
-#endif
 #define GHA_TOINT (1.5 / DBL_EPSILON)
 #define GHA_INVPIO2 6.36619772367581382433e-01
 #define GHA_PIO2 1.57079632679489661923

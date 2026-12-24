@@ -29,24 +29,25 @@ The build checks sizes and hashes and stops if a disc is a different version or 
 
 | Tool | Version used | Where the build looks |
 |---|---|---|
-| Python | 3.14 (3.8 or newer) | the `python` you run the build with |
+| Python | 3.14 (3.12 or newer; an older one adds up decimal numbers differently, so its files differ a little) | the `python` you run the build with |
 | Python packages | see `requirements.txt` | `python -m pip install -r requirements.txt` |
 | Git for Windows | any | its `sh.exe` runs the build scripts (`work/*/build_*.sh`) |
 | Zig | 0.17.1 (exactly) | `tools/zig-x86_64-windows-0.17.1/zig.exe` |
 | FFmpeg | 9.1, win64 | environment variable `FFMPEG` = full path of `ffmpeg.exe` |
-| atracdenc | 0.2.3 + this project's patch | `tools/atracdenc_build/build/atracdenc.exe`, or environment variable `ATRACDENC` |
+| atracdenc | 0.2.3 + this project's changes | `tools/atracdenc_build/build/atracdenc.exe`, or environment variable `ATRACDENC` |
 
 Zig is the C compiler for the code that is injected into the game executable (MIPS target), and for the library with the
 converters' slow loops (`tools/fastlib/lswfast.c`; the build makes it when it is missing or out of date). Download the
 `zig-x86_64-windows-0.17.1` archive from ziglang.org and extract it into `tools/`.
 
-atracdenc encodes the LSW1 music for the PSP. The project needs three small changes to it, and
-makes it faster with the same output, all kept as one patch. (A program built before issue #82 still works, but is slow: build it again.)
-Download the upstream source `atracdenc-0.2.3.tar.xz` (https://github.com/dcherednik/atracdenc, LGPL), then in Git Bash:
+atracdenc encodes the LSW1 music for the PSP. Its source with this project's changes (`tools/atracdenc_build/CHANGES-LSW.md`) is in
+the repository. Build it again whenever that folder changes, in Git Bash:
 
 ```
-sh tools/atracdenc/build.sh PATH/TO/atracdenc-0.2.3.tar.xz
+sh tools/atracdenc_build/build_zig.sh
 ```
+
+`python tools/check_same_82.py` tells whether the program is the current one: it must give the same sound on every system.
 
 ## 3. Build
 
@@ -57,7 +58,8 @@ python tools/full_build.py --dev --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --
 ```
 
 - `--dev` compiles the current source with Zig. Always use it when testing: without it the executable comes from
-  `tools/release_data/eboot_full.json`, the last packaged build, which can be older than the source.
+  `tools/release_data/eboot_full.json`, and the build stops if that was made from other source than this folder's.
+  Renew it before packaging a Setup: `python tools/make_release_data.py BOOT.BIN WORKDIR/root/work/inject/out_lsw1/EBOOT.BIN`.
 - `--work` is a scratch folder for the build (about 6 GB). `--out` becomes the game folder (`PSP_GAME`, `UMD_DATA.BIN`, about 1.6 GB).
 - `--hd` adds the optional PS2 HD textures. The Setup window does not offer them until they are tested; the packaged Setup
   takes the same options after `--cli`: `Setup.app/Contents/MacOS/Setup --cli ... --hd` on macOS, `start /wait Setup.exe --cli ... --hd`

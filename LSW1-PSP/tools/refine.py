@@ -55,7 +55,7 @@ class Grid:
         for i in (-1, 0, 1):
             for j in (-1, 0, 1):
                 for px, py, pz in self.g.get((cx + i, cz + j), ()):
-                    if (px - x) ** 2 + (pz - z) ** 2 <= r2 and y <= py + ABOVE: return True
+                    if (px - x) * (px - x) + (pz - z) * (pz - z) <= r2 and y <= py + ABOVE: return True
         return False
 
 

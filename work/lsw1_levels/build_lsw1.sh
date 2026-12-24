@@ -31,7 +31,7 @@ case "$BH_EXTRA_CFLAGS" in
 esac
 for f in $L1/src/hooks_*.txt; do [ -f "$f" ] && addhooks "$f"; done
 OUT=${LSW1_OUT:-work/inject/out_lsw1}
-mkdir -p $OUT/gen
+mkdir -p $OUT/gen; rm -f "$OUT"/gen/*.c      # all of them are written again below; one whose generator is gone must not stay
 cat $SRC/game_syms_all.txt $FR/game_syms_fr.txt work/net_src/game_syms_stream.txt > $OUT/game_syms_all.txt
 for f in $L1/src/game_syms_*.txt; do [ -f "$f" ] && cat "$f" >> $OUT/game_syms_all.txt; done
 if [ -f $L1/src/syms_drop.txt ]; then

@@ -19,7 +19,6 @@ import shutil
 import subprocess
 import sys
 import time
-from multiprocessing import Pool
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -163,9 +162,9 @@ class Setup:
         d.f.close()
         jobs = [(path, base, out, names[i::64]) for i in range(64)]
         done = 0
-        with Pool(min(8, os.cpu_count() or 2)) as pool:
-            for n in pool.imap_unordered(_unpack_part, jobs):
-                done += n; self.progress(done / max(1, len(names)), 'Unpacking %s' % what)
+        import workers
+        for n in workers.each(_unpack_part, jobs, min(8, os.cpu_count() or 2)):
+            done += n; self.progress(done / max(1, len(names)), 'Unpacking %s' % what)
         self.log('Unpacked %d %s' % (len(names), what))
 
     # ---------------------------------------------------------------- build

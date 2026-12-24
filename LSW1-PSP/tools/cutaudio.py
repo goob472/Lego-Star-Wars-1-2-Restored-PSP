@@ -7,7 +7,7 @@ ffmpeg decodes/joins the VAGs; ext/atracdenc (patched: AT3P_FRAMESZ) encodes raw
 (LSW2's own cutscene streams use exactly that: ~132 kbit/s); the RIFF header is LSW2's layout (fmt 0x34 with the
 Sony codec-config bytes 0x28,0x5c that the PSP decoder reads: frame size = ((cfg & 0x3ff) + 1) * 8).
 """
-import sys, os, glob, struct, subprocess
+import sys, os, glob, struct, subprocess, threading
 from multiprocessing.pool import ThreadPool
 SRC = 'work/lsw1/audio/_cutscenes/pl2_ps2'
 OUT = 'build/cutaudio'
@@ -45,6 +45,31 @@ def riff(raw, nframes, loop=None):
     return b'RIFF' + struct.pack('<I', 4 + len(body)) + b'WAVE' + body
 
 
+_running = set(); _lock = threading.Lock(); _failed = threading.Event()
+
+
+def run(cmd, **k):
+    """a program to its end. Once one track has failed those of the others are stopped, and no more start"""
+    with _lock:
+        if _failed.is_set(): raise RuntimeError('stopped')
+        p = subprocess.Popen(cmd, **k); _running.add(p)
+    rc = p.wait()
+    with _lock: _running.discard(p)
+    if rc: raise subprocess.CalledProcessError(rc, cmd)
+
+
+def stop():
+    with _lock:
+        _failed.set()
+        for p in _running: p.kill()
+
+
+def write(path, d):
+    """whole or not at all: one that is there counts as done in the next run"""
+    with open(path + '.part', 'wb') as f: f.write(d)
+    os.replace(path + '.part', path)
+
+
 def rewrap(path, loop):
     """Rewrite an existing .at3's header (e.g. add the music loop) without re-encoding."""
     d = open(path, 'rb').read(); i = 12
@@ -52,25 +77,25 @@ def rewrap(path, loop):
         t = d[i:i + 4]; n = struct.unpack_from('<I', d, i + 4)[0]
         if t == b'data': raw = d[i + 8:i + 8 + n]; break
         i += 8 + n + (n & 1)
-    open(path, 'wb').write(riff(raw, len(raw) // FRAME, loop))
+    write(path, riff(raw, len(raw) // FRAME, loop))
 
 
 def convert(name):
     out = os.path.join(OUT, name + '.at3')
     l, r = os.path.join(SRC, name + '_l.vag'), os.path.join(SRC, name + '_r.vag')
     if os.path.exists(out) and os.path.getmtime(out) > os.path.getmtime(l): return name, 'cached'
-    wav = os.path.join(OUT, name + '.wav'); rawp = os.path.join(OUT, name + '.raw')
+    wav, rawp = (os.path.join(OUT, '%s.%d.%s' % (name, os.getpid(), e)) for e in ('wav', 'raw'))      # not those of a killed run's encoder
     if os.path.basename(FFMPEG).lower().startswith('vag2wav'):   # macOS Setup: our own decoder, same samples (tools/mac/check_vag2wav.py)
-        subprocess.run([FFMPEG, l, r, wav], check=True)
-    else: subprocess.run([FFMPEG, '-v', 'error', '-y', '-i', l, '-i', r, '-filter_complex',
+        run([FFMPEG, l, r, wav])
+    else: run([FFMPEG, '-v', 'error', '-y', '-i', l, '-i', r, '-filter_complex',
                     '[0:a][1:a]join=inputs=2:channel_layout=stereo[a]', '-map', '[a]', '-ar', '44100',
-                    '-c:a', 'pcm_s16le', wav], check=True)
+                    '-c:a', 'pcm_s16le', wav])
     env = dict(os.environ, AT3P_FRAMESZ=str(FRAME))
-    subprocess.run([ENC, '-e', 'atrac3plus', '--container', 'raw', '-i', os.path.abspath(wav), '-o',
-                    os.path.abspath(rawp)], check=True, env=env, stdout=subprocess.DEVNULL)
-    raw = open(rawp, 'rb').read()
-    if len(raw) % FRAME: return name, 'bad raw size %d' % len(raw)
-    open(out, 'wb').write(riff(raw, len(raw) // FRAME))
+    run([ENC, '-e', 'atrac3plus', '--container', 'raw', '-i', os.path.abspath(wav), '-o',
+                    os.path.abspath(rawp)], env=env, stdout=subprocess.DEVNULL)
+    with open(rawp, 'rb') as f: raw = f.read()
+    if len(raw) % FRAME: raise RuntimeError('%s: %d encoded bytes, not a whole number of frames' % (name, len(raw)))
+    write(out, riff(raw, len(raw) // FRAME))
     os.remove(wav); os.remove(rawp)
     return name, 'ok %d frames' % (len(raw) // FRAME)
 
@@ -79,6 +104,16 @@ def longest_first(todo):
     """A long track started last would keep one core busy while the others have nothing left to do."""
     size = lambda n: os.path.getsize(os.path.join(SRC, n + '_l.vag')) if os.path.exists(os.path.join(SRC, n + '_l.vag')) else 0
     return sorted(todo, key=size, reverse=True)
+
+
+def convert_all(todo, n=None):
+    """yields convert()'s results; the first one that fails ends all"""
+    for f in glob.glob(glob.escape(OUT) + '/*.*.wav') + glob.glob(glob.escape(OUT) + '/*.*.raw'):      # left by a killed run
+        try: os.remove(f)
+        except OSError: pass                           # Windows: its encoder is still at it
+    with ThreadPool(n or os.cpu_count()) as p:         # the work is done by the programs it starts
+        try: yield from p.imap_unordered(convert, longest_first(todo))
+        except BaseException: stop(); raise
 
 
 def names():
@@ -94,5 +129,4 @@ if __name__ == '__main__':
         for f in sorted(glob.glob(OUT + '/*.at3')): rewrap(f, OUT == MUSIC_OUT)
         print('rewrapped', OUT); sys.exit()
     todo = sys.argv[1:] or names()
-    with ThreadPool(os.cpu_count()) as p:              # the work is done by the programs it starts
-        for n, s in p.imap_unordered(convert, longest_first(todo)): print(n, s)
+    for n, s in convert_all(todo): print(n, s)

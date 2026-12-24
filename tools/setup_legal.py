@@ -80,7 +80,7 @@ def entries(mac=sys.platform == 'darwin'):
     def atracdenc(): return ('Setup runs atracdenc as a separate program. It is version 0.2.3 with small changes made by this project.\n\nThe complete changed source code comes '
                              'with Setup: atracdenc-source.zip, in the folder licenses inside Setup.\n'
                              'Original: https://github.com/dcherednik/atracdenc\n\n%s\n\n\nParts of atracdenc with their own notice:\n\n%s'
-                             % (_read(atrac, 'LICENSE'), 'libgha\n' + _read(atrac, 'src', 'lib', 'libgha', 'LICENSE') + '\n\n' + '\n\n'.join(_notices(atrac, p) for p in ('src/lib/fft/kissfft_impl/kiss_fft.c', 'src/platform/win/getopt/getopt.h'))))
+                             % (_read(atrac, 'LICENSE'), 'libgha\n' + _read(atrac, 'src', 'lib', 'libgha', 'LICENSE') + '\n\n' + '\n\n'.join(_notices(atrac, p) for p in ('src/lib/fft/kissfft_impl/kiss_fft.c', 'src/lib/detmath/detmath.c', 'src/platform/win/getopt/getopt.h'))))
     return [('About this project', 'MIT', lambda: ABOUT + '\n' + _read(PROJ, 'LICENSE')),
             ('Qt and PySide6', 'LGPL 3', qt),
             ('FFmpeg', 'LGPL 2.1' if mac else 'GPL 3', ffmpeg),
@@ -99,7 +99,7 @@ def entries(mac=sys.platform == 'darwin'):
 def write(folder):
     """The package's licence files, one per entry: 'NN name (licence).txt', and the source of our changed atracdenc."""
     os.makedirs(folder)
-    src = subprocess.run(['git', 'ls-files', '-z', 'tools/atracdenc_build', 'tools/atracdenc', 'tools/mac/build_tools.sh'], capture_output=True, cwd=PROJ, check=True).stdout.decode('utf-8').split('\0')
+    src = subprocess.run(['git', 'ls-files', '-z', 'tools/atracdenc_build', 'tools/mac/build_tools.sh'], capture_output=True, cwd=PROJ, check=True).stdout.decode('utf-8').split('\0')
     with zipfile.ZipFile(os.path.join(folder, 'atracdenc-source.zip'), 'w', zipfile.ZIP_DEFLATED) as z:
         for rel in filter(None, src): z.write(os.path.join(PROJ, *rel.split('/')), rel[len('tools/'):])
     for i, (name, lic, text) in enumerate(entries()):

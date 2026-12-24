@@ -19,14 +19,14 @@ sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, '..', '..', '..'
 import add_bridge_mesh as ABM
 import add_walkway_inst as AWI
 from add_bridge_mesh import chunk_map, MAT, opt
-import nu20, disp
+import nu20, disp, exact
 
 
 def placement(src, x, y, z, yaw):
     """(W, T, A) for float_block: world = (cen + q*half) . A + t"""
     M = src.m_inst
-    sc = [math.sqrt(sum(M[r * 4 + k] ** 2 for k in range(3))) for r in range(3)]
-    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    sc = [math.sqrt(sum(M[r * 4 + k] * M[r * 4 + k] for k in range(3))) for r in range(3)]
+    c, s = exact.cos(exact.radians(yaw)), exact.sin(exact.radians(yaw))
     A = [[sc[0] * c, 0.0, sc[0] * s], [0.0, sc[1], 0.0], [-sc[2] * s, 0.0, sc[2] * c]]
     pts = [p for part in src.parts for p in src.object_points(part)]
     lo = [min(p[i] for p in pts) for i in range(3)]; hi = [max(p[i] for p in pts) for i in range(3)]

@@ -8,7 +8,7 @@ padded to the original chunk size so every later chunk keeps its offset (as titl
 legal.py <lsw2 psp_legal.psc> <lsw1 legal.gsc> <out.psc>"""
 import struct, sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import tst0
+import clut, tst0
 from nu20 import chunks, replace_chunk
 
 # LSW2-PSP scene -> LSW1 source (LSW1 has no German legal screen; its English one is used)
@@ -36,10 +36,8 @@ def build(psc, gsc):
     im = _image(gsc)
     if im.size[0] != im.size[1]: raise ValueError('unexpected LSW1 legal size %r' % (im.size,))
     im = im.resize((512, 512), Image.LANCZOS)
-    q = im.quantize(256, method=Image.FASTOCTREE)
-    pal = q.getpalette('RGBA')[:256 * 4]
-    clut = [tuple(pal[i * 4:i * 4 + 4]) for i in range(len(pal) // 4)]
-    new = bytearray(tst0.encode_psp([dict(w=512, h=512, bpp=8, idx=list(q.getdata()), clut=clut)], file_off=tp, swz=True))
+    idx, pal = clut.quantize(im)
+    new = bytearray(tst0.encode_psp([dict(w=512, h=512, bpp=8, idx=list(idx), clut=pal)], file_off=tp, swz=True))
     if len(new) > ts: raise ValueError('new TST0 (%d) larger than the original (%d)' % (len(new), ts))
     new += bytes(ts - len(new)); struct.pack_into('<I', new, 4, ts)
     out = replace_chunk(psc, 'TST0', bytes(new))

@@ -15,7 +15,7 @@ Visible bridge geometry (DISP mesh) is NOT added here yet; see README "Bridge vi
 """
 import math, os, struct, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', '..', 'LSW1-PSP', 'tools'))
-import nu20, terfix, disp
+import nu20, terfix, disp, exact
 
 DOOR = b'door_bridge'
 TRIGGER_IN = 0.35          # trigger plane distance from the island edge along the walkway
@@ -27,7 +27,7 @@ def opt(name, default):
 
 
 def frame(x, z, yaw):
-    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    c, s = exact.cos(exact.radians(yaw)), exact.sin(exact.radians(yaw))
     return lambda u, v, y=0.0: (x + u * c - v * s, y, z + u * s + v * c)   # u along the bridge, v across
 
 

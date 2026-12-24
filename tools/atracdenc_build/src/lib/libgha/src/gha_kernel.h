@@ -43,7 +43,6 @@ GHA_TGT static void GHA_K(tile_own)(const gha_v4d* w, size_t stride, size_t sz, 
 GHA_TGT static void GHA_K(sincos_line)(float omega, float phase, size_t sz, float* s, float* c)
 {
 	size_t n;
-#ifdef GHA_MUSL_TRIG
 	const float last = omega * (sz - 1) + phase;
 	if (omega >= 0 && phase >= 0 && last < 1e6f) {        /* false for NaN too */
 		gha_v4f nf = {0, 1, 2, 3};
@@ -73,7 +72,6 @@ GHA_TGT static void GHA_K(sincos_line)(float omega, float phase, size_t sz, floa
 		}
 		return;
 	}
-#endif
 	for (n = 0; n < sz; n++) {
 		float t = omega * n + phase;
 		s[n] = sinf(t);
@@ -85,7 +83,6 @@ GHA_TGT static void GHA_K(sincos_line)(float omega, float phase, size_t sz, floa
 GHA_TGT static void GHA_K(sine_line)(float* buf, size_t size, float omega, float phase)
 {
 	size_t i;
-#ifdef GHA_MUSL_TRIG
 	if (omega >= 0 && phase >= 0 && omega * (float)size + phase < 1e6f) {
 		gha_v4f nf = {0, 1, 2, 3};
 		for (i = 0; i < size; i += 4, nf += 4.0f) {
@@ -120,7 +117,6 @@ GHA_TGT static void GHA_K(sine_line)(float* buf, size_t size, float omega, float
 		}
 		return;
 	}
-#endif
 	for (i = 0; i < size; i++) {
 		buf[i] = sin(omega * (int)i + phase);
 	}

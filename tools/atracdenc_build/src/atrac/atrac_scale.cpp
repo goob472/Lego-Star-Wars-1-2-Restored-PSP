@@ -80,7 +80,7 @@ float QuantMantisas(const float* in, const uint32_t first, const uint32_t last, 
         return std::abs(a.first) < std::abs(b.first);
     };
 
-    std::sort(candidates.begin(), candidates.end(), cmp);
+    std::stable_sort(candidates.begin(), candidates.end(), cmp);
 
     if (e2 < e1) {
         for (const auto& x : candidates) {

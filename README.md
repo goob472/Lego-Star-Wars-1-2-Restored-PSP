@@ -210,8 +210,8 @@ both agreed to use MIT so code can move between the projects
 material below, which keeps its own terms.
 
 **Third-party material in this repository.** `tools/allegrex_check.py` has an opcode table derived from PPSSPP and is under the
-GPL, version 2 or later, and so are the PPSSPP patches in `tools/ppsspp/`; `tools/atracdenc_build/` is atracdenc with this project's changes (LGPL 2.1), and
-`tools/atracdenc/atracdenc-0.2.3-lsw.patch` is those changes alone.
+GPL, version 2 or later, and so are the PPSSPP patches in `tools/ppsspp/`; `tools/atracdenc_build/` is atracdenc with this project's changes (LGPL 2.1),
+which its `CHANGES-LSW.md` lists.
 
 **Third-party software in the Setup.** Qt and PySide6 (LGPL 3), FFmpeg (LGPL on macOS, GPL on Windows), atracdenc, Python, NumPy,
 Pillow, Zstandard and the PyInstaller start program. The Setup shows every license and where to get the source code under

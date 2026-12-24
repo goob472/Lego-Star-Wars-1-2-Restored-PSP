@@ -2657,3 +2657,30 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **Traps for tests:** the emulators need sound (volume 0 will do), or PPSSPP does not pace them; a walk in the Cantina can end in the bar's shop, whose
   menu stops both players; losses and spikes must come by time, not per datagram, or the build that sends more meets more of them;
   Auto looks back 12 s, so a new link needs that long before it is measured.
+
+## The same game from Windows and macOS; a build process that dies (issue #82; 2026-12-23)
+- **What differed** between the two systems' builds of one commit: 91 music and cutscene files, the 10 title and game select scenes
+  (their logo) and PIC1.PNG. The program and the other 10,767 archive entries were the same.
+- **Sound:** atracdenc took sin, cos, atan, log10, pow and exp2 from each system's C library, which round the last digit differently.
+  They now come from `tools/atracdenc_build/src/lib/detmath` (musl's) on every system. The header goes before every source; a function
+  that is not in it stops the compiler (on Windows `detmath.h` must set `_USE_MATH_DEFINES`, it includes math.h first). The two sorts that decide between equal values keep their order. The results are those of the
+  Windows build before: all 274 sound files made on macOS now have its hashes.
+- **The logo and the legal screens:** Pillow's `quantize` leaves the order of colours that are used equally often to the C library. `clut.py`
+  works in whole numbers with a fixed order. Its error is about half of Pillow's (logo 1.5 against 3.1, legal screen 0.8 against 1.8, of 255).
+- **PIC1.PNG:** FFmpeg's fast decoding and colour conversion depend on the processor. `xmb_art.lsw1_frame` asks for the exact ones, and the
+  tone is worked out from whole sums.
+- **The converters' own maths:** `LSW1-PSP/tools/exact.py` has sin, cos, tan, asin, atan2, hypot and vector products that need nothing but
+  + - * / and the square root, which are exact everywhere. Not in a converter: `math.sin` and the like, `x ** 2` or `x ** .5` with decimal
+  numbers (the C library's pow), numpy's `@`, `dot`, `einsum` and `norm` without an axis (BLAS), `argsort` without `kind='stable'`. numpy and Pillow are
+  pinned in `requirements.txt`; Python 3.12 or newer (its `sum` of decimal numbers is another one than before).
+- **The disc image** has one fixed date everywhere (`mkiso.py`) and leaves out what Finder and Explorer put into folders.
+- **A process that dies** (out of memory, a crash): `multiprocessing.Pool` starts another one and waits for the lost result for ever, so the
+  Setup hung without a message. `LSW1-PSP/tools/workers.py` runs the open jobs again with half as many processes, and ends the build with
+  the job's name when even one process alone dies. Its processes end when the one that started them is gone (they would keep the
+  build's output open for ever), and `workers.stop()` keeps a Setup that is closing from starting them again. `pc_run_all.py`'s time limit
+  ends the whole process group, and so does closing its terminal. Scenes and .at3 files are written under another name first, so that a build that was stopped leaves no half one. A cutscene track that cannot be made stops the build too, it was only a warning.
+- **An old program:** `tools/release_data/eboot_full.json` holds a fingerprint of the source it was made from (`full_build.eboot_code`). A build
+  without `--dev`, and the packaging of a Setup, stop at the start when it is not this source's. The files looked at are those the package
+  brings (`full_build.code_files`, one list for both), and the packaging asks the packaged copy too. A `--dev` build leaves the
+  fingerprint beside its program, but not when an experiment switch (`GEN_`, `BH_`, `NET_` ...) was set.
+- **Tests:** `tools/check_same_82.py` (the same values expected on every system; packaging a Setup runs it, so an old atracdenc is refused) and `tools/check_workers_82.py`.

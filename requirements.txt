@@ -1,6 +1,6 @@
 # Build (tools/full_build.py and the converters)
-numpy
-pillow
+numpy==2.5.5      # these two exactly: another version may round or compress differently, and the game made differs from other systems'
+pillow==13.0.0
 # Emulator test harness (tools/harness, work/*/test)
 websocket-client
 pywin32; sys_platform == "win32"

@@ -13,6 +13,7 @@ PSP .phg layout produced (all offsets file-relative unless noted):
 See PORT_NOTES.md "Characters".
 """
 import os, struct, sys, math, json, hashlib
+import exact
 sys.path.insert(0, os.path.dirname(__file__))
 import chargeom, tst0, ms00, gen_disp, emit, disp, fastlib
 
@@ -253,7 +254,7 @@ def bone_map(src, tgt):
     for i, n in enumerate(sn):
         if n in tn: m[i] = tn.index(n); continue
         p = bind_matrix(src, i)[1]
-        m[i] = min(range(len(tn)), key=lambda j: sum((p[k] - tpos[j][k]) ** 2 for k in range(3)))
+        m[i] = min(range(len(tn)), key=lambda j: sum((p[k] - tpos[j][k]) * (p[k] - tpos[j][k]) for k in range(3)))
     return m
 
 
@@ -265,7 +266,7 @@ def trunc_map(g, keep):
     m = {i: i for i in range(keep)}
     for i in range(keep, len(n)):
         if n[i] in n[:keep]: m[i] = n[:keep].index(n[i]); continue
-        m[i] = min(range(keep), key=lambda j: sum((pos[i][k] - pos[j][k]) ** 2 for k in range(3)))
+        m[i] = min(range(keep), key=lambda j: sum((pos[i][k] - pos[j][k]) * (pos[i][k] - pos[j][k]) for k in range(3)))
     return m
 
 
@@ -331,7 +332,7 @@ def lift_decals(geoms, mats, texs, lift=4.0):
                 for y in range(x + 1, len(cand)):
                     i, j = L[x], cand[y]; ki, kj = tris[i][0], tris[j][0]
                     # layers face the same way (back-to-back faces, e.g. vehicle panels, are not prints)
-                    if ki == kj or ms[ki][2][0] == ms[kj][2][0] or np.dot(n0[i], n0[j]) < 0.999 or abs(d[i] - d[j]) > 1.0: continue
+                    if ki == kj or ms[ki][2][0] == ms[kj][2][0] or exact.dot(n0[i], n0[j]) < 0.999 or abs(d[i] - d[j]) > 1.0: continue
                     if np.any(lo[i] > hi[j] + 0.5) or np.any(lo[j] > hi[i] + 0.5): continue      # not overlapping
                     if seet[ki] != seet[kj]: up.add(i if seet[ki] else j)       # the see-through one is the print
                     else: up.add(i if ki > kj else j)                          # else the one the PS2 draws later wins the tie
@@ -359,10 +360,9 @@ def convert_ahead(jobs):
     """[(g, name, target, keep)]: convert these models on all CPU cores and keep the results for convert_made."""
     n = min(os.cpu_count() or 1, len(jobs), 8)
     if n < 3: return
-    import multiprocessing
-    with multiprocessing.Pool(n) as pool:
-        for k, r in pool.imap_unordered(_ahead_job, sorted(jobs, key=lambda j: -len(j[0]))):
-            if k: _ahead[k] = r
+    import workers
+    for k, r in workers.each(_ahead_job, sorted(jobs, key=lambda j: -len(j[0])), n, name=lambda j: j[1]):
+        if k: _ahead[k] = r
 
 
 def convert_made(g, name, target=None, keep=None):

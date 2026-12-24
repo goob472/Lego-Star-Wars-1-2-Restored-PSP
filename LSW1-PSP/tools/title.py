@@ -274,12 +274,9 @@ def combined_image(psc, gsc, real=False):
 
 def _clut8(im):
     """RGBA picture -> dict(w, h, bpp 8, idx, clut) (256 colours, alpha kept)"""
-    from PIL import Image
-    q = im.quantize(256, method=Image.Quantize.FASTOCTREE)
-    pal = q.getpalette('RGBA')[:256 * 4]
-    pal += [0] * (1024 - len(pal))
-    return dict(w=im.width, h=im.height, bpp=8, idx=list(q.tobytes()),
-                clut=[tuple(pal[i * 4:i * 4 + 4]) for i in range(256)])
+    import clut
+    idx, pal = clut.quantize(im)
+    return dict(w=im.width, h=im.height, bpp=8, idx=list(idx), clut=pal)
 
 
 def combined(psc, gsc):
