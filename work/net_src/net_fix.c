@@ -79,7 +79,7 @@ void net_adhoc_poll(void)
     st = GAME_adhoc_state;
     if (st != 2 && st != 4) { n3_since = 0; return; }
     now = GAME_net_time_ms();
-    if (n3_since == 0 || n3_state != st) { n3_since = now | 1; n3_state = st; return; }
+    if (n3_since == 0 || n3_state != st) { n3_since = now ? now : 1; n3_state = st; return; }
     if (st == 2 && now - n3_since > NET_CONNECT_TIMEOUT_MS) {
         GAME_net_session[SESSION_RETRIES] = 5;          /* next pass of 0x207164 reports error 2 */
         GAME_adhoc_disconnect();                         /* state 4, lock released */
@@ -119,13 +119,13 @@ int net_sleep_watch(u32 usec)
     } else if ((n6_calls++ & 15) == 0) {
         u32 now = GAME_net_time_ms();
         if (n6_start == 0) {
-            n6_start = now | 1;
+            n6_start = now ? now : 1;
         } else {
             u32 d = now - n6_start;
             if (d > net_sync_max_ms) net_sync_max_ms = d;
             if (d > NET_SYNC_TIMEOUT_MS && GAME_net_session[0x20 / 4] != 5) {
                 GAME_net_set_error(GAME_net_session, GAME_net_lost_msg, 3);
-                n6_start = now | 1;                      /* don't re-raise every sleep */
+                n6_start = now ? now : 1;                      /* don't re-raise every sleep */
             }
         }
     }
