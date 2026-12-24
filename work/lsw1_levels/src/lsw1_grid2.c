@@ -123,12 +123,13 @@ void lsw1_grid_post(u32 *regs)         /* the menu closes: the next one opens an
     (void)regs;
     if (GAMEG_state != 0 && GAMEG_state != 1) state_was = -1;
 }
-/* wrap 0x0010e840 (jal 0x1553a0, the menu's drawing): the page's name between the names and the grid.
+/* wrap 0x0010e840 (jal 0x1553a0, the menu's drawing): the page's name.
  * The grid is centred on the same line whatever its number of rows (0xffb78: count / columns + 1 rows, columns 20),
- * so a short page starts lower. #118: on such a page (at most 3 rows: LSW1's, 56 = 3 rows) the name goes lower too,
- * under a name that wraps onto a second line (e.g. "Obi-Wan Kenobi (Jedi Master)"); with more rows (LSW II's,
- * 126 = 7 rows) the grid leaves room only at the old height. The heights stay variables, to be tried live. */
-static volatile float title_y_high = -0.045f, title_y_low = -0.17f;
+ * so a short page starts lower. #118: on such a page (at most 3 rows: LSW1's, 56 = 3 rows) the page's name stands between
+ * the grid and the character's name, which may go on on a second line ("Obi-Wan Kenobi (Jedi Master)"). With more rows (LSW II's,
+ * 126 = 7 rows) there is room for the character's name only, and the page's name stands over the big picture, higher than the
+ * players' own pictures and prompts to its left and right. */
+static volatile float title_y_high = 0.88f, title_y_low = -0.17f;
 static volatile float title_y, title_size = 0.5f;
 static const float title_alpha = 1.0f;
 static char title[64];
