@@ -2547,21 +2547,19 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   - Not through 0x207164 with +0x28 = 0, the first try: a join accepted in that second is lost, because message 9 (0x208490)
     is then ignored, and both consoles stay in the lobby.
   - Server alive: about 2 s; hosting or list, the socket and the texts stay. A game being hosted stays in the other console's
-    list (it expires after 10 s without an advert), and joining works during the check. Leaving the lobby then waits for it.
+    list (it expires after 10 s without an advert), and joining works during the check.
   - PPSSPP makes no PDP socket between its disconnect and the next connect. Create Game or Back in that moment opens one
     (0xee068) and gets -1; the hook opens it again once the network is back.
-  - Server closed: the picture stands still for the first try (PPSSPP blocks the thread for up to 5.5 s), then error 2 with
-    1509 "Connection to network lost". Without an earlier connection error 2 keeps LSW2's 1517.
-  - Server gone without closing its connection (its PC asleep, not run): the try starts and gets no answer; N3 (net_fix.c) ends
-    it after 10 s, and the hook raises the same error.
+  - Server gone: error 2 with 1509 "Connection to network lost" after several tries, see issue #215 below. Without an earlier connection
+    error 2 keeps LSW2's 1517.
   - PPSSPP only ("kemulator:" devctl 3). On a PSP the state is true, and joining takes seconds.
 - **Waiting in a level:** the co-op main loop 0xf58e0 sends its input and waits for the other one's before it goes on, up to
-  20 s (net_fix.c N6), and draws nothing. After 1.5 s `lsw1_netwait_pre` (at the wait's network update 0xf6600) puts 366
+  20 s (net_fix.c N6), and draws nothing. After 1.5 s `net_waiting` (called by the wait's sleep, net_sleep_watch) puts 366
   "Waiting for the other player..." on the standing picture. It is one section with only the text through the engine's frame
   end 0x2f384, without 0x8a3c around it: the frame time and the frame counters do not change.
   - 0x2f384 shows the picture drawn before it and draws the next: the first call draws the text onto the last frame, the second
     shows it. When the game goes on it stays for one frame more.
-  - The two barriers at a level's start (0x208034) are not covered: a loading screen is up there.
+  - The barriers at a level's start (0x208034) and the save block at a join show it too since issue #215.
 - **Timers:** net_fix.c N3 and N6 started with `now | 1`. In an even millisecond that start lies in the future, and a second
   look in the same millisecond counted as 49 days: the time-out fired at once. Now `now ? now : 1` (by reading, not seen).
 - **Test:** `build/test/check_netwait.py GAME_DIR wait|alive|joinN|create|back|leave|host|list`, two emulators, every case
@@ -2632,11 +2630,11 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **Test:** `build/test/check_door_lights_89.py` (each light from up to 12 places, 2 to 6 units away, with the PSP's depth and with
   exact depth: 19 of 40 lights before, 40 of 40 now).
 
-## Co-op: 60 fps by default, less delay (2026-12-23)
-- **How it works:** `work/net_src/README.md`, "Co-op input stream and Auto input delay". In short: Auto is the default and measures how late
+## Co-op: 60 fps, less delay (2026-12-23)
+> What is called Auto here is the setting **Smooth** since 2026-12-26, and no longer the default: see issue #215 below.
+
+- **How it works:** `work/net_src/README.md`, "Co-op input stream and Auto input delay". In short: Auto measures how late
   every frame arrives in both directions; in PPSSPP a waiting game looks at the socket instead of sleeping, and every datagram goes out twice.
-- **The option byte 0x36e88d:** 0x80 is Off, everything else Auto, also the 0 of every older save. Older builds read 0 as Off, so the byte is
-  sent in their values when a player joins (`net_opt_transfer`).
 - **Measured** with `work/net_src/net_bench.py`: two PPSSPP 1.20.4 on one PC, 20 s per link after 16 s on it, the average of two rounds with different
   losses, the builds in turns. Lag: from the buttons to the picture that plays them. Both consoles were the same on every frame.
 
@@ -2657,3 +2655,58 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **Traps for tests:** the emulators need sound (volume 0 will do), or PPSSPP does not pace them; a walk in the Cantina can end in the bar's shop, whose
   menu stops both players; losses and spikes must come by time, not per datagram, or the build that sends more meets more of them;
   Auto looks back 12 s, so a new link needs that long before it is measured.
+
+## Co-op and the lobby: what #213 and #214 left (issue #215; 2026-12-26)
+- **The lobby's picture never stands still.** PPSSPP lets the thread that calls sceNetAdhocctlInit / Connect / Disconnect wait for its ad hoc
+  server, up to 5 s. A second thread makes those calls now (net_fix.c N7, PPSSPP only; a PSP starts them and returns). LSW2 leaves the
+  network in three places with a loop without a picture: Back on the list (0x10ddd8), Back on the error screen (0x10df40) and Quit in a game with
+  another player (0x10d3c8), up to 15 s when the partner no longer answers. `lsw1_lobby_update` and `lsw1_quit_update` do one update a frame;
+  the lobby shows 1514 "Disconnecting from network..." meanwhile. START of the player who paused closes all menus from outside their updates
+  (0x1d8894, not in session state 5): `lsw1_start_state` keeps it from doing so in the middle of a way out.
+- **HOME > Exit Game** waits for the network lock, which LSW2 holds while a join is under way. In PPSSPP it is given back after 8 s.
+- **Lost only on evidence.** The server is gone when three joins in a row were refused or not taken for 5 s, or when it took one and did not
+  answer for 30 s. A late answer ends nothing.
+  - PPSSPP 2.0 stays "busy" after a join without a server: it refuses every further join, and the disconnect too, without looking for the
+    server. So the tries after the first were none. Starting adhocctl again helps (`ctl_free`). In 1.20.4 the disconnect does (by its source).
+- **"Waiting for the other player..." while a level loads** (`net_waiting`): at all six barriers of a level change, and where the host's save
+  block is sent at a join. When the connection is lost there, that is said instead. The save block's wait (0x208264) had no end; now 20 s.
+- **Lost during a join or a level change: the player who was left was stuck**, only HOME helped (seen in 0.7.3 after a loss during a join). Two causes:
+  - LSW2 opens the error at once, which pauses the game; a level change already asked for never comes then, because the main loop is not left
+    while the game is paused (0xf64d8), and the faded lobby takes no buttons. `lsw1_netlost`: first the change, then the error in the new level.
+  - In the Cantina a character being loaded for the crowd is handed out on a frame both consoles agree on (bh_crowd.c). After the loss the frames
+    stop, the character stays pending, and with one pending the Cantina cannot be left (0xf6538). Now it is handed out when it is loaded.
+- **The largest frame fits into a datagram** (net_stream.c): see `work/net_src/README.md`.
+- **Co-op Input Delay** is Auto (default), Smooth or Off. The default is the one with less button delay: Auto is as quick as no delay, and
+  takes one frame only where that costs nothing. Smooth is the 60 fps of #214. The host's setting counts for both players,
+  from the join to the end of the game: Options can also be opened from the pause menu in the middle of it, on either console, and what is chosen there
+  counts from the next join on ("(next game)" behind it). Two consoles that start a level with different delays wait for ever or drift apart.
+- **Versions:** 0.7.3 and this version drift apart in one lobby (Diner, another random state after 4 s), so each version has its own lobby, and a player
+  of another version who is there is named: 367 "A player here has another version of the game.", in turns with the usual line. A version that is
+  already out (0.7.3) cannot say it. PPSSPP only: on a PSP the lobby does not scan.
+- **Measured** (`coop_feel.py`, two headless PPSSPP 2.0 on one Mac, on the computer's clock; the delays include about 4 ms of the relay's
+  own; no loss, see below). Lag, from the buttons to the picture that plays them, ms / fps / the longest single frame, ms. 0.7.3 and Auto: runs in
+  turns, 12 s each, average of two runs of 0.7.3 and three of Auto; the others one run of 20 s:
+
+  | One way | 0.7.3, its default (Off) | Auto | delay 1 | delay 2 | delay 3 | delay 4 | Smooth |
+  |---|---|---|---|---|---|---|---|
+  | 5 +- 2 ms | 25.5 / 39 / 40 | 26.0 / 38 / 96 | 33 / 60 / 21 | 50 / 60 / 21 | 67 / 60 / 21 | not run | 33 / 60 / 22 |
+  | 15 +- 4 ms | 33.4 / 30 / 51 | 33.7 / 49 / 37 | 35 / 58 / 37 | 50 / 60 / 21 | 67 / 60 / 21 | 83 / 60 / 21 | 49 / 60 / 36 |
+  | 24 +- 5 ms | 33.6 / 30 / 53 | 33.5 / 30 / 53 | | | | | |
+  | 35 +- 10 ms | 44.2 / 23 / 71 | 44.4 / 22 / 72 | 54 / 37 / 49 | 58 / 51 / 37 | 67 / 60 / 21 | 83 / 60 / 21 | 67 / 60 / 21 |
+  | 60 +- 12 ms | 68.3 / 15 / 122 | 68.3 / 15 / 122 | 72 / 28 / 66 | 80 / 37 / 54 | 83 / 48 / 40 | 86 / 58 / 37 | 95 / 60 / 37 |
+
+  The lag is (delay + 1) frames: at 35 ms no setting has 60 fps and 45 ms. Single runs of one version differ by up to 2 ms, because it depends on how the
+  two emulators' pictures lie to each other. 35 ms without jitter, connected on that link: 43.0 (0.7.3, six runs) and 43.0 (Auto, five).
+- **More datagrams can cost time:** resending every 5 ms and a second datagram per frame made the buttons 1 to 2 ms slower at 35 and 60 ms with
+  jitter, because the relay is a TCP connection. Where every wait is long all is as in 0.7.3 (`long_waits`). Measure a release build: the records
+  of `NET_TRACE=1` seem to cost up to about 1 ms there.
+- **Processor time** of one emulator, % of a core (0.7.3 beside Auto): 5 ms 13 and 14, 15 ms 12 and 15, from 24 ms on the same within 0.3. In earlier runs
+  11 to 12 and 14 to 16 at 5 ms, and 12 to 13 and 15 to 17 while waiting for a partner at a quarter of its speed, with 44 to 49 instead of 40 fps. It is the
+  waiting loop, not the datagrams. It costs no frame on slow computers: with both emulators stopped two thirds of the time 47 to 55 fps and 18 to
+  21 ms, 40 fps and 25 ms without it and in 0.7.3; three quarters: 59 fps and 17 ms against 40 and 25.
+- **Tests** (two emulators): `check_netgone.py` (server refusing, silent, unreachable, late, back again; needs `adhoc_proxy.py`),
+  `check_netwait.py` load, langs, texts, save, savelost, fadelost, version, setA,B, optchange, quit, quitsilent; `coop_feel.py`. Without an emulator, the C files
+  themselves compiled for the computer: `coop_sim_test.py` (two consoles over a simulated link), `net_leave_test.py`, `net_size_test.py`.
+- **Traps:** a breakpoint at every text slows the game's clock so much that the lobby's 30 s do not pass; on the Mac's relay server
+  (`target_tick_interval_ms` 8) every datagram takes about 10 ms, with 1 about 4; steps towards the Cantina's bar add up and end in its shop.
+- **Not tested:** lost datagrams in the game (PPSSPP's relay is TCP here; `net_size_test.py` loses up to 30 %), public ad hoc servers, two separate computers, PPSSPP 1.20.4, Windows, phones, a real PSP or PS Vita.

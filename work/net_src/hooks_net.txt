@@ -4,3 +4,8 @@ wrap  0x000f0074 net_advert_clamp_pre,-      # N5 in 0xeff98: jal memcpy(sp+0x2c
 jal   0x002080a4 net_sleep_watch             # N6 in 0x208034 (frame-sync barrier, host side): was jal sceKernelDelayThread(100)
 jal   0x002080d8 net_sleep_watch             # N6 in 0x208034 (frame-sync barrier, client side): was jal sceKernelDelayThread(100)
 jal   0x000f6608 net_sleep_watch             # N6 in 0xf58e0 main loop: per-frame wait for the other player's input, was jal sceKernelDelayThread(5)
+jal   0x0020838c net_sleep_watch             # N6 in 0x208264 (bulk transfer, sender: waits for the receipt): was jal sceKernelDelayThread(10)
+jal   0x002083d4 net_sleep_watch             # N6 in 0x208264 (bulk transfer, receiver: waits for the data): was jal sceKernelDelayThread(10)
+jal   0x00054f60 net_ctl_init                # N7 in 0x54ed0: was jal sceNetAdhocctlInit
+jal   0x00055180 net_ctl_join                # N7 in 0x55138: was jal sceNetAdhocctlConnect
+jal   0x000551dc net_ctl_leave               # N7 in 0x551cc: was jal sceNetAdhocctlDisconnect

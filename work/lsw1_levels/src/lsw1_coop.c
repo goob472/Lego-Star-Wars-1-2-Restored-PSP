@@ -7,7 +7,7 @@
  * (session state 1/3) sends 0xac-byte chunks (0x207ea4) and waits for each ack, the client (state 2/4) waits for
  * each chunk (dispatcher 0x2088d0 -> 0x2079d4 copies min(0xac, size-off) into buf) and acks it (0x208120). The
  * messages are the network manager's reliable ones (resend 100 ms with net_patch N2), so latency only stretches
- * the transfer: no chunk is dropped, and the wait has no game-side cap (it ends only on a session error).
+ * the transfer: no chunk is dropped. One wait of 20 s ends the session (net_fix.c N6).
  * (The boot-time publish 0xf4164 -> 0x208fac(SAVE, 0x408) and its message types 2..7 are fixed at 6 x 0xac bytes
  * and cannot carry more; they are left alone.)
  *
@@ -19,11 +19,11 @@
  *    the client plays on the host's progress). An image that fails the check (session error mid-transfer) is not
  *    applied. Plain jal shim (no register-file trampoline): integer arguments only, no FPU use.
  * E2 hook 0x00206ac0 (session set-up 0x2069b8, right after strcpy(session+0x6c, "STARWARS") at 0x206ab8, which
- *    net_delay.c's net_lobby_name turns into "STARWNTn" (n = 0 Off or A Auto, the input-delay setting); displaced
- *    `sb zero,0x74(s0) ; or a0,s0,zero`): the ad-hoc group name gets "L1" for "ST" ("L1ARWNTn"), so
+ *    net_delay.c's net_lobby_name turns into "STARWxyz" (xyz = this version, work/net_src/coop_id.py); displaced
+ *    `sb zero,0x74(s0) ; or a0,s0,zero`): the ad-hoc group name gets "L1" for "ST" ("L1ARWxyz"), so
  *    this build only meets this build. A build without the second transfer (vanilla, BH/Diner release) would stop
  *    at the extra barrier pair (both sides hit the N6 20 s "connection lost"), or with a later barrier receive
- *    chunks into its stale bulk buffer; separate lobbies avoid both. The delay setting still separates lobbies.
+ *    chunks into its stale bulk buffer; separate lobbies avoid both.
  * Runs at the join only; nothing per frame. */
 #include "bh.h"
 #include "lsw1_save.h"

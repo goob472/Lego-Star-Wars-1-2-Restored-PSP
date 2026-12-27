@@ -16,3 +16,4 @@ GAME_chars_load      0x000e4698   # (list,perm,&pool_cur,pool_end,flag) characte
 GAME_char_is_loaded  0x000e1a54   # (id) -> loaded record or 0 (PS2 FUN_0021ee30)
 GAME_rand_state      0x0025c2d8   # u32 gp-0x6590 state of the game LCG 0010fdd8 (read only) (crowd)
 GAME_net_coop_active     0x003ace34   # u32 co-op session running (FUN_00209094 returns it)
+GAME_net_state           0x003ace18   # u32 co-op session state (0x3acdf8 +0x20): 3 host, 4 client, 5 lost

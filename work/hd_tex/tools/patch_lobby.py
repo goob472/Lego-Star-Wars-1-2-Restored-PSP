@@ -3,11 +3,10 @@ console never joins a game with a normal-build console (their crowd memory diffe
 
 Data-only change to a copy of the final EBOOT:
   "STARWARS" (stock ad-hoc group name, unused since the co-op input stream)  -> "STARWHD0"
-  "STARWNT0" (net_delay.c template, last letter 0 (Off) or A (Auto) set at runtime by the Co-op Input Delay setting)
+  "STARWNT0" (net_delay.c template; the last three letters become the version's, work/net_src/coop_id.py, at runtime)
                                                                              -> "STARHNT0"
-So HD lobbies are STARHNT0 / STARHNTA (STARHDL2/3/4 from an EBOOT of a fixed-delay build, e.g. made from
-release data that predates the input stream), none equal to a normal-build lobby, and the Input Delay setting still
-separates players inside the HD build. Each string must occur exactly once or nothing is
+So HD lobbies are STARHxyz (STARHNT0 / STARHNTA from a build before 2026-12-26, STARHDL2/3/4 from an EBOOT of a fixed-delay build, e.g. made from
+release data that predates the input stream), none equal to a normal-build lobby. Each string must occur exactly once or nothing is
 written.
 
   python patch_lobby.py EBOOT_IN EBOOT_OUT

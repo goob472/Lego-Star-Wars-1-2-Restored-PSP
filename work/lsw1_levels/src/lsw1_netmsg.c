@@ -17,8 +17,9 @@
  * only notices it by an error event (0x54ff0).  When PPSSPP loses its ad-hoc server there is none, and the state it reports
  * stays "connected" (v1.20.4, proAdhoc.cpp friendFinder), so lsw1_netcheck_pre joins the network again now and then.
  *
- * In a level the console that waits for the other one's input (main loop 0xf58e0) draws nothing, for up to 20 s
- * (net_fix.c N6): after NW_AFTER_MS lsw1_netwait_pre puts "Waiting for the other player..." on the standing picture.
+ * The console that waits for the other one, in a level (main loop 0xf58e0) or at its start (barrier 0x208034), draws
+ * nothing, for up to 20 s (net_fix.c N6): after NW_AFTER_MS net_waiting puts "Waiting for the other player..." on the
+ * standing picture, and when the connection is lost meanwhile that instead.
  *
  * No game message changes and nothing of the game's simulation is written, so consoles with and without this play
  * together.  The new texts are src/text_netmsg.json (installed as text
@@ -30,7 +31,6 @@ extern u32 GAMEC_text_ptrs[];               /* 0x0036ef68 text id -> loaded stri
 extern volatile u32 GAME_net_session[];     /* 0x003acdf8 session object */
 extern volatile u32 GAMENM_joining;         /* 0x0025d1a4 1 from choosing a game in the list until the host accepts */
 extern volatile u32 GAMENM_link;            /* 0x0034b8bc network manager: 1 idle, 2 asking to join, 3 in a session */
-extern void GAMENM_devctl(void);            /* 0x00218928 sceIoDevctl (dev, cmd, in, inlen, out, outlen) */
 extern volatile u32 GAME_adhoc_state;       /* 0x0025b1a0 ad-hoc wrapper: 0 idle, 2 connecting, 3 connected, 4 disconnecting */
 extern int  GAME_adhoc_connect(const void *group);   /* 0x00055138 joins this group: wrapper 2 and then 3; < 0 = refused */
 extern void GAME_net_set_error(void *session, const char *msg, u32 code);   /* 0x00207120 */
@@ -39,7 +39,8 @@ extern void GAMENM_open_socket(void *manager);      /* 0x000ee068 opens the PDP 
 extern volatile u32 GAMENM_asked;           /* 0x0025d1ac host: counts down after a player's request to join */
 extern u32  GAME_adhoc_disconnect(void);    /* 0x000551cc leaves the network, wrapper 4 and then 0 */
 extern u32  GAME_net_time_ms(void);         /* 0x000f25d0 */
-extern volatile u32 GAME_frame_counter;     /* 0x0025c0e4 +1 after each co-op frame wait */
+int net_ppsspp(void);                       /* net_fix.c */
+extern volatile u32 net_ctl_other;          /* net_fix.c */
 extern void GAMENM_draw_begin(void);        /* 0x0002238c start of the frame's vertex buffers (all that NuFrameBegin 0x88a0 does) */
 extern void GAMENM_section_begin(void);     /* 0x0001dd98 (-1) */
 extern void GAMENM_section_clear(void);     /* 0x0001dd50 (1.0, what, colour): 0xe00 = all but the picture */
@@ -53,7 +54,9 @@ extern void GAME_text_draw(void);           /* 0x000c8350 (x,y,z,sx,sy,sz,size, 
 #define NM_WANT    (GAME_net_session[0x24 / 4])     /* the state it is on its way to */
 #define NM_NET     (GAME_net_session[0x28 / 4])     /* the network this console is in: 1 = the lobby's */
 #define NM_NETWANT (GAME_net_session[0x2c / 4])     /* the network it wants: 0 while an error or the way out closes it */
-#define NM_GAVE_UP (GAME_net_session[0x30 / 4])     /* net_fix.c N3 sets 5: a connect without an answer for 10 s */
+#define NM_GAVE_UP (GAME_net_session[0x30 / 4])     /* net_fix.c N3 sets 5: a join without an answer for NET_ANSWER_MS */
+#define NM_OPEN    (GAME_net_session[0x04 / 4])     /* the session exists: 0 after its shutdown 0x206c14 */
+#define NM_ERROR   (GAME_net_session[0x54 / 4])     /* 1..5 as above */
 #define NM_SOCK    (((volatile int *)&GAMENM_manager)[0x1a8 / 4])   /* the PDP socket, -1 none */
 #define NM_SOCK_CLOSED (((volatile int *)&GAMENM_manager)[0x188 / 4])   /* 1: 0xee068 may open one */
 #define NM_GAMES   (GAME_net_session[0x82c / 4])    /* games in the list */
@@ -70,8 +73,12 @@ extern void GAME_text_draw(void);           /* 0x000c8350 (x,y,z,sx,sy,sz,size, 
 #define T_NOT_JOINED 364     /* Could not join the game. */
 #define T_SLEEP      365     /* Connection lost: the system entered sleep mode. */
 #define T_WAIT_OTHER 366     /* Waiting for the other player... */
+#define T_VERSION    367     /* A player here has another version of the game. */
 /* LSW2's own */
 #define T_LOST       1509    /* Connection to network lost */
+#define T_WLAN_OFF   1518    /* WLAN switch off */
+#define T_LEAVING    1514    /* Disconnecting from network... */
+#define T_OTHER_LOST 1528    /* Connection to other player lost. */
 #define T_CONNECTING 1510    /* Connecting to host... (LSW2 has it but never shows it) */
 
 static u32 nc_tries;                        /* the network check below is joining again */
@@ -82,14 +89,24 @@ static void nm_text(u32 *regs, u32 id)      /* the draw call's string */
     if (GAMEC_text_ptrs[id]) regs[4] = GAMEC_text_ptrs[id];
 }
 
+/* a lobby of another version is there (net_fix.c ctl_scan, at every join of the lobby's group, so every 30 s while nobody is found):
+ * its players and this one cannot see each other.  In turns with the usual line, 4 s each */
+static u32 nm_or_version(u32 id) { return net_ctl_other && (GAME_net_time_ms() >> 12 & 1) && GAMEC_text_ptrs[T_VERSION] ? T_VERSION : id; }
+
 void lsw1_netmsg_host_pre(u32 *regs)        /* wrap 0x0010e100: state 1 */
 {
-    nm_text(regs, nm_lost() ? T_LOST : T_WAITING);
+    nm_text(regs, nm_lost() ? T_LOST : nm_or_version(T_WAITING));
 }
 
-void lsw1_netmsg_joined_pre(u32 *regs)      /* wrap 0x0010e1d4: states 3 and 4 */
+static u32 nm_error_text(void)              /* the session has ended: as the lobby's error screen */
 {
-    nm_text(regs, NM_STATE == 3 ? T_JOINED : T_CONNECTED);
+    u32 e = NM_ERROR;
+    return e == 1 ? T_WLAN_OFF : e == 3 ? T_OTHER_LOST : e == 4 ? T_NOT_JOINED : e == 5 ? T_SLEEP : T_LOST;
+}
+
+void lsw1_netmsg_joined_pre(u32 *regs)      /* wrap 0x0010e1d4: states 3 and 4; lost while the save block was sent: the screen stays */
+{                                           /* in that state until the next level is there */
+    nm_text(regs, NM_WANT == 5 ? nm_error_text() : NM_STATE == 3 ? T_JOINED : T_CONNECTED);
 }
 
 /* wrap 0x0010dcd4 (the lobby's update 0x10dca0: jal 0x208eb8, the network update): is the ad-hoc server still there?
@@ -98,24 +115,12 @@ void lsw1_netmsg_joined_pre(u32 *regs)      /* wrap 0x0010e1d4: states 3 and 4 *
  * again: every NC_EVERY_MS, and at once when the last game of the list is gone, as it is when the server was the host's.
  * The session stays "in network 1" (+0x28) all the time: a player who joins in that moment is handled as ever, leaving the
  * lobby waits for the wrapper (0x206c14), and 0x207164 does nothing by itself.  With the server alive it takes about 2 s,
- * the state (hosting, list) and the socket stay, and nothing is shown.  NC_TRIES: PPSSPP answers "busy" for a moment after
- * a disconnect; a try at a closed server stands still for up to 5.5 s, the ones after it return at once; a server that does not
- * answer at all: net_fix.c N3 gives up after 10 s. */
+ * the state (hosting, list) and the socket stay, and nothing is shown.  The server is gone when it refused NC_TRIES joins,
+ * or did not take one for 5 s so often, or left one without an answer for 30 s (net_fix.c N3, N7: the calls to PPSSPP are made
+ * by another thread, the lobby goes on meanwhile).  An answer that is only late changes nothing. */
 #define NC_EVERY_MS  30000u
-#define NC_AGAIN_MS  300u
-#define NC_TRIES     4u
-static u32 nc_since, nc_games, nc_last, nc_pc;   /* nc_tries: 0 none, else joining again, 1 + the tries so far */
-
-static int nc_ppsspp(void)
-{
-    static bh_args a; static bh_ret r;
-    if (!nc_pc) {
-        a.i[0] = (u32)"kemulator:"; a.i[1] = 3;             /* EMULATOR_DEVCTL__IS_EMULATOR; an unknown device elsewhere */
-        r.v0 = ~0u; bh_call((void *)GAMENM_devctl, &a, &r);
-        nc_pc = r.v0 == 0 ? 1 : 2;
-    }
-    return nc_pc == 1;
-}
+#define NC_TRIES     3u
+static u32 nc_since, nc_games;              /* nc_tries: 0 none, else joining again, 1 + the tries so far */
 
 /* regs only for the wrap; GAME_adhoc_connect / _disconnect overwrite s0 / s1 (tools/check_clobbers.py): last thing each time */
 void lsw1_netcheck_pre(u32 *regs)
@@ -132,13 +137,7 @@ void lsw1_netcheck_pre(u32 *regs)
         }
         else if (GAME_adhoc_state != 0 || NM_WANT == 5 || NM_NETWANT == 0) return;
         else if (nc_tries > NC_TRIES || NM_GAVE_UP >= 5) { GAME_net_set_error((void *)GAME_net_session, "", 2); return; }
-        else {
-            now = GAME_net_time_ms();
-            if (nc_tries > 1 && now - nc_last < NC_AGAIN_MS) return;
-            nc_last = now; nc_tries++;
-            GAME_adhoc_connect((const void *)(GAME_net_session + 0x6c / 4));
-            return;
-        }
+        else { nc_tries++; GAME_adhoc_connect((const void *)(GAME_net_session + 0x6c / 4)); return; }
     }
     gone = NM_STATE == 2 && nc_games && !NM_GAMES;
     nc_games = NM_STATE == 2 ? NM_GAMES : 0;
@@ -148,9 +147,109 @@ void lsw1_netcheck_pre(u32 *regs)
     if (!nc_since) nc_since = now ? now : 1;
     if (!gone && now - nc_since < NC_EVERY_MS) return;
     nc_since = 0;
-    if (!nc_ppsspp()) return;
+    if (!net_ppsspp()) return;
     nc_tries = 1; NM_GAVE_UP = 0;
     GAME_adhoc_disconnect();
+}
+
+/* ---- the way out ----------------------------------------------------------------------------------------------------
+ * LSW2 leaves the network in three places, each of them starts the shutdown and calls the network update until the session is gone,
+ * without a picture: Back on the list (0x10ddd8), Back on the error screen (0x10df40), and Quit in a game with another player
+ * (0x10d3c8).  That is as long as the ad-hoc server needs, or 15 s for the last messages to a partner who no longer answers.  Here
+ * (menu table 0x24a794, 0x24a778) every frame does one network update instead, the lobby says "Disconnecting from network...",
+ * and what follows LSW2's loop comes when the session is gone. */
+extern void GAMENM_lobby_update(u32 *menu);      /* 0x0010dca0 */
+extern void GAMENM_net_update(void);             /* 0x00208eb8 */
+extern void GAMENM_shutdown(void);               /* 0x00208ed8 */
+extern void GAMENM_lobby_close(void);            /* 0x0010dc2c */
+extern void GAME_sound(const char *name, int zero);   /* 0x0009c9fc */
+extern void GAMEPD_unpause(int);                 /* 0x000f49ac */
+extern int  GAME_sceKernelDelayThread(u32 usec); /* 0x002187e8 */
+extern volatile u32 GAMENM_lobby_state;          /* 0x0025d714 the state the draw 0x10dfc0 goes by */
+extern volatile u32 GAMENM_paused;               /* 0x0025c258 1: the lobby was opened from the pause menu */
+extern volatile float GAMENM_title_fade;         /* 0x0025c2a8 */
+extern volatile u32 GAMENM_bfc8;                 /* 0x0025bfc8 0xf4644 sets it 0 */
+extern void GAMENM_quit_update(u32 *menu);       /* 0x0010d33c the quit confirm's update; menu +0x34 = 0 Yes */
+extern void GAMEPD_exit_to(int area);            /* 0x0010ac90 */
+extern volatile u32 GAME_hub_busy_a;             /* 0x0025c060 */
+extern unsigned char *volatile GAME_level_ptr;   /* 0x0025c4a0 +0x120 level number, 0x1c = the hub */
+#define NM_COOP    (GAME_net_session[0x3c / 4])     /* a game with another player is on (0x209094); 0x206cc0 clears it */
+extern volatile u32 GAME_menu_depth;             /* 0x0025b988 */
+extern volatile u32 GAMEL1R_cutscene;            /* 0x0025dec8 */
+extern volatile u32 GAMENM_frame;                /* 0x0025df0c +1 on every round of the main loop */
+static u32 nm_leaving;                           /* 1 from the list, 2 from the error screen, 3 that in a game: to the title, as LSW2 */
+
+static u32 nm_step(void)                         /* one step of the shutdown; 1 = the session is gone */
+{
+    GAMENM_net_update();
+    GAME_sceKernelDelayThread(500);              /* as LSW2's lobby update */
+    return !NM_OPEN;
+}
+
+/* A way out goes on only from one frame to the next: when the menu was closed or covered in between, it is over (the session closes
+ * all the same as soon as somebody updates it), and nothing is answered for the player when a menu of that kind opens again. */
+static u32 nm_quitting;
+static u32 nm_seen[2];                           /* the last round of the list's update, of the quit confirm's */
+static void nm_same_menu(u32 k)
+{
+    if (GAMENM_frame - nm_seen[0] > 1) nm_leaving = 0;
+    if (GAMENM_frame - nm_seen[1] > 1) nm_quitting = 0;
+    nm_seen[k] = GAMENM_frame;
+}
+
+void lsw1_lobby_update(u32 *menu)
+{
+    u32 how;
+    nm_same_menu(0);
+    if (!nm_leaving) {
+        if ((NM_STATE != 2 && NM_STATE != 5) || !menu[0x6c / 4] || (NM_STATE == 2 && menu[0x68 / 4]) || !NM_OPEN) { GAMENM_lobby_update(menu); return; }
+        nm_leaving = NM_STATE == 2 ? 1 : NM_COOP ? 3 : 2; nc_tries = 0;
+        GAME_sound("menuBack", 0);
+        GAMENM_shutdown();
+    }
+    GAMENM_lobby_state = 0;                      /* its text: lsw1_netmsg_joining_pre */
+    if (!nm_step()) return;
+    how = nm_leaving; nm_leaving = 0;
+    GAMENM_title_fade = 0.0f;
+    if (how == 1 && GAMENM_paused) { GAMEPD_unpause(0); GAMENM_paused = 0; }
+    if (how != 1) NM_WANT = 0;                   /* 0x209074(0) */
+    GAMENM_lobby_close();
+    GAMENM_bfc8 = 0;
+    if (how == 3) GAMEPD_exit_to(0xc2);
+    else if (how == 2 && GAMENM_paused) { GAMEPD_unpause(0); GAMENM_paused = 0; }
+}
+
+/* the quit confirm: Yes in the hub with a session open.  Both consoles get here on the same frame, each closes its own; the menu stays
+ * and takes no buttons meanwhile, then LSW2's update does the rest: its loop ends at once. */
+void lsw1_quit_update(u32 *menu)
+{
+    nm_same_menu(1);
+    if (!nm_quitting) {
+        if (!menu[0x68 / 4] || menu[0x34 / 4] || GAME_hub_busy_a || !GAME_level_ptr || *(volatile u32 *)(GAME_level_ptr + 0x120) != 0x1c || !NM_OPEN) {
+            GAMENM_quit_update(menu); return;
+        }
+        nm_quitting = 1;
+    }
+    GAMENM_shutdown();                           /* (each time, as LSW2's loop) */
+    if (!nm_step()) return;
+    nm_quitting = 0;
+    menu[0x34 / 4] = 0; menu[0x68 / 4] = 1;
+    GAMENM_quit_update(menu);
+}
+
+/* jal 0x001d8884: START of the player who paused closes all menus (0xf49ac), whatever they are doing; LSW2 leaves that out only in session
+ * state 5.  Here also while the network is being left. */
+u32 lsw1_start_state(void)
+{
+    return (nm_leaving && GAMENM_frame - nm_seen[0] <= 1) || (nm_quitting && GAMENM_frame - nm_seen[1] <= 1) ? 5 : NM_STATE;
+}
+
+/* net_delay.c: a moment in which nobody minds 30 pictures a second: a menu is open (pause, shop), or a cutscene runs */
+int net_quiet(void) { return GAME_menu_depth || GAMEL1R_cutscene; }
+
+void lsw1_netmsg_joining_pre(u32 *regs)     /* wrap 0x0010e0a8: state 0 */
+{
+    if (nm_leaving) nm_text(regs, T_LEAVING);
 }
 
 void lsw1_netmsg_failed_pre(u32 *regs)      /* wrap 0x0010e2a4: error 2 */
@@ -179,20 +278,34 @@ static void nm_line(u32 s, float y)         /* one centred line, size and width 
 void lsw1_netmsg_list_post(u32 *regs)
 {
     u32 join = GAMENM_joining || GAMENM_link == 3, lost = nm_lost();
-    u32 s = GAMEC_text_ptrs[lost ? T_LOST : join ? T_CONNECTING : T_SEARCHING];
+    u32 s = GAMEC_text_ptrs[lost ? T_LOST : join ? T_CONNECTING : nm_or_version(T_SEARCHING)];
     if (!s || (regs[2] && !join && !lost)) return;
     nm_line(s, NM_LIST_Y(regs[2]));
 }
 
-/* wrap 0x000f6600 (the main loop's wait for the other console: jal 0x208eb8, the network update, then 5 us of sleep).
- * Between two frames: the last one is finished and handed over, nothing of the next has begun.  Two pictures go through the
- * engine's own frame end 0x2f384, without the frame timing around it (0x8a3c), so the game's clock knows nothing of them:
- * the first puts the last frame on the screen (0x42380 copies the draw buffer) and draws the text onto it, the second puts
- * that on the screen and draws nothing.  When the game goes on it is shown for one frame more. */
+/* ---- lost while a level change is under way ----------------------------------------------------------------------------
+ * jal 0x000f6630 (main loop, session state 5; was jal 0xf45c0): LSW2 opens the lobby with the error, which pauses the game.  A change
+ * that has already been asked for then never comes, because the loop is not left while the game is paused (0xf64d8), and the
+ * lobby takes no buttons, because the picture has faded: only HOME helped.  So: the change first, the error in the new level. */
+extern void GAMENM_open_error(void);             /* 0x000f45c0 */
+extern volatile int GAME_next_level;             /* 0x0025c420 -1 = none */
+extern volatile int GAMENM_next_level2;          /* 0x0025c2dc -1 = none; the loop asks for both */
+void lsw1_netlost(void)
+{
+    if (!GAMENM_bfc8 && (GAME_next_level & GAMENM_next_level2) != -1) return;
+    GAMENM_open_error();
+}
+
+/* ---- waiting for the other console ------------------------------------------------------------------------------------
+ * net_fix.c net_sleep_watch, in the main loop's wait for the other one's input (0xf6608) and in the barriers before and after a level is
+ * loaded (0x208034): ms = how long it has lasted, 0 = it begins.  All of them are between two frames: the last one is finished
+ * and handed over, nothing of the next has begun.  Two pictures go through the engine's own frame end 0x2f384, without the frame
+ * timing around it (0x8a3c), so the game's clock knows nothing of them: the first puts the last frame on the screen (0x42380
+ * copies the draw buffer) and draws the text onto it, the second puts that on the screen and draws nothing.  When the game goes
+ * on it is shown for one frame more. */
 #define NW_AFTER_MS  1500u
 #define NW_Y         (-0.5f)                /* above the bottom edge: menus and "the host is saving" are in the middle */
-extern volatile unsigned char GAME_sync_local;   /* 0x0025d199 +1 after each level barrier: the frame counter starts again */
-static u32 nw_frame, nw_calls, nw_since, nw_done;
+static u32 nw_shown;                        /* the text of this wait */
 
 static void nw_call(void (*fn)(void), float f, u32 i0, u32 i1)
 {
@@ -200,28 +313,27 @@ static void nw_call(void (*fn)(void), float f, u32 i0, u32 i1)
     bh_call((void *)fn, &nm_a, &nm_r);
 }
 
-static __attribute__((noinline)) void nw_show(u32 s)
+static __attribute__((noinline)) void nw_show(u32 s, u32 clear)
 {
     GAMENM_draw_begin();
     nw_call(GAMENM_section_begin, 0.0f, 0xffffffffu, 0);
     GAMENM_hud_font();
     nw_call(GAMENM_hud_light, 1.0f, 0, 0);
-    nw_call(GAMENM_section_clear, 1.0f, 0xe00, 0);
+    nw_call(GAMENM_section_clear, 1.0f, clear, 0);
     nm_line(s, NW_Y);
     GAMENM_section_end();
     nw_call(GAMENM_present, 0.0f, 0xffffffffu, 0);
     nw_call(GAMENM_present, 0.0f, 0xffffffffu, 0);
 }
 
-void lsw1_netwait_pre(u32 *regs)
+void net_waiting(u32 ms)
 {
-    u32 now, frame = GAME_frame_counter ^ (u32)GAME_sync_local << 24;
-    (void)regs;
-    if (frame != nw_frame) { nw_frame = frame; nw_calls = nw_since = nw_done = 0; return; }
-    if (nw_done || (nw_calls++ & 15)) return;       /* the clock on every 16th round of a longer wait only */
-    now = GAME_net_time_ms();
-    if (!nw_since) { nw_since = now ? now : 1; return; }
-    if (now - nw_since < NW_AFTER_MS) return;
-    nw_done = 1;
-    if (GAMEC_text_ptrs[T_WAIT_OTHER]) nw_show(GAMEC_text_ptrs[T_WAIT_OTHER]);
+    u32 id = 0;
+    if (!ms) nw_shown = 0;
+    if (NM_STATE != 3 && NM_STATE != 4) return;
+    if (NM_WANT == 5) id = nm_error_text();
+    else if (ms >= NW_AFTER_MS) id = T_WAIT_OTHER;
+    if (!id || id == nw_shown || !GAMEC_text_ptrs[id]) return;
+    nw_show(GAMEC_text_ptrs[id], nw_shown ? 0xb00 : 0xe00);   /* a second text: on black, the first is part of the picture */
+    nw_shown = id;
 }

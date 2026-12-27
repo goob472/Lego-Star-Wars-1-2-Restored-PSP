@@ -49,6 +49,7 @@ int GAME_char_unlocked(int id);             /* 0x000ff7a0                       
 extern volatile u32 GAME_rand_state;        /* 0x0025c2d8 gp-0x6590, state of the game LCG 0010fdd8          */
 
 extern volatile u32 GAME_net_coop_active;   /* 0x003ace34 co-op session running (FUN_00209094)               */
+extern volatile u32 GAME_net_state;         /* 0x003ace18 session state: 5 = lost                           */
 extern volatile u32 GAME_frame_counter;     /* 0x0025c0e4 lockstep frame counter (net_fix.c)                 */
 extern int GAME_sceKernelDelayThread(u32 usec);
 
@@ -99,9 +100,16 @@ void bh_crowd_tick(void)
     if (!GAME_level_ptr || *(volatile s32 *)(GAME_level_ptr + 0x11c) != HUB_LEVEL_ID) return;
     if (GAME_hub_busy_a != 0) return;
     if (st == 0xe || st == 0xa || st == 0x10 || st == 0x11 || st == 0x12) return;   /* PSP values of PS2 0xc,0xa,0xe..0x10 (kept from 001000c0) */
-    if (GAME_net_coop_active && GAME_crowd_pending != -1) {          /* co-op: publish on the agreed frame */
+    if (GAME_net_coop_active && GAME_net_state != 5 && GAME_crowd_pending != -1) {   /* co-op: publish on the agreed frame */
         if ((s32)(GAME_frame_counter - coop_publish_at) < 0) return;
         while (!coop_loaded) GAME_sceKernelDelayThread(1000);       /* the other console waits in lockstep */
+        coop_loaded = 0;
+        GAME_crowd_last = GAME_crowd_pending;
+        GAME_crowd_pending = -1;
+        return;
+    }
+    if (coop_loaded && GAME_crowd_pending != -1) {   /* loaded for a session that is lost: its frames no longer count, and while a
+                                                        character is pending the Cantina cannot be left (0xf6538) */
         coop_loaded = 0;
         GAME_crowd_last = GAME_crowd_pending;
         GAME_crowd_pending = -1;

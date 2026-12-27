@@ -7,7 +7,7 @@
  * Here the frame packets leave the reliable channel (net_stream.py turns the manager send in 0x2077e4, the jalr at
  * 0x207914, into a nop) and travel in our own datagrams on the same PDP socket and peer port:
  *  - every datagram carries ALL of this console's frame packets the peer has not confirmed yet (oldest first, as
- *    many as fit in 0x100 bytes), so a lost datagram is covered by the next one, one frame later, with no resend;
+ *    many as fit in MAXDG bytes, the rest in more datagrams), so a lost datagram is covered by the next one, one frame later, with no resend;
  *  - each packet is sent as the bytes that differ from the previous frame's packet (lossless; the pad record
  *    changes little from frame to frame), typically a few bytes instead of 0xd8;
  *  - each datagram carries the peer's next expected frame (the ack), a send time and an echo of the peer's last
@@ -35,12 +35,19 @@ void *memcpy(void *, const void *, unsigned int);
 
 #define PKT    0xd8
 #define HIST   64                       /* frames kept on each side (power of two) */
-#define MAXDG  0x100                    /* datagram size cap (the game's own are <= 0xff) */
+#define MAXDG  0x1e0                    /* datagram size cap (every version reads up to RXDG) */
+#define RXDG   0x200
+#define MQDG   0x100                    /* the game's own datagrams are <= 0xff */
 #define TRAILER 12                      /* room for net_delay_blocks_out after the frames */
 #define HDR    28
+#define ENC_MAX (PKT + 2)               /* the longest encoding of a packet, every byte changed (net_size_test.py) */
+#define MORE   4                        /* datagrams per send at most */
+_Static_assert(HDR + 1 + ENC_MAX + TRAILER <= MAXDG && MAXDG <= RXDG, "any frame must fit into a datagram");
 #define MAGIC  0x324e534cu              /* "LSN2" (28-byte header) */
 #ifdef NET_TRACE                        /* test builds: changed by net_bench.py (TUNE=) while the game runs */
-u32 net_tune[8] = { 80, 135, 5, 1, 16, 12 }, net_spin_n;
+u32 net_tune[9] = { 80, 135, 5, 1, 16, 12, 0, 1, 1 }, net_spin_n;   /* [6]: 1 = every frame is sent at its largest */
+#define T_CALM   net_tune[8]
+#define T_LOOSE  net_tune[7]
 #define SPIN_COUNT net_spin_n++
 #define T_POLLS  net_tune[0]
 #define T_LONG   net_tune[1]
@@ -49,11 +56,13 @@ u32 net_tune[8] = { 80, 135, 5, 1, 16, 12 }, net_spin_n;
 #else
 #define T_POLLS  80u                    /* PPSSPP: looks at the socket per turn of the wait loop. The game's clock against the PC's while
                                            it waits (net_wait_clock.py): 0-40 looks 1.5 x, 80 1.2 x, 160 0.7 x; 0: as on a PSP */
-#define T_LONG   135u                   /* PPSSPP: after so long a wait (in 1/8 ms, 16 ms) an eighth of the looks; and from the start of the
-                                           wait after two waits in a row that were 5/8 longer still, until some short ones: on a link
+#define T_LOOSE  1u                     /* looks per turn in a wait that is not held tight: about the processor time of sleeping only */
+#define T_LONG   135u                   /* PPSSPP: after so long a wait (in 1/8 ms, 16 ms) only T_LOOSE looks; and from the start of the
+                                           wait after two waits in a row that were longer than that, until some short ones: on a link
                                            that is always slow (delay Off) the game must not run in slow motion */
 #define RESEND_MS 5u                    /* PPSSPP: while waiting, the latest datagram again after so long (a PSP: 15) */
 #define SPIN_COUNT ((void)0)
+#define T_CALM   1                      /* long_waits() */
 #define T_SECOND 1                      /* PPSSPP: every frame's datagram once more after the drawing */
 #endif
 
@@ -74,7 +83,7 @@ int  net_delay_window(u32 *stalls, u32 *depth, u32 *wait);   /* net_delay.c: thi
 #define MQ 8
 /* all state in one structure (one base address: the blob relocator wants few distinct lui/lo groups) */
 static struct ns {
-    u8  txh[HIST][PKT], rxh[HIST][PKT], zero[PKT], dg[MAXDG], rb[0x200], txm[HIST];
+    u8  txh[HIST][PKT], rxh[HIST][PKT], zero[PKT], dg[MAXDG], rb[RXDG], txm[HIST];
     u32 tx_next, peer_ack, rx_next;              /* frames sent / confirmed by the peer / received in order */
     u32 echo_at, last_send;
     int peer_epoch_set, min_set, seen_any, sock, live, have_echo;
@@ -84,7 +93,7 @@ static struct ns {
     u32 looked, peer_per, tx_at, turns, turn_frame, slow, pc, second;
 
 } S = { .sock = -1 };
-static struct { u8 mq[MQ][MAXDG], mq_mac[MQ][8]; u32 mq_len[MQ], mq_port[MQ], mq_n, mq_r; } Q;   /* the manager's datagrams, read while spinning */
+static struct { u8 mq[MQ][MQDG], mq_mac[MQ][8]; u32 mq_len[MQ], mq_port[MQ], mq_n, mq_r; } Q;   /* the manager's datagrams, read while spinning */
 
 /* diagnostics (read by the test harness): sent, received, frames in, old epoch, bad, resent, largest datagram,
  * round trip ms, deviation ms; frame pacing, counted per co-op frame here: frames, gaps over 25 ms (a missed 60 Hz
@@ -142,7 +151,8 @@ void net_stream_reset(void)                         /* from net_delay_reset (RES
 }
 
 /* the bytes of cur that differ from base: tokens [same count][new count][new bytes], covering PKT bytes.
- * A single equal byte between changes stays inside the literal, so a token never costs more than it covers. */
+ * A single equal byte after a change stays inside the literal, so a token never costs more than it covers but for the 2 bytes
+ * of the first one: ENC_MAX. */
 __attribute__((noinline)) static int encode(u8 *o, int cap, const u8 *cur, const u8 *base)
 {
     int i = 0, n = 0;
@@ -150,7 +160,7 @@ __attribute__((noinline)) static int encode(u8 *o, int cap, const u8 *cur, const
         int z = 0, s, l;
         while (i < PKT && cur[i] == base[i]) { z++; i++; }
         s = i;
-        while (i < PKT && (cur[i] != base[i] || (i + 1 < PKT && cur[i + 1] != base[i + 1]))) i++;
+        while (i < PKT && (cur[i] != base[i] || i + 1 == PKT || cur[i + 1] != base[i + 1])) i++;
         l = i - s;
         if (n + 2 + l > cap) return -1;
         o[n++] = (u8)z; o[n++] = (u8)l; memcpy(o + n, cur + s, l); n += l;
@@ -173,35 +183,45 @@ __attribute__((noinline)) static int decode(const u8 *p, int len, u8 *out, const
     return n;
 }
 
-__attribute__((noinline)) static void send_dg(void)
+/* the frames from `first` on, as many as fit; returns the first one that did not */
+__attribute__((noinline)) static u32 send_from(u32 first)
 {
     bh_args a = BH_ARGS0; bh_ret r;
-    u32 k, first, now = GAME_net_time_ms(); int pos = HDR, cnt = 0;
-    if (S.sock < 0 || S.tx_next == 0) return;
-    first = S.peer_ack;
-    if (S.tx_next - first > HIST - 1) first = S.tx_next - (HIST - 1);
+    u32 k, now = GAME_net_time_ms(); int pos = HDR, cnt = 0;
     for (k = first; k < S.tx_next && cnt < 255; k++) {
         const u8 *base = k ? S.txh[(k - 1) & (HIST - 1)] : S.zero;
         int n;
-        if (pos + 1 >= MAXDG - TRAILER) break;
-        n = encode(S.dg + pos + 1, MAXDG - TRAILER - pos - 1, S.txh[k & (HIST - 1)], base);
+#ifdef NET_TRACE
+        static u8 other[PKT];
+        if (net_tune[6]) { for (n = 0; n < PKT; n++) other[n] = (u8)~S.txh[k & (HIST - 1)][n]; base = other; }   /* (all literal: read without a base) */
+#endif
+        n = pos + 1 + 2 <= MAXDG - TRAILER ? encode(S.dg + pos + 1, MAXDG - TRAILER - pos - 1, S.txh[k & (HIST - 1)], base) : -1;
         if (n < 0) break;
         S.dg[pos] = S.txm[k & (HIST - 1)]; pos += 1 + n; cnt++;
     }
     wr32(S.dg, MAGIC); wr16(S.dg + 4, S.my_epoch); S.dg[6] = (u8)cnt; S.dg[7] = (u8)S.have_echo;
     wr32(S.dg + 8, first); wr32(S.dg + 12, S.rx_next);
     wr16(S.dg + 16, now); wr16(S.dg + 18, S.echo_t); wr16(S.dg + 20, now - S.echo_at);
-    {   u32 st, dp, wt;                                 /* this console's last window: stalls, depth, average wait ms */
+    {   u32 st, dp, wt, age;                            /* this console's last window: stalls, depth, average wait ms */
         if (net_delay_window(&st, &dp, &wt)) {          /* (0xff = none yet) */
             S.dg[22] = (u8)(st > 254 ? 254 : st); S.dg[23] = (u8)(dp > 254 ? 254 : dp); S.dg[24] = (u8)(wt > 255 ? 255 : wt);
         } else S.dg[22] = S.dg[23] = S.dg[24] = 0xff;
-        k = now - S.tx_at;                              /* the newest frame's age; not 0: this build measures arrivals */
-        S.dg[25] = (u8)(k > 254 ? 255 : k + 1); S.dg[27] = (u8)(net_delay_period() / 2);
+        age = now - S.tx_at + (S.tx_next - k) * net_delay_period() / 3;   /* the newest frame's age (in here: a frame time earlier for */
+        S.dg[25] = (u8)(age > 254 ? 255 : age + 1); S.dg[27] = (u8)(net_delay_period() / 2);   /* each left out); not 0: this build measures arrivals */
         S.dg[26] = (u8)net_delay_blocks_out(S.dg + pos); pos += S.dg[26]; }
     if ((u32)pos > ns_stat[NS_BYTES_MAX]) ns_stat[NS_BYTES_MAX] = pos;
     a.i[0] = (u32)S.sock; a.i[1] = (u32)S.dg; a.i[2] = (u32)pos; a.i[3] = (u32)GAME_net_peer_addr; a.i[4] = rd16(GAME_net_peer_addr + 6);
     bh_call((void *)GAME_net_pdp_send, &a, &r);
     S.last_send = now; ns_stat[NS_SENT]++;
+    return k;
+}
+
+__attribute__((noinline)) static void send_dg(void)
+{
+    u32 first = S.peer_ack, n;
+    if (S.sock < 0 || S.tx_next == 0) return;
+    if (S.tx_next - first > HIST - 1) first = S.tx_next - (HIST - 1);
+    for (n = 0; n < MORE; n++) if ((first = send_from(first)) >= S.tx_next) break;
 }
 
 /* net_delay_tx: this frame's packet (after the game built it in 0x2c9c48) with net_delay's meta byte */
@@ -214,10 +234,15 @@ void net_stream_send_frame(const u8 *pkt, u32 meta)
     send_dg();
 }
 
+/* Every wait is long (net_stream_spin): a slow link without a delay for it.  There nothing is gained by looking more often, and more datagrams can hold
+ * each other up (PPSSPP's relay is a TCP connection: one that is late holds all behind it), so all is as it was in 0.7.3 and on a PSP.
+ * With looks and the extra datagrams the buttons were 1 to 2 ms slower at 35 and 60 ms one way. */
+static int long_waits(void) { return S.slow >= 4 && T_CALM; }
+
 /* net_sleep_watch (the game is waiting for the other console): repeat the latest datagram every RESEND_MS */
 void net_stream_idle(void)
 {
-    if (S.tx_next && S.sock >= 0 && GAME_net_time_ms() - S.last_send >= (net_stream_ppsspp() ? RESEND_MS : 15)) { ns_stat[NS_RESENT]++; send_dg(); }
+    if (S.tx_next && S.sock >= 0 && GAME_net_time_ms() - S.last_send >= (net_stream_ppsspp() && !long_waits() ? RESEND_MS : 15)) { ns_stat[NS_RESENT]++; send_dg(); }
 }
 
 __attribute__((noinline)) static void rtt_sample(int m)
@@ -231,6 +256,8 @@ __attribute__((noinline)) static void rtt_sample(int m)
     }
     S.rtt_n++; ns_stat[NS_RTT] = S.srtt8 >> 3; ns_stat[NS_RTTVAR] = S.rttvar4 >> 2;
 }
+
+u32 net_stream_rtt(void) { return S.rtt_n < 30 ? 9999u : (u32)(S.srtt8 >> 3); }
 
 int net_stream_peer_window(u32 *stalls, u32 *depth, u32 *wait)
 {
@@ -334,7 +361,7 @@ __attribute__((noinline)) static int poll_once(void)
         if (rd32(S.rb) == MAGIC && n >= HDR && same_mac(mac)) process(S.rb, n);
     } else {
         u32 q = (Q.mq_r + Q.mq_n) % MQ;
-        if (n > MAXDG) n = MAXDG;
+        if (n > MQDG) n = MQDG;
         memcpy(Q.mq[q], S.rb, n); memcpy(Q.mq_mac[q], mac, 6); Q.mq_len[q] = (u32)n; Q.mq_port[q] = port & 0xffff; Q.mq_n++;
     }
     return 1;
@@ -364,14 +391,14 @@ int net_stream_spin(void)
     SPIN_COUNT;
     if (!S.live || S.sock < 0 || !T_POLLS || !net_stream_ppsspp()) return 0;
     if (S.turn_frame != S.tx_next) {                    /* a new frame's wait: was the last one long? */
-        if (S.turns > T_LONG + T_LONG * 5 / 8) S.slow = S.slow > 5 ? 8 : S.slow + 3; else if (S.slow) S.slow--;
+        if (S.turns > T_LONG + 10) S.slow = S.slow > 5 ? 8 : S.slow + 3; else if (S.slow) S.slow--;
         S.turn_frame = S.tx_next; S.turns = 0;
     }
-    tight = S.slow < 4 && S.turns < T_LONG; n = tight ? T_POLLS : T_POLLS / 8;
+    tight = S.slow < 4 && S.turns < T_LONG; n = tight ? T_POLLS : long_waits() ? 0 : T_LOOSE;
     S.turns += tight ? 3 : 2;                           /* 1/8 ms of the PC's time (net_wait_clock.py) */
     for (i = 0; i < n && Q.mq_n < MQ; i++)
         if (poll_once() && S.rx_next != have) return 1;
-    S.looked = GAME_net_time_ms();
+    if (n) S.looked = GAME_net_time_ms();
     return 0;
 }
 
@@ -385,5 +412,5 @@ void net_stream_late(u32 *regs)
     S.second = 0;
     for (i = 0; i < 4 && Q.mq_n < MQ && poll_once(); i++) ;
     S.looked = GAME_net_time_ms();
-    if (T_SECOND && net_stream_ppsspp()) send_dg();     /* (what 60 more sends a second cost a PSP is not known) */
+    if (T_SECOND && !long_waits() && net_stream_ppsspp()) send_dg();     /* (what 60 more sends a second cost a PSP is not known) */
 }
