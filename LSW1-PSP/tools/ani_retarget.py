@@ -72,8 +72,8 @@ def skeleton(g):
 
 def euler(x, y, z):
     """PSP 0xf8b8: rows of Rx * Ry * Rz (row vectors)"""
-    import math
-    sx, cx, sy, cy, sz, cz = math.sin(x), math.cos(x), math.sin(y), math.cos(y), math.sin(z), math.cos(z)
+    from exact import sin, cos
+    sx, cx, sy, cy, sz, cz = sin(x), cos(x), sin(y), cos(y), sin(z), cos(z)
     return [[cy * cz, cy * sz, -sy], [sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy],
             [cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy]]
 
@@ -100,8 +100,9 @@ def axis_map(C):
 def decompose(E, near):
     """x, y, z with Rx * Ry * Rz = E, each nearest the angle in near (no jumps of a full turn)"""
     import math
-    y = math.asin(max(-1.0, min(1.0, -E[0][2])))
-    x, z = math.atan2(E[1][2], E[2][2]), math.atan2(E[0][1], E[0][0])
+    from exact import asin, atan2
+    y = asin(max(-1.0, min(1.0, -E[0][2])))
+    x, z = atan2(E[1][2], E[2][2]), atan2(E[0][1], E[0][0])
     fix = lambda v, n: v + 2 * math.pi * round((n - v) / (2 * math.pi))
     return [fix(x, near[0]), fix(y, near[1]), fix(z, near[2])]
 
@@ -129,9 +130,9 @@ def channel(a, w, kind):
         if f <= keys[0][0]: return keys[0][1]
         for (t0, v0, s0), (t1, v1, s1) in zip(keys, keys[1:]):
             if f > t1: continue
-            dt = t1 - t0; u = (f - t0) / dt
-            return ((2 * u ** 3 - 3 * u ** 2 + 1) * v0 + (u ** 3 - 2 * u ** 2 + u) * s0 * dt
-                    + (3 * u ** 2 - 2 * u ** 3) * v1 + (u ** 3 - u ** 2) * s1 * dt)
+            dt = t1 - t0; u = (f - t0) / dt; u2 = u * u; u3 = u2 * u
+            return ((2 * u3 - 3 * u2 + 1) * v0 + (u3 - 2 * u2 + u) * s0 * dt
+                    + (3 * u2 - 2 * u3) * v1 + (u3 - u2) * s1 * dt)
         return keys[-1][1]
     return ev, int(round(keys[-1][0]))
 

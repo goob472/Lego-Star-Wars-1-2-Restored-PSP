@@ -16,7 +16,7 @@ work\inject\out_lsw1 (build_lsw1.sh), and the NEW folder work\testgame\LSW2_LSW1
 Never modifies output\, work\diner, any existing work\testgame folder or the input pspdat.dat.
 Every path below is relative to R.
 """
-import os, sys, re, json, glob, time, shutil, argparse, subprocess, threading, hashlib, ctypes
+import os, sys, re, json, glob, time, shutil, argparse, signal, subprocess, threading, hashlib, ctypes
 
 R = os.getcwd()
 L1 = os.path.join('work', 'lsw1_levels')
@@ -77,7 +77,7 @@ class Ctx:
         if self.dry: return 0
         try:
             p = subprocess.Popen(cmd, cwd=os.path.join(R, cwd) if cwd else R, env=env or self.env,
-                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)      # a group of its own (not on Windows): kill() ends all of it
         except OSError as e:
             self.say('cannot start: %s' % e); return 127
         timed = []
@@ -86,16 +86,19 @@ class Ctx:
             timed.append(1)
             try:
                 if os.name == 'nt': subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], capture_output=True)
-                else: p.kill()
+                else: os.killpg(p.pid, signal.SIGKILL)
             except Exception: pass
         t = threading.Timer(timeout, kill) if timeout else None
         if t: t.start()
-        for raw in iter(p.stdout.readline, b''):
-            line = raw.decode('utf-8', 'replace').rstrip('\r\n')
-            print(line, flush=True)
-            if self.log: self.log.write(line + '\n'); self.log.flush()
-        rc = p.wait()
-        if t: t.cancel()
+        try:
+            for raw in iter(p.stdout.readline, b''):
+                line = raw.decode('utf-8', 'replace').rstrip('\r\n')
+                print(line, flush=True)
+                if self.log: self.log.write(line + '\n'); self.log.flush()
+            rc = p.wait()
+        except BaseException: kill(); raise              # Ctrl-C does not reach that group
+        finally:
+            if t: t.cancel()
         if timed:
             self.say('TIMEOUT after %ds, process killed' % timeout); return 124
         self.say('-> rc %d' % rc)
@@ -223,7 +226,7 @@ def step_preflight(c):
     c.say('R = %s' % R)
     v = sys.version_info
     c.say('python %d.%d.%d at %s' % (v[0], v[1], v[2], sys.executable))
-    if v < (3, 8): c.say('python too old (need >= 3.8)'); ok = False
+    if v < (3, 12): c.say('python too old (need >= 3.12)'); ok = False
     if not os.path.isdir(P(L1)): c.say('work\\lsw1_levels not found: run from R'); ok = False
     try:
         import numpy; c.say('  ok   numpy %s (gen_disp)' % numpy.__version__)
@@ -623,5 +626,18 @@ def main():
     sys.exit(1 if bad and not a.dry_run else 0)
 
 
+class Ended(BaseException): """told to end: not a step that failed, main() goes on after one of those (--keep-going)"""
+
+
+def ended(n, _frame):
+    for s in ('SIGHUP', 'SIGTERM'):                 # another one right behind it would interrupt the ending of the step
+        if hasattr(signal, s): signal.signal(getattr(signal, s), signal.SIG_IGN)
+    raise Ended(n)
+
+
 if __name__ == '__main__':
-    main()
+    for s in ('SIGHUP', 'SIGTERM'):                   # the terminal is closed, the Setup is closed: as Ctrl-C, Ctx.run ends the step's processes
+        n = getattr(signal, s, None)
+        if n and signal.getsignal(n) != signal.SIG_IGN: signal.signal(n, ended)      # ignored: started with nohup
+    try: main()
+    except Ended as e: sys.exit(128 + e.args[0])

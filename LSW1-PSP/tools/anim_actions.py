@@ -34,7 +34,7 @@ def action_for(name, amap, actions):
     """TT's action for an LSW1 animation name; else the name itself when it is one of the engine's actions"""
     n = name.lower()
     if n in amap: return amap[n]
-    low = {a.lower(): a for a in actions}
+    low = {a.lower(): a for a in sorted(actions)}
     return low.get(n)
 
 

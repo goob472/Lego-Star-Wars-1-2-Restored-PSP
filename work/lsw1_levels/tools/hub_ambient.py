@@ -13,7 +13,7 @@ off their chairs. Data only, no code, nothing at run time:
 The scripts are read from the base archive and edited here; every edit must match exactly once or the tool stops
 (a different base archive than expected must not be half-edited).
 """
-import os, re, sys
+import math, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'LSW1-PSP', 'tools'))
@@ -119,7 +119,7 @@ def edit_fr_falcon_door(psc):
         if names[no:names.index(bytes(1), no)].lower() == b'door_finish_in' and n >= 4:
             p = [list(struct.unpack_from('<3f', psc, o + 8 + 12 * i)) for i in range(4)]
             if abs(p[1][1] - 1.2) < 0.01: return bytes(psc)                        # already edited
-            dx, dz = p[2][0] - p[1][0], p[2][2] - p[1][2]; L = (dx * dx + dz * dz) ** 0.5
+            dx, dz = p[2][0] - p[1][0], p[2][2] - p[1][2]; L = math.sqrt(dx * dx + dz * dz)
             ux, uz = dx / L * 0.9, dz / L * 0.9
             for i in (0, 1): p[i][0] -= ux; p[i][2] -= uz
             for i in (2, 3): p[i][0] += ux; p[i][2] += uz

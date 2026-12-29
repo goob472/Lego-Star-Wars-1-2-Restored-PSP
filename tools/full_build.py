@@ -26,6 +26,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import struct
@@ -73,8 +74,11 @@ CODE_FILES = ['tools/inject.py', 'tools/prxlayout.py', 'tools/ttdat.py', 'tools/
               'tools/apply_power.py', 'tools/allegrex_check.py', 'tools/mipsdis.py', 'tools/build_pspdat.py',
               'tools/harness/splines.py',   # make_night_area.py (area C's end of area D's door back)
               'tools/fastlib/lswfast.c',
+              'work/lsw1_areacode/gen_vehicle_fsp.py',
               'work/lsw1_levels/build/chars_lsw1.json']   # stable LSW1 character ids (gen_chars writes it once; never regenerate)
 DINER_MUSIC = ['dexinside', 'dexinside_ambience', 'dexoutside', 'dexoutside_ambience']
+EBOOT_NOT = re.compile(r'/hd_tex/|/tools/(check|audit)_|\.(md|ps1|sh\.bak)$|/lsw1_vehicle_fsp\.h$|LSW1-PSP/tools/(gen_disp|emit|moverank|coverpatch|facesplit'
+                       r'|refine|zfight|animpose|lifts|liftlab|exact|title|legal|clut|xmb_art|cutaudio|workers|fastlib|worldcheck|pp\w+)\.py$|/net_src/\w+_(test|bench|relay)\.py$')
 XMB_TITLE = 'LEGO Star Wars I+II: The Video Game'   # #139: PARAM.SFO TITLE (DISC_ID stays ULUS10155: saves, PPSSPP settings)
 
 
@@ -82,8 +86,57 @@ class BuildError(Exception):
     pass
 
 
+def code_files(root=PROJ):
+    """The files of CODE and CODE_FILES: what st_code() stages, a packaged Setup brings (build_setup.py) and eboot_code() looks at. Not
+    the tests that lie beside the code, nor what an editor or a run left there. root: those of the
+    copy there, with what an earlier build left in it"""
+    names = []
+    for rel in CODE + CODE_FILES:
+        p = os.path.join(root, rel)
+        if os.path.isfile(p): names.append(rel)
+        for dp, dn, fn in os.walk(p):
+            dn[:] = [d for d in dn if d not in ('__pycache__', 'build', 'logs')]
+            names += [os.path.relpath(os.path.join(dp, f), root).replace(os.sep, '/') for f in fn
+                      if not re.search(r'^\.|\.(pyc|bak|bak_.*|old|log)$|_test\.py$|^run_.*\.sh$|^setlag\.py$', f)]
+    return sorted(set(names))
+
+
+def copy_code(root):
+    """These files into root, laid out as here -> how many"""
+    names = code_files()
+    for rel in names:
+        d = os.path.join(root, rel); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(os.path.join(PROJ, rel), d)
+    return len(names)
+
+
+def switches():
+    """What is set in the environment that changes what the converters and the compiler make"""
+    return sorted(k for k in os.environ if k.startswith(('GEN_', 'MS_', 'CHAR_', 'HUB_', 'LSW1_', 'REFINE', 'TER_', 'BH_', 'NET_', 'MESH_', 'RIGID_', 'TST0_', 'FR_', 'CUTAUDIO_',
+                                                              'DIAG_')) and os.environ[k])
+
+
+def eboot_code(root=PROJ):
+    """A fingerprint of the source the game's program (EBOOT.BIN) is made from: our code and the scripts that write its tables, not
+    those that only make scenes, pictures or sound (EBOOT_NOT). tools/release_data/eboot_full.json holds the one it was made from.
+    root: look at the copy of the code there"""
+    h = hashlib.sha256()
+    for rel in code_files(root):
+        if EBOOT_NOT.search('/' + rel): continue
+        with open(os.path.join(root, rel), 'rb') as f: h.update(rel.encode() + b'\0' + f.read().replace(b'\r\n', b'\n') + b'\0')
+    return h.hexdigest()
+
+
 FASTLIB = 'lswfast' + {'win32': '.dll', 'darwin': '.dylib'}.get(sys.platform, '.so')
 _arc = {}                                         # this process' open archives
+
+
+def check_release_data(rd=None):
+    """Without --dev the program comes from tools/release_data/eboot_full.json: it must be made from this very source."""
+    if rd is None:
+        with open(os.path.join(PROJ, 'tools', 'release_data', 'eboot_full.json')) as f: rd = json.load(f)
+    if rd.get('code') != eboot_code():
+        raise BuildError('tools/release_data/eboot_full.json holds the game program of other source than this folder\'s: the game would not '
+                         'match its data. Build with --dev (SETUP.md), or use a released version. To renew it: tools/make_release_data.py.')
 
 
 def _unpack_part(job):
@@ -386,9 +439,8 @@ class Build:
         if jobs == 1:
             for x in parts: _unpack_part(x)
         else:
-            import multiprocessing
-            with multiprocessing.Pool(jobs) as pool:
-                for _ in pool.imap_unordered(_unpack_part, parts): pass
+            import workers                                  # LSW1-PSP/tools
+            for _ in workers.each(_unpack_part, parts, jobs): pass
         for f in _arc.values(): f.f.close()
         _arc.clear()
         return count
@@ -397,21 +449,9 @@ class Build:
     # ---------------------------------------------------------------- code
     def st_code(self):
         """Our own code into the staging root (same layout as the project, so the tested scripts run unchanged)."""
-        n = 0
         for rel in CODE:
-            src = os.path.join(PROJ, rel); dst = os.path.join(self.root, rel)
-            if not os.path.exists(src): continue
-            if os.path.isdir(src):
-                shutil.rmtree(dst, ignore_errors=True)
-                shutil.copytree(src, dst, ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '*.bak', '*.bak_*', 'build'))
-                n += sum(len(f) for _, _, f in os.walk(dst))
-            else:
-                os.makedirs(os.path.dirname(dst), exist_ok=True); shutil.copy2(src, dst); n += 1
-        for rel in CODE_FILES:
-            if os.path.isfile(os.path.join(PROJ, rel)):
-                os.makedirs(os.path.dirname(os.path.join(self.root, rel)), exist_ok=True)
-                shutil.copy2(os.path.join(PROJ, rel), os.path.join(self.root, rel)); n += 1
-        return dict(files=n)
+            if os.path.isdir(os.path.join(PROJ, rel)): shutil.rmtree(os.path.join(self.root, rel), ignore_errors=True)
+        return dict(files=copy_code(self.root))
 
     def tools_env(self):
         if sys.platform == 'darwin':              # built by tools/mac/build_tools.sh; vag2wav decodes the VAGs instead of FFmpeg
@@ -549,7 +589,8 @@ class Build:
     def st_lsw1(self):
         """LSW1 levels: work/lsw1_levels/tools/pc_run_all.py steps manifest -> verify on top of the fresh Diner archive
         (its tested pipeline, unchanged). --dev also compiles the EBOOT with zig (junction to the project's zig)."""
-        R = self.root
+        R = self.root; eb = os.path.join(R, 'work', 'inject', 'out_lsw1', 'EBOOT.BIN'); code = eboot_code(R)      # of what is compiled below
+        if os.path.exists(eb + '.code'): os.remove(eb + '.code')
         zig = 'zig-aarch64-macos-0.17.1' if sys.platform == 'darwin' else 'zig-x86_64-windows-0.17.1'
         zig_src = os.path.join(PROJ, 'tools', zig); zig_dst = os.path.join(R, 'tools', zig)
         if self.a.dev and not os.path.exists(zig_dst):
@@ -558,7 +599,7 @@ class Build:
             else: os.symlink(zig_src, zig_dst)
         fsp_h = os.path.join(R, 'work', 'lsw1_levels', 'src', 'lsw1_vehicle_fsp.h')
         if self.a.dev and not os.path.isfile(fsp_h):   # made from the player's own disc: it is not in the repository
-            self.run([sys.executable, '-I', os.path.join(PROJ, 'work', 'lsw1_areacode', 'gen_vehicle_fsp.py'),
+            self.run([sys.executable, '-I', os.path.join(R, 'work', 'lsw1_areacode', 'gen_vehicle_fsp.py'),
                       os.path.join(R, 'LSW1-PSP', 'work', 'lsw1', 'levels', 'episode_iii', 'chapter_01', 'dogfight_a',
                                    'dogfight_a.fsp'), fsp_h])
         steps = ['manifest', 'chars', 'install', 'addfiles'] + (['build', 'verify'] if self.a.dev else [])
@@ -567,8 +608,9 @@ class Build:
             self.run([sys.executable, '-I', 'work/lsw1_levels/tools/pc_run_all.py', '--only', st, '--diner-archive', arc],
                      env=self.tools_env())
         out = {}
-        eb = os.path.join(R, 'work', 'inject', 'out_lsw1', 'EBOOT.BIN')
         if os.path.isfile(eb): out['eboot'] = sha256(eb)[:12]
+        if self.a.dev and not switches():                             # for make_release_data.py
+            with open(eb + '.code', 'w') as f: f.write(code)
         return out
 
 
@@ -583,6 +625,7 @@ class Build:
         sys.path.insert(0, os.path.join(PROJ, 'LSW1-2-restored-psp', 'tools'))
         import delta, base64                                            # noqa: E401
         rd = json.load(open(os.path.join(PROJ, 'tools', 'release_data', 'eboot_full.json')))
+        check_release_data(rd)
         src = open(find(self.discs['lsw2_psp'], 'PSP_GAME/SYSDIR/BOOT.BIN'), 'rb').read()
         if hashlib.sha256(src).hexdigest() != rd['src_sha256']: raise BuildError('BOOT.BIN is not the original')
         res = delta.apply(src, base64.b64decode(rd['delta']))
@@ -618,9 +661,10 @@ class Build:
         check_out(out)
         if os.path.exists(out): shutil.rmtree(out, onerror=rm_readonly)   # files copied from the disc keep its read-only flag on Windows
         skip = {'psp_game/sysdir/eboot.bin', 'psp_game/sysdir/boot.bin', 'psp_game/param.sfo', 'psp_game/usrdir/pspdat.dat'}
+        import mkiso
         def ign(d, names):
             rd = os.path.relpath(d, psp).replace(os.sep, '/').lower()
-            return [n for n in names if ('%s/%s' % (rd, n.lower())).lstrip('./') in skip]
+            return [n for n in names if ('%s/%s' % (rd, n.lower())).lstrip('./') in skip or mkiso.junk(n)]
         os.makedirs(out)                                  # the marker first: a copy that was cut short is still known as ours
         with open(os.path.join(out, '.lsw_full_build'), 'w') as f: f.write('created by tools/full_build.py %s\n' % time.ctime())
         shutil.copytree(psp, out, ignore=ign, dirs_exist_ok=True)
@@ -631,7 +675,7 @@ class Build:
         except ValueError as e: raise BuildError('EBOOT.BIN: %s' % e)
         sysdir = os.path.dirname(find(psp, 'PSP_GAME/SYSDIR/BOOT.BIN')).replace(psp, out)
         for n in ('EBOOT.BIN', 'BOOT.BIN'): open(os.path.join(sysdir, n), 'wb').write(eb)
-        import sfo, xmb_art, mkiso
+        import sfo, xmb_art
         open(os.path.join(out, 'PSP_GAME', 'PARAM.SFO'), 'wb').write(
             sfo.set_str(open(os.path.join(self.work, 'base', 'PARAM.SFO'), 'rb').read(), 'TITLE', XMB_TITLE))
         L1 = os.path.join(self.root, 'LSW1-PSP', 'work')
@@ -684,10 +728,11 @@ class Build:
         fastlib(self.log)
         # The converters read about 90 experiment switches from the environment (GEN_*, MS_*, CHAR_*, HUB_*, LSW1_*,
         # ...); a leftover shell variable would silently change the game. Every one that is set goes into the log.
-        exp = sorted(k for k in os.environ if k.startswith(('GEN_', 'MS_', 'CHAR_', 'HUB_', 'LSW1_', 'REFINE', 'TER_')))
+        exp = switches()
         if exp: self.log('NOTE: build switches set in the environment: %s' % ', '.join('%s=%s' % (k, os.environ[k]) for k in exp))
         start = STAGES.index(self.a.stage) if self.a.stage else 0
         stop = STAGES.index(self.a.until) if self.a.until else len(STAGES) - 1
+        if stop >= STAGES.index('assemble') and not self.a.dev: check_release_data()   # now, not after the long stages
         if stop >= STAGES.index('assemble'): check_out(os.path.abspath(self.a.out))   # #186: now, not after the long stages
         redo = False
         for i, st in enumerate(STAGES[:stop + 1]):
@@ -710,6 +755,7 @@ class Build:
 
 
 def main(argv=None):
+    if sys.version_info < (3, 12): sys.exit('Python %d.%d is too old: 3.12 or newer is needed (SETUP.md)' % sys.version_info[:2])
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--lsw2-psp', required=True); ap.add_argument('--lsw2-ps2', required=True)
     ap.add_argument('--lsw1-ps2', required=True); ap.add_argument('--out', required=True)

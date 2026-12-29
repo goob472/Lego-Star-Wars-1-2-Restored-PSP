@@ -46,7 +46,7 @@ import math, os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 for p in (os.path.join(HERE, '..', '..', '..', 'LSW1-PSP', 'tools'), '/tmp/dl/LSW1-PSP/tools'):
     if os.path.isdir(p): sys.path.insert(0, p); break
-import nu20, disp, tst0
+import nu20, disp, tst0, exact
 
 MAT = 724
 NEWMAT = 3
@@ -234,7 +234,7 @@ def mat_mul(A, B):
 def plan_transform(src, x0, y0, z0, yaw, length, width):
     """returns (A 3x3 row-vector matrix, t) mapping source object space to hub world, plus report numbers"""
     M = src.m_inst
-    sc = [math.sqrt(sum(M[r * 4 + k] ** 2 for k in range(3))) for r in range(3)]       # instance scale (rows)
+    sc = [math.sqrt(sum(M[r * 4 + k] * M[r * 4 + k] for k in range(3))) for r in range(3)]       # instance scale (rows)
     pts = [p for part in src.parts for p in src.object_points(part)]
     xmin = min(p[0] for p in pts); xmax = max(p[0] for p in pts)
     zmin = min(p[2] for p in pts); zmax = max(p[2] for p in pts)
@@ -245,7 +245,7 @@ def plan_transform(src, x0, y0, z0, yaw, length, width):
     plank = src.plank_part()
     pp = src.object_points(plank)
     a = 0.0
-    c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+    c, s = exact.cos(exact.radians(yaw)), exact.sin(exact.radians(yaw))
     # object -> local walkway frame (u along the walkway, y up, v across): rotate 180deg about y (object -x -> +u),
     # scale, shear
     Aflat = [[-sx, -sy * a, 0.0], [0.0, sy, 0.0], [0.0, 0.0, -sz]]

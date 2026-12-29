@@ -241,7 +241,7 @@ def main():
             jl.append((g, '%s/psc/%s.psc' % (out, x['rn']), scene_near(os.path.splitext(g)[0] + '.txt', x['an'])))
     if no_psc: print('psc: skipped (--no-psc)')
     else:
-        from multiprocessing import Pool
+        import workers
         bad = 0
         # The scenes converted one by one further down go through the pool too (gen_psc then finds them made), and the biggest
         # start first: a big one started last would run on alone. The Diner's is the one diner_install.py has just made.
@@ -253,9 +253,8 @@ def main():
                  ([] if only else [(lsw1_src('stuff/ps2_bits.gsc'), out + '/psc/ps2_bits_l1.psc')]) +
                  ([(I.HUB_SRC + '/map_e.gsc', dpsc)] if diner else []))
         todo = sorted(jl + [j for j in extra if os.path.exists(j[0])], key=lambda j: -os.path.getsize(j[0]))
-        with Pool(jobs) as pool:
-            for o, s in pool.imap_unordered(I.gen_psc, todo):
-                if s.startswith('error'): print('  psc', o, s); bad += 1
+        for o, s in workers.each(I.gen_psc, todo, jobs):
+            if s.startswith('error'): print('  psc', o, s); bad += 1
         print('psc: %d scenes, %d errors' % (len(jl), bad))
         if bad: raise SystemExit('psc conversion errors')
         # LSW1's stuff\vehicle_things (HUD models lap1..lap3 + arrow for the podrace LAP banner / pacemaker glow) as a
@@ -513,10 +512,8 @@ def main():
         try:
             import cutaudio                                # LSW1-PSP: ffmpeg + patched atracdenc (ATRACDENC / FFMPEG env)
             os.makedirs(cutaudio.OUT, exist_ok=True)
-            from concurrent.futures import ThreadPoolExecutor    # ffmpeg/atracdenc are processes: threads suffice
-            with ThreadPoolExecutor(max(1, jobs)) as ex:
-                for r in ex.map(cutaudio.convert, cutaudio.longest_first([tr.lower() for tr in missing])): print('  cutaudio', r)
-        except Exception as ex: warn('cutscene audio conversion skipped: %r' % ex)
+            for r in cutaudio.convert_all([tr.lower() for tr in missing], max(1, jobs)): print('  cutaudio', r)
+        except Exception as ex: raise SystemExit('cutscene audio conversion failed: %r' % ex)      # the cutscenes would be silent
     for c in sorted(cut_used):
         track, _ = I.CUT_AUDIO.get(c, (None, False))
         if not os.path.exists(lsw1_src('cut/' + c) + '.cut'): continue

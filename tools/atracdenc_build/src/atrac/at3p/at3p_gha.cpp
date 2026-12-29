@@ -535,7 +535,7 @@ bool TGhaProcessor::DoRound(TChannelData& data, size_t& totalTones) const
                 } while (ctx.AdjustStatus == TChannelGhaCbCtx::EAdjustStatus::Repeat);
 
                 if (ctx.AdjustStatus == TChannelGhaCbCtx::EAdjustStatus::Ok) {
-                    std::sort(tmp.begin(), tmp.end(), [](const gha_info& a, const gha_info& b) {return a.frequency < b.frequency;});
+                    std::stable_sort(tmp.begin(), tmp.end(), [](const gha_info& a, const gha_info& b) {return a.frequency < b.frequency;});
 
                     bool dupFound = false;
                     {

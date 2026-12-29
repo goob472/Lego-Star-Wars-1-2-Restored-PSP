@@ -10,7 +10,7 @@ LSW2 v6 record (91 bytes): name[20] i32 typemask  i32 group  f f  i32 studs  u8 
 Type and flag mapping taken from the LSW1 levels LSW2 ships in both formats (Maul, Dooku, Vader: 339 name-matched
 records) and from LSW2's own object names for the types those levels lack.
 """
-import re, struct
+import math, re, struct
 
 # LSW1 type -> (LSW2 type mask, 16 flag bytes); flag templates are the ones LSW2 uses for that type.
 TYPES = {
@@ -197,7 +197,7 @@ def convert(d, area=None):
         # -> AddPickups 0x2cea50 -> rand_vel 0x23ecc0, blow-up 0x2b1508-0x2b151c. LSW1's speed (+68 there) is a raw
         # scale (mostly 100), so LSW2's default 1.0 stays; where LSW1's speed is 0 its direction did nothing (the studs
         # just dropped), so (0, 1, 0) stays there (#26). TT's conversions mostly keep (0, 1, 0) or point near LSW1's.
-        dx, dy, dz = e['dir']; ln = (dx * dx + dy * dy + dz * dz) ** .5
+        dx, dy, dz = e['dir']; ln = math.sqrt(dx * dx + dy * dy + dz * dz)
         dx, dy, dz = (dx / ln, dy / ln, dz / ln) if ln > 1e-6 and e['speed'] > 0.0 else (0.0, 1.0, 0.0)
         f0, f1 = min(max(e['reach'], 3.0), 100.0), 10.0
         if mask == 0x2000 and 0.0 < e['speed'] < T26_DEFAULT: f1 = e['speed']

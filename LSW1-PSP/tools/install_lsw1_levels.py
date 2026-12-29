@@ -17,9 +17,8 @@ How it works
 * Level names: the slot's text id gets LSW1's level name (all languages) in build/lsw1text (after charslots.py).
 """
 import sys, os, re, json, struct, glob, shutil
-from multiprocessing import Pool
 sys.path.insert(0, os.path.dirname(__file__))
-import lsw1_levels as L1, lsw1_chartab, lsw1_cuttab, lsw2_levels as L2, charslots, charnames, terfix, forcefile, gen_disp
+import workers, lsw1_levels as L1, lsw1_chartab, lsw1_cuttab, lsw2_levels as L2, charslots, charnames, terfix, forcefile, gen_disp
 from ttdat import TTDat
 BS = chr(92)
 OUT = 'build/lsw1levels'
@@ -357,11 +356,13 @@ def gen_psc(job):
         return out, 'cached'
     import io, contextlib, gen_disp
     try:
+        if os.path.exists(mark): os.remove(mark)
         with contextlib.redirect_stdout(io.StringIO()):
-            gen_disp.build_scene(gsc, TEMPLATE, out, near)
-        open(mark, 'w').write('%g' % near)
+            gen_disp.build_scene(gsc, TEMPLATE, out + '.part', near)
+        os.replace(out + '.part', out)
+        with open(mark, 'w') as h: h.write('%g' % near)
         return out, 'ok'
-    except Exception as e:
+    except (Exception, SystemExit) as e:
         return out, 'error %r' % e
 
 
@@ -461,10 +462,9 @@ def main():
             g = os.path.join(src_dir(a), a['name'].lower() + '.gsc')
             jobs_.append((g, '%s/psc/%s.psc' % (OUT, a['name'].lower())))
     st = {}
-    with Pool(jobs) as pool:
-        for out, s in pool.imap_unordered(gen_psc, jobs_):
-            st[out] = s
-            if s.startswith('error'): print('  psc', out, s)
+    for out, s in workers.each(gen_psc, jobs_, jobs):
+        st[out] = s
+        if s.startswith('error'): print('  psc', out, s)
     print('psc:', len(jobs_), 'errors', sum(1 for s in st.values() if s.startswith('error')))
 
     # ---- files

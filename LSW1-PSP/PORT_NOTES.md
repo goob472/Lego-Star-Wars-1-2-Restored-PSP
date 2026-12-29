@@ -937,31 +937,17 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
     vertex colours, parked in the scene (Rescue_B: at x -38.35, beside the unlit template target_a).
   - When the light is done, 0x1a3538 hides it and sets record flag 0x100. Each frame 0x1a758c then draws the partner at
     the light's own matrix (0x15d0c -> 0x14b58). TT's own data uses this too (104 lights, e.g. `light_a1` -> `light_b`).
-- **Cause:** a depth bias the partner lacked.
-  - In Rescue_B/C the targets hang in a wall socket. gen_disp's `depth_layers` ranks the target against it (Rescue_B
-    target_a1: rank 3, drawn DECAL_ZBIAS + 8 depth steps nearer).
-  - The partner's own instance lies on nothing, so it got no rank. Drawn at the target's place, its face lost to the
-    socket and only its rim showed.
-  - Factory_D's targets turned lit because two of its three lie on nothing (rank 0), so the
-    partner needed no bias at their places. The third (instance 172) lies on a surface (rank 1); with the fix
-    the partner takes rank 1, at all three places, since ranks are per part and shared by the partner's every draw.
+- **Cause:** depth steps the partner lacked. In Rescue_B/C the targets hang in a wall socket, and the converter drew the target nearer so
+  that it wins over the socket. The partner's own instance lies on nothing, so it got no steps: drawn at the target's place, its face
+  lost to the socket and only its rim showed. Factory_D's targets turned lit because two of its three lie on nothing.
   - Found by breakpoints in 0x1a758c / 0x14b58: the partner passes the frustum test and its mesh is queued (0x33600)
     in both areas with the right matrix.
-- **Fix:** `gen_disp.light_partners` finds each light's partner by the engine's rule, from the area's .for. The partner
-  takes its lights' depth ranks part by part: it is the light's mesh in other colours, so a partner part whose material
-  a light part has takes at least that part's rank; its other parts (the lit colours) are shifted up together, the top
-  one to rank 4 at most. A decal on the partner stays at least its base's rank, a part lying on another one rank above
-  it. The scene cache now depends on the .for.
-- **Other levels:** the rule runs for every LSW1 scene with Force lights. `tools/audit_light_partners.py` lists every
-  pair and fails when a partner part ranks below its light's part of the same material, or a decal below its base:
-  29 partners in 22 scenes, raised in Rescue_B, Rescue_C, Retake_A/D/E/F, Maul_A, Kamino_D, Kamino_F, Factory_D
-  and map_e (gen_disp prints "Force light partners given their lights' depth rank" for each).
-- **Test:** `build/test/check_lit_targets.py`, at the issue's spot in Rescue_B. It takes two GE frame dumps, before and
-  after the target is finished in memory as 0x1a3538 leaves it, and counts draws with the target's depth bias.
-  - Before the fix: 24 while dim, 0 after the hit (FAIL).
-  - With the fix: 24 and 24 in Rescue_B (target_a1) and in Rescue_C (target_a3, from (27.2, 4.2, -16.6)) (PASS).
-  - `audit_light_partners.py`: every partner has at least its lights' rank (PASS). `check_target.py` (#40): real
-    shots still finish target_a1 and open the gate (PASS).
+- **Fix:** `gen_disp.light_partners` finds each light's partner by the engine's rule, from the area's .for, and the depth lifts (see "Depth
+  lifts") are worked out and tested with the partner in the light's place as well. The scene cache depends on the .for.
+- **Other levels:** the rule runs for every LSW1 scene with Force lights: 29 partners in 22 scenes.
+- **Test:** `build/test/check_lifts_212.py` (what shows through what, also with the partners in place) and
+  `build/test/check_lit_targets.py`, at the issue's spot in Rescue_B: what is drawn at the target's place before and after the hit (GE frame dumps). `check_target.py` (#40): real shots still finish target_a1
+  and open the gate (PASS).
 
 ## Invasion of Naboo crossings (issue #32; 2026-12-14)
 - Seen: in Gungan_A an orange saddled creature with no rider crosses the path among the STAPs; "some vehicles without
@@ -1037,27 +1023,10 @@ camera was.
   the status light (lock_E_C_on / _off specials, materials 94 / 95, 288-triangle shapes around the middle) and the
   chapter number, a static of its own per door (objs 219-225, 257-261, 290-295; material 93, texture 53), 1.5 cm in
   front of the panel. The light does not overlap the number; only the face lies behind it.
-- **Cause (converter):** `depth_layers` ranks parts lying on other instances' surfaces, and emission draws a ranked
-  part DECAL_ZBIAS + 4 per rank above 1 depth steps nearer, the whole part. The face is ranked 3 (its back plate is
-  coplanar with the light's back), so its raised panel was drawn 24 steps nearer, while the number (15 mm in front,
-  beyond XDECAL_GAP) had no rank. On the 16-bit depth buffer 1.5 cm is fewer than 24 steps from a few metres, so the
-  face hid the number there and showed it up close.
-- **Fix, part 1 (real overlap):** `depth_layers` paired coplanar faces of two instances when their bounding boxes
-  overlapped. The number and the status light lie in one plane and their boxes overlap, but the light is a ring around
-  the number and never touches it; the pair ranked the number under the light. Faces are now paired only when their
-  triangles overlap in the plane (`shapes_overlap`, 2-D separating axes, 1 mm margin). This drops only pairs that cannot
-  z-fight: in the Diner 817 -> 682 parts ranked, and no layer pair kept is tied or inverted that was not before.
-- **Fix, part 2 (front guard):** a part with a face in front of a more biased part (parallel faces showing the same
-  side, by the strip winding; overlapping as above; more than XDECAL_GAP and at most GEN_GUARD_GAP = 3 cm apart; parts
-  up to XDECAL_AREA) gets that part's rank, so both get the same bias and their real gap decides. The parts ranked as
-  lying on it are raised with it, each one rank above what it lies on; a raise that would need more than rank 4 is
-  not made. Ranks are per part (all instances of a shared part move together), and a first version that raised parts
-  alone tied 865 existing layer pairs in the Diner. In the Diner 117 parts are raised, the 17 chapter numbers among
-  them; `GEN_GUARD_GAP=0` turns the guard off.
-- **Test:** `sign_layers.py` (lane slayer, no emulator): converts map_e in memory and checks on each of the 17 chapter
-  signs that no part behind the number is biased more than it, and that the guard ties or inverts no layer pair the
-  conversion without it keeps apart (1654 such pairs with and without it, the same ones). PASS; GEN_GUARD_GAP=0: 9 of
-  the 17 signs fail (face biased 3 over a number at 0; the other 8 numbers are ranked by their own neighbours).
+- **Cause (converter):** parts lying on other instances' surfaces were drawn some depth steps nearer, the whole part: the face 24
+  steps, for its back plate's sake, the number (15 mm in front of the panel) none. On the 16-bit depth buffer 1.5 cm is fewer than 24
+  steps from a few metres, so the face hid the number there and showed it up close.
+- **Fix:** the depth lifts (see "Depth lifts"); before those, a guard that gave the number the face's steps.
 
 ## Episode doors without their light U (issue #56; 2026-12-14)
 
@@ -1066,21 +1035,10 @@ dark opening and a thin outline.
 - **Door (LSW1 map_e, objs 359, 29, 23, 487):** frame (material 15), dark opening (material 16, 3 mm in front of the
   frame), blue-grey arch (material 18, 1.5 cm in front of the opening) and the light U (material 20, texture 7): a
   solid block through the arch whose face is 1.3 cm in front of it.
-- **Cause (converter):** `order_decals` pairs layers of one object up to DECAL_GAP (3 cm) apart and draws the front
-  ones DECAL_ZBIAS (16) depth steps nearer, the whole part. The opening and the arch are such fronts; the U is not (it
-  pierces the arch, so it is no decal of it) and had no bias. From a few metres 1.3 cm is fewer than 16 steps, so the
-  arch hid the U's face there. Same mechanism as #57, inside one object.
-- **Fix:** the #57 front guard also pairs parts of the same instance (in the same pose: an animated instance's rest
-  and shown poses never pair), and the parts raised with a guarded part include the same-object decals lying on it
-  (order_decals pairs, split ones too; they are drawn after it, so the same bias is enough for them) and the MATFIX
-  overlay copies of it and of those decals. The U now gets the arch's bias on all four door objects.
-- **Reach:** over the 138 LSW1 scenes the guard raises 2311 parts (1770 with cross-instance pairs only); in the Diner
-  188. No layer pair is tied or inverted in any scene, and 10 that were (same-object decals biased below their base)
-  no longer are.
-- **Tests:** `sign_layers.py` (lane slayer) also checks the four episode doors (every U part biased at least as much as
-  every arch part) and same-object decal pairs in its tie check; GEN_GUARD_GAP=0 fails on every door.
-  `layer_ties_all.py` (lane tieall, about 3 minutes, no emulator) converts every LSW1 scene with and without the guard
-  and fails if the guard ties or inverts any layer pair.
+- **Cause (converter):** layers of one object up to 3 cm apart were ordered by drawing the front ones 16 depth steps nearer, the whole
+  part. The opening and the arch are such fronts; the U is not (it pierces the arch) and had no steps. From a few metres 1.3 cm is
+  fewer than 16 steps, so the arch hid the U's face there. Same mechanism as #57, inside one object.
+- **Fix:** as for #57.
 
 ## Negotiations without music (issue #61; 2026-12-14)
 
@@ -1394,59 +1352,10 @@ Negotiations (area 199) played no music; sound effects were fine.
     0.1 one depth step is 4.6 mm at about 5.5 units from the camera, so from the play camera the bars showed through
     the wall as a flickering lattice. The PS2's 24-bit buffer separates them: in LSW1 the wall hides the raised gate.
   - With the live near clip set to 0.4 the wall above the arch was clean.
-- **#115, elsewhere:** `tools/audit_nearclip.py` (no emulator) looks for the same thing in every gameplay area (the 62
-  play areas and the Diner, map_e). For every animated instance with an ALIB anim it takes each held pose (the end of
-  each anim node and every key after which nothing moves) and compares its faces with the always-drawn scenery: faces
-  parallel within ~25 degrees, either winding (the port draws LSW1's meshes two-sided, as LSW1's winding is
-  inconsistent, so they z-fight either way), where one lies over the other closer than one depth step at 10 units.
-  - Camera distance 10 units, inferred from one view in Retake_D: with 0.1 the 4.6 mm lattice showed (one step at 5.5
-    units), with 0.4 it was gone (one step at 11 units). The value an area asks for scales with the distance squared.
-    Nothing beyond Retake_D was checked in the emulator: the hits are candidates from the data.
-  - A narrow visibility test: a 2 cm ray from each overlap sample along the static face's normal. A sample does not
-    count where the ray meets an opaque triangle (either winding, as all are drawn two-sided) of the scenery or of the
-    moving object itself (its back face against a wall is hidden by its own front face), i.e. opaque geometry directly
-    in front of the pair within 2 cm. Blended layers and anything farther off are not considered.
-  - Left out: what the rest pose already has at the same distance, objects resting on top of scenery within 4 mm
-    (depth_layers draws them 16 steps nearer: shadows, decals; see below), named specials the area's .txt / .for mentions
-    (other obstacle states, blow-up and Force pieces) and gaps under the PS2's own step ('coplanar').
-  - Until 2026-12-22 the audit moved objects the wrong way along z and guessed their turns (it left out poses whose rotation
-    depended on it). It now uses the exact poses (`LSW1-PSP/tools/animpose.py`, see "Depth steps that follow the
-    animation"): 1942 hits in 53 areas instead of 1079 in 48, and 15 areas needed a farther near clip.
-  - Not covered: poses between keys, two moving objects against each other, scripted moves.
-  - "On top" is the sign of the gap along the static face's normal, so that exemption depends on the face's winding,
-    which is inconsistent in LSW1; gen_disp's actual depth ranks are not read. With the actual ranks the values of
-    kamino_a, factory_b, temple_b, rescue_e, dooku_c, grievous_a, retake_f, factory_e, kamino_f, cruiser_c, factory_a,
-    factory_f and gungan_c change: check those areas in the emulator.
-  - Retake_D's gate1 also had a depth rank then (from its rest pose, on obj 866), so its bars were drawn over the wall
-    beyond a few units whatever the near clip: see #150 at the end.
-  - Result: 1942 hits in 53 areas (doors and gates sliding into walls and floors, pressed floor buttons, lifts, chain
-    gadgets, Force pieces). Retake_D's gate1 against the wall's front face above the arch (4.6 mm) is among them.
-- **#115, fix:** `lsw1_install.PSP_NEARCLIP` gives 52 of those areas the smallest near clip (in 0.1 steps) that makes
-  one depth step at 10 units no larger than the area's narrowest gap, 100 / (gap * 65536), capped at 0.5: 0.4
-  (Maul_E), 0.5 (51). dogfight_a keeps the 0.5 it got from the older numbers. The vehicle and space areas (dogfight_a, cruiser_d) follow the same rule:
-  their cameras are farther off, so 0.5 is a small risk there, and TT uses high values in its space areas. The cap: TT's
-  own PSP data never goes above 0.5 for on-foot areas whose PS2 near clip is ~0.021 (moseisley_b 0.5, a few 0.2, most
-  0.1), the PSP GE drops whole triangles that cross the near plane, and specials are not guard-band clipped. Other areas
-  keep 0.1; cutscene blocks are untouched.
-  - Not raised: the Diner (map_e, the hub: tight cameras, no flicker reported; `diner_install` calls `psp_nearclip`
-    without an area, so it keeps 0.1). Negotiations_A has no settings block, so the engine's default applied; since
-    2026-12-23 `psp_nearclip` adds one with the 0.5 cap (its doors' 0.7-0.9 mm gaps need more).
-  - Left open by the 0.5 cap (pairs with gaps under 3.1 mm at 10 units; the audit names them):
-    bonus_a 26, 0.9-2.7 mm; bonus_b 2, 1.9-2.3 mm; cruiser_a 11, 0.5-3.0 mm; cruiser_b 4, 1.1-2.0 mm; cruiser_c 3,
-    1.2-2.0 mm; cruiser_d 19, 0.4-2.8 mm; cruiser_e 4, 0.9-2.0 mm; cruiser_g 6, 0.5-2.0 mm; dooku_b 17, 0.5-3.0 mm;
-    dooku_c 2, 0.7 mm; factory_b 11, 0.5-2.9 mm; factory_d 4, 1.1-2.0 mm; factory_e 2, 1.1-2.0 mm; factory_f 37,
-    0.4-3.0 mm; factory_g 13, 1.0-2.3 mm; grievous_a 19, 0.5-2.6 mm; gungan_a 9, 0.5-2.5 mm; gungan_b 1, 0.6 mm;
-    gungan_c 4, 0.8-1.2 mm; jedi_b 27, 0.4-2.9 mm; kamino_a 3, 1.1-2.9 mm; kamino_c 38, 0.7-2.7 mm; kamino_d 40,
-    0.4-2.9 mm; kamino_e 26, 0.5-2.6 mm; kamino_f 6, 0.4-2.0 mm; kashyyyk_a 11, 0.3-2.1 mm; kashyyyk_b 11, 0.9-3.0
-    mm; kashyyyk_c 28, 0.2-3.0 mm; kashyyyk_d 20, 0.1-2.3 mm; maul_a 20, 0.3-2.7 mm; maul_b 1, 2.3 mm; maul_d 4,
-    0.5-1.9 mm; maul_f 3, 1.0 mm; negotiations_b 2, 1.0 mm; negotiations_c 11, 1.1-2.3 mm; rescue_a 5, 1.1-2.2 mm;
-    rescue_c 1, 2.7 mm; rescue_e 2, 2.1 mm; retake_a 3, 0.9-3.0 mm; retake_b 9, 0.6-2.3 mm; retake_d 5, 0.6-2.5 mm;
-    retake_e 7, 1.3-3.0 mm; retake_f 7, 0.4-3.0 mm; retake_g 20, 0.6-2.7 mm; temple_a 13, 0.8-2.9 mm; temple_b 2,
-    3.0 mm; temple_c 7, 0.6-2.9 mm; vader_a 12, 1.1-2.9 mm; vader_b 8, 0.4-2.9 mm; vader_c 5, 0.4-2.9 mm.
-    Also, not raised at all: map_e 5, 0.7-2.2 mm; negotiations_a 47, 0.5-2.9 mm.
-- **#115, test:** `tools/audit_nearclip.py` PASSes when it reports Retake_D gate1 against the wall's front face (4.6 mm)
-  and every hit area's PSP_NEARCLIP is at least its capped requirement. `build/test/check_nearclip.py` reads the live
-  near clip in play: by default every PSP_NEARCLIP area at its value and Rescue_B at 0.1.
+- **#115, fix:** the depth lifts ("Depth lifts" below) and a bigger near clip where nothing comes that near (`lsw1_install.PSP_NEARCLIP`).
+  Negotiations_A has no settings block, so the engine's 0.15 applied; `psp_nearclip` adds one.
+- **#115, test:** `build/test/check_lifts_212.py`. `build/test/check_nearclip.py` reads the live near clip in play: by default every
+  PSP_NEARCLIP area at its value.
 
 ## Small-character vents (teleport_start): falls, stuck locks, exits, vent panel texture (issues #113, #98; 2026-12-18)
 - **Report (#113):** in Retake_B young Anakin's vent worked once, then he fell through the floor and died, and the vent
@@ -2321,122 +2230,97 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   (Gunship_A by the flag alone: its walls are hidden and do not move yet). Jedi_B is a check that a mine's last step still plays, not of the fix.
 - Not tested: a real PSP, a comparison with a PS2, Gunship_A's walls being started in play.
 
-## Depth ranks of animated parts: only from a contact that can be seen (issue #150; 2026-12-22)
-- **Seen:** GE frame dumps in Retake_D: gate1's draws carry the bias (viewport Z 32783 instead of 32767) at rest, on the way
-  and fully raised. The engine's path for animated objects keeps it (it is in the mesh's own GE list). So the "flickering
-  lattice" of #115 was not an unbiased draw: it was the gate's bars, 16 depth steps nearer, over the wall whose face is
-  4.6 mm in front of them. Its twin gate2 has no rank.
-- **Cause:** `gen_disp.depth_layers` ranks a part from the instances' rest poses, and the rank is the part's own: it follows
-  the part wherever the animation takes it. Any coplanar overlap counted, also faces nobody can see: a box's underside on
-  the floor, two stacked bricks, gate1's faces inside its arch. Such a rank is worth nothing at rest and pulls the part
-  through whatever is a few mm to cm in front of it once it has moved. LSW1 has no bias at all (24-bit depth).
-- **Fix:** an animated front gets a rank only from a contact that can be seen (`contact_view`): from points of the common
-  area, rays along the normal and tilted around it, on both sides, against the two instances' own opaque triangles and the
-  always-drawn opaque scenery. A side counts when a ray gets 1.5 units away and a camera can be there: the back surface's
-  winding faces it, or the ray meets scenery farther on (outside the level it meets none). In doubt the rank stays.
-  It is left out only where that leaves both parts without a rank: a back part still ranked would hide the animated one
-  (Jedi_B's switch lamps and their plates lie on each other in different planes: with only the lamp's half gone the plate
-  hid the lamp). The parts that stay ranked keep the rank they had, though the
-  front guard may now raise a few it had to refuse (Cruiser_A part 690: 2 to 3). Static contacts, `decal_front` and the front guard's rule are unchanged.
-  `GEN_VIEW_CONTACT=0` turns it off.
-- **Kept:** the Diner's door signs, lights and episode doors (#56, #57), the droid panels' icons (#24), the targets (#101).
-- **Scan** (62 play areas and the Diner, no emulator): of 4647 ranked parts on moving instances 1191 lose the
-  rank, 317 of them were pulled through a surface in some held pose (over 25 cm^2, seen from 10 units).
-- A contact that can be seen at rest kept its rank in every pose; since then the rank follows the pose: next section.
-- **Test:** `build/test/check_anim_ranks_150.py` (no emulator; `control` = rule off, FAILs) and
-  `build/test/check_gate_draw_150.py` (GE dumps of the gate at rest, half way and raised; FAILs on a build from before).
-
-## Depth steps that follow the animation (2026-12-22)
-- **Left from #150:** a part ranked for a contact that can be seen at rest kept that rank when its animation took it
-  elsewhere, and there it could show through a surface in front of it.
+## Depth lifts: what lies close over something else (issues #89, #212; also #56, #57, #101, #115, #150)
+- **Seen:** signs, lamps, doors in their frames and moving parts that show through what is in front of them, or are hidden by what
+  is behind them.
+- **Cause:** the PS2 keeps 24 bits of depth, the PSP 16. Ten units from the camera one step is 3 mm (near clip 0.5) to 15 mm (0.1).
+  Until 0.7.3 whole parts were ranked and drawn 16 depth steps and more nearer, at any distance: a quarter of a metre at ten units
+  with near clip 0.1. That mended the pair it was meant for and pulled the part through others. Following the animation, drawing
+  bits again and cutting parts in two (0.7.3) made it less, not gone.
+- **Now** `LSW1-PSP/tools/lifts.py` gives a surface a *lift* of 0 to 7: n + 8 n (near / 0.5) / d steps nearer at distance d. Close by
+  that covers the PSP's rounding of screen places; far off hardly more than the one step is left that decides who is in front.
+  In the mesh's own GE list: viewport Z scale (0x44) = -(32768 + 8 n), centre (0x47) = 32767 + 9 n, the engine's values after it.
+  Two or three such commands go into one of the clipper's three-word slots (0x3ea24 reads a list slot by slot). Meshes with the same corners
+  share them (`emit.share_corners`); the distance back to them must stay below 1 MB, the engine's way of noting it (0x42eb0) has 20 bits.
+  - A part has one lift as long as that will do, else one for each side (0x1d culling, 0x9b front face; everything else is drawn
+    two-sided as before), else one for each of its triangles. An animated part has them for each of its poses.
+  - Where two surfaces cross, one lift for each cannot serve: the piece of the front one is drawn a second time over the other
+    (a *cover*). Same corners, material and place. A see-through part's cover writes its depth first and the rest of the part is drawn after
+    it, so that no place is blended twice.
+  - A see-through part that writes no depth (glass) is not drawn twice but taken apart: polygons beside each other, each with its lift, take the
+    triangle's place (`Plan.tiles()`; those with the same lift are joined, and each has a corner wherever a neighbour has one, so that
+    nothing opens between them; the next triangle of the pane too). Only where neither it nor what is behind it ever moves. The shine copies of a
+    part (0x81, 0x83) follow the part itself.
+- **How they are found** (`LSW1-PSP/tools/liftlab.py`, `tools/make_lifts.py`): the lifts that leave the least wrong are worked out from the
+  geometry, then the scene is looked at from around every object, 3 to 10 units away, in the poses of what moves, once with the PSP's
+  depth and once with exact depth. What is wrong in a picture goes back into the next solution, until three looks in a row (up to eight in small scenes) from
+  directions not used before find nothing over 25 cm² and no line over 100 cm² (more where a part has more poses than these looks
+  show). Smaller places are worked on in the first half of the looks; what is left of them then stays. A table says how many
+  such looks there were at the end; without them it is "not finished" and is worked out again.
+  - `LIFTS_GUARD` makes the limits smaller while tables are worked out: what is just below from one direction is just above from another. With 80 % Retake_D came to no end
+    (every second new direction showed something between 80 and 100 %), so it is 1.
+  - Directions in which a check found something are taken in (`LIFTS_ALSO`), and the next check looks from one that was not used before (`FRESH`).
+  - The solution (`lsw_lift_solve`): a lift is moved along with the neighbours that would lose by it, then, as a minimum cut, the
+    set of lifts for which going up or down together gains most (`lift_jump`), until nothing is gained.
+  - That solution is asked for once, after the first look. Asked again for a few places left, it moves much else and something new goes wrong for
+    each that is put right: it never comes to an end. So from the second look on (`Lab.mend`) every place is mended by itself, what reaches least far first:
+    a strip of a cover along where the two meet, a small patch, a cover cut back where another surface is in front of it, a lift up or down for this
+    triangle, larger covers. The first of these is kept that helps where it was seen and makes nothing worse that it reaches, neither at places that were
+    ever wrong nor from about ten other directions. It has to take a quarter of what shows there, or be the best of those that take less (else a small patch on a gap of
+    square metres goes on without end), and all known pictures together have to show fewer places than before; one for one only when nothing else helps, three times a pass.
+  - Several surfaces close behind each other (`Lab.along`): what puts the middle one before the last lets it show through the first. So the next one goes up as well, and the next
+    (or down, where the highest lift is reached), or the covers in the way are cut to fit, wherever it is known to be seen, up to twelve in a row. Such a chain is given up
+    from the fifth on when it makes more wrong than it had.
+  - It aims at 70 % of what counts for a place, at half for a line (35 % from the 20th pass on): one just below the limit is above it from the next direction. Parts that are found wrong a second time
+    get the strip along the whole edge first. The same place is looked at in the poses next to it, and at objects that stand to each other in the same way.
+  - A picture that showed something wrong is kept with its direction and distance, and how far from its middle that was: only those are drawn again.
+  - What stays in conflict then is two or three surfaces that cross within a step (a leaf through a wall with a panel 10 mm before it). Both of two
+    such surfaces get their cover, so that neither has to be high: a high lift reaches through what stands far in front, and costs accordingly.
+  - Where a surface stays in front of another one that it is behind of, and a cover does not help either (a pane that stands through a ledge: seen from
+    before it the ledge has to win, from behind it the pane), the surface is up for the sake of something else: what it has to be in front of. It gets
+    covers over that instead and can itself stay low (`held()`).
+  - A part that stands at several places shares its lifts, until a picture shows one of them wrong: that one gets its own.
+  - Force lights are looked at with the lit partner in their place as well (#101).
+  - The steps of a level's chains (`chain=`, LSW1 0x291ea0, PSP 0x188c9c) are never there together, so they need nothing over each
+    other: `gen_disp.chain_steps`.
+  - **As few different lifts as the pictures allow** (`Lab.simpler`), once nothing is wrong any more. What costs time on the PSP is not the covers (5 to 9 % of the triangles drawn)
+    but what differs: a triangle with another lift on each side is drawn twice, each change of lift begins a new strip, and a lift that follows an animation is looked at every
+    frame (Kashyyyk_D: 14,088 of them). So both sides, all poses and short stretches of a strip get one lift, first all at once; then known pictures and new directions are compared
+    with how it was before, and where more shows than before (from a fifth of what counts, lines too) the triangle and the stretch around it go back a step. It ends after four new
+    looks in a row without a difference, or 100. Then the places are mended as before, with at least eight clean looks at the end. The areas in `make_lifts.DEAR`, the dearest to draw, need a table made with it; the others have theirs from before.
+- **Kept with the source:** `tools/release_data/lifts/<area>.lifts`, a table for each scene with a fingerprint of what it was made from. A build
+  only reads them, so it no longer spends its time on this. A scene whose table is missing or out of date is made with roughly worked out lifts,
+  and the build ends its list of scenes with a NOTE that names it; `tools/make_lifts.py --check` lists what is missing, out of date or not finished, and packaging a Setup refuses such tables. After a change to the scene
+  converter or a near clip: `tools/make_lifts.py [area ...]`.
+- **Near clip** (`lsw1_install.PSP_NEARCLIP`): the bigger, the smaller a depth step, but what stands right before the camera is cut away. Each play
+  area has the biggest of 0.5, 0.3 and 0.15 (the engine's own; Vader_C 0.25), or LSW1's own where that is above 0.1 (the podrace 0.121, Gunship_A 0.35, Kashyyyk_A 0.3, Dogfight_A 0.5), that cuts nothing its cameras see: not in play (`check_near_view_212.py`), and
+  not in its cutscenes, where a face can be 0.2 from the camera (Maul_F's ending, the podrace's "out of time"). The Diner has 0.1. Before, nearly all
+  had 0.5. The lifts are worked out for the area's near clip and stay right for a bigger one, not for a smaller one. The PSP engine reads only the first settings block of an area's .txt (0x197d38)
+  and does not know `cut_scene_only`, so an area has one near clip, in its cutscenes as well. Only a cutscene whose own .txt names one goes before it (four intros, 0.1).
 - **Poses, exactly.** The engine makes an animated instance's matrix at 0x1c184 (channel values 0x1a7b8, 0x1c3c4), read
   from its code and compared with the matrices in memory (`build/test/check_anim_pose.py`):
   Z * diag(scale) * Rx * Ry * Rz * Z for row vectors, Z = diag(1, 1, -1); position = the instance's + (x, y, **-z**). A channel
   is a cubic Hermite curve over keys (time, 1/dt, slope, value); flag byte +0xc: bit 0 stepped, bit 1 nearest key; a node holds
-  32 frames, node = (int(t) - 1) >> 5. `LSW1-PSP/tools/animpose.py` has it. The earlier estimates here and in the near clip
-  audit had z the wrong way and guessed the turns, so their counts (214 parts) are not comparable.
-- **Fix, converter:** `LSW1-PSP/tools/moverank.py` works out for each ranked animated part the depth steps it needs along
-  its animation (steps of the depth buffer, not whole ranks: rank 1 is 16 of them, each further one 4), by the same rules as at rest (`depth_layers`: lies on a surface that can be seen, or closely in front of a ranked
-  one), against what stands still and against the parts that move along at the same frame.
-  - A part goes below its rank at rest only in poses where at least 25 cm^2 of it would show through a surface that can be
-    seen from 10 units. Never above it; between two keys the lower one.
-  - A part that gets no steps keeps its rank in game, so the others are planned again with that until nothing changes.
-  - Parts that each need to be over the other (one face lies on it, another behind it) get the same rank: their own depth
-    decides, as in LSW1.
-  - While a part stands still its neighbours may arrive or leave: the frames at which they start and stop count too.
-  - The pose a part rests in is looked at like the others (2026-12-23): instances share parts, and the rank may be there for
-    another one's sake (Dooku_B's `platbonus_04b`, Grievous_A's blast pieces).
-  - Parts shrunk to a point at rest (Kamino's dots) are planned from the first frame they show.
-  - Instances that share a part get their own copy of it. `GEN_MOVE_RANK=0` turns it off (output as before, byte for byte,
-    checked for five scenes). The cached .psc is made again when the area's near clip changes (`<psc>.near`).
-- **Fix, game:** the scene's DISP chunk ends with a table 'ZSTP': per depth command (GE 0x47) its place, the IABL record and
-  [(from frame, command)]. `lsw1_zsteps` (src/lsw1_zsteps.c, hook 0x31c30, the end of the scene's animation step 0x316cc)
-  puts in the command for the frame just decoded (+0x58). Scenes without the table, LSW2's among them, are left alone.
-- **Scan** (62 play areas and the Diner, no emulator; held poses, seen from 10 units): the area showing through goes from
-  30.7 to 14.2 m^2; parts clearly pulled through a surface (over 25 cm^2, and more than twice what they gain by contact) from
-  276 to 149, in the Diner from 37 to 10.
-- **Those 149** (2026-12-23): most need the steps for the surface they lie on while another surface is just in front of them.
-  One offset per part can't serve both, so three more things are done.
-  - **Negotiations_A's near clip** (52 of them): its .txt has no settings block, so it played with the engine's 0.15.
-    `psp_nearclip` adds a block with 0.5, as in the other areas; the parser (0x197d38) sets only what a block names.
-  - **Steps over an unranked surface** stay 16 (DECAL_ZBIAS), a layer over a ranked one 4; a decal of its own object gets by
-    with 4 (same matrix, no rounding between the two).
-  - **Covers** (`LSW1-PSP/tools/coverpatch.py`): the bit of the fixed surface that covers the part is drawn a second time, with
-    the part's steps or a layer (4) more, only while the part is there (same 'ZSTP' table). Same triangles, material and place:
-    only the depth order changes. One-sided, turned to the side the part is covered from.
-    - What lies on that bit, or closely in front of it, is drawn again too. A blended decal can't be drawn twice: it gets the
-      steps itself for that time if it then shows through nothing; else nothing is drawn again for that pose.
-    - Tilted surfaces in front of a bit count too (to 72 degrees, 25 cm^2 of them): in the Diner, with its near clip of 0.1,
-      the bits cut strips out of door frames and panels before that.
-    - A bit is a little larger than the part behind it (seen at a slant), but ends at a wall that stands on the surface: behind
-      it, it showed as a line along the wall's edge.
-    - Each bit keeps its own box, frames and steps, as it was looked at. Only what is on in the same frames with the same steps
-      becomes one part (put together otherwise, a bit hides what was never looked at).
-    - Animated parts in the way are raised along if that leaves less showing through altogether, and so is what is in front of
-      those (at most 30 for one surface).
-    - Poses an instance stays in: at the start, at the end, between two equal keys. Not the ones it only passes.
-    - Only where a camera can see it: from the covered side there is an open place within 9 units with floor to walk on (the
-      .ter's level quads) in sight within 16. The backs of walls and the undersides of floors are left alone.
-    - `GEN_COVERS=0` turns it off.
-- **Scan again** (62 play areas and the Diner; seen from 10 units): 27 clear cases are left of 149, of which 103 can be seen from
-  a place one can walk to. At rest (not counted before) 87 of 433; the area showing through went from 19.4 to 3.6 m^2.
-- **What was left of it** (issue #212; the same scan of 63 areas: 27 moving parts clearly through a surface, 87 at rest, 3.58
-  square units in all). Covering more was not the way: most of these parts had more steps than they need.
-  - **Steps nobody needs** (`moverank.py`). A face asks for steps only if it can be seen in front of what it lies on. A brick's
-    bottom 2 mm in the floor, or one brick's bottom on another's top, has the part's own body on its other side (13 rays, 0.5
-    units) and is never seen there (`buried`). Only opaque parts count as body.
-    - A surface with steps of its own would then come through the part's other faces, so those ask for as many of them as their
-      distance leaves (`ahead`): a brick 7.6 cm high on a brick with 28 steps.
-    - `contact_view` calls a contact unseen that has only the sky over it; now it also counts if one can walk with a view of it.
-    - A neighbour that moves along counts with the steps it needs itself in that pose, not with its rank at rest: a pile of
-      bricks pushed itself up to the highest rank.
-    - A part that shows through nothing used to keep its rank even when a decal on it did show; now all parts of the instance
-      come down together (the Diner's doors: 16 steps to 4).
-    - Two faces of about the same size within 4 mm, neither of them a layer: the same steps as the other, so that their own
-      depth decides.
-  - **Parts cut in two** (`LSW1-PSP/tools/facesplit.py`). A lamp of a hundred faces got steps for the one that touches a wall. The
-    faces that lie on something in some pose, or stand closely in front of such a face, keep the steps; the others are a part of
-    their own and get what they need themselves, mostly nothing. Every triangle is still drawn once, with the normals of the whole
-    part. Only for what covers can't solve, and only where less shows through altogether. Not cut: parts that are the base of
-    another one with the same faces (`ovbase`), sprites.
-  - **Blended surfaces in the way** of a cover get the steps only for the triangles that are there, if the whole can't.
-  - A face behind several surfaces counts once, not once for each.
-- **Left:** 24 moving and 54 at rest, 1.89 square units. A part that touches one surface and stands behind another with the same
-  face, or whose cover would hide yet another moving part (Kashyyyk_D's pods, Negotiations_A, Kamino_E); surfaces 1 to 3 mm apart,
-  which 16 bits can't tell apart from there (the Diner's doors in their frames, Kashyyyk_B's bridge). More and deeper covers
-  don't help: with three times the limits one area of 13 got better.
-  - Looked at the other way too (a still surface with steps through an animated part): 13 areas 0.27 before and 0.26 after, five
-    machines in Kamino_D 90 cm^2 each worse. A few single places are worse than before too: Kashyyyk_B's bridge 142 cm^2 (was 22),
-    a wall part of Kamino_F 165 (54), two pairs in Rescue_A 104 each and one in Maul_E 67 (0).
-- **Cost:** 1 to 5 % more vertices in a frame where there are covers; scenes grow by 2 to 8 %. The conversion plans them once per
-  scene (minutes for the largest, then cached).
-- **Test:** `build/test/check_move_rank.py [area ...]` (every command is the one for its frame, also after each animation is
-  set to each of its steps), `build/test/check_anim_pose.py [area]` and, without the emulator, `build/test/check_rank_holds.py
-  [area ...]` (a part that stands still keeps the steps it needs while its neighbours move on: Jedi_B's `lego_plat18`) and
-  `build/test/check_covers.py [area ...]` (every bit drawn again lies on its original, looks like it, faces the covered side and
-  never has fewer steps), `build/test/check_split_212.py [area ...]` (the pieces of a cut part are together the part) and
-  `build/test/check_depth_picture_212.py [area ...]` (draws the scene with the PSP's depth and with exact depth: what comes
-  through what, both ways).
+  32 frames, node = (int(t) - 1) >> 5. `LSW1-PSP/tools/animpose.py` has it.
+- **In the game:** the scene's DISP chunk ends with a table 'ZSTP': per part that changes its lift the place of its two commands, the IABL
+  record and [(from frame, lift)]. `lsw1_zsteps` (src/lsw1_zsteps.c, hook 0x31c30, the end of the scene's animation step 0x316cc) notes the
+  scene, and `lsw1_zsteps_go` puts in the commands for the frame just decoded (+0x58) once the GE has finished the frame before (behind
+  the wait 0x2f3e8 in the frame's end). In between the GE still reads these lists. The order in every frame: matrices made (0x316cc),
+  copied into the frame's own list (0xfcb4), wait, list sent. Scenes without the table, LSW2's among them, are left alone.
+- **Result**
+  - *Picture* (`check_lifts_212.py`, limits 25 cm² for a place, 100 cm² for a line): all 114 scenes from four directions, 456 looks: 10 show something, in 10 scenes, each one or two
+    places or lines (the largest place 46.5 cm², Kamino_E; the longest line 140 cm², Rescue_C). The 18 areas in
+    `DEAR` from 12 directions used for nothing (216 looks): 28 show something, 4 places and 30 lines; with the tables before `simpler()` 44, 17 places and 39 lines. So a new direction finds something in
+    7 to 13 of a hundred looks, mostly a line one pixel wide at ten units. Zero from everywhere is not reached, and going on does not come to an end.
+  - *Before:* a count of 64 of the scenes at an earlier state gave 5,179 places and 1,641 lines, seen from all around every object. It is not the same count as the one above.
+  - *Cost* (emulator, the dearest of up to six places in each of 58 play areas): draws are 1.33 times those before the lifts in the median, 2.76 times in the worst area (Dooku_C, 14,801). Kashyyyk_D 66,365 (30,480 before), Retake_D 45,565 (33,933),
+    Gunship_A 34,662 (31,976); 8 areas are above 25,700, the most found in LSW2's own levels, 3 before. Gungan_A, Maul_A and Bonus_A gave no answer. How fast a PSP draws that is not measured.
+  - **Known to be left:** Jedi_Intro, two parts that slide past each other as they move, 27 to 29 cm² where it shows (from none of the four directions above). Nothing `mend` has puts it right. It is named in
+    `make_lifts.LEFT` with a number for this very table, and `--check` says so each time; any other table with something left is not finished.
+- **Test:** `build/test/check_lifts_212.py [area ...]` (no emulator) looks at the finished parts, as they go into the scene file, from directions the
+  lifts were not made with, and reads every mesh that is drawn in pieces back from its GE commands. `check_lifts_game_212.py [area ...]` (emulator,
+  memory and GE frame dumps): the two commands arrive, and follow each animation through each of its steps.
+- The scenes of the four vehicles that appear in several areas have a .txt without a near clip. The build makes them for 0.1, so their tables have to be as well (`scene_near`).
 - Not run: a real PSP.
 
 ## Allies walk onto the door pads by themselves (issue #116; 2026-12-22)
@@ -2568,21 +2452,19 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   - Not through 0x207164 with +0x28 = 0, the first try: a join accepted in that second is lost, because message 9 (0x208490)
     is then ignored, and both consoles stay in the lobby.
   - Server alive: about 2 s; hosting or list, the socket and the texts stay. A game being hosted stays in the other console's
-    list (it expires after 10 s without an advert), and joining works during the check. Leaving the lobby then waits for it.
+    list (it expires after 10 s without an advert), and joining works during the check.
   - PPSSPP makes no PDP socket between its disconnect and the next connect. Create Game or Back in that moment opens one
     (0xee068) and gets -1; the hook opens it again once the network is back.
-  - Server closed: the picture stands still for the first try (PPSSPP blocks the thread for up to 5.5 s), then error 2 with
-    1509 "Connection to network lost". Without an earlier connection error 2 keeps LSW2's 1517.
-  - Server gone without closing its connection (its PC asleep, not run): the try starts and gets no answer; N3 (net_fix.c) ends
-    it after 10 s, and the hook raises the same error.
+  - Server gone: error 2 with 1509 "Connection to network lost" after several tries, see issue #215 below. Without an earlier connection
+    error 2 keeps LSW2's 1517.
   - PPSSPP only ("kemulator:" devctl 3). On a PSP the state is true, and joining takes seconds.
 - **Waiting in a level:** the co-op main loop 0xf58e0 sends its input and waits for the other one's before it goes on, up to
-  20 s (net_fix.c N6), and draws nothing. After 1.5 s `lsw1_netwait_pre` (at the wait's network update 0xf6600) puts 366
+  20 s (net_fix.c N6), and draws nothing. After 1.5 s `net_waiting` (called by the wait's sleep, net_sleep_watch) puts 366
   "Waiting for the other player..." on the standing picture. It is one section with only the text through the engine's frame
   end 0x2f384, without 0x8a3c around it: the frame time and the frame counters do not change.
   - 0x2f384 shows the picture drawn before it and draws the next: the first call draws the text onto the last frame, the second
     shows it. When the game goes on it stays for one frame more.
-  - The two barriers at a level's start (0x208034) are not covered: a loading screen is up there.
+  - The barriers at a level's start (0x208034) and the save block at a join show it too since issue #215.
 - **Timers:** net_fix.c N3 and N6 started with `now | 1`. In an even millisecond that start lies in the future, and a second
   look in the same millisecond counted as 49 days: the time-out fired at once. Now `now ? now : 1` (by reading, not seen).
 - **Test:** `build/test/check_netwait.py GAME_DIR wait|alive|joinN|create|back|leave|host|list`, two emulators, every case
@@ -2592,15 +2474,14 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 
 ## A faster build with the same bytes (issue #82; 2026-12-23)
 - **Where the time went** (profiles of the unchanged build): the tone search of the ATRAC3plus encoder, and Python loops over single
-  triangles in the scene converter: plane groups, which groups lie on or closely in front of which, what can be seen from where
-  (`gen_disp.depth_layers`, `moverank`), vertex normals. The Diner's scene alone took about 8 minutes, and was made twice.
+  triangles in the scene converter: which surfaces lie on or closely in front of which, what can be seen from where, vertex normals. The
+  Diner's scene alone took about 8 minutes, and was made twice.
 - **`tools/fastlib/lswfast.c`**, loaded through `LSW1-PSP/tools/fastlib.py`: those loops in C. Each function does what the
   Python one does, no fused multiply-add; the outputs were compared, not only the code. `sum()` in Python 3.12 and newer carries the rounding error along, and `math.hypot` has its
-  own method: both are rebuilt in C. The cosines of the sight rays come from Python, because Zig's differ in the last digit.
+  own method: both are rebuilt in C.
   The Python versions are still there and run when there is no library (`LSW_FASTLIB=0`).
-- **The surfaces drawn again over moving parts** (`coverpatch.py`, issue #150) came in after these measurements and took longer than
-  all the rest: their ray search, the test for tilted surfaces in front and the clipped overlap test are in C too, and the search
-  through the still surfaces looks at the boxes first. All 113 scenes with the library, and 7 of them without it, are the same to the last byte.
+- **Which surfaces are drawn nearer** (see "Depth lifts") is worked out before a release and kept with the source; a build only reads it.
+  The functions for that (`lsw_lift_*`) are in the library too and have no Python version.
 - **atracdenc:** libgha's tone search takes several samples at a time (`gha_kernel.h`; AVX2 is chosen while it runs, `ATRACDENC_SIMD=0`
   turns it off) and solves the three blocks of its matrix, which has nothing outside them, instead of the whole. The frame packer
   counts a unit's bits once per frame instead of on every attempt to make the frame fit, and writes them only for the one that
@@ -2623,7 +2504,7 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 
   `extract` and `iso` depend on what Windows still has in memory. All 293 files of the game folder are the same as before, with and
   without `--dev`.
-- **On macOS** (Apple M4, 10 cores, `--dev --iso`, from an empty work folder, with `coverpatch.py`): 2.7 minutes, of which `audio` 17 s,
+- **On macOS** (Apple M4, 10 cores, `--dev --iso`, from an empty work folder): 2.7 minutes, of which `audio` 17 s,
   `diner` 17 s, `lsw1` 121 s. All 293 files of the game folder are the same as from the code without this change. The library is
   built with `-ffp-contract=off`, because Apple Silicon would fuse multiply and add. The encoder has no NEON kernel.
 
@@ -2631,33 +2512,16 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 
 - **Seen:** the red lights over the chapter doors break up a few steps away and are gone from about four units on. It looked like a
   level of detail that switches too early.
-- **Cause:** depth steps, not LOD (the scene has no LOD in use) and not the clip guard. A lock light is one part: a black plate and the lamps on it. The
-  sign's face lies on the plate and is drawn 28 depth steps nearer, the light 20. The lamps stand 7 mm in front of that face; eight
-  steps are more than that from 4 units away, so the face hid them. The front guard could not raise the light: the sign's face lies on
-  it, and its dark twin too, and no rank was left above.
-- **Fix** (`facesplit.still`, around `gen_disp.depth_layers`): a still part that the front guard cannot raise is cut in two, the faces
-  something lies on and the others, and the guard raises the others. A twin of it (the light, lit and dark: the same triangles in the
-  same place, both switched by the game) gets the same cut, and the two need no steps over each other. Each cut is tried against the
-  scene without it: what comes through what among the still surfaces, as far as the steps reach at 3, 6 and 10 units (`wrong`). It
-  stays only if clearly less is wrong; else the part is as before. Which of two parts lies on the other goes by their size: a piece
-  counts as large as the whole part. Force lights with a lit partner (#101) stay whole: both take one rank.
-- **Why each cut is tried:** a cut that the guard's 3 cm alone called good drew Rescue_B's window panes through each other: they stand
-  9 to 15 cm apart in a row, and the halves had 28 and 16 steps where all had 24.
-- **Elsewhere:** the rule runs for every scene and cuts 33 parts in 15 scenes: seven in the Diner, the others in Gungan_C, Rescue_A, C and
-  E, Cruiser_G, Podrace_A and B, the podrace's intro and outro, and the cutscenes ep1_failedneg_intro2, kamino_intro2, l1darthmaul_intro,
-  rescue_intro2 and rescue_intro4. All other scenes are the same to the byte.
-- **Known:** Rescue_C's tubs (tub1 to tub4) are drawn slightly worse than before (wrong pixels around one of them at 6 units: 4.9 to
-  5.4 %), and a cut part of Cruiser_G better up to 6 units and worse beyond (at 8 units: 11.9 to 14.1 %). `wrong` only compares parallel faces. Trying
-  more distances (2 to 12 units) kept both cuts and added others, so it was left at three.
+- **Cause:** depth steps, not LOD (the scene has no LOD in use) and not the clip guard. The lamps stand 7 mm in front of the sign's
+  face, which was drawn eight depth steps nearer than they were. More than 7 mm from 4 units away, so the face hid them.
+- **Fix:** the depth lifts, see "Depth lifts".
 - **The arches** of the doors, in the same report, are complete at the reported places (picture from PPSSPP's software renderer).
-- **Test:** `build/test/check_door_lights_89.py` (each light from up to 12 places, 2 to 6 units away, with the PSP's depth and with
-  exact depth: 19 of 40 lights before, 40 of 40 now).
 
-## Co-op: 60 fps by default, less delay (2026-12-23)
-- **How it works:** `work/net_src/README.md`, "Co-op input stream and Auto input delay". In short: Auto is the default and measures how late
+## Co-op: 60 fps, less delay (2026-12-23)
+> The automatic delay described here is gone since 2026-12-28; the input stream and the waiting in PPSSPP are as here. See issue #215 below.
+
+- **How it works:** `work/net_src/README.md`, "Co-op input stream and input delay". In short: Auto measures how late
   every frame arrives in both directions; in PPSSPP a waiting game looks at the socket instead of sleeping, and every datagram goes out twice.
-- **The option byte 0x36e88d:** 0x80 is Off, everything else Auto, also the 0 of every older save. Older builds read 0 as Off, so the byte is
-  sent in their values when a player joins (`net_opt_transfer`).
 - **Measured** with `work/net_src/net_bench.py`: two PPSSPP 1.20.4 on one PC, 20 s per link after 16 s on it, the average of two rounds with different
   losses, the builds in turns. Lag: from the buttons to the picture that plays them. Both consoles were the same on every frame.
 
@@ -2703,3 +2567,99 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   paces, with the player at (1.3, -46.4) he walks past.
 - **Test:** `build/test/check_partner_216.py yoda|party|scripts|lsw2` (19, 14, 18 and 8 checks; in regress_all.sh). `check_doors_116.py AREA freeplay` runs
   the door pads in Free Play: all eight doors pass. Retake_B's and Retake_E's six pads ask for two there (`freeplay_count=2` in LSW1's files).
+
+## The same game from Windows and macOS; a build process that dies (issue #82; 2026-12-23)
+- **What differed** between the two systems' builds of one commit: 91 music and cutscene files, the 10 title and game select scenes
+  (their logo) and PIC1.PNG. The program and the other 10,767 archive entries were the same.
+- **Sound:** atracdenc took sin, cos, atan, log10, pow and exp2 from each system's C library, which round the last digit differently.
+  They now come from `tools/atracdenc_build/src/lib/detmath` (musl's) on every system. The header goes before every source; a function
+  that is not in it stops the compiler (on Windows `detmath.h` must set `_USE_MATH_DEFINES`, it includes math.h first). The two sorts that decide between equal values keep their order. The results are those of the
+  Windows build before: all 274 sound files made on macOS now have its hashes.
+- **The logo and the legal screens:** Pillow's `quantize` leaves the order of colours that are used equally often to the C library. `clut.py`
+  works in whole numbers with a fixed order. Its error is about half of Pillow's (logo 1.5 against 3.1, legal screen 0.8 against 1.8, of 255).
+- **PIC1.PNG:** FFmpeg's fast decoding and colour conversion depend on the processor. `xmb_art.lsw1_frame` asks for the exact ones, and the
+  tone is worked out from whole sums.
+- **The converters' own maths:** `LSW1-PSP/tools/exact.py` has sin, cos, tan, asin, atan2, hypot and vector products that need nothing but
+  + - * / and the square root, which are exact everywhere. Not in a converter: `math.sin` and the like, `x ** 2` or `x ** .5` with decimal
+  numbers (the C library's pow), numpy's `@`, `dot`, `einsum` and `norm` without an axis (BLAS), `argsort` without `kind='stable'`. numpy and Pillow are
+  pinned in `requirements.txt`; Python 3.12 or newer (its `sum` of decimal numbers is another one than before).
+- **The disc image** has one fixed date everywhere (`mkiso.py`) and leaves out what Finder and Explorer put into folders.
+- **A process that dies** (out of memory, a crash): `multiprocessing.Pool` starts another one and waits for the lost result for ever, so the
+  Setup hung without a message. `LSW1-PSP/tools/workers.py` runs the open jobs again with half as many processes, and ends the build with
+  the job's name when even one process alone dies. Its processes end when the one that started them is gone (they would keep the
+  build's output open for ever), and `workers.stop()` keeps a Setup that is closing from starting them again. `pc_run_all.py`'s time limit
+  ends the whole process group, and so does closing its terminal. Scenes and .at3 files are written under another name first, so that a build that was stopped leaves no half one. A cutscene track that cannot be made stops the build too, it was only a warning.
+- **An old program:** `tools/release_data/eboot_full.json` holds a fingerprint of the source it was made from (`full_build.eboot_code`). A build
+  without `--dev`, and the packaging of a Setup, stop at the start when it is not this source's. The files looked at are those the package
+  brings (`full_build.code_files`, one list for both), and the packaging asks the packaged copy too. A `--dev` build leaves the
+  fingerprint beside its program, but not when an experiment switch (`GEN_`, `BH_`, `NET_` ...) was set.
+- **Tests:** `tools/check_same_82.py` (the same values expected on every system; packaging a Setup runs it, so an old atracdenc is refused) and `tools/check_workers_82.py`.
+
+## Co-op and the lobby: what #213 and #214 left (issue #215; 2026-12-26)
+- **The lobby's picture never stands still.** PPSSPP lets the thread that calls sceNetAdhocctlInit / Connect / Disconnect wait for its ad hoc
+  server, up to 5 s. A second thread makes those calls now (net_fix.c N7, PPSSPP only; a PSP starts them and returns). LSW2 leaves the
+  network in three places with a loop without a picture: Back on the list (0x10ddd8), Back on the error screen (0x10df40) and Quit in a game with
+  another player (0x10d3c8), up to 15 s when the partner no longer answers. `lsw1_lobby_update` and `lsw1_quit_update` do one update a frame;
+  the lobby shows 1514 "Disconnecting from network..." meanwhile. START of the player who paused closes all menus from outside their updates
+  (0x1d8894, not in session state 5): `lsw1_start_state` keeps it from doing so in the middle of a way out.
+- **HOME > Exit Game** waits for the network lock, which LSW2 holds while a join is under way. In PPSSPP it is given back after 8 s.
+- **Lost only on evidence.** The server is gone when three joins in a row were refused or not taken for 5 s, or when it took one and did not
+  answer for 30 s. A late answer ends nothing.
+  - PPSSPP 2.0 stays "busy" after a join without a server: it refuses every further join, and the disconnect too, without looking for the
+    server. So the tries after the first were none. Starting adhocctl again helps (`ctl_free`). In 1.20.4 the disconnect does (by its source).
+- **"Waiting for the other player..." while a level loads** (`net_waiting`): at all six barriers of a level change, and where the host's save
+  block is sent at a join. When the connection is lost there, that is said instead. The save block's wait (0x208264) had no end; now 20 s.
+- **Lost during a join or a level change: the player who was left was stuck**, only HOME helped (seen in 0.7.3 after a loss during a join). Two causes:
+  - LSW2 opens the error at once, which pauses the game; a level change already asked for never comes then, because the main loop is not left
+    while the game is paused (0xf64d8), and the faded lobby takes no buttons. `lsw1_netlost`: first the change, then the error in the new level.
+  - In the Cantina a character being loaded for the crowd is handed out on a frame both consoles agree on (bh_crowd.c). After the loss the frames
+    stop, the character stays pending, and with one pending the Cantina cannot be left (0xf6538). Now it is handed out when it is loaded.
+  - The same trap without a loss: Quit in a co-op game while such a character is being loaded (the first half minute in the Cantina). The game
+    stays paused until the title, and the crowd's code does not run then: both consoles stayed on the Quit menu for ever, 0.7.3 too. So it is
+    handed out from the main loop (`bh_crowd_frame`, jal 0xf6638), as soon as the session is being left. `check_netwait.py quit` quits in that moment.
+  - And at a join: a character picked alone whose load ends after the session has begun. The console that loads it left for the common Cantina
+    later than the other one (see the next point). Now it ends such a load before the change, while the other one waits. Only a character picked in
+    the session waits for its agreed frame (`coop_agreed`). `check_netwait.py crowdjoin` holds a load that long.
+- **One player in the Cantina, the other one in the Diner: they could not play together**, 0.7.3 too. A join sends both to the Cantina. LSW2 has one hub;
+  what it does on the way depends on where a console comes from: in the Cantina the screen is black at once, elsewhere it fades for 16 frames. They
+  left the main loop on different frames, one waited for buttons nobody sent any more, and after 20 s both read that the other one is lost. The
+  fade-in (0x25c43c) and the level left (0x25c424) differed too. So a session's first change is LSW2's own on both, from the Cantina to the Cantina
+  (`lsw1_fade_start`, `lsw1_level_from`). The landspeeder on the Cantina's island was placed once per visit, told by the area's address, which stays
+  the same from the Cantina to the Cantina: only the other console had it. It is forgotten between two levels now.
+  `check_netwait.py hubs176,59` (and 59,176, 176,176, 59,59).
+- **The largest frame fits into a datagram** (net_stream.c): see `work/net_src/README.md`.
+- **Co-op Input Delay** is 2, 4 or 6 frames, 2 by default, and never changes by itself (`work/net_src/README.md`, "Fixed delay", also for why nothing automatic).
+  The host's setting counts for both players, from the join to the end of the game: Options can also be opened from the pause menu in the middle of it,
+  and what is chosen there counts from the next join on ("(next game)" behind it). In a game the menus are one for both consoles, so a choice
+  there changes the setting on both. Two consoles that start a level with different delays wait for ever or drift apart.
+- **Versions:** 0.7.3 and this version drift apart in one lobby (Diner, another random state after 4 s), so each version has its own lobby, and a player
+  of another version who is there is named: 367 "A player here has another version of the game.", in turns with the usual line. A version that is
+  already out (0.7.3) cannot say it. PPSSPP only: on a PSP the lobby does not scan.
+- **Measured** (`coop_feel.py`, two headless PPSSPP of 2026-12-28, source 5116eb3, on one Mac, on the computer's clock; no loss): average lag from the buttons to
+  the picture that plays them, ms / pictures a second / the longest single frame, ms. Three runs of 12 s each; the average lags of the three differ by at most
+  3 ms. The one-way times contain about 4 ms of the relay's own; the ping is what the game measured.
+
+  | One way | Ping | 2 frames | 4 frames | 6 frames | 0.7.3 (no delay) |
+  |---|---|---|---|---|---|
+  | the relay alone, about 4 ms | 11 | 50 / 60 / 37 | 84 / 60 / 37 | 117 / 60 / 36 | 25 / 40 / 40 |
+  | 5 +- 2 ms | 12 | 50 / 60 / 21 | 83 / 60 / 21 | 117 / 60 / 22 | 25 / 40 / 54 |
+  | 15 +- 4 ms | 32 | 50 / 60 / 21 | 83 / 60 / 22 | 117 / 60 / 21 | 33 / 30 / 40 |
+  | 24 +- 5 ms | 50 | 50 / 60 / 35 | 83 / 60 / 22 | 117 / 60 / 22 | 35 / 29 / 56 |
+  | 35 +- 8 ms | 74 | 59 / 51 / 39 | 83 / 60 / 22 | 117 / 60 / 21 | 44 / 23 / 85 |
+  | 60 +- 12 ms | 120 | 80 / 37 / 53 | 88 / 57 / 38 | 117 / 60 / 21 | 70 / 14 / 133 |
+  | 80 +- 12 ms | 158 | 97 / 31 / 67 | 104 / 48 / 39 | 117 / 60 / 21 | 90 / 11 / 169 |
+  | 100 +- 12 ms | 199 | 112 / 27 / 87 | 122 / 41 / 40 | 127 / 55 / 38 | 109 / 9 / 203 |
+
+  The game ran at 100 % of its speed and the delay stayed what it was in every run. `coop_sim_test.py steady` (simulated links with the same jitter) has the
+  same figures within 6 ms and 3 pictures.
+- **Loss** (PPSSPP's own `AdhocSimLossPercent`, 1 and 5 % of the game's datagrams, about 24 ms one way, a minute each): 60 pictures and the same lag with
+  2, 4 and 6 frames, both consoles in step. 10 minutes each with 2 frames at 24 ms, 4 at 35 ms and 6 at 80 ms: 60 pictures all the time, in step at the end.
+- **More datagrams can cost time:** resending every 5 ms and a second datagram per frame made the buttons 1 to 2 ms slower at 35 and 60 ms with
+  jitter, because the relay is a TCP connection. Where every wait is long all is as in 0.7.3 (`long_waits`). Measure a release build: the records
+  of `NET_TRACE=1` seem to cost up to about 1 ms there.
+- **Tests** (two emulators): `check_netgone.py` (server refusing, silent, unreachable, late, back again; needs `adhoc_proxy.py`),
+  `check_netwait.py` load, langs, texts, save, savelost, fadelost, version, setA,B, optchange, quit, quitsilent; `coop_feel.py`. Without an emulator, the C files
+  themselves compiled for the computer: `coop_sim_test.py` (two consoles over a simulated link), `net_leave_test.py`, `net_size_test.py`.
+- **Traps:** a breakpoint at every text slows the game's clock so much that the lobby's 30 s do not pass; on the Mac's relay server
+  (`target_tick_interval_ms` 8) every datagram takes about 10 ms, with 1 about 4; steps towards the Cantina's bar add up and end in its shop.
+- **Not tested:** public ad hoc servers, two separate computers, PPSSPP 1.20.4, Windows, phones, a real PSP or PS Vita.

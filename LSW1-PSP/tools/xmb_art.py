@@ -85,22 +85,28 @@ def find_ffmpeg():
 
 
 def lsw1_frame(pss, ffmpeg=None):
-    """the LSW1_FRAME_T frame of LSW1's intro movie as an RGB picture, or None (no FFmpeg, or it failed)"""
+    """the LSW1_FRAME_T frame of LSW1's intro movie as an RGB picture, or None: no FFmpeg, no movie"""
     import io, subprocess
     ff = ffmpeg or find_ffmpeg()
     if not ff or not os.path.isfile(pss): return None
-    r = subprocess.run([ff, '-v', 'error', '-ss', '%g' % LSW1_FRAME_T, '-i', pss, '-frames:v', '1', '-f', 'image2pipe',
-                        '-vcodec', 'png', '-'], capture_output=True)
-    if r.returncode or not r.stdout: return None
+    # exact decoding and colour conversion: FFmpeg's fast ones give other pixels on Windows than on macOS
+    r = subprocess.run([ff, '-v', 'error', '-flags:v', '+bitexact', '-idct', 'simple', '-ss', '%g' % LSW1_FRAME_T, '-i', pss,
+                        '-frames:v', '1', '-sws_flags', 'bicubic+accurate_rnd+full_chroma_int+full_chroma_inp+bitexact',
+                        '-pix_fmt', 'rgb24', '-f', 'image2pipe', '-vcodec', 'png', '-'], capture_output=True)
+    if r.returncode or not r.stdout: raise RuntimeError('%s could not read %s (%d): %s' % (ff, pss, r.returncode, r.stderr.decode('utf-8', 'replace')[-400:]))
     return Image.open(io.BytesIO(r.stdout)).convert('RGB')
 
 
 def _tone(src, ref, k=0.75):
     """src's colours moved k of the way to ref's (per channel mean and spread): LSW2's background is a pale blue wash"""
-    import numpy as np
-    a = np.asarray(src).astype(float); r = np.asarray(ref).astype(float); out = a.copy()
+    import math, numpy as np
+    def stat(x):                                  # from whole sums: the same on every system
+        x = x.astype(np.int64); n = x.size; s = int(x.sum()); q = int((x * x).sum())
+        return s / n, math.sqrt((q * n - s * s) / (n * n))
+    s8, r8 = np.asarray(src), np.asarray(ref); a = s8.astype(float); out = a.copy()
     for i in range(3):
-        out[..., i] = (a[..., i] - a[..., i].mean()) / (a[..., i].std() + 1e-6) * r[..., i].std() + r[..., i].mean()
+        (am, ad), (rm, rd) = stat(s8[..., i]), stat(r8[..., i])
+        out[..., i] = (a[..., i] - am) / (ad + 1e-6) * rd + rm
     return Image.fromarray(np.clip(a * (1 - k) + out * k, 0, 255).astype('uint8'))
 
 

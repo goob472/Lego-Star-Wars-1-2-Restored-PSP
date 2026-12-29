@@ -37,7 +37,7 @@ Per-area dressing (DRESS, area A so far; areas are done one at a time):
   * lamps='auto': one lamp on each TALK / SPAWN locator (where people gather and come in), none closer than 3 units
     to another.
 """
-import os, re, shutil, struct, sys
+import math, os, re, shutil, struct, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'LSW1-PSP', 'tools'))
 from nu20 import chunks
 import disp
@@ -188,8 +188,8 @@ def night_psc(b, lamps=()):
                             q3 = [v / POS_SCALE[pf] for v in struct.unpack_from('<3' + pf, d, va + k * size + po)]
                             x, y, z = (q3[0] * M[i] + q3[1] * M[3 + i] + q3[2] * M[6 + i] + M[9 + i] for i in range(3))
                             for lx, ly, lz, lr in lamps:
-                                q = ((x - lx) ** 2 + ((y - ly) * 0.6) ** 2 + (z - lz) ** 2) ** 0.5
-                                if q < lr: lit = max(lit, (1 - q / lr) ** 2)
+                                dx, dy, dz = x - lx, (y - ly) * 0.6, z - lz; q = math.sqrt(dx * dx + dy * dy + dz * dz)
+                                if q < lr: lit = max(lit, (1 - q / lr) * (1 - q / lr))
                             nl += lit > 0
                         r, g, bl = (min(255, int(c * t + c * w * LAMP_GAIN * lit))
                                     for c, t, w in zip(day, NIGHT_TINT, WARM))
@@ -477,7 +477,7 @@ def auto_lamps(d, groups=('TALK', 'SPAWN')):
     for name, (x, y, z, _) in sorted(ai2_locators(d).items()):
         if not name.startswith(tuple(groups)): continue
         if not all(abs(v) < 500 for v in (x, y, z)) or (abs(x) < 0.01 and abs(z) < 0.01): continue   # a name inside other data
-        if all((x - a) ** 2 + (z - c) ** 2 >= 9 for a, _, c, _ in lamps): lamps.append((x, y, z, 2.4))
+        if all((x - a) * (x - a) + (z - c) * (z - c) >= 9 for a, _, c, _ in lamps): lamps.append((x, y, z, 2.4))
     return lamps
 
 
@@ -499,7 +499,7 @@ def night_ai2(d, dress):
         t = [j for j in recs if ai2_name(d, j) == tpl]
         if len(t) != 1: raise SystemExit('ai2: template %s found %d times' % (tpl, len(t)))
         r = bytearray(d[t[0]:t[0] + ai2_size(d, t[0])])
-        best = min(locs.items(), key=lambda kv: (kv[1][0] - x) ** 2 + (kv[1][2] - z) ** 2)
+        best = min(locs.items(), key=lambda kv: (kv[1][0] - x) * (kv[1][0] - x) + (kv[1][2] - z) * (kv[1][2] - z))
         r[0:16] = name.encode().ljust(16, b'\0'); r[32:48] = char.encode().ljust(16, b'\0')
         struct.pack_into('<3f', r, 0x40, x, best[1][1], z)
         struct.pack_into('<H', r, 0x4c, yaw); struct.pack_into('<H', r, 0x4c + 0x17, best[1][3])

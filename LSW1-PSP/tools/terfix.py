@@ -12,7 +12,7 @@ cache (0x58a9c) only looks at listed groups, so the party falls through the floo
 data) stands fine. Retake_F (263 groups) and the hub map_e (400) exceed it; install_lsw1_levels raises +0x4c
 for such areas (terlist_needed()). Some node variants are not understood yet: count() returns None for them
 (all such LSW1 files stop parsing well below 256 groups, near their end)."""
-import struct, sys
+import math, struct, sys
 
 MARK = 0x12345678
 END = 0xffffffff
@@ -208,7 +208,7 @@ def unrotate_platforms(ter, gsc):
         if min(s2) < 1e-8: continue
         loc = lambda v: tuple(sum(v[k] * R[a][k] for k in range(3)) / s2[a] for a in range(3))   # world offset -> local (R^-1)
         def nrm(v):
-            l_ = [sum(v[k] * R[a][k] for k in range(3)) for a in range(3)]; d = sum(x * x for x in l_) ** 0.5 or 1.0
+            l_ = [sum(v[k] * R[a][k] for k in range(3)) for a in range(3)]; d = math.sqrt(sum(x * x for x in l_)) or 1.0
             return tuple(x / d for x in l_)
         if not _quad_block_ok(b, off, off + size): continue           # not plain quad nodes: leave it alone
         p = off; end = off + size; ok = True

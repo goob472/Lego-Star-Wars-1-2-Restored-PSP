@@ -132,7 +132,7 @@ def eject(blk, direction, speed, fps=60.0, gravity=20.0, frames=45, spin=(9.0, 0
         if keys[-1][0] < t0: keys.append((t0, base))
         if c < 3:
             # sample the parabola every 3 frames (keys are linear), then jump far below
-            pts = [(t0 + f, base + direction[c] * speed * (f / fps) - (0.5 * gravity * (f / fps) ** 2 if c == 1 else 0.0))
+            pts = [(t0 + f, base + direction[c] * speed * (f / fps) - (0.5 * gravity * (f / fps) * (f / fps) if c == 1 else 0.0))
                    for f in range(3, frames + 1, 3)]
             keys = keys + pts
             keys.append((end + 0.01, gone if c == 1 else keys[-1][1]))

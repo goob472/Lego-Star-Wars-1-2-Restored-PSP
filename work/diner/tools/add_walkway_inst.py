@@ -88,7 +88,7 @@ def float_block(part, W, T, A):
     out = bytearray(origin)
     out[vbase:vbase + len(vbytes)] = vbytes
     cen = [(min(p[i] for p in pts) + max(p[i] for p in pts)) / 2 for i in range(3)]
-    rad = max(math.sqrt(sum((p[i] - cen[i]) ** 2 for i in range(3))) for p in pts)
+    rad = max(math.sqrt(sum((p[i] - cen[i]) * (p[i] - cen[i]) for i in range(3))) for p in pts)
     struct.pack_into('<f', out, 0x0c, rad)
     out += struct.pack('<I', origin | (u32(blk, org) & 0xff000000))
     k = 0; j = org + 4

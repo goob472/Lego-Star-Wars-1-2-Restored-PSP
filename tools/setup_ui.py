@@ -644,6 +644,8 @@ def prepare_work(a, FB):
 
 def stop_children():
     """End the build scripts this Setup started, with their own workers (they would go on writing after it closed)."""
+    import full_build, workers                            # full_build: where workers.py is found
+    workers.stop()                                        # the build thread must not start them again
     if os.name == 'nt':                                   # Windows reuses process ids: a child must be younger than its parent
         cmd = ['powershell', '-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { if ($_.CreationDate) '
                '{ "$($_.ProcessId) $($_.ParentProcessId) $($_.CreationDate.Ticks)" } }']

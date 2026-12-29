@@ -6,7 +6,7 @@ party character (0xf71e0: stuff\icons\<icon name>.gsc) with two specials, <name>
 Each file here is one of LSW2's own ship icon scenes with LSW1's texture, size and names put in; nothing else changes.
 
 usage (check only): python mk_ship_icons.py VEHICLE_THINGS.gsc TEMPLATE.psc OUTDIR"""
-import os, struct, sys
+import math, os, struct, sys
 TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'LSW1-PSP', 'tools')
 TEMPLATE = 'stuff/icons/mini_e3_jedi_starfighter_icon.psc'      # its names are longer than any of ours
 # file / special name -> LSW1 character that shows it (LSW1 ELF character table +0x5a)
@@ -62,7 +62,7 @@ def make(template, g, name):
         x, y = struct.unpack_from('<2f', b, a)
         if near(abs(x), H) and near(abs(y), H):
             struct.pack_into('<2f', b, a, hw if x > 0 else -hw, hh if y > 0 else -hh); npair += 1; a += 8; continue
-        if near(x, H * 2 ** 0.5): struct.pack_into('<f', b, a, (hw * hw + hh * hh) ** 0.5); nrad += 1
+        if near(x, H * math.sqrt(2)): struct.pack_into('<f', b, a, math.sqrt(hw * hw + hh * hh)); nrad += 1
         a += 4
     if npair < 12 or nrad < 4: raise ValueError('template geometry: %d pairs, %d radii' % (npair, nrad))
     return bytes(b)

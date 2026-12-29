@@ -210,7 +210,7 @@ def lod_chain(objs,k):
 def _ulp(x):
     import math
     if x==0: return 1/2048
-    e=math.floor(math.log2(abs(x))); return 2.0**(e-23)
+    return 2.0**(math.frexp(x)[1]-24)                   # frexp: the exponent + 1, exact
 
 def decode_packet(o,s,e):
     """walk DMA tags of a part packet; returns batches {'v':[(x,y,z,u,v,(r,g,b,a),adc)],'prog':n}.

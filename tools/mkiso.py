@@ -12,7 +12,6 @@ odd number of letters runs into the next record, so EBOOT.BIN is "not found" (80
 import os
 import struct
 import sys
-import time
 
 SECTOR = 2048
 
@@ -22,21 +21,16 @@ def both32(v): return struct.pack('<I', v) + struct.pack('>I', v)
 def secs(n): return (n + SECTOR - 1) // SECTOR
 
 
-def dir_date(t):
-    g = time.gmtime(t)
-    return bytes([g.tm_year - 1900, g.tm_mon, g.tm_mday, g.tm_hour, g.tm_min, g.tm_sec, 0])
+# one date for everything (2026-01-01 00:00 UTC): the same folder gives the same image, whenever and wherever it is made
+DIR_DATE = bytes([126, 1, 1, 0, 0, 0, 0])
+VOL_DATE = b'2026010100000000\0'
 
 
-def vol_date(t):
-    g = time.gmtime(t)
-    return time.strftime('%Y%m%d%H%M%S', g).encode() + b'00' + b'\0'
-
-
-def record(name, lba, size, isdir, t, xa=True):
+def record(name, lba, size, isdir, xa=True):
     n = len(name)
     xa = b'\0\0\0\0' + (b'\x8d' if isdir else b'\x0d') + b'\x55XA' + bytes(6) if xa else b''
     ln = 33 + n + (1 - n % 2) + len(xa)          # padding byte after an even-length name
-    r = bytes([ln, 0]) + both32(lba) + both32(size) + dir_date(t) + bytes([2 if isdir else 0, 0, 0]) + both16(1)
+    r = bytes([ln, 0]) + both32(lba) + both32(size) + DIR_DATE + bytes([2 if isdir else 0, 0, 0]) + both16(1)
     r += bytes([n]) + name + (b'\0' if n % 2 == 0 else b'') + xa
     assert len(r) == ln
     return r
@@ -46,10 +40,14 @@ class Node:
     def __init__(self, name, path, isdir, parent=None):
         self.name, self.path, self.isdir, self.parent = name, path, isdir, parent
         self.kids = []; self.lba = 0; self.size = os.path.getsize(path) if not isdir else 0
-        self.t = os.path.getmtime(path)
 
 
 SKIP = {'.lsw_full_build', '.pc_run_all_created'}     # build markers in the game folder: not part of the disc
+
+
+def junk(name):
+    """what the system's file manager leaves in a folder: not part of the disc"""
+    return name.lower() in ('.ds_store', 'thumbs.db', 'desktop.ini') or name.startswith('._')
 
 
 NAME_OK = set('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.')     # isofs.prx refuses any other path
@@ -64,7 +62,7 @@ def scan(folder):
     root = Node(b'\0', folder, True)
     def walk(n):
         for e in sorted(os.listdir(n.path), key=lambda s: s.upper()):
-            if n is root and e in SKIP: continue
+            if n is root and e in SKIP or junk(e): continue
             p = os.path.join(n.path, e)
             k = Node(e.encode('ascii'), p, os.path.isdir(p), n)
             if len(k.name) > 200: raise SystemExit('name too long: ' + p)
@@ -76,8 +74,8 @@ def scan(folder):
 
 def dir_bytes(n):
     """the directory's records: '.', '..', then the children; a record never crosses a sector boundary."""
-    recs = [record(b'\0', n.lba, n.size, True, n.t), record(b'\1', (n.parent or n).lba, (n.parent or n).size, True, (n.parent or n).t)]
-    recs += [record(k.name, k.lba, k.size, k.isdir, k.t) for k in n.kids]
+    recs = [record(b'\0', n.lba, n.size, True), record(b'\1', (n.parent or n).lba, (n.parent or n).size, True)]
+    recs += [record(k.name, k.lba, k.size, k.isdir) for k in n.kids]
     out = bytearray()
     for r in recs:
         if len(out) % SECTOR + len(r) > SECTOR: out += b'\0' * (SECTOR - len(out) % SECTOR)
@@ -125,17 +123,16 @@ def make(folder, out, volid='LSW2_RESTORED'):
             nm = b'\0' if d is root else d.name
             b += bytes([len(nm), 0]) + struct.pack(pk + 'IH', d.lba, num[id(d.parent or d)]) + nm + (b'\0' if len(nm) % 2 else b'')
         return bytes(b)
-    now = time.time()
     pad = lambda s, n: s.encode('ascii').ljust(n, b' ')[:n]
     pvd = bytearray(SECTOR)
     pvd[0:8] = b'\x01CD001\x01\x00'
     pvd[8:40] = pad('PSP GAME', 32); pvd[40:72] = pad(volid, 32)
     pvd[80:88] = both32(total); pvd[120:124] = both16(1); pvd[124:128] = both16(1); pvd[128:132] = both16(SECTOR)
     pvd[132:140] = both32(ptsize); pvd[140:144] = struct.pack('<I', pt_l); pvd[148:152] = struct.pack('>I', pt_m)
-    pvd[156:190] = record(b'\0', root.lba, root.size, True, now, xa=False)
+    pvd[156:190] = record(b'\0', root.lba, root.size, True, xa=False)
     pvd[190:318] = pad('', 128); pvd[318:446] = pad('', 128); pvd[446:574] = pad('', 128)
     pvd[574:702] = pad('', 128); pvd[702:739] = pad('', 37); pvd[739:776] = pad('', 37); pvd[776:813] = pad('', 37)
-    d17 = vol_date(now); z17 = b'0' * 16 + b'\0'
+    d17 = VOL_DATE; z17 = b'0' * 16 + b'\0'
     pvd[813:830] = d17; pvd[830:847] = d17; pvd[847:864] = z17; pvd[864:881] = z17; pvd[881] = 1
     umd = next((k.path for k in root.kids if k.name == b'UMD_DATA.BIN'), None)
     if umd:                                    # the disc's id, as on a UMD: the driver tells discs apart by it
@@ -217,7 +214,7 @@ def verify(iso, folder):
     for dp, _, fs in os.walk(folder):
         for n in fs:
             p = os.path.join(dp, n)
-            if dp == folder and n in SKIP: continue
+            if dp == folder and n in SKIP or junk(n): continue
             want[os.path.relpath(p, folder).replace(os.sep, '/')] = p
     bad = sorted(set(want) ^ set(tree))
     odd = sorted(r for r in want if not psp_name(r))             # not the game's: nothing in it has such a name

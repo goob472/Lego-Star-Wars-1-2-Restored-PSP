@@ -32,13 +32,8 @@ ATRAC = os.path.join(PROJ, 'tools', 'atracdenc_build')
 
 def stage():
     shutil.rmtree(STAGE, ignore_errors=True)
-    code = os.path.join(STAGE, 'code'); ign = shutil.ignore_patterns('__pycache__', '*.pyc', '*.bak', '*.bak_*', '*.old', '*.log', 'logs', 'build',
-                                                                      '*_test.py', 'run_*.sh', 'setlag.py')
-    for rel in FB.CODE:
-        s = os.path.join(PROJ, rel)
-        if os.path.isdir(s): shutil.copytree(s, os.path.join(code, rel), ignore=ign)
-        elif os.path.isfile(s): os.makedirs(os.path.dirname(os.path.join(code, rel)), exist_ok=True); shutil.copy2(s, os.path.join(code, rel))
-    for rel in FB.CODE_FILES + ['tools/full_build.py', 'tools/setup_app.py', 'tools/compare_trees.py', 'tools/mkiso.py',
+    code = os.path.join(STAGE, 'code'); FB.copy_code(code)
+    for rel in ['tools/full_build.py', 'tools/setup_app.py', 'tools/compare_trees.py', 'tools/mkiso.py',
                                 'tools/discimg.py', 'tools/discid.py', 'tools/setup_ui.py', 'tools/setup_legal.py',
                                 'LSW1-2-restored-psp/tools/delta.py', 'LSW1-2-restored-psp/tools/ttdat.py',
                                 'LSW1-2-restored-psp/installer/data/main.js']:
@@ -46,6 +41,12 @@ def stage():
     shutil.copytree(os.path.join(HERE, 'release_data'), os.path.join(code, 'tools', 'release_data'))
     b = os.path.join(STAGE, 'bin'); os.makedirs(b)
     os.environ.pop('LSW_FASTLIB', None)           # the one that goes into the package is made and checked here
+    FB.check_release_data()                       # the program that Setup installs is made from this source,
+    r = subprocess.run([sys.executable, '-B', '-c', 'import full_build as F; F.check_release_data()'], cwd=os.path.join(code, 'tools'),      # -B: no .pyc files in the package
+                       env=dict(os.environ, PYTHONPATH=os.path.join(code, 'tools')), capture_output=True, text=True)
+    if r.returncode: raise SystemExit('the packaged Setup would refuse its own program: ' + r.stderr[-800:])      # and so says the code in the package
+    enc = os.path.join(PROJ, 'build_setup', 'mac', 'bin', 'atracdenc') if MAC else os.path.join(ATRAC, 'build', 'atracdenc.exe')
+    subprocess.run([sys.executable, os.path.join(HERE, 'check_same_82.py'), enc], check=True)      # and the encoder that goes into it: the same sound on every system
     if not FB.fastlib(): raise SystemExit('tools/fastlib was not built: the package would take hours for a build')
     if MAC:                                       # the programs themselves: --add-binary in main(), so that they are signed as code
         shutil.copy2(os.path.join(HERE, 'mac', 'vag2wav.c'), os.path.join(b, 'vag2wav-SOURCE.c'))

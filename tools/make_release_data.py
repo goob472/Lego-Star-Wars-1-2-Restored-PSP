@@ -2,6 +2,8 @@ r"""Make the data the Setup ships for the full build: the EBOOT as a delta again
 
     python tools/make_release_data.py <original BOOT.BIN> <built EBOOT.BIN> [out json]
     (default out: tools/release_data/eboot_full.json)
+    <built EBOOT.BIN>: WORKDIR/root/work/inject/out_lsw1/EBOOT.BIN of a full_build.py --dev, which leaves the fingerprint of its
+    source beside it (EBOOT.BIN.code). It must be this folder's: the build and the packaged Setup refuse a program of other source.
 
 The delta (LSWD, LSW1-2-restored-psp/tools/delta.py) holds COPY runs into the user's BOOT.BIN and ADD runs of new
 bytes (our compiled code, patched words). Audit: no ADD run may contain 16 or more consecutive bytes that also occur
@@ -46,13 +48,17 @@ def main():
     if len(a) < 2: sys.exit(__doc__)
     src, dst = open(a[0], 'rb').read(), open(a[1], 'rb').read()
     out = a[2] if len(a) > 2 else os.path.join(HERE, 'release_data', 'eboot_full.json')
+    import full_build
+    if not os.path.isfile(a[1] + '.code'): sys.exit('%s.code is missing: take the EBOOT.BIN in root/work/inject/out_lsw1 of a --dev build made without experiment switches (GEN_, BH_, NET_ ...: its log names them)' % a[1])
+    code = open(a[1] + '.code').read()
+    if code != full_build.eboot_code(): sys.exit('this EBOOT.BIN was made from other source than this folder\'s: build again with --dev')
     d = delta.make(src, dst)
     if delta.apply(src, d) != dst: sys.exit('delta does not reproduce the EBOOT')
     new, hits = audit(src, d)
     print('EBOOT %s: delta %d bytes, new bytes %d, game-data hits %d' % (hashlib.sha256(dst).hexdigest()[:12], len(d), new, len(hits)))
     if hits: sys.exit('AUDIT FAILED: ADD runs contain original BOOT.BIN bytes at target offsets %s' % [hex(h) for h in hits[:10]])
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    json.dump(dict(src_sha256=hashlib.sha256(src).hexdigest(), sha256=hashlib.sha256(dst).hexdigest(), size=len(dst),
+    json.dump(dict(src_sha256=hashlib.sha256(src).hexdigest(), sha256=hashlib.sha256(dst).hexdigest(), size=len(dst), code=code,
                    delta=base64.b64encode(d).decode()), open(out, 'w'), indent=1)
     print('wrote', out)
 
