@@ -23,3 +23,7 @@ GAMENM_open_error     0x000f45c0   # void (void): pause menu + lobby, once per l
 GAMENM_next_level2    0x0025c2dc   # int: another level change asked for, -1 = none
 GAMENM_quit_update    0x0010d33c   # void (menu): the quit confirm's update; menu +0x34 = 0 Yes, +0x68 = cross
 GAMENM_frame          0x0025df0c   # u32: +1 on every round of the main loop (0xf67dc)
+GAMENM_fade_start     0x001e5928   # void (void): starts the fade before a level change; at once black for a console that is in that level
+GAMENM_fade_a         0x0025cf98   # u32, with
+GAMENM_fade_b         0x0025cf94   # u32: how the next level fades in
+GAMENM_same_level     0x0025c43c   # u32: the next level is the one before (0x1264e8)

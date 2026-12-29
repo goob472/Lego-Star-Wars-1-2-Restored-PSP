@@ -54,8 +54,7 @@ def say(f, i, secs=4):
 
 def leave_(f, name):
     f.press('circle', 6, wait=False); r = follow(f, 20, lambda: f.read_u32(OPEN) == 0); moving(name, r, f.read_u32(OPEN) == 0)
-    f.wait_frames(60)
-    while f.menu_depth() > 0: f.press('circle', 6); f.wait_frames(40)
+    f.wait_frames(60); report('... and all menus can be closed', close_menus(f), menu=menu(f))
 
 
 def hosting(ps):
@@ -180,12 +179,10 @@ def ways(ps, from_pause):
             seen_ = [0]; was = area(f); f._send('input.buttons.press', dict(button='circle', duration=6))
 
             def out(): seen_[0] += f.read_u32(leaving) != 0; return f.read_u32(SES + 4) == 0
-            r = follow(f, 25, pressing(f, out, held=held)); f.hold('start', False); proxy('pass')
+            r = follow(f, 25, pressing(f, out, every=0.1, held=held, when=lambda: seen_[0] or state == 'error')); f.hold('start', False); proxy('pass')
             moving(name, r, ok and f.read_u32(SES + 4) == 0, looks_while_leaving=seen_[0]); f.wait_frames(90); m = f.menu_depth()      # (a START that came after the end may have paused the game)
-            for _ in range(4):
-                if not f.menu_depth(): break
-                f.press('circle', 6); f.wait_frames(50)
-            report('... nothing is left of it, the game goes on', not f.menu_depth() and f.read_u32(leaving) == 0 and area(f) == was and walks(f), menus_after=m, area=area(f))
+            ok = close_menus(f)
+            report('... nothing is left of it, the game goes on', ok and f.read_u32(leaving) == 0 and area(f) == was and walks(f), menus_after=m, area=area(f))
 
 
 def main():

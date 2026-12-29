@@ -61,6 +61,9 @@ extern int GAME_sceKernelDelayThread(u32 usec);
 #define COOP_PUBLISH_FRAMES 300   /* 5 s at 60 fps: loads rarely take longer, so the other console rarely has to wait */
 static volatile int coop_loaded;            /* set by the loader thread                                      */
 static u32 coop_publish_at;
+static volatile int coop_agreed;            /* the pending character was picked in the session that is running: it waits for its frame.
+                                             * One picked alone is handed out when it is loaded; see bh_crowd_frame. */
+#define IN_SESSION() (GAME_net_coop_active && GAME_net_state != 5)
 
 #define HUB_LEVEL_ID 0xb0
 #define CHR_COUNT    0xf0
@@ -84,9 +87,27 @@ void bh_crowd_load(void)
     A.i[0] = (u32)load_list; A.i[1] = 0; A.i[2] = (u32)&GAME_pool_cur; A.i[3] = GAME_pool_end; A.i[4] = 1;
     bh_call((void *)GAME_chars_load, &A, &R);
     /* PS2 then loads the character's icon .gsc; the PSP hub already has stuff\icons\starwars_icons_all.gsc */
-    if (GAME_net_coop_active) { coop_loaded = 1; return; }   /* co-op: published by bh_crowd_tick on a fixed frame */
+    if (coop_agreed) { coop_loaded = 1; return; }   /* co-op: published by bh_crowd_tick on a fixed frame */
     GAME_crowd_last = GAME_crowd_pending;
     GAME_crowd_pending = -1;
+}
+
+/* wrap 000f6638, every round of the main loop, also while the game is paused (bh_crowd_tick is not called then).  While a character is pending the
+ * Cantina cannot be left (000f6538):
+ * - one that was loaded for a session that is lost or being left is handed out, its agreed frame never comes (Quit stayed on its menu for ever);
+ * - one picked alone that is still being loaded when a session begins is waited for on the session's first frame, the other console waits in
+ *   lockstep: both have to leave for the common load of the Cantina, which starts the crowd anew, on the same frame.  A console that leaves later
+ *   waits for buttons that nobody sends any more, until the connection counts as lost. */
+void bh_crowd_frame(u32 *regs)
+{
+    (void)regs;
+    if (coop_agreed && IN_SESSION()) return;
+    coop_agreed = 0;
+    while (GAME_crowd_pending != -1) {
+        if (coop_loaded) { coop_loaded = 0; GAME_crowd_last = GAME_crowd_pending; GAME_crowd_pending = -1; break; }
+        if (!IN_SESSION()) break;
+        GAME_sceKernelDelayThread(1000);
+    }
 }
 
 /* replaces PSP 001000c0 (port of PS2 FUN_002571d0) */
@@ -100,16 +121,9 @@ void bh_crowd_tick(void)
     if (!GAME_level_ptr || *(volatile s32 *)(GAME_level_ptr + 0x11c) != HUB_LEVEL_ID) return;
     if (GAME_hub_busy_a != 0) return;
     if (st == 0xe || st == 0xa || st == 0x10 || st == 0x11 || st == 0x12) return;   /* PSP values of PS2 0xc,0xa,0xe..0x10 (kept from 001000c0) */
-    if (GAME_net_coop_active && GAME_net_state != 5 && GAME_crowd_pending != -1) {   /* co-op: publish on the agreed frame */
+    if (coop_agreed && IN_SESSION() && GAME_crowd_pending != -1) {   /* co-op: publish on the agreed frame */
         if ((s32)(GAME_frame_counter - coop_publish_at) < 0) return;
         while (!coop_loaded) GAME_sceKernelDelayThread(1000);       /* the other console waits in lockstep */
-        coop_loaded = 0;
-        GAME_crowd_last = GAME_crowd_pending;
-        GAME_crowd_pending = -1;
-        return;
-    }
-    if (coop_loaded && GAME_crowd_pending != -1) {   /* loaded for a session that is lost: its frames no longer count, and while a
-                                                        character is pending the Cantina cannot be left (0xf6538) */
         coop_loaded = 0;
         GAME_crowd_last = GAME_crowd_pending;
         GAME_crowd_pending = -1;
@@ -147,8 +161,8 @@ void bh_crowd_tick(void)
         st = ((st ^ GAME_rand_state) * 0x24cdu + 1u) & 0xffffu;
         i = (int)(st / (0xffffu / (u32)n + 1u));
     }
+    coop_agreed = IN_SESSION(); coop_loaded = 0; coop_publish_at = GAME_frame_counter + COOP_PUBLISH_FRAMES;
     GAME_crowd_pending = cand[i];
-    if (GAME_net_coop_active) { coop_loaded = 0; coop_publish_at = GAME_frame_counter + COOP_PUBLISH_FRAMES; }
     {
         bh_args A = BH_ARGS0; bh_ret R;
         A.i[0] = (u32)bh_crowd_load;

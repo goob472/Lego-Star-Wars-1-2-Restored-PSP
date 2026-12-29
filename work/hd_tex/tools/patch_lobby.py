@@ -14,8 +14,8 @@ written.
 import sys
 
 SWAPS = [(b'STARWARS\x00', b'STARWHD0\x00')]
-TEMPLATES = [(b'STARWNT0\x00', b'STARHNT0\x00'),   # input-stream builds (Off / Auto)
-             (b'STARWDL2\x00', b'STARHDL2\x00')]   # fixed-delay builds (2 / 3 / 4 frames): exactly one of the two
+TEMPLATES = [(b'STARWNT0\x00', b'STARHNT0\x00'),   # input-stream builds
+             (b'STARWDL2\x00', b'STARHDL2\x00')]   # fixed-delay builds (2 / 4 / 6 frames): exactly one of the two
 
 
 def main():

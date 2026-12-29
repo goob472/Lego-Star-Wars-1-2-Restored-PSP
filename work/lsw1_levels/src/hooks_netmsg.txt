@@ -11,3 +11,5 @@ word 0x0024a794 lsw1_lobby_update             # menu table, the lobby's update (
 jal  0x000f6630 lsw1_netlost                  # main loop, connection lost: jal 0xf45c0 (opens the lobby with the error), not while a level change is under way
 word 0x0024a778 lsw1_quit_update              # menu table record 9 (quit confirm), update (was 0x10d33c): Quit in a co-op game without standing still
 jal  0x001d8884 lsw1_start_state              # 0x1d8470, START of the player who paused: jal 0x209084 (session state; 5 = START does nothing), 5 also while the network is being left
+jal  0x000f58cc lsw1_fade_start               # 0xf5090, a level change is asked for: jal 0x1e5928 (start of the fade); without the fade for the first change of a co-op game
+jal  0x000f7000 lsw1_level_from               # 0xf58e0, between two levels: jal 0xc268c (closes all menus); after a join both consoles come from the Cantina

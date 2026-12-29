@@ -2631,9 +2631,9 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   exact depth: 19 of 40 lights before, 40 of 40 now).
 
 ## Co-op: 60 fps, less delay (2026-12-23)
-> What is called Auto here is the setting **Smooth** since 2026-12-26, and no longer the default: see issue #215 below.
+> The automatic delay described here is gone since 2026-12-28; the input stream and the waiting in PPSSPP are as here. See issue #215 below.
 
-- **How it works:** `work/net_src/README.md`, "Co-op input stream and Auto input delay". In short: Auto measures how late
+- **How it works:** `work/net_src/README.md`, "Co-op input stream and input delay". In short: Auto measures how late
   every frame arrives in both directions; in PPSSPP a waiting game looks at the socket instead of sleeping, and every datagram goes out twice.
 - **Measured** with `work/net_src/net_bench.py`: two PPSSPP 1.20.4 on one PC, 20 s per link after 16 s on it, the average of two rounds with different
   losses, the builds in turns. Lag: from the buttons to the picture that plays them. Both consoles were the same on every frame.
@@ -2675,38 +2675,52 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
     while the game is paused (0xf64d8), and the faded lobby takes no buttons. `lsw1_netlost`: first the change, then the error in the new level.
   - In the Cantina a character being loaded for the crowd is handed out on a frame both consoles agree on (bh_crowd.c). After the loss the frames
     stop, the character stays pending, and with one pending the Cantina cannot be left (0xf6538). Now it is handed out when it is loaded.
+  - The same trap without a loss: Quit in a co-op game while such a character is being loaded (the first half minute in the Cantina). The game
+    stays paused until the title, and the crowd's code does not run then: both consoles stayed on the Quit menu for ever, 0.7.3 too. So it is
+    handed out from the main loop (`bh_crowd_frame`, jal 0xf6638), as soon as the session is being left. `check_netwait.py quit` quits in that moment.
+  - And at a join: a character picked alone whose load ends after the session has begun. The console that loads it left for the common Cantina
+    later than the other one (see the next point). Now it ends such a load before the change, while the other one waits. Only a character picked in
+    the session waits for its agreed frame (`coop_agreed`). `check_netwait.py crowdjoin` holds a load that long.
+- **One player in the Cantina, the other one in the Diner: they could not play together**, 0.7.3 too. A join sends both to the Cantina. LSW2 has one hub;
+  what it does on the way depends on where a console comes from: in the Cantina the screen is black at once, elsewhere it fades for 16 frames. They
+  left the main loop on different frames, one waited for buttons nobody sent any more, and after 20 s both read that the other one is lost. The
+  fade-in (0x25c43c) and the level left (0x25c424) differed too. So a session's first change is LSW2's own on both, from the Cantina to the Cantina
+  (`lsw1_fade_start`, `lsw1_level_from`). The landspeeder on the Cantina's island was placed once per visit, told by the area's address, which stays
+  the same from the Cantina to the Cantina: only the other console had it. It is forgotten between two levels now.
+  `check_netwait.py hubs176,59` (and 59,176, 176,176, 59,59).
 - **The largest frame fits into a datagram** (net_stream.c): see `work/net_src/README.md`.
-- **Co-op Input Delay** is Auto (default), Smooth or Off. The default is the one with less button delay: Auto is as quick as no delay, and
-  takes one frame only where that costs nothing. Smooth is the 60 fps of #214. The host's setting counts for both players,
-  from the join to the end of the game: Options can also be opened from the pause menu in the middle of it, on either console, and what is chosen there
-  counts from the next join on ("(next game)" behind it). Two consoles that start a level with different delays wait for ever or drift apart.
+- **Co-op Input Delay** is 2, 4 or 6 frames, 2 by default, and never changes by itself (`work/net_src/README.md`, "Fixed delay", also for why nothing automatic).
+  The host's setting counts for both players, from the join to the end of the game: Options can also be opened from the pause menu in the middle of it,
+  and what is chosen there counts from the next join on ("(next game)" behind it). In a game the menus are one for both consoles, so a choice
+  there changes the setting on both. Two consoles that start a level with different delays wait for ever or drift apart.
 - **Versions:** 0.7.3 and this version drift apart in one lobby (Diner, another random state after 4 s), so each version has its own lobby, and a player
   of another version who is there is named: 367 "A player here has another version of the game.", in turns with the usual line. A version that is
   already out (0.7.3) cannot say it. PPSSPP only: on a PSP the lobby does not scan.
-- **Measured** (`coop_feel.py`, two headless PPSSPP 2.0 on one Mac, on the computer's clock; the delays include about 4 ms of the relay's
-  own; no loss, see below). Lag, from the buttons to the picture that plays them, ms / fps / the longest single frame, ms. 0.7.3 and Auto: runs in
-  turns, 12 s each, average of two runs of 0.7.3 and three of Auto; the others one run of 20 s:
+- **Measured** (`coop_feel.py`, two headless PPSSPP of 2026-12-28, source 5116eb3, on one Mac, on the computer's clock; no loss): average lag from the buttons to
+  the picture that plays them, ms / pictures a second / the longest single frame, ms. Three runs of 12 s each; the average lags of the three differ by at most
+  3 ms. The one-way times contain about 4 ms of the relay's own; the ping is what the game measured.
 
-  | One way | 0.7.3, its default (Off) | Auto | delay 1 | delay 2 | delay 3 | delay 4 | Smooth |
-  |---|---|---|---|---|---|---|---|
-  | 5 +- 2 ms | 25.5 / 39 / 40 | 26.0 / 38 / 96 | 33 / 60 / 21 | 50 / 60 / 21 | 67 / 60 / 21 | not run | 33 / 60 / 22 |
-  | 15 +- 4 ms | 33.4 / 30 / 51 | 33.7 / 49 / 37 | 35 / 58 / 37 | 50 / 60 / 21 | 67 / 60 / 21 | 83 / 60 / 21 | 49 / 60 / 36 |
-  | 24 +- 5 ms | 33.6 / 30 / 53 | 33.5 / 30 / 53 | | | | | |
-  | 35 +- 10 ms | 44.2 / 23 / 71 | 44.4 / 22 / 72 | 54 / 37 / 49 | 58 / 51 / 37 | 67 / 60 / 21 | 83 / 60 / 21 | 67 / 60 / 21 |
-  | 60 +- 12 ms | 68.3 / 15 / 122 | 68.3 / 15 / 122 | 72 / 28 / 66 | 80 / 37 / 54 | 83 / 48 / 40 | 86 / 58 / 37 | 95 / 60 / 37 |
+  | One way | Ping | 2 frames | 4 frames | 6 frames | 0.7.3 (no delay) |
+  |---|---|---|---|---|---|
+  | the relay alone, about 4 ms | 11 | 50 / 60 / 37 | 84 / 60 / 37 | 117 / 60 / 36 | 25 / 40 / 40 |
+  | 5 +- 2 ms | 12 | 50 / 60 / 21 | 83 / 60 / 21 | 117 / 60 / 22 | 25 / 40 / 54 |
+  | 15 +- 4 ms | 32 | 50 / 60 / 21 | 83 / 60 / 22 | 117 / 60 / 21 | 33 / 30 / 40 |
+  | 24 +- 5 ms | 50 | 50 / 60 / 35 | 83 / 60 / 22 | 117 / 60 / 22 | 35 / 29 / 56 |
+  | 35 +- 8 ms | 74 | 59 / 51 / 39 | 83 / 60 / 22 | 117 / 60 / 21 | 44 / 23 / 85 |
+  | 60 +- 12 ms | 120 | 80 / 37 / 53 | 88 / 57 / 38 | 117 / 60 / 21 | 70 / 14 / 133 |
+  | 80 +- 12 ms | 158 | 97 / 31 / 67 | 104 / 48 / 39 | 117 / 60 / 21 | 90 / 11 / 169 |
+  | 100 +- 12 ms | 199 | 112 / 27 / 87 | 122 / 41 / 40 | 127 / 55 / 38 | 109 / 9 / 203 |
 
-  The lag is (delay + 1) frames: at 35 ms no setting has 60 fps and 45 ms. Single runs of one version differ by up to 2 ms, because it depends on how the
-  two emulators' pictures lie to each other. 35 ms without jitter, connected on that link: 43.0 (0.7.3, six runs) and 43.0 (Auto, five).
+  The game ran at 100 % of its speed and the delay stayed what it was in every run. `coop_sim_test.py steady` (simulated links with the same jitter) has the
+  same figures within 6 ms and 3 pictures.
+- **Loss** (PPSSPP's own `AdhocSimLossPercent`, 1 and 5 % of the game's datagrams, about 24 ms one way, a minute each): 60 pictures and the same lag with
+  2, 4 and 6 frames, both consoles in step. 10 minutes each with 2 frames at 24 ms, 4 at 35 ms and 6 at 80 ms: 60 pictures all the time, in step at the end.
 - **More datagrams can cost time:** resending every 5 ms and a second datagram per frame made the buttons 1 to 2 ms slower at 35 and 60 ms with
   jitter, because the relay is a TCP connection. Where every wait is long all is as in 0.7.3 (`long_waits`). Measure a release build: the records
   of `NET_TRACE=1` seem to cost up to about 1 ms there.
-- **Processor time** of one emulator, % of a core (0.7.3 beside Auto): 5 ms 13 and 14, 15 ms 12 and 15, from 24 ms on the same within 0.3. In earlier runs
-  11 to 12 and 14 to 16 at 5 ms, and 12 to 13 and 15 to 17 while waiting for a partner at a quarter of its speed, with 44 to 49 instead of 40 fps. It is the
-  waiting loop, not the datagrams. It costs no frame on slow computers: with both emulators stopped two thirds of the time 47 to 55 fps and 18 to
-  21 ms, 40 fps and 25 ms without it and in 0.7.3; three quarters: 59 fps and 17 ms against 40 and 25.
 - **Tests** (two emulators): `check_netgone.py` (server refusing, silent, unreachable, late, back again; needs `adhoc_proxy.py`),
   `check_netwait.py` load, langs, texts, save, savelost, fadelost, version, setA,B, optchange, quit, quitsilent; `coop_feel.py`. Without an emulator, the C files
   themselves compiled for the computer: `coop_sim_test.py` (two consoles over a simulated link), `net_leave_test.py`, `net_size_test.py`.
 - **Traps:** a breakpoint at every text slows the game's clock so much that the lobby's 30 s do not pass; on the Mac's relay server
   (`target_tick_interval_ms` 8) every datagram takes about 10 ms, with 1 about 4; steps towards the Cantina's bar add up and end in its shop.
-- **Not tested:** lost datagrams in the game (PPSSPP's relay is TCP here; `net_size_test.py` loses up to 30 %), public ad hoc servers, two separate computers, PPSSPP 1.20.4, Windows, phones, a real PSP or PS Vita.
+- **Not tested:** public ad hoc servers, two separate computers, PPSSPP 1.20.4, Windows, phones, a real PSP or PS Vita.

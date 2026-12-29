@@ -1,1 +1,2 @@
 replace 0x001000c0 bh_crowd_tick   # [crowd] PSP stub of PS2 FUN_002571d0 (hub crowd streamer, called from 001569e8): full port
+wrap 0x000f6638 bh_crowd_frame,-   # [crowd] main loop, jal 0019efb0: a character loaded for a co-op session that has ended is handed out, also while paused

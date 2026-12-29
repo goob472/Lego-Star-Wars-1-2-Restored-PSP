@@ -174,8 +174,14 @@ extern void GAMEPD_exit_to(int area);            /* 0x0010ac90 */
 extern volatile u32 GAME_hub_busy_a;             /* 0x0025c060 */
 extern unsigned char *volatile GAME_level_ptr;   /* 0x0025c4a0 +0x120 level number, 0x1c = the hub */
 #define NM_COOP    (GAME_net_session[0x3c / 4])     /* a game with another player is on (0x209094); 0x206cc0 clears it */
-extern volatile u32 GAME_menu_depth;             /* 0x0025b988 */
-extern volatile u32 GAMEL1R_cutscene;            /* 0x0025dec8 */
+extern void GAMENM_fade_start(void);             /* 0x001e5928 */
+extern volatile float GAMEI_fade;                /* 0x0025cf80 1 = black, the level can be left (0xf64f0) */
+extern volatile u32 GAMENM_fade_a, GAMENM_fade_b; /* 0x0025cf98, 0x0025cf94 what the fade-in does */
+extern volatile s32 GAMEA2_prev_area_id;         /* 0x0025c424 the level left last */
+extern volatile u32 GAMENM_same_level;           /* 0x0025c43c the same level again: a slower fade-in (0x1e5ba4) */
+extern void GAME_menu_clear(void);               /* 0x000c268c */
+extern void bh_crowd_frame(u32 *regs);
+void lsw1_hub_speeder_left(void);                /* lsw1_crowd.c */
 extern volatile u32 GAMENM_frame;                /* 0x0025df0c +1 on every round of the main loop */
 static u32 nm_leaving;                           /* 1 from the list, 2 from the error screen, 3 that in a game: to the title, as LSW2 */
 
@@ -197,9 +203,31 @@ static void nm_same_menu(u32 k)
     nm_seen[k] = GAMENM_frame;
 }
 
+/* A join sends both players to the Cantina, each from his own hub; LSW2 has one, here one of them may be in the Diner.  What the game does on the way
+ * depends on where it comes from, and both have to do the same on the same frame, or one waits for buttons that nobody sends (lost after 20 s) or
+ * they drift apart.  So the first level change of a session is one and the same on both, close to LSW2's from the Cantina to the Cantina: black at
+ * once, the Cantina is the level left, "the same level again" is set (LSW2 leaves that at 0 in an area with flag 0x40, 0x1264e8). */
+static u32 nm_met;                               /* the session's first change: 0 to come, 1 under way, 2 over */
+void lsw1_fade_start(void)                       /* jal 0x000f58cc: the fade before a level change begins (0x1e5928) */
+{
+    GAMENM_fade_start();
+    if (!NM_COOP || nm_met) return;
+    nm_met = 1;
+    bh_crowd_frame(0);                           /* a character still being loaded would hold this console back (bh_crowd.c) */
+    GAMEI_fade = 1.0f; GAMENM_fade_a = GAMENM_fade_b = 0;      /* black at once; the zeros as 0x1e5a4c..0x1e5a5c, for an area with flag 0x40 */
+}
+
+void lsw1_level_from(void)                       /* jal 0x000f7000: between two levels, the old one is noted (0xf6b24) */
+{
+    if (nm_met == 1) { nm_met = 2; GAMEA2_prev_area_id = 0xb0; GAMENM_same_level = 1; }
+    lsw1_hub_speeder_left();
+    GAME_menu_clear();
+}
+
 void lsw1_lobby_update(u32 *menu)
 {
     u32 how;
+    if (!NM_COOP) nm_met = 0;
     nm_same_menu(0);
     if (!nm_leaving) {
         if ((NM_STATE != 2 && NM_STATE != 5) || !menu[0x6c / 4] || (NM_STATE == 2 && menu[0x68 / 4]) || !NM_OPEN) { GAMENM_lobby_update(menu); return; }
@@ -243,9 +271,6 @@ u32 lsw1_start_state(void)
 {
     return (nm_leaving && GAMENM_frame - nm_seen[0] <= 1) || (nm_quitting && GAMENM_frame - nm_seen[1] <= 1) ? 5 : NM_STATE;
 }
-
-/* net_delay.c: a moment in which nobody minds 30 pictures a second: a menu is open (pause, shop), or a cutscene runs */
-int net_quiet(void) { return GAME_menu_depth || GAMEL1R_cutscene; }
 
 void lsw1_netmsg_joining_pre(u32 *regs)     /* wrap 0x0010e0a8: state 0 */
 {

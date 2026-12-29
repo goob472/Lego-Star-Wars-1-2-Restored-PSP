@@ -8,9 +8,8 @@ For each link both players walk; from the game's own trace (net_trace.c), per co
   lag      from taking a player's buttons to the frame that plays them, ms (mean / p95)
   settle   seconds from the change of the link to the first second without a frame over 25 ms (either console)
   sync     every frame's check value is the same on both consoles
-and from the relay: datagrams and bytes per second, one way.   env LINKS="lan far" picks links, SECS= the time measured on each, after WARM= s on it (16:
-Auto looks back 12 s, so the link before is forgotten), OPTION= the option byte of
-Co-op Input Delay (128 Off, 1 Auto; in builds before that 0 Off), SEED= another pattern of losses,
+and from the relay: datagrams and bytes per second, one way.   env LINKS="lan far" picks links, SECS= the time measured on each, after WARM= s on it, OPTION= the option byte of
+Co-op Input Delay (18, 20, 22 = 2, 4, 6 frames), SEED= another pattern of losses,
 LEVEL= links on which both change the level first,
 GAME2= SYMS2= another build for player 2, OPTION2= its option byte."""
 import json, os, struct, subprocess, sys, time
@@ -22,7 +21,7 @@ import coop, killmine
 from fast import Fast
 from net_relay import Relay, SERVER, clock
 import check_netmsg_209 as N
-SECS = float(os.environ.get('SECS', 14)); ST, SES = N.ST, N.SES; WARM = float(os.environ.get('WARM', '16'))
+SECS = float(os.environ.get('SECS', 14)); ST, SES = N.ST, N.SES; WARM = float(os.environ.get('WARM', '3'))
 LINKS = {                                   # one way, each direction: ms, +- ms, loss
     'lan':     dict(delay=0.5, jitter=0.4),
     'wifi':    dict(delay=3, jitter=3, loss=0.01),
@@ -77,7 +76,7 @@ def connect(ps, S):
     p1, p2 = ps; GAMES = SES + 0x82c
     for kv in filter(None, os.environ.get('TUNE', '').split(',')):         # net_tune[] in net_stream.c: "3=0,4=12"
         for f in ps: f.write_u32(S['net_tune'] + 4 * int(kv.split('=')[0]), int(kv.split('=')[1]))
-    opt = os.environ.get('OPTION', '1')
+    opt = os.environ.get('OPTION', '18')
     for f, v in zip(ps, (opt, os.environ.get('OPTION2', opt))): N.hub(f); f.call('memory.write_u8', address=N.BASE + 0x36e88d, value=int(v))
     for f in ps: N.lobby(f)
     for f in ps: N.until(lambda: f.read_u32(ST) == 2 and f.read_u32(SES + 0x28) == 1, 25, 'the list')
@@ -169,14 +168,14 @@ def change_level(ps, S, r, link):
 
 def leave(ps, S):
     """the host leaves through the pause menu's Quit: what net_delay.c knows of this connection must be gone"""
-    p1 = ps[0]; was = [p1.read_u32(S[k]) for k in ('bh_n', 'last_d')]; p1.press('start', 6)
+    p1 = ps[0]; was = p1.read_u32(S['opt_host']); p1.press('start', 6)
     if not N.until(lambda: p1.menu_depth() > 0, 10, 'paused'): return False
     time.sleep(1)
     for _ in range(min(p1.read_u32(S['lsw1_pd_index']), 9) + 1): p1.press('down', 6); p1.wait_frames(18)
     p1.press('cross', 6); p1.wait_frames(40); p1.press('up', 6); p1.wait_frames(18); p1.press('cross', 6)
     ok = N.until(lambda: p1.read_u32(ST) not in (3, 4), 20, 'the host has left'); time.sleep(4)
-    now = [p1.read_u32(S[k]) for k in ('bh_n', 'last_d')]; print('left: pairs, last delay + 1:', was, '->', now, flush=True)
-    return ok and was[0] > 0 and now == [0, 0]
+    now = p1.read_u32(S['opt_host']); print('left: the host\'s option byte + 1:', was, '->', now, flush=True)
+    return ok and was > 0 and now == 0
 
 
 def main():
@@ -207,7 +206,7 @@ def main():
                 if k: print('  P%d: the level changed in the run, %d frames before it' % (i + 1, k), flush=True); ts[i] = t[k:]
             sts = [starts(r.trace, i) for i in (1, 2)]; sts = [{k: v for k, v in st.items() if k in {x[0] for x in t}} if len(t) < len(st) - 2 else st for st, t in zip(sts, ts)]
             se = settle(sts); res = dict(settle=se[0], early=se[1], sync='%d/%d' % (len(both) - len(bad), len(both)))
-            late = [[x for x in t if sts[i].get(x[0], 0) - min(sts[i].values()) > WARM * 1e3] for i, t in enumerate(ts)]   # (the delay of the link before is gone by then)
+            late = [[x for x in t if sts[i].get(x[0], 0) - min(sts[i].values()) > WARM * 1e3] for i, t in enumerate(ts)]
             if any(f.read_u32(SES + 0x54) or f.read_u32(ST) == 5 for f in ps): print('RESULT: FAIL (connection lost)'); return 1
             if min(map(len, late)) < 60: print('%-8s sync %s, too few frames for the times' % (name, res['sync'])); out[name] = res; continue
             for i, t in enumerate(late): res['P%d' % (i + 1)] = measure(t, sts[i])

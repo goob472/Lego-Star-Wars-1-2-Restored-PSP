@@ -50,6 +50,8 @@ void GAMENM_shutdown(void) { if (!shutdowns++) say("shutdown"); GAME_net_session
 void GAMENM_lobby_update(u32 *m) { say("lsw2"); } void GAMENM_lobby_close(void) { say("close"); } void GAME_sound(const char *n, int z) { say("sound"); } void GAMEPD_unpause(int v) { say("unpause"); } void GAMEPD_exit_to(int a) { say(a == 0xc2 ? "title" : "?"); } void GAMENM_open_error(void) {}
 void GAMENM_quit_update(u32 *m) { if (m[26] && !m[13] && !GAME_net_session[1]) say("lsw2-quit"); else if (m[26] && !m[13]) say("LOOP"); else say("lsw2-other"); }
 int GAME_sceKernelDelayThread(u32 us) { clk += us / 1000; return 0; }
+volatile float GAMEI_fade; volatile u32 GAMENM_fade_a, GAMENM_fade_b, GAMENM_same_level; volatile s32 GAMEA2_prev_area_id; static int fades, crowds, clears;
+void GAMENM_fade_start(void) { fades++; GAMEI_fade = -0.1f; GAMENM_fade_b = 1; } void GAME_menu_clear(void) { clears++; } void bh_crowd_frame(u32 *r) { crowds++; } void lsw1_hub_speeder_left(void) {}
 static int menus; static void start_button(void) { if (lsw1_start_state() != 5) menus = 0; }      /* 0x1d8884..0x1d8894 */
 static void way(const char *name, void (*f)(u32 *), int state, int coop, int paused, int btn, const char *want, int start) {
     u32 m[64], fr = 0, most = 0; char b[300]; menus = 1; GAMENM_frame += 50; memset((void *)GAME_net_session, 0, sizeof GAME_net_session); GAME_net_session[1] = 1; GAME_net_session[8] = GAME_net_session[9] = state; GAME_net_session[0x3c / 4] = coop; GAMENM_paused = paused; GAMENM_bfc8 = 1; GAMENM_title_fade = 1;
@@ -73,6 +75,12 @@ int main(void) {
         for (i = 0; i < 20; i++) { memset(m, 0, sizeof m); if (!i) m[quit ? 26 : 27] = 1; GAMENM_frame++; f[quit](m); }
         menus = 1; start_button(); i = menus; GAMENM_frame += gap; for (int j = 0; j < 3; j++) { memset(m, 0, sizeof m); GAMENM_frame++; f[!quit](m); } start_button();
         sprintf(log_, "%s interrupted, %d frames later the other menu: START closes it", quit ? "Quit" : "Back on the list", gap); ok(i && !menus, log_); log_[0] = 0; }
+    for (int from = 0; from < 2; from++) { float f1, f2; int from1, from2;       /* a join from the Diner (59) and from the Cantina (176), then an ordinary change */
+        memset((void *)GAME_net_session, 0, sizeof GAME_net_session); GAMENM_frame += 50; memset(m, 0, sizeof m); lsw1_lobby_update(m); fades = crowds = clears = 0;
+        GAME_net_session[0x3c / 4] = 1; lsw1_fade_start(); f1 = GAMEI_fade; GAMEA2_prev_area_id = from ? 176 : 59; GAMENM_same_level = from; lsw1_level_from(); from1 = GAMEA2_prev_area_id == 176 && GAMENM_same_level == 1 && GAMENM_fade_b == 0;
+        lsw1_fade_start(); f2 = GAMEI_fade; GAMEA2_prev_area_id = 59; GAMENM_same_level = 0; lsw1_level_from(); from2 = GAMEA2_prev_area_id == 59 && !GAMENM_same_level;
+        ok(f1 == 1.0f && from1 && crowds == 1 && f2 < 0 && from2 && fades == 2 && clears == 2, from ? "a join from the Cantina: black at once, from the Cantina; the next change as ever" : "a join from the Diner: black at once, from the Cantina; the next change as ever");
+        GAME_net_session[0x3c / 4] = 0; lsw1_fade_start(); GAMEA2_prev_area_id = 59; lsw1_level_from(); ok(GAMEI_fade < 0 && GAMEA2_prev_area_id == 59 && crowds == 1, "alone: LSW2's own fade"); }
     menus = 1; GAMENM_frame += 50; start_button(); ok(!menus, "START closes the pause menu as ever when nobody is leaving");
     memset(m, 0, sizeof m);
     GAME_net_session[1] = 0; log_[0] = 0; m[26] = 1; lsw1_quit_update(m); ok(!strcmp(log_, "lsw2-quit "), "Quit alone is LSW2's own"); GAME_net_session[1] = 1; *(u32 *)(lev + 0x120) = 3; log_[0] = 0; shutdowns = 0; lsw1_quit_update(m); ok(!shutdowns, "Quit from a level to the hub leaves the session open");

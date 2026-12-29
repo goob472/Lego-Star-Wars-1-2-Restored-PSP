@@ -30,9 +30,8 @@ void bh_call(void *fn, const bh_args *a, bh_ret *r) {
     if (a->i[2] > longest) longest = a->i[2];
     memcpy(wire[wn], S.dg, a->i[2]); wlen[wn++] = (int)a->i[2]; }
 static u8 sent[4096][PKT]; static unsigned got;
-void net_delay_push_remote(const u8 *p, u32 meta) { if (memcmp(p, sent[got], PKT) || meta != (got & 15)) { printf("frame %u is wrong\n", got); exit(1); } got++; }
-void net_delay_arrive(u32 f, u32 l) {} u32 net_delay_blocks_out(u8 *o) { memset(o, 0xaa, 12); return 12; } void net_delay_blocks_in(const u8 *p, u32 n) {}
-void net_delay_link_lost(void) {} u32 net_delay_period(void) { return 50; } int net_delay_window(u32 *a, u32 *b, u32 *c) { return 0; }
+void net_delay_push_remote(const u8 *p) { if (memcmp(p, sent[got], PKT)) { printf("frame %u is wrong\n", got); exit(1); } got++; }
+void net_delay_link_lost(void) {}
 static int worst; static void one(const u8 *cur, const u8 *base) {
     u8 o[PKT * 2 + 8], back[PKT]; int n = encode(o, sizeof o, cur, base);
     if (n > worst) worst = n;
@@ -43,7 +42,7 @@ static void stream(int kind, int loss, int hold) {      /* hold: so many frames 
         if (f > 60000) { printf("kind %d loss %d: only %u of %u frames arrive\n", kind, loss, got, end); exit(1); }
         clk += 17; if (S.tx_next < end && S.tx_next - S.peer_ack < 40) { u8 *p = sent[S.tx_next];
             for (i = 0; i < PKT; i++) p[i] = S.tx_next == 0 ? 255 : (u8)(sent[S.tx_next - 1][i] + (kind == 0 || (i % (kind + 1)) == 0 ? 1 + rand() % 255 : 0));
-            net_stream_send_frame(p, S.tx_next & 15); }
+            net_stream_send_frame(p); }
         else net_stream_idle();
         if (f < (unsigned)hold) { wn = 0; continue; }
         for (i = 0; i < wn; i++) if (rand() % 100 >= loss) process(wire[i], wlen[i]);
