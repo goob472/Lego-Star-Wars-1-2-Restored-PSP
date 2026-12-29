@@ -8,7 +8,7 @@ Specials (+0x6c/+0x70) are written empty for now (static geometry only).
 """
 import struct, math, sys, os
 sys.path.insert(0, os.path.dirname(__file__))
-import geom, emit, ms00, fastlib
+import disp, geom, emit, exact, ms00
 from nu20 import chunks
 
 NORM = 32443.0
@@ -86,7 +86,7 @@ S772_VX, S772_VY, S772_ASPECT, S772_FOV0 = 5136.0, 1808.0, 0.75, 0.75
 
 def sprite772_k(fov):
     """world half size per unit of (size * S): (KX, KY) for a camera fov (radians)"""
-    cot = 1.0 / math.tan(fov / 2)
+    cot = 1.0 / exact.tan(fov / 2)
     return (0.75 / fov) / (S772_VX * S772_ASPECT * cot), (0.75 / fov) / (S772_VY * cot)
 
 
@@ -104,7 +104,7 @@ def sprite772_axes(m, R=(1.0, 0.0, 0.0), U=(0.0, 1.0, 0.0), fov=S772_FOV0):
     (l1sprites.c l1s_fill772) recomputes them every frame; the file holds the ones of an identity camera."""
     mi = _inv3(m)
     if mi is None: return (0.0, 0.0, 0.0), (0.0, 0.0, 0.0)
-    S = math.sqrt(sum(m[r * 4 + c] ** 2 for r in range(3) for c in range(3)) / 3.0)
+    S = math.sqrt(sum(m[r * 4 + c] * m[r * 4 + c] for r in range(3) for c in range(3)) / 3.0)
     kx, ky = sprite772_k(fov)
     a = tuple(S * kx * sum(R[i] * mi[i][j] for i in range(3)) for j in range(3))
     b = tuple(S * ky * sum(U[i] * mi[i][j] for i in range(3)) for j in range(3))
@@ -121,10 +121,10 @@ def sprite772_ext(m, recs):
     """object-space radius bound of the 772 quads of one instance for any camera orientation and fov <= 2 rad"""
     mi = _inv3(m)
     if mi is None: return 0.0
-    S = math.sqrt(sum(m[r * 4 + c] ** 2 for r in range(3) for c in range(3)) / 3.0)
+    S = math.sqrt(sum(m[r * 4 + c] * m[r * 4 + c] for r in range(3) for c in range(3)) / 3.0)
     kx, ky = sprite772_k(2.0)
     n = math.sqrt(sum(q * q for r in mi for q in r))
-    return max(math.hypot(Z[0] * kx, Z[1] * ky) for _, Z, *_ in recs) * S * n
+    return max(exact.hypot(Z[0] * kx, Z[1] * ky) for _, Z, *_ in recs) * S * n
 
 
 def encode_sprite_mesh(strips, hdr, xf, pre_, post_, rgb1x=False):
@@ -270,7 +270,7 @@ def _cut_names(src_path, _cache={}):
 
 def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
     gen.clones = []; gen.light_pairs = []; gen.anims = {}
-    gen.direct = scene is not None               # a ready scene (ghg2phg's character models): no depth_layers
+    gen.direct = scene is not None               # a ready scene (ghg2phg's character models): no depth lifts
     if scene is not None:
         return _gen_core(name=name, **scene)
     c = {t: (p, s) for t, p, s in chunks(gsc_bytes)[0]}
@@ -336,7 +336,7 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
         # decal thresholds are world sizes: per object, the smallest / largest scale its instances draw it at
         osc = {}
         for ins in insts:
-            m_ = ins['m']; sc = max((m_[r * 4] ** 2 + m_[r * 4 + 1] ** 2 + m_[r * 4 + 2] ** 2) ** .5 for r in range(3))
+            m_ = ins['m']; sc = max(math.sqrt(sum(x * x for x in m_[r * 4:r * 4 + 3])) for r in range(3))
             lo, hi = osc.get(ins['obj'], (sc, sc)); osc[ins['obj']] = (min(lo, sc), max(hi, sc))
         order_decals(parts, obj_parts, mats, osc)
 
@@ -367,9 +367,9 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
         np0 = c['NTBL'][0]; sp0 = c['SPEC'][0]
         for i in range(struct.unpack_from('<I', gsc_bytes, sp0 + 8)[0]):
             r = sp0 + 16 + i * 80; no = struct.unpack_from('<I', gsc_bytes, r + 68)[0]
-            if gsc_bytes[np0 + 0xc + no:gsc_bytes.index(b'\x00', np0 + 0xc + no)].lower() != b'parallax': continue
-            ii = struct.unpack_from('<I', gsc_bytes, r + 64)[0]
-            if ii >= len(insts): continue
+            nm_ = gsc_bytes[np0 + 0xc + no:gsc_bytes.index(b'\x00', np0 + 0xc + no)].lower(); ii = struct.unpack_from('<I', gsc_bytes, r + 64)[0]
+            if ii < len(insts): insts[ii]['spec'] = nm_.decode('latin-1')      # lifts.py: which of several objects are never shown together
+            if nm_ != b'parallax' or ii >= len(insts): continue
             k = insts[ii]['obj']
             if any(q['obj'] == k for j, q in enumerate(insts) if j != ii): continue
             pts = [v for pi in obj_parts[k] for s in parts[pi]['strips'] for v in s]
@@ -382,7 +382,7 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
     gen.refine = None; gen.ter = b''
     if src_path:
         import refine
-        ter = os.path.splitext(src_path)[0] + '.ter'          # where one can walk (coverpatch: what a camera can see)
+        ter = os.path.splitext(src_path)[0] + '.ter'          # where one can walk (lifts.py: what a camera can see)
         if os.path.exists(ter): gen.ter = open(ter, 'rb').read()
         gen.refine = refine.refine_scene(src_path, insts, parts, obj_parts)
         if gen.refine: print('  refine: %d -> %d triangles (%d edge splits%s)' % (gen.refine['tris_before'], gen.refine['tris_after'], gen.refine['edges'], ', over budget: left as is (+%d triangles)' % gen.refine['skipped'] if gen.refine.get('skipped') else ''))
@@ -445,7 +445,7 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
             if cw is None: break
             # a cut names a special without its numbering too (ep2_droidfactory_intro2 "planet" = factory_intro2 "planet1")
             if nm in keep_names or nm.startswith(b'door') or nm == b'parallax' or nm in cw or re.sub(rb'\d+$', b'', nm) in cw: continue
-            m = ins['m']; sc = max(math.sqrt(sum(m[4 * r + k] ** 2 for k in range(3))) for r in range(3))
+            m = ins['m']; sc = max(math.sqrt(sum(m[4 * r + k] * m[4 * r + k] for k in range(3))) for r in range(3))
             edge = 0.0
             for pi in obj_parts[ins['obj']]:
                 for st in parts[pi]['strips']:
@@ -456,7 +456,7 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
             ins['flags'] &= ~0x20; spc['static'] = True
             gen.static_backdrops.append((ii, nm.decode('latin-1'), round(edge * sc)))
         if gen.static_backdrops: print('  backdrops drawn static (clipped): ' + ', '.join('%d %s (%s)' % (i, n, ('edge %d' % e) if isinstance(e, int) else e) for i, n, e in gen.static_backdrops))
-    gen.light_pairs = light_partners(src_path, gsc_bytes, c, specs, insts)
+    gen.light_pairs = light_partners(src_path, gsc_bytes, c, specs, insts); gen.steps = chain_steps(src_path)
     gen.matfix = {}
     if os.environ.get('GEN_MATFIX_PASSES', '1') == '1': matfix_passes(gsc_bytes, c, mats, parts, obj_parts)   # MATFIX
     gen.clones = [(mi, M['src'], M['group']) for mi, M in enumerate(mats) if 'src' in M]
@@ -493,8 +493,8 @@ def push_decals(ps):
         if (la < 1e-9).any(): ta, na, la = ta[la >= 1e-9], na[la >= 1e-9], la[la >= 1e-9]
         if not len(ta): continue
         na = na / la[:, None]; n0 = na[0]
-        if (na @ n0 < 0.995).any(): continue                     # not a flat one-sided decal
-        da = ta.reshape(-1, 3) @ n0
+        if (exact.dot(na, n0) < 0.995).any(): continue                     # not a flat one-sided decal
+        da = exact.dot(ta.reshape(-1, 3), n0)
         if da.max() - da.min() > 0.002: continue
         d0 = da.mean(); ca = ta.mean(1)
         need = 0.0
@@ -502,10 +502,10 @@ def push_decals(ps):
             if b == a or not len(tb): continue
             nb = np.cross(tb[:, 1] - tb[:, 0], tb[:, 2] - tb[:, 0]); lb = np.linalg.norm(nb, axis=1)
             keep = lb >= 1e-9; tb, nb = tb[keep], nb[keep] / lb[keep, None]
-            par = np.abs(nb @ n0) > 0.995
+            par = np.abs(exact.dot(nb, n0)) > 0.995
             if not par.any(): continue
             tb = tb[par]
-            sd = d0 - tb.mean(1) @ n0                            # how far a sits in front of b along a's facing
+            sd = d0 - exact.dot(tb.mean(1), n0)                            # how far a sits in front of b along a's facing
             close = np.abs(sd) < DECAL_GAP
             if not close.any(): continue
             for t, g in zip(tb[close], sd[close]):
@@ -526,14 +526,8 @@ ZPOS_ENGINE = 32767.0                                             # LSW2's viewp
 LIT2X = os.environ.get('GEN_LIT2X', '1') == '1'                     # engine-lit textured meshes: PS2's 2x colour scale (ms00.lit_doubled)
 UNTEX_1X = os.environ.get('GEN_UNTEX_1X', '1') != '0'   # untextured prelit colours 1:1 as the PS2 GS shows them (emit.encode_mesh rgb1x)
 OVERBRIGHT = os.environ.get('GEN_OVERBRIGHT', '1') != '0'   # textured prelit colours > 0x80: PS2 colour + TFUNC x2 (2x texture brightening)
-REFL_ZBIAS = float(os.environ.get('GEN_REFL_ZBIAS', '16'))        # depth steps a floor reflection is drawn farther; 0 = off
+REFL_LIFT = 2                                                     # floor reflections: drawn this much farther (lifts.py), 0 = off
 XDECAL_GAP = float(os.environ.get('GEN_XDECAL_GAP', '0.004'))     # cross-instance layers: planes this close (world units)
-XDECAL_AREA = float(os.environ.get('GEN_XDECAL_AREA', '0.5'))     # ... and only parts up to this area (square units)
-GUARD_GAP = float(os.environ.get('GEN_GUARD_GAP', '0.03'))        # front guard reach (world units); 0 = off (#57)
-
-VIEW_CONTACT = os.environ.get('GEN_VIEW_CONTACT', '1') == '1'     # animated parts: a rank only from a contact that can be seen (#150)
-
-MOVE_RANK = os.environ.get('GEN_MOVE_RANK', '1') == '1'           # animated parts: the rank follows the animation (moverank.py)
 
 
 def floor_mirror(m):
@@ -543,411 +537,19 @@ def floor_mirror(m):
     return det < 0 and m[5] < 0 and abs(m[4]) < 1e-3 and abs(m[6]) < 1e-3 and abs(m[1]) < 1e-3 and abs(m[9]) < 1e-3
 
 
-def _tri2_overlap(t, u, eps=0.001):
-    """2-D triangles (3 points each) overlap by more than eps (separating axes: every edge normal of both)"""
-    for P in (t, u):
-        for i in range(3):
-            a, b = P[i], P[(i + 1) % 3]
-            nx, ny = b[1] - a[1], a[0] - b[0]
-            l = math.hypot(nx, ny)
-            if l < 1e-12: continue
-            nx /= l; ny /= l
-            pt = [q[0] * nx + q[1] * ny for q in t]; pu = [q[0] * nx + q[1] * ny for q in u]
-            if min(pt) > max(pu) - eps or min(pu) > max(pt) - eps: return False
-    return True
-
-
-def shapes_overlap(e, e2, ax):
-    """two plane groups of depth_layers (e[6]: their world triangles) cover a common area in the plane (projected along
-    the normal's main axis ax). Only such faces can z-fight; bounding boxes alone also paired a sign's number with the
-    status light ring around it (#57)."""
-    if fastlib.lib and len(e) > 7 and len(e2) > 7: return bool(fastlib.lib.lsw_shapes_overlap(e[7], e2[7], ax))
-    o = [a for a in range(3) if a != ax]
-    T = [tuple((v[o[0]], v[o[1]]) for v in t) for t in e[6]]; U = [tuple((v[o[0]], v[o[1]]) for v in t) for t in (e2[6] if isinstance(e2[6], list) else e2[6].tolist())]
-    bu = [(min(q[0] for q in u), max(q[0] for q in u), min(q[1] for q in u), max(q[1] for q in u)) for u in U]
-    for t in T:
-        x0, x1 = min(q[0] for q in t), max(q[0] for q in t); y0, y1 = min(q[1] for q in t), max(q[1] for q in t)
-        for u, (a0, a1, b0, b1) in zip(U, bu):
-            if a0 >= x1 or x0 >= a1 or b0 >= y1 or y0 >= b1: continue
-            if _tri2_overlap(t, u): return True
-    return False
-
-
-class contact_view:
-    """Can the contact of a moving part with the surface it lies on be seen (issue #150)? Used by depth_layers for fronts
-    that are animated instances: their rank follows them wherever the animation takes them, so it must be worth something
-    where they lie. Rays from the common area of the two faces, along the normal and tilted 35 / 65 degrees around it, on
-    each side: blocked by the opaque triangles of the two instances themselves (a box on a floor hides its own underside,
-    two stacked bricks hide the faces between them) and of the always-drawn opaque scenery (static instances, no 0x20
-    flag). A side shows the contact when a ray gets RAY away
-    unblocked and the side is one a camera can be on: the side the back surface's winding faces, or one where the freed
-    rays meet scenery farther on (LSW1's winding is not reliable). In doubt the contact counts as seen."""
-    RAY, FAR = 1.5, 60.0
-
-    def __init__(self, insts, parts, draws, mats):
-        import numpy as np
-        self.np, self.insts, self.parts = np, insts, parts
-        opaque = lambda pi: not mats[parts[pi]['mat']].get('blend') and not mats[parts[pi]['mat']].get('glass')
-        self.own = {}; seen = set(); st = []
-        for d in draws:
-            k = (d['inst'], d['part'])
-            if k in seen or parts[k[1]].get('sprite') or not parts[k[1]]['strips'] or not opaque(k[1]): continue
-            seen.add(k)
-            ins = insts[k[0]]
-            if ins.get('anim') or ins['flags'] & 0x20: self.own.setdefault(k[0], []).append(k[1])
-            elif not floor_mirror(ins['m']): st.append(self.world(k[1], ins['m']))
-        self.st = np.concatenate(st) if st else np.zeros((0, 3, 3))
-        self.lo, self.hi = self.st.min(1), self.st.max(1)
-        self.cache = {}; self.idx = {}
-
-    def world(self, pi, m):
-        m = self.np.array(m, float).reshape(4, 4)
-        return _tris(self.parts[pi]['strips']) @ m[:3, :3] + m[3, :3]
-
-    def tris(self, T, lo, hi):
-        """fastlib's handle of the triangles T"""
-        if id(T) not in self.idx: self.idx[id(T)] = (fastlib.tris(T, lo, hi), T)
-        return self.idx[id(T)][0]
-
-    def hit(self, P, dr, T, lo, hi, L):
-        """which of the rays P + t dr, 0 < t <= L, meet a triangle of T (Moller-Trumbore)"""
-        if fastlib.lib: return fastlib.hit(self.tris(T, lo, hi), P, dr, L)
-        np = self.np; E = P + dr * L; out = np.zeros(len(P), bool)
-        k = ((lo <= np.maximum(P, E).max(0)) & (hi >= np.minimum(P, E).min(0))).all(1)
-        if not k.any(): return out
-        v0, e1, e2 = T[k, 0], T[k, 1] - T[k, 0], T[k, 2] - T[k, 0]
-        h = np.cross(dr, e2); a = (e1 * h).sum(1); ok = np.abs(a) > 1e-12
-        v0, e1, e2, h, f = v0[ok], e1[ok], e2[ok], h[ok], 1.0 / a[ok]
-        if not len(f): return out
-        s = P[:, None] - v0[None]; u = f * (s * h).sum(2); q = np.cross(s, e1[None]); v = f * (q @ dr); t = f * (q * e2[None]).sum(2)
-        return ((u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0) & (t <= L)).any(1)
-
-    def points(self, e, e2):
-        """sample points of e's triangles that lie over e2's and the reverse, on e's plane"""
-        if fastlib.lib: return fastlib.points(e, e2)
-        np = self.np; n = np.array(e[0]); ax = int(np.argmax(np.abs(n))); o = [a for a in range(3) if a != ax]; out = []
-        w = np.array([((i + 1 / 3) / 5, (j + 1 / 3) / 5) for i in range(5) for j in range(5 - i)])
-        w = np.concatenate([w, [(.02, .02), (.96, .02), (.02, .96)]]); w = np.column_stack([1 - w.sum(1), w])
-        for a, b in ((e, e2), (e2, e)):
-            A, B = np.array(a[6], float), np.array(b[6], float)
-            S = np.einsum('sk,tkd->tsd', w, A).reshape(-1, 3); x = S[:, o]; ins = np.zeros(len(S), bool)
-            for t in B[:, :, o]:
-                c = [(t[(i + 1) % 3][0] - t[i][0]) * (x[:, 1] - t[i][1]) - (t[(i + 1) % 3][1] - t[i][1]) * (x[:, 0] - t[i][0]) for i in range(3)]
-                ins |= ((c[0] > 0) & (c[1] > 0) & (c[2] > 0)) | ((c[0] < 0) & (c[1] < 0) & (c[2] < 0))
-            out.append(S[ins])
-        S = np.concatenate(out)
-        if len(S) > 200: S = S[np.linspace(0, len(S) - 1, 200).astype(int)]
-        return S - np.outer(S @ n - e[1], n)
-
-    def body(self, k, m):
-        """the opaque triangles of k's instance in k's pose (none for scenery, which is in st)"""
-        c = k[0:1] + k[2:]
-        if c not in self.cache:
-            T = [self.world(q, m) for q in self.own.get(k[0], ())]
-            T = self.np.concatenate(T) if T else self.np.zeros((0, 3, 3)); self.cache[c] = (T, T.min(1), T.max(1))
-        return self.cache[c]
-
-    def seen(self, k, m, e, k2, m2, e2):
-        """front part k (instance, part[, 'shown']) at matrix m, its face group e; the back part's k2, m2, e2"""
-        if fastlib.lib:
-            return bool(fastlib.lib.lsw_seen(e[7], e2[7], self.tris(*self.body(k, m)), self.tris(*self.body(k2, m2)), self.tris(self.st, self.lo, self.hi),
-                                             XDECAL_GAP + 1e-3, self.RAY, self.FAR))
-        np = self.np; P = self.points(e, e2)
-        if not len(P): return True                   # a sliver no sample fell into: keep the rank
-        n = np.array(e[0]); own, back = self.body(k, m), self.body(k2, m2)
-        a = np.eye(3)[int(np.argmin(np.abs(n)))]; a = np.cross(n, a); a /= np.linalg.norm(a); b = np.cross(n, a)
-        same = 1 if float(n @ np.array(e2[0])) > 0 else -1
-        for sg in (1, -1):
-            face = e2[5] * same * sg >= 0            # the back surface's winding shows this side (or does not say)
-            st = P + sg * n * (XDECAL_GAP + 1e-3)
-            for tilt, turn in [(0, 0)] + [(t, i * math.pi / 3 + t) for t in (0.61, 1.13) for i in range(6)]:
-                dr = sg * n * math.cos(tilt) + (a * math.cos(turn) + b * math.sin(turn)) * math.sin(tilt)
-                free = ~self.hit(st, dr, *own, self.RAY)
-                if free.any(): free[free] = ~self.hit(st[free], dr, *back, self.RAY)
-                if free.any(): free[free] = ~self.hit(st[free], dr, self.st, self.lo, self.hi, self.RAY)
-                if free.any() and (face or self.hit(st[free], dr, self.st, self.lo, self.hi, self.FAR).any()): return True
-        return False
-
-
-def zbias(r):
-    """depth steps a part of rank r is drawn nearer"""
-    return DECAL_ZBIAS + 4 * (r - 1) if r else 0
-
-
-def plane_groups(p, m):
-    """The faces of part p at matrix m, by plane: [[normal, d, lo, hi, area, facing, triangles]] (depth_layers)."""
-    if fastlib.lib: return fastlib.plane_groups(p['strips'], m, XDECAL_GAP)
-    def xf(m, v):
-        return (v[0] * m[0] + v[1] * m[4] + v[2] * m[8] + m[12], v[0] * m[1] + v[1] * m[5] + v[2] * m[9] + m[13],
-                v[0] * m[2] + v[1] * m[6] + v[2] * m[10] + m[14])
-    acc = {}
-    det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8])
-    for st in p['strips']:
-        W = [xf(m, v) for v in st]
-        for i in range(len(W) - 2):
-            A, B_, C = W[i], W[i + 1], W[i + 2]
-            u = [B_[a] - A[a] for a in range(3)]; w = [C[a] - A[a] for a in range(3)]
-            n = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
-            l2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2]
-            if l2 < 1e-14: continue
-            l = math.sqrt(l2); n = (n[0] / l, n[1] / l, n[2] / l)
-            # facing: the side the triangle's winding shows (strip parity, a mirrored instance reverses it), +1 = along
-            # the stored normal n (below), -1 = against it; summed per plane for the front guard
-            fs = (1 if i % 2 == 0 else -1) * (1 if det >= 0 else -1)
-            if n[max(range(3), key=lambda a: abs(n[a]))] < 0: n = (-n[0], -n[1], -n[2]); fs = -fs
-            dd = n[0] * A[0] + n[1] * A[1] + n[2] * A[2]
-            key = (round(n[0], 2), round(n[1], 2), round(n[2], 2), round(dd / XDECAL_GAP))
-            e = acc.get(key)
-            if e is None: e = acc[key] = [n, dd, list(A), list(A), 0.0, 0, []]
-            e[5] += fs; e[6].append((A, B_, C))
-            for P in (A, B_, C):
-                for a in range(3):
-                    if P[a] < e[2][a]: e[2][a] = P[a]
-                    if P[a] > e[3][a]: e[3][a] = P[a]
-            e[4] += l / 2
-    return list(acc.values())
-
-
-def depth_layers(insts, parts, draws, mats, alike=()):
-    """Coplanar layers BETWEEN instances, which order_decals (one object at a time) does not see. PS2 resolves them
-    with its deep depth buffer and draw order; on the PSP's 16-bit buffer they z-fight and flicker as the camera moves:
-    the Diner's door-lock lights on their sign faces, the stools' glow discs 2 mm over the floor, and every object
-    touching the floor against its own reflection.
-      * when faces of two instances' parts lie on one plane (XDECAL_GAP) and overlap, the one PS2 shows on top gets a
-        layer rank (the rank of what it lies on + 1; order_decals' fronts count as 1): for an exact tie the later
-        material in draw order (PS2's tie rule), for a gap of a few mm the part at most half the other's size; only
-        parts up to XDECAL_AREA. Emission draws it DECAL_ZBIAS steps nearer (+4 per rank above 1).
-      * draws of floor reflections (floor_mirror) whose part reaches the floor use copies of their parts that emission
-        draws REFL_ZBIAS steps farther, so a real object always wins where it meets its reflection at the floor (parts
-        wholly under the floor cannot meet their twin and keep the shared mesh).
-      * an animated front only for a contact that can be seen (contact_view, #150), unless one of the two parts is ranked
-        anyway: the rank is the part's own, so it goes
-        wherever the animation takes it. Retake_D's portcullis gate1 got one for faces hidden inside the arch and was
-        then drawn through the wall it is raised into, 4.6 mm behind the wall's face.
-    alike: pairs of parts that are one object in two states (facesplit.still): no rank over each other.
-    Positions in the world are unchanged. Returns (layer parts, reflection copies)."""
-    root = lambda q: parts[q]['like'] if 'cut' in parts[q] else q
-    def xf(m, v):
-        return (v[0] * m[0] + v[1] * m[4] + v[2] * m[8] + m[12], v[0] * m[1] + v[1] * m[5] + v[2] * m[9] + m[13],
-                v[0] * m[2] + v[1] * m[6] + v[2] * m[10] + m[14])
-    def shown(m):
-        """An animated instance can rest collapsed: the droid panels' icons (Negotiations tc14_pic4, r2_pic1, their
-        tc14_static / r2_static screens) have a y scale of 1e-12 in INST and their door animation scales them to 1.
-        Collapsed, their faces have no area here, so the icon got no layer over the panel's black screen and lost to
-        it in the depth test whenever it showed (issue #24). Such an instance is tested in both poses (below): as it
-        rests (Factory_B's coloured columns rest as discs 3 mm over their plinths and keep that layer) and as it
-        shows, where a row under 1e-4 becomes the cross product of the other two, with their mean length and the
-        collapsed row's own sign (identity rotation -> row 1 = (0, 1, 0)). None when there is no such pose."""
-        rows = [m[0:3], m[4:7], m[8:11]]
-        ln = [math.sqrt(sum(x * x for x in r)) for r in rows]
-        bad = [i for i in range(3) if ln[i] < 1e-4]
-        if len(bad) != 1: return None
-        i = bad[0]; a, b = rows[(i + 1) % 3], rows[(i + 2) % 3]
-        c = (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-        lc = math.sqrt(sum(x * x for x in c))
-        if lc < 1e-6: return None
-        sc = math.sqrt(ln[(i + 1) % 3] * ln[(i + 2) % 3]) / lc
-        if sum(rows[i][q] * c[q] for q in range(3)) < 0: sc = -sc      # a mirrored instance stays mirrored
-        m = list(m); m[4 * i:4 * i + 3] = [x * sc for x in c]
-        return m
-    if fastlib.lib: fastlib.reset()
-    surf = {}; tarea = {}                       # (inst, part[, 'shown']) -> [[normal, d, lo, hi, area]]; total area
-    poses = []                                  # one instance's two poses never pair (k[0] / k[1]; the guard: len(k))
-    for d in draws:
-        m0 = insts[d['inst']]['m']; poses.append(((d['inst'], d['part']), m0))
-        m1 = shown(m0) if insts[d['inst']].get('anim') else None
-        if m1 is not None: poses.append(((d['inst'], d['part'], 'shown'), m1))
-    for k, m in poses:
-        p = parts[k[1]]
-        if k in surf or p.get('sprite') or not p['strips']: continue
-        if floor_mirror(m): continue
-        acc = plane_groups(p, m)
-        if acc: surf[k] = acc; tarea[k] = sum(e[4] for e in acc)
-    # the pieces of a cut part (facesplit) count as large as the whole: which of two parts lies on the other goes by their size
-    whole = {}
-    for k in surf:
-        if 'cut' in parts[k[1]]: w = (k[0], parts[k[1]]['like']) + k[2:]; whole[w] = whole.get(w, 0) + tarea[k]
-    for k in surf:
-        if 'cut' in parts[k[1]]: tarea[k] = whole[(k[0], parts[k[1]]['like']) + k[2:]]
-    # coarse buckets (normal to 0.1, plane offset to 5 cm); the exact test is the distance of one face's centre to the
-    # other's plane, so slightly tilted layers (the stools' glow discs: normal 0, 1, -0.01) still pair with the floor
-    faces = [(k, e) for k, cl in surf.items() for e in cl]
-    buckets = {}
-    if not fastlib.lib:
-        for k, e in faces:
-            n = e[0]; buckets.setdefault((round(n[0], 1), round(n[1], 1), round(n[2], 1), round(e[1] / 0.05)), []).append((k, e))
-
-    def contacts():
-        """faces of two instances on one plane that cover a common area: (k, e, k2, e2)"""
-        if fastlib.lib:
-            for i, j in fastlib.depth_pairs(faces, XDECAL_GAP, GUARD_GAP): yield faces[i] + faces[j]
-            return
-        for bk, lst in buckets.items():
-            cand = lst + [x for dk in (-1, 1) for x in buckets.get(bk[:3] + (bk[3] + dk,), ())]
-            for i, (k, e) in enumerate(lst):
-                for k2, e2 in cand[i + 1:]:
-                    if k2[0] == k[0] or k2[1] == k[1]: continue
-                    n, n2 = e[0], e2[0]
-                    if abs(n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2]) < 0.995: continue
-                    c = [(e[2][a] + e[3][a]) / 2 for a in range(3)]
-                    if abs(n2[0] * c[0] + n2[1] * c[1] + n2[2] * c[2] - e2[1]) > XDECAL_GAP: continue
-                    ax = max(range(3), key=lambda a: abs(n[a]))
-                    if not all(min(e[3][a], e2[3][a]) - max(e[2][a], e2[2][a]) > 0.005 for a in range(3) if a != ax): continue
-                    if shapes_overlap(e, e2, ax): yield k, e, k2, e2
-
-    def guards():
-        """faces closely in front of another part's, both facing the same side: [(k, e, k2, e2, axis along which they cover a
-        common area, None when that is tested)]"""
-        ok = [tarea[k] <= XDECAL_AREA for k, _e in faces]
-        if fastlib.lib: return [faces[i] + faces[j] + (None,) for i, j in fastlib.depth_pairs(faces, XDECAL_GAP, GUARD_GAP, ok)]
-        out = []
-        for bk, lst in buckets.items():
-            cand = lst + [x for dk in (-1, 1) for x in buckets.get(bk[:3] + (bk[3] + dk,), ())]
-            for k, e in lst:
-                if tarea[k] > XDECAL_AREA or not e[5]: continue
-                for k2, e2 in cand:
-                    # other parts of the same instance too (#56: the episode doors), in the same pose only
-                    if k2[1] == k[1] or (k2[0] == k[0] and len(k2) != len(k)): continue
-                    n, n2 = e[0], e2[0]
-                    if n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2] < 0.995: continue
-                    if not e2[5] or (e[5] > 0) != (e2[5] > 0): continue             # both facing the same side
-                    f = 1 if e[5] > 0 else -1
-                    c = [(e[2][a] + e[3][a]) / 2 for a in range(3)]
-                    ahead = f * (n2[0] * c[0] + n2[1] * c[1] + n2[2] * c[2] - e2[1])    # k's face in front of k2's plane
-                    if not XDECAL_GAP < ahead <= GUARD_GAP: continue
-                    ax = max(range(3), key=lambda a: abs(n[a]))
-                    if all(min(e[3][a], e2[3][a]) - max(e[2][a], e2[2][a]) > 0.005 for a in range(3) if a != ax): out.append((k, e, k2, e2, ax))
-        return out
-    gorder = {g: i for i, g in enumerate(sorted(set(m_['group'] for m_ in mats)))}
-    mkey = lambda mi: (gorder.get(mats[mi]['group'], 0), mats[mi].get('ord', mi), mi)
-    part_area = {}                              # part -> area at rest (the larger one, if it rests in two poses)
-    for k, x in [*tarea.items(), *whole.items()]: part_area[k[1]] = max(part_area.get(k[1], 0), x)
-
-    def front(q, e, q2, e2, aq=None, aq2=None):
-        """1: face group e of part q lies on e2 of part q2, 2: the reverse, 0: left alone (see below)"""
-        n, n2 = e[0], e2[0]
-        gap = e[1] - e2[1] if n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2] > 0 else e[1] + e2[1]
-        if abs(gap) <= 0.0005:
-            ka, kb = mkey(parts[q]['mat']), mkey(parts[q2]['mat'])
-            return 0 if ka == kb else 1 if ka > kb else 2
-        aq, aq2 = part_area.get(q, 0) if aq is None else aq, part_area.get(q2, 0) if aq2 is None else aq2
-        return 1 if aq * 2 <= aq2 else 2 if aq2 * 2 <= aq else 0
-    touch = {}                       # part -> its faces that lie on another part's
-    on = {}                                     # front part -> back parts
-    view = None; hidden = set(); pose_m = dict(poses)
-    for k, e, k2, e2 in contacts():
-        ins, ins2 = insts[k[0]], insts[k2[0]]
-        if ins['obj'] == ins2['obj'] and ins['m'] == ins2['m'] or alike and (insts[k[0]]['flags'] & insts[k2[0]]['flags'] & 0x20 and (root(k[1]), root(k2[1])) in alike): continue
-        touch.setdefault(k[1], []).append((k, e, k2[1])); touch.setdefault(k2[1], []).append((k2, e2, k[1]))
-        # which one PS2 shows. Exactly coplanar (<= 0.5 mm): its deep depth buffer ties, and the later draw
-        # wins - the later material in draw order (group, then order), as order_decals decides inside an object
-        # (the Diner's door signs: the purple face, material 103, over the lock plate's black field, 94/95, at
-        # the same z). A real gap of a few mm: PS2 resolves it by depth; the clearly smaller part is the layer
-        # on the surface's visible side (a stool's glow disc 2 mm over the floor). Otherwise left alone.
-        w = front(k[1], e, k2[1], e2, tarea[k], tarea[k2])
-        if not w: continue
-        fr, bk_ = (k, k2) if w == 1 else (k2, k)
-        if tarea[fr] > XDECAL_AREA: continue
-        if insts[fr[0]].get('anim') and VIEW_CONTACT and bk_[1] not in on.get(fr[1], ()):
-            if view is None: view = contact_view(insts, parts, draws, mats)
-            if not view.seen(fr, pose_m[fr], e if fr is k else e2, bk_, pose_m[bk_], e2 if fr is k else e): hidden.add((fr[1], bk_[1])); continue
-        on.setdefault(fr[1], set()).add(bk_[1])
-    hidden = {x for x in hidden if x[1] not in on.get(x[0], ())}
-    # A hidden contact is left out only where that leaves both its parts without a rank; otherwise it comes back. A back part
-    # still ranked would be drawn in front of the animated part: Jedi_B's switch lamps (green_light_on2, part 472) and their
-    # static plates (463) lie on each other in different planes, both hidden, but only the lamp's half is tested (its front
-    # is animated), and the plate's rank hid the lamp. The parts that stay ranked keep the rank all contacts give them, so
-    # their order among themselves is the same as without this test.
-    allon = {fr: set(b) for fr, b in on.items()}
-    for fr, b in hidden: allon.setdefault(fr, set()).add(b)
-    dec = {pi for pi, p in enumerate(parts) if p.get('decal_front')}
-    while True:
-        back = {x for x in hidden if x[0] in on or x[1] in on or x[0] in dec or x[1] in dec}
-        if not back: break
-        hidden -= back
-        for fr, b in back: on.setdefault(fr, set()).add(b)
-    rank = {pi: 1 for pi in dec}
-    for _ in range(4):
-        ch = False
-        for fr, backs in allon.items():
-            r = min(4, max(rank.get(b, 0) for b in backs) + 1)
-            if rank.get(fr, 0) < r and fr not in backs: rank[fr] = r; ch = True
-        if not ch: break
-    lost = {fr: rank.pop(fr) for fr in {x[0] for x in hidden} if fr in rank}     # what they had: the front guard may give it back
-    depth_layers.hidden = hidden                 # for tests: (front, back) pairs left out
-    if hidden: print('  depth layers: %d contacts of animated parts that cannot be seen left out' % len(hidden))
-    # Front guard (issue #57). A rank biases the WHOLE part, every plane of it, not only the face that lies on the other
-    # instance: the Diner's chapter-door sign face (obj 205, material 27) is ranked 3 for its back plate, coplanar with
-    # the lock light's back, and its raised panel 1.5 cm behind the chapter number (obj 219..225, material 93, no rank)
-    # then drew 24 steps nearer; from a few metres 1.5 cm is fewer steps than that on the 16-bit buffer, so the face hid
-    # the number. A part lying in front of a ranked part (parallel faces facing the same way, overlapping, more than
-    # XDECAL_GAP and at most GUARD_GAP apart) gets at least that rank: the same bias, so their real gap decides again.
-    # The parts ranked as lying on a raised part are raised with it, each one rank above what it lies on, so no existing
-    # layer order ties (ranks are per part, shared by all its instances); a raise that would need more than rank 4 is
-    # not made. Decals of the same object lying on a raised part (order_decals: drawn after it) get at least its rank.
-    # Parts of the same instance count too (#56): the episode doors' light U (material 20, a solid block whose face is
-    # 1.3 cm in front of the arch) had no bias while the arch (material 18, a decal over the dark opening) had 16 steps,
-    # so from a few metres the arch hid the U.
-    def eff(pi):                                # the rank emission biases a part by (decal_front alone = 1)
-        return max(1 if parts[pi].get('decal_front') else 0, rank.get(pi, 1) if pi in on else 0)
-    raised = set()
-    fronts_of = {}                              # part -> the parts ranked as lying on it (they must stay above it)
-    for fr, backs in on.items():
-        for b in backs: fronts_of.setdefault(b, set()).add(fr)
-    # decals of the same object lying on a part (order_decals): drawn after it, so the same bias is enough for them
-    dfronts_of = {pi: set(p['dfronts']) for pi, p in enumerate(parts) if p.get('dfronts')}   # overlay copies: their base's
-    ovc = {}                                    # MATFIX overlay copies (matfix_overlay_copies) of each part
-    for pi, p in enumerate(parts):
-        if 'ovbase' in p: ovc.setdefault(p['ovbase'], []).append(pi)
-    for b in list(dfronts_of):                  # a decal's overlay copies follow its back as the decal does
-        dfronts_of[b] |= {c for fr in dfronts_of[b] for c in ovc.get(fr, ())}
-    for b, cs in ovc.items():                   # ... and a raised part's overlay copies follow it
-        for c in cs: dfronts_of.setdefault(b, set()).add(c)
-    near = []
-    if GUARD_GAP > XDECAL_GAP:
-        near = guards()
-        for _ in range(4):
-            ch = False
-            for k, e, k2, e2, ax in near:
-                r2 = eff(k2[1])
-                if r2 <= eff(k[1]): continue                                   # k must be the less biased one
-                # the parts lying on k (and on those, ...) move up with it, each one rank above what it lies on;
-                # not done when that would pass rank 4 (their order would tie and z-fight again)
-                need = {k[1]: r2}; todo = [k[1]]; ok = True
-                while todo and ok:
-                    b = todo.pop()
-                    for fr, up in [(q, 1) for q in fronts_of.get(b, ())] + [(q, 0) for q in dfronts_of.get(b, ())]:
-                        r = need[b] + up
-                        if max(need.get(fr, 0), eff(fr)) >= r: continue
-                        if r > 4: ok = False; break
-                        need[fr] = r; todo.append(fr)
-                if not ok:
-                    # a part that lost its rank above still gets one where a ranked part lies closely behind it
-                    # (Kamino_F's mine04_a, 1.5 cm in front of a face of mine04_b): what it had, but below the parts
-                    # that lie on it (mine04_b does, in another plane)
-                    r = min([lost.get(k[1], 0)] + [eff(q) - 1 for q in fronts_of.get(k[1], ())] + [eff(q) for q in dfronts_of.get(k[1], ())])
-                    if r <= eff(k[1]): continue
-                    need = {k[1]: r}
-                if ax is not None and not shapes_overlap(e, e2, ax): continue
-                for q, r in need.items():
-                    on.setdefault(q, set()); rank[q] = max(r, eff(q)); raised.add(q)
-                ch = True
-            if not ch: break
-    for pi in on: parts[pi]['xrank'] = rank.get(pi, 1)
-    depth_layers.left = {k[1] for k, _e, k2, _e2, _ax in near if eff(k2[1]) > eff(k[1])}; depth_layers.touch = touch      # parts the guard could not raise (facesplit.still)
-    depth_layers.ctx = dict(surf=surf, view=view, pose_m=pose_m, front=front)      # moverank.plan
-    depth_layers.pairs = {fr: set(b) for fr, b in on.items()}      # for tests (sign_layers.py): front part -> back parts
-    if raised: print('  depth layers: %d parts raised to the rank of a ranked part behind them (front guard)' % len(raised))
+def reflections(insts, parts, draws):
+    """Draws of floor reflections (floor_mirror) whose part reaches the floor use copies of their parts that emission draws a little farther away, so
+    a real object always wins where it meets its reflection at the floor (parts wholly under the floor cannot meet their twin and keep the shared
+    mesh). -> how many copies"""
     copies = {}
-    if REFL_ZBIAS:
-        for d in draws:
-            m = insts[d['inst']]['m']
-            if not floor_mirror(m) or parts[d['part']].get('sprite'): continue
-            pi = d['part']
-            if max(xf(m, v)[1] for st in parts[pi]['strips'] for v in st) < -XDECAL_GAP: continue   # wholly under the floor (y 0)
-            if pi not in copies: copies[pi] = len(parts); parts.append(dict(parts[pi], refl_back=True))
-            d['part'] = copies[pi]
-    return len(on), len(copies)
+    if not REFL_LIFT: return 0
+    for d in draws:
+        m = insts[d['inst']]['m']; pi = d['part']
+        if not floor_mirror(m) or parts[pi].get('sprite'): continue
+        if max(v[0] * m[1] + v[1] * m[5] + v[2] * m[9] + m[13] for st in parts[pi]['strips'] for v in st) < -XDECAL_GAP: continue   # wholly under the floor (y 0)
+        if pi not in copies: copies[pi] = len(parts); parts.append(dict(parts[pi], refl_back=True))
+        d['part'] = copies[pi]
+    return len(copies)
 
 
 def decal_relations(ps, gap=None):
@@ -966,8 +568,8 @@ def decal_relations(ps, gap=None):
         if (la < 1e-9).any(): ta, na, la = ta[la >= 1e-9], na[la >= 1e-9], la[la >= 1e-9]
         if not len(ta): continue
         na = na / la[:, None]; n0 = na[0]
-        if (na @ n0 < 0.995).any(): continue
-        da = ta.reshape(-1, 3) @ n0
+        if (exact.dot(na, n0) < 0.995).any(): continue
+        da = exact.dot(ta.reshape(-1, 3), n0)
         if da.max() - da.min() > 0.002: continue
         d0 = da.mean(); ca = ta.mean(1)
         for b, tb in enumerate(T):
@@ -975,13 +577,13 @@ def decal_relations(ps, gap=None):
             if (BB[b][0] > amx).any() or (BB[b][1] < amn).any(): continue
             nb = np.cross(tb[:, 1] - tb[:, 0], tb[:, 2] - tb[:, 0]); lb = np.linalg.norm(nb, axis=1)
             keep = lb >= 1e-9; tb, nb = tb[keep], nb[keep] / lb[keep, None]
-            par = np.abs(nb @ n0) > 0.995
+            par = np.abs(exact.dot(nb, n0)) > 0.995
             if not par.any(): continue
             tb = tb[par]
-            sd = d0 - tb.mean(1) @ n0
+            sd = d0 - exact.dot(tb.mean(1), n0)
             close = np.abs(sd) < GAP
             if not close.any(): continue
-            fac = np.sign(nb[par] @ n0)                          # +1 same facing, -1 back-to-back (thin slab)
+            fac = np.sign(exact.dot(nb[par], n0))                          # +1 same facing, -1 back-to-back (thin slab)
             tc, gc, fc = tb[close], sd[close], fac[close]
             # a's centroids/corners inside t, or t's corners/centroid inside one of a's triangles (all at once)
             qa = np.concatenate([ca, ta.reshape(-1, 3)])
@@ -1185,7 +787,7 @@ def order_decals(parts, obj_parts, mats, osc=None):
         need = DECAL_MIN / scl(fr)[1] - gap          # 3 mm in the world at the object's largest instance scale
         if need <= 0: continue
         pi, d = (fr, n * need) if fr in flat else (bk, -n * need)
-        if pi not in move or (move[pi] ** 2).sum() < (d ** 2).sum(): move[pi] = d
+        if pi not in move or (move[pi] * move[pi]).sum() < (d * d).sum(): move[pi] = d
     for pi, off in move.items():
         parts[pi]['strips'] = [[(v[0] + off[0], v[1] + off[1], v[2] + off[2]) + tuple(v[3:]) for v in st]
                                for st in parts[pi]['strips']]
@@ -1197,17 +799,11 @@ def order_decals(parts, obj_parts, mats, osc=None):
         k = (P['orig'], P['mat'], P.get('drank', 0))
         if k in merged: parts[merged[k]]['strips'] = parts[merged[k]]['strips'] + P['strips']; P['strips'] = []
         else: merged[k] = pi
-    def rep_(pi):                               # the part a merged-away part's triangles went to
-        P = parts[pi]
-        return merged.get((P['orig'], P['mat'], P.get('drank', 0)), pi) if 'orig' in P else pi
-    for (fr, bk) in pairs:                      # for depth_layers' front guard: the decals lying on each part (split
-        # pairs too: they keep equal bias, the depth buffer decides as on PS2)
-        if rep_(fr) != rep_(bk): parts[rep_(bk)].setdefault('dfronts', set()).add(rep_(fr))
     if os.environ.get('GEN_DECAL_DEBUG'):
         for (fr, bk) in sorted(split):
             print('    split: front part %d (obj %d mat %d grp %d) back part %d (mat %d grp %d) gap %.1f mm' % (
                 fr, parts[fr]['obj'], parts[fr]['mat'], grp(fr), bk, parts[bk]['mat'], grp(bk), pairs[(fr, bk)][0] * 1000))
-    big = max([float((o ** 2).sum()) ** .5 * scl(pi)[1] for pi, o in move.items()] or [0])   # world units
+    big = max([math.sqrt((o * o).sum()) * scl(pi)[1] for pi, o in move.items()] or [0])   # world units
     st = dict(pairs=len(pairs), ordered=len(pairs) - len(split), split=len(split), clones=nclone[0], exploded=nexpl,
               free_max_mm=round(max([pairs[k][0] for k in split] or [0]) * 1000, 1), free_min_mm=round(min([pairs[k][0] for k in split] or [0]) * 1000, 1),
               nudged=sum(1 for k in pairs if k not in split and pairs[k][0] < DECAL_MIN / scl(k[0])[1]), max_move_mm=round(big * 1000, 1))
@@ -1219,14 +815,13 @@ def order_decals(parts, obj_parts, mats, osc=None):
 def _inside(p, tri, n):
     import numpy as np
     a, b, c = tri
-    s = (np.dot(np.cross(b - a, p - a), n), np.dot(np.cross(c - b, p - b), n), np.dot(np.cross(a - c, p - c), n))
+    s = [exact.dot(np.cross(v - u, p - u), n) for u, v in ((a, b), (b, c), (c, a))]
     e = 1e-7
     return (s[0] > e and s[1] > e and s[2] > e) or (s[0] < -e and s[1] < -e and s[2] < -e)
 
 
 
 # Draws left out on purpose, per source scene: {gsc file name: {(instance, PS2 material)}}.
-SCENE_XRANK_OBJS = {'dogfight_a.gsc': (547,)}     # objects given the decal depth bias (see _gen_core, #141)
 SCENE_SKIP_DRAWS = {
     # Dexter's Diner: the neon sign (mat 209, tex 12) of the window unit on the wall the camera rail runs along
     # (instance 1146, x 57.96-58.41, z 50.5). The camera sits ~0.2 m from it (measured at 58.29,0.58,50.31 in game)
@@ -1322,104 +917,6 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
                 for pm in mats[parts[pi]['mat']].get('passes', ()):
                     draws.append(dict(base_draw, mat=pm))
 
-    if os.environ.get('GEN_DEPTH_LAYERS', '1') == '1' and not gen.direct:   # level scenes (not ghg2phg's character models)
-        import facesplit
-        nl_, nc_ = facesplit.still(sys.modules[__name__], insts, parts, draws, mats, obj_parts, norm,
-                                    {q for a_, b_ in getattr(gen, 'light_pairs', ()) for li in [a_, *b_] if li < len(linsts) for q in obj_parts[insts[ent_first[li]]['obj']]})
-        if facesplit.still.cuts: print('  depth layers: %d still parts cut in two, for the faces in front of what lies on them' % len(facesplit.still.cuts))
-        print('  depth layers: %d parts on other instances\' surfaces, %d reflection part copies' % (nl_, nc_))
-    # Objects drawn with the decal depth bias (first layer, DECAL_ZBIAS steps nearer) though nothing marks them a decal
-    # front: their own surface sits close in front of a biased decal_front overlay, and the bias put the overlay in
-    # front of them beyond ~38 units (16 steps ~ 4.9e-4 d^2 with near 0.5). Dogfight_A: the five red shoot targets
-    # (object 547, Force objects shoot_a..shoot_f) 0.45-0.96 in front of bc_crus_b's socket overlay (part 409, material
-    # 71): the three on bc_crus_b only showed up close, and the ship flew into the closed hull (#141). With the same
-    # bias their real gap decides, as on bc_crus_a (whose overlay part 383 is not biased).
-    for ob in SCENE_XRANK_OBJS.get(name.lower(), ()):
-        if ob >= len(obj_parts) or not obj_parts[ob]:
-            raise SystemExit('gen_disp: %s: SCENE_XRANK_OBJS object %d has no parts' % (name, ob))
-        for pi in obj_parts[ob]: parts[pi]['xrank'] = max(parts[pi].get('xrank', 0), 1)
-    # A Force light's partner (light_partners: target_b for target_a1) is drawn by the engine at the light's own matrix
-    # once the light is done, so it lies on whatever the light lies on, while its own instance is parked elsewhere
-    # (Rescue_B/C: at x -38, by the unlit template target_a). depth_layers ranks the light against the wall socket it
-    # sits in (Rescue_B target_a1: rank 3, DECAL_ZBIAS + 8 steps nearer) but not the partner, so the lit target's face
-    # lost to the socket and only its rim showed: the target seemed to vanish when shot (#101). The partner takes the
-    # highest rank of the lights it stands in for, part by part. The partner is the light's mesh in other colours, so a
-    # partner part whose material a light part has takes at least that light part's rank (Retake_F: the light's material
-    # 7 part is rank 4, its 8 and 9 parts rank 3). Its other parts (the lit colours) are shifted up together, by the gap
-    # from the partner's lowest part to its lights' highest, no more than leaves its top part at rank 4. Then the layer
-    # relations on the partner hold again: a decal (dfronts, order_decals) at least its base's rank, a part ranked as
-    # lying on another (depth_layers.pairs) one rank above it, rank 4 at most; parts lying on a partner part from outside
-    # move up with it below. The front guard's raises are not in depth_layers.pairs; the partners are parked away from
-    # other geometry, so nothing is guarded on them.
-    # Ranks are read from and written to the instance's drawn entry (GEN_LOD: the most detailed member).
-    eff_ = lambda q: max(1 if parts[q].get('decal_front') else 0, parts[q].get('xrank', 0))
-    dobj = lambda li: insts[ent_first[li]]['obj']
-    lay_on = getattr(depth_layers, 'pairs', {}) if os.environ.get('GEN_DEPTH_LAYERS', '1') == '1' and not gen.direct else {}
-    gen.light_ranks = []; gen.light_partner_ranks = {}
-    for pi_, lis_ in getattr(gen, 'light_pairs', ()):
-        if pi_ >= len(linsts): continue
-        lobjs = [dobj(li_) for li_ in lis_ if li_ < len(linsts)]
-        lmat = {}
-        for o_ in lobjs:
-            for q in obj_parts[o_]: lmat[parts[q]['mat']] = max(lmat.get(parts[q]['mat'], 0), eff_(q))
-        rk = max(lmat.values() or [0])
-        po = dobj(pi_); pq = list(obj_parts[po]); was = [eff_(q) for q in pq]
-        if not pq: continue
-        d = max(0, min(rk - min(was), 4 - max(was)))
-        new = [max(w, lmat[parts[q]['mat']]) if parts[q]['mat'] in lmat else w + d for q, w in zip(pq, was)]
-        at = {q: i for i, q in enumerate(pq)}
-        for _ in range(len(pq) + 1):
-            ch = False
-            for i, q in enumerate(pq):
-                for fr in parts[q].get('dfronts', ()):
-                    if fr in at and new[at[fr]] < new[i]: new[at[fr]] = new[i]; ch = True
-                for fr, backs in lay_on.items():
-                    if q in backs and fr in at and new[at[fr]] < min(4, new[i] + 1): new[at[fr]] = min(4, new[i] + 1); ch = True
-            if not ch: break
-        if new == was: continue
-        for q, r in zip(pq, new): parts[q]['xrank'] = r
-        gen.light_partner_ranks[pi_] = (was, new)
-        moved = set(pq); todo = list(moved)
-        while todo:                              # parts lying on a raised part stay one rank above it
-            b = todo.pop()
-            for fr, backs in lay_on.items():
-                if b in backs and fr not in moved and eff_(fr) <= eff_(b) and eff_(b) < 4:
-                    parts[fr]['xrank'] = eff_(b) + 1; moved.add(fr); todo.append(fr)
-        others = [li for li in range(len(linsts)) if li != pi_ and dobj(li) == po]
-        if others:                               # ranks are per part: every instance of the object gets the bias
-            print('  warning: Force light partner instance %d shares object %d with instances %s: they are biased too' % (pi_, po, others))
-        gen.light_ranks.append((pi_, max(new)))
-    if gen.light_ranks: print('  Force light partners given their lights\' depth rank: ' + ', '.join('instance %d rank %d' % x for x in gen.light_ranks))
-    # Ranks that follow the animation (moverank.py): such a (instance, part) gets its own copy of the part when other
-    # instances draw it too, as the depth command is in the mesh's list.
-    zsteps = {}; gen.covers = None
-    if MOVE_RANK and not gen.direct and os.environ.get('GEN_DEPTH_LAYERS', '1') == '1' and getattr(gen, 'anims', None):
-        import moverank
-        given = {ent_first[li] for pr in getattr(gen, 'light_pairs', ()) for li in [pr[0]] if li in ent_first}
-        given |= {ii for ii, ins in enumerate(insts) if ins['obj'] in SCENE_XRANK_OBJS.get(name.lower(), ())}
-        an_ = {ent_first[li]: x for li, x in gen.anims.items() if li in ent_first}; near_ = getattr(gen, 'near', 0.1); cov = None
-        if os.environ.get('GEN_COVERS', '1') != '1': zsteps = moverank.plan(sys.modules[__name__], depth_layers.ctx, insts, parts, draws, mats, an_, given, near_)
-        if os.environ.get('GEN_COVERS', '1') == '1':     # surfaces drawn again over a moving part closely behind them
-            import coverpatch
-            import facesplit                               # ... and parts of which only some faces need their steps, made two
-            zsteps, cov = facesplit.plan(sys.modules[__name__], depth_layers.ctx, insts, parts, draws, mats, an_, given, near_, gen.ter, norm); gen.covers = cov
-            if facesplit.plan.cuts: print('  depth layers: %d animated parts cut in two, for the faces that lie on something' % len(facesplit.plan.cuts))
-        users = {}
-        for d in draws: users.setdefault(d['part'], set()).add(d['inst'])
-        nc_ = 0
-        for (ii, pi), st_ in sorted(zsteps.items()):
-            q = pi
-            if users[pi] != {ii}:
-                q = len(parts); parts.append(dict(parts[pi])); nc_ += 1; users[pi].discard(ii)
-                for d in draws:
-                    if d['inst'] == ii and d['part'] == pi: d['part'] = q
-            parts[q]['zsteps'] = (gen.anims[ent_log[ii]][0], st_)
-        if zsteps: print('  depth layers: %d animated parts change rank as they move (%d part copies)' % (len(zsteps), nc_))
-        if cov and cov.out:
-            cov.P.norm = norm
-            print('  depth layers: %d bits of fixed surfaces drawn again over moving parts' % coverpatch.apply(cov.P, cov, gen.anims, ent_log)
-                  + (' (left out: %s)' % ', '.join('%s %d' % (k, len(v)) for k, v in sorted(cov.odd.items())) if cov.odd else ''))
-    gen.zsteps = zsteps
     miss = SCENE_SKIP_DRAWS.get(name.lower(), set()) - skipped
     if miss:      # a rule that matches nothing means the scene's numbering changed and the draw is back
         raise SystemExit('gen_disp: %s: SCENE_SKIP_DRAWS entries match no draw: %s' % (name, sorted(miss)))
@@ -1458,6 +955,14 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
                     if base_of(mi) == b_:
                         mats[mi]['ord'] = -1000 + 2 * r + (0 if mi == b_ else 1); gen.sky_mats.add(mi)
             print('  sky materials (no depth write; in draw order within their group): ' + ', '.join('%d (group %s, blend %s, %d)' % (b_, mats[b_]['group'], mats[b_].get('blend'), dist[b_]) for b_ in sorted(sky, key=key)))
+    gen.lifts = None
+    if os.environ.get('GEN_DEPTH_LAYERS', '1') == '1' and not gen.direct:   # level scenes (not ghg2phg's character models)
+        import lifts
+        nc_ = reflections(insts, parts, draws)
+        lp_ = [(ent_first[a_], [ent_first[l_] for l_ in b_ if l_ in ent_first]) for a_, b_ in getattr(gen, 'light_pairs', ()) if a_ in ent_first]
+        L_ = gen.lifts = lifts.plan(sys.modules[__name__], insts, parts, draws, mats, {ent_first[li]: x for li, x in gen.anims.items() if li in ent_first},
+                                    getattr(gen, 'near', 0.1), gen.ter, name=name, lights=lp_, chains=getattr(gen, 'steps', None), norm=norm)
+        print('  depth lifts: %(lifted)d parts drawn nearer (%(cut)d taken apart, %(sided)d meshes for one side, %(moving)d change as they move), %(covers)d places drawn twice' % L_.count + ', %d reflection part copies' % nc_)
     groups = sorted(set(m['group'] for m in mats))
     mat_order = [mi for gid in groups for mi in sorted((m for m in range(nmat) if mats[m]['group'] == gid),
                                                        key=lambda m: (mats[m].get('ord', m), m))]
@@ -1478,6 +983,8 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     mat_block = {}; mat_8b = {}
     recs = []          # (at, type, target_label or None, gecmd, hi_base)
 
+    rest = {d['part'] for d in draws if parts[d['part']].get('covers') and mats[d['mat']].get('rest')}
+    mesh_key = lambda d: ('mesh', d['part'], 'rest') if d['part'] in rest and mats[d['mat']].get('rest') else ('mesh', d['part'])
     def rec(t, cmd, tgt=None, base=0):
         at = B.here(); B.b += bytes(8); recs.append((at, t, tgt, cmd, base)); return at
     nrec = 0
@@ -1511,7 +1018,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             mat_8b[mi] = rec(0x8b, 0x08, None, 0x10)
             for di in by_mat.get(mi, []):
                 rec(0x83, 0x00, ('mtx', draws[di]['inst']))
-                rec_index[di] = len(recs); rec(0x82, 0x00, ('mesh', draws[di]['part']))
+                rec_index[di] = len(recs); rec(0x82, 0x00, mesh_key(draws[di]))
             if j == len(gm) - 1:
                 B.labels[('blockend', mi)] = B.here()   # last block of a group: skip lands on the group's RET
                 rec(0x84, 0x0b)
@@ -1521,7 +1028,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     for di, dr in enumerate(draws):
         if dr['dyn']:
             rec(0x83, 0x00, ('mtx', dr['inst']))
-            rec_index[di] = len(recs); rec(0x82, 0x00, ('mesh', dr['part']))
+            rec_index[di] = len(recs); rec(0x82, 0x00, mesh_key(dr))
     # instances with no draws: BOOT 0x3404c still reads record recarr[0]-1 as the instance's 0x83 matrix record and
     # writes through its target, so give each one a private mtx record (+ a 0x87 filler) inside the list, where the
     # loader relocates it (records after the 0x8e end are left unrelocated)
@@ -1654,23 +1161,32 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     # LSW1 scenes repeat byte-identical meshes under different parts (Bonus_A: 321 copies, 497 KB); the area arena
     # is ~5.3 MB and the level's 64-slot 0x3da00 table is allocated after the scene, so emit each mesh once and
     # point every part that uses it at the same block (GEN_DEDUP=0 restores one copy per part).
-    dedup = os.environ.get('GEN_DEDUP', '1') == '1'; mesh_at = {}
+    # Meshes with the same corners but other lists (a part whose instances have other lifts) use the first one's corners. NEAR: the engine
+    # notes the way from a PRIM word back to its corners in 20 bits when it moves them for a while (BOOT 0x42eb0, 0x42dac).
+    dedup = os.environ.get('GEN_DEDUP', '1') == '1'; mesh_at = {}; corners_at = {}; NEAR = 0xff000
 
-    def put_mesh(pi, blk, org):
-        k = (bytes(blk), org)
-        if parts[pi].get('zsteps'): k = (k, pi)              # its depth command is changed in game: not shared
-        if dedup and k in mesh_at and not parts[pi].get('sprite'): B.labels[('mesh', pi)] = mesh_at[k]; return
-        B.align(16); base = B.here(); B.raw(blk); B.labels[('mesh', pi)] = mesh_at[k] = base + org
+    def put_mesh(key, blk, org, own=0):
+        pi = key[1]; k = (bytes(blk), org)
+        if 'liftrec' in parts[pi]: k = (k, key)             # its depth command is changed in game: not shared
+        if dedup and k in mesh_at and not parts[pi].get('sprite'): B.labels[key] = mesh_at[k]; return
+        B.align(16); base = B.here()
+        if dedup and own and not own % 4:
+            v = bytes(blk[0x44:0x44 + own])
+            if v in corners_at:
+                b_, o_, far = emit.share_corners(blk, org, own, base, corners_at[v])
+                if far < NEAR: blk, org, v = b_, o_, None
+            if v: corners_at[v] = base + 0x44
+        B.raw(blk); B.labels[key] = mesh_at[k] = base + org
     # Only meshes that something draws (a 0x82 record) or a sprite table names are written. The rest were dead weight in
     # level scenes (issue #75): lower-detail LOD objects no instance uses (scene LOD is off), originals of parts that a
     # pass replaced by an edited copy (decal / depth layers), parts of hidden static instances. Nothing points at them.
     # GEN_KEEP_UNDRAWN=1 writes them all as before. Character models (gen.direct) are left as they were.
     used_parts = {d['part'] for d in draws}; zwords = []
     keep_all = gen.direct or os.environ.get('GEN_KEEP_UNDRAWN') == '1'
-    for pi, p in enumerate(parts):
+    for pi, p in sorted(enumerate(parts), key=lambda x: (x[1].get('of', x[0]), x[0])):         # those with the same corners one after the other
         if not keep_all and pi not in used_parts and not p.get('sprite'): continue
         if 'block' in p:
-            put_mesh(pi, *p['block'])
+            put_mesh(('mesh', pi), *p['block'])
             continue
         if not p['strips']: continue
         cen, half = norm[p['obj']]
@@ -1699,9 +1215,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             p['strips'] = [[v[:5] + ((v[5][0], v[5][1], v[5][2], 0x80 if thr <= v[5][3] < 0x80 else v[5][3]),) + v[6:]
                             for v in s_] for s_ in p['strips']]
         # 8888 vertex colour when the mesh uses partial alpha (glass, fog, shadows); 5551 otherwise
-        o_ = p
-        while 'like' in o_: o_ = parts[o_['like']]
-        orig = o_['strips']       # a bit drawn again (coverpatch) must look the same
+        orig = p['strips']
         cols = [v[5] for s_ in orig for v in s_]
         # all-black prelight = engine-lit (material colour). LSW1 often stores alpha 0 with it (opaque on PS2,
         # where the material decides blending), so alpha is ignored here (those floors/walls were invisible).
@@ -1737,18 +1251,23 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             orient = (cen, -1 if big else 1)      # environment shells face inward, props outward
         notex = mats[p['mat']]['tex'] < 0 and os.environ.get('GEN_NOTEX_TME', '0') == '1'
         pre_, post_ = matfix_blend_cmds(M, vt)       # MATFIX: PS2 blend equations the material list cannot express
-        # A decal drawn after its base wins only where its 16-bit depth >= the base's (GEQUAL): with 0-3 mm between them
-        # the rounding decides pixel by pixel and changes as the camera moves (the Diner's flicker). Shift the decal's
-        # depth DECAL_ZBIAS steps nearer per layer for its own draw (viewport Z position, GE 0x47) and restore the
-        # engine's value (32767, set once per frame with Z scale -32768 and clamp 0..65535); its position in the world is
-        # unchanged. Floor reflections (depth_layers) go REFL_ZBIAS steps farther the same way.
-        # (layers above the first only need to clear their neighbours' rounding: 4 steps each on top of DECAL_ZBIAS)
-        r_ = max(1 if p.get('decal_front') else 0, p.get('xrank', 0))
-        zb = zbias(r_) - (REFL_ZBIAS if p.get('refl_back') else 0)
-        if p.get('zsteps'): zb = p['zsteps'][1][0][1]
-        if zb or p.get('zsteps'):
-            pre_ = [0x47 << 24 | emit.f24(ZPOS_ENGINE + zb)] + list(pre_)
-            post_ = list(post_) + [0x47 << 24 | emit.f24(ZPOS_ENGINE)]
+        # Depth: characters' decals (order_decals) are drawn DECAL_ZBIAS steps nearer (viewport Z position, GE 0x47), as with 0-3 mm between them the
+        # rounding would decide pixel by pixel. Scenes: lifts.py says how much nearer, by the viewport Z scale (0x44) and position; floor reflections
+        # the same way farther. The engine's values after it (scale -32768, position 32767, set once per frame, clamp 0..65535).
+        lift = [] if gen.direct else p.get('lift') or ([(-1.0, -REFL_LIFT)] if p.get('refl_back') else [])
+        segs = None; moving = []; places = []; zcmd = lambda n: [c_ << 24 | emit.f24(x_) for c_, x_ in zip((0x44, 0x47), lifts.command(n))]
+        if gen.direct and p.get('decal_front') and DECAL_ZBIAS:
+            pre_ = [0x47 << 24 | emit.f24(ZPOS_ENGINE + DECAL_ZBIAS)] + list(pre_); post_ = list(post_) + [0x47 << 24 | emit.f24(ZPOS_ENGINE)]
+        elif 'segs' in p:                             # culling and front face as well: a material can have the engine's culling off
+            import lifts; segs = []; was_ = None, None
+            for s_, k_, n_, side, (r_, t_) in p['segs']:
+                new_ = (r_, t_) != was_ and (r_ is not None or was_[0] is not None); segs.append((s_, k_, n_, zcmd(t_[0][1]) + ([0x1d000000] if side is None else [0x1d000001, 0x9b000000 | 1 ^ side ^ k_ & 1]), new_))
+                if new_: moving.append((r_, t_))
+                was_ = r_, t_
+            post_ = list(post_) + zcmd(0) + [0x9b000001]
+        elif any(n_ for _t, n_ in lift):
+            import lifts
+            pre_ = zcmd(lift[0][1]) + list(pre_); post_ = list(post_) + zcmd(0)
         if LIT2X and not gen.direct and M.get('fmt') == 'lit' and M.get('lit2x') and M.get('blend') != 4 and not notex:
             # LIT2X: TFUNC modulate RGBA with colour doubling for this mesh, the engine's own value (0xc9000100,
             # FUN_00037430) after it; the material colour stays on the PS2 scale (ms00.lit_doubled)
@@ -1767,13 +1286,20 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             rgb1x = True; pre_ = [0xc9010100] + list(pre_); post_ = list(post_) + [0xc9000100]
         if p['mat'] in gen.sky_mats:                 # sky box layer: no depth write (see gen.sky_mats), the engine's on after
             pre_ = list(pre_) + [0xe7000001]; post_ = [0xe7000000] + list(post_)
-        blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex, pre_, post_, rgb1x=rgb1x, oneside=bool(p.get('oneside')))
-        put_mesh(pi, blk, org)
-        if p.get('zsteps'):
-            at = [o for o in range(0, len(blk) - 3, 4) if struct.unpack_from('<I', blk, o)[0] == 0x47 << 24 | emit.f24(ZPOS_ENGINE + zb)
-                  and any(struct.unpack_from('<I', blk, q)[0] == 0x47 << 24 | emit.f24(ZPOS_ENGINE) for q in range(o + 4, len(blk) - 3, 4))]
-            zwords.append((B.labels[('mesh', pi)] - org + at[0], p['zsteps'][0],
-                           [(t, 0x47 << 24 | emit.f24(ZPOS_ENGINE + n)) for t, n in p['zsteps'][1]]))
+        blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex, pre_, post_, rgb1x=rgb1x, segs=segs, places=places)
+        own = 0 if gen.direct or p.get('sprite') else sum(map(len, p['strips'][:p.get('own')])) * disp.vlayout(vt)[0]
+        put_mesh(('mesh', pi), blk, org, own)
+        if segs: zwords += [(B.labels[('mesh', pi)] + 4 * at, rec_, t_) for at, (rec_, t_) in zip(places, moving) if rec_ is not None]
+        if pi in rest:                                # the pass for what the alpha test left out: writes no depth, so a cover and what is under it would
+            places = []; k_ = p['covers']             # both be blended. Its covers do write; they come first
+            blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex, pre_, post_ + [0xe7000001], rgb1x=rgb1x, places=places,
+                                        segs=[(s_, k, n_, c_ + [0xe7000000 | (i_ >= k_)], new_) for i_, (s_, k, n_, c_, new_) in enumerate(segs)])
+            put_mesh(('mesh', pi, 'rest'), blk, org, own)
+            zwords += [(B.labels[('mesh', pi, 'rest')] + 4 * at, rec_, t_) for at, (rec_, t_) in zip(places, moving) if rec_ is not None]
+        if not segs and 'liftrec' in p:
+            words = struct.unpack_from('<%dI' % ((len(blk) - org) // 4), blk, org); z0 = zcmd(lift[0][1])
+            at = next(o for o in range(len(words) - 1) if words[o] == z0[0] and words[o + 1] == z0[1])
+            zwords.append((B.labels[('mesh', pi)] + 4 * at, p['liftrec'], lift))
 
     # SPRITES: per instance, its billboard parts (tables written after the matrix blocks)
     spr_inst = {}
@@ -1869,14 +1395,14 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             B.align(16); B.label(('sprB', pi)); B.raw(parts[pi]['sprite']['vbuf'])
     B.align(16)
     B.label('t7cbuf'); B.raw(bytes(4 * ninst + 16))   # runtime u32[count] buffer of the +0x7c struct
-    # ZSTP: the depth commands lsw1_zsteps.c changes as an animation moves its part. Per command {u32 its offset in this
-    # chunk, u16 IABL record, u16 step count}, then per step {f32 from this frame on, u32 the command}. The chunk's last 16
-    # bytes point to it: 'ZSTP', u32 offset of the table, u32 number of commands, 0.
+    # ZSTP: the parts whose lift lsw1_zsteps.c changes as an animation moves them. Per part {u32 the offset of its two depth
+    # commands in this chunk, u16 IABL record, u16 step count}, then per step {f32 from this frame on, s32 the lift}. The chunk's
+    # last 16 bytes point to it: 'ZSTP', u32 offset of the table, u32 number of parts, 0.
     if zwords:
         B.align(16); tab = B.here()
         for at, rec_, st_ in zwords:
             B.u32(at); B.u16(rec_); B.u16(len(st_))
-            for t, w in st_: B.f32(t); B.u32(w)
+            for t, n_ in st_: B.f32(t); B.u32(n_)
         B.align(16); B.raw(b'ZSTP'); B.u32(tab); B.u32(len(zwords)); B.u32(0)
 
     # ---------------- resolve ----------------
@@ -1992,6 +1518,20 @@ def obstacle_groups(gsc_path):
     t = obstacle_fix(open(tp, 'rb').read().decode('latin-1'), open(gsc_path, 'rb').read())
     return [{m.lower().encode('latin-1') for m in re.findall(r'(?im)^[ \t]*obj="([^"]+)"', b)}
             for b in re.findall(r'(?is)obstacle_start(.*?)obstacle_end', t)]
+
+
+def chain_steps(gsc_path):
+    """{special name: {chain: steps}} of the obstacles that are steps of a chain (`chain=C,S`). A chain shows one step at a time: LSW1's
+    switch 0x291ea0 (PSP 0x188c9c) hides the parts of the others, but not those marked ,trigger / ,anim_trigger. For lifts.py: which objects are
+    never seen together."""
+    import re
+    tp = os.path.splitext(gsc_path or '')[0] + '.txt'; mine, stays = {}, {}
+    if not gsc_path or not os.path.exists(tp): return {}
+    for b in re.findall(r'(?is)obstacle_start(.*?)obstacle_end', obstacle_fix(open(tp, 'rb').read().decode('latin-1'), open(gsc_path, 'rb').read())):
+        m = re.search(r'(?im)^[ \t]*chain[ \t]*=[ \t]*(\d+)[ \t]*,[ \t]*(\d+)', b)
+        if not m: continue
+        for nm, how in re.findall(r'(?im)^[ \t]*obj="([^"]+)"[ \t]*(,[ \t]*(?:anim_)?trigger)?', b): (stays if how else mine).setdefault(nm.lower(), {}).setdefault(int(m.group(1)), set()).add(int(m.group(2)))
+    return {nm: {c: sorted(s | stays.get(nm, {}).get(c, set())) for c, s in x.items()} for nm, x in mine.items()}
 
 
 def obstacle_play_fix(pb, ia_, gb, gsc_path, animated):
@@ -2239,7 +1779,7 @@ def sst0_splines(b):
 def vent_plan(P, eps=VENT_EPS, margin=0.0):
     """new points for one 4-point vent spline P (list of 4 (x, y, z)); None when an end has no walk direction"""
     def unit(a, b):
-        dx, dz = b[0] - a[0], b[2] - a[2]; l = math.hypot(dx, dz)
+        dx, dz = b[0] - a[0], b[2] - a[2]; l = exact.hypot(dx, dz)
         return (dx / l, dz / l) if l > 1e-6 else None
     u = unit(P[0], P[1]); v = unit(P[3], P[2])
     if u is None or v is None: return None
@@ -2466,11 +2006,14 @@ def matfix_passes(gb, c, mats, parts, obj_parts=None):
         if (0 < link <= n0 and rec(link - 1)[0x1c5] not in (0x81, 0x83) and a & 15 not in (3, 4, 5)
                 and os.environ.get('GEN_OVERLAY', '1') == '1'):
             passes.append(link - 1)
+        # for lifts.py: does it write depth on the PSP; and is it solid (nothing of what lies behind shows)
+        st = dict(v=vr.get(mi), t=tex_a[tex] if 0 <= tex < len(tex_a) else None); M['writes'] = not ms00.fix_attrib(g, st)[0] >> 14 & 1
+        M['solid'] = M['writes'] and (not a & 15 or a & 15 not in (2, 3, 4, 5, 6) and (st['t'] is not None or tex < 0) and ms00.alpha_class(st, 'GEQUAL', 0x70)[0] == 'all')
         if (a & 15 and tex >= 0 and a2 & 3 in (1, 3) and atst in (2, 3, 5, 6) and g[0x1c5] not in (0x81, 0x83)
                 and 0 <= tex < len(tex_a) and os.environ.get('GEN_SPLIT', '1') == '1'):
             cls, _ = ms00.alpha_class(dict(v=vr.get(mi), t=tex_a[tex]), ms00.GS_ATST[atst], (a >> 23) & 0xff)
             if cls == 'mixed':
-                B = dict(M); B['src'] = src; B['ord'] = M.get('ord', mi) + 0.5; B.pop('passes', None)
+                M['writes'] = True; B = dict(M, writes=False, solid=False, rest=True); B['src'] = src; B['ord'] = M.get('ord', mi) + 0.5; B.pop('passes', None)
                 mats.append(B); nb = len(mats) - 1
                 passes.insert(0, nb); gen.matfix[mi] = 'A'; gen.matfix[nb] = 'B'
         if passes: M['passes'] = passes

@@ -1,6 +1,7 @@
 """Minimal reader of PPSSPP GE frame dumps (gpu.record.dump, .ppdmp versions 5-6, zstd): replays the register writes
 (the INIT snapshot first) and returns one record per PRIM with the GE registers in force (R[0..255], 24-bit values).
-Enough for state questions (lighting, lights, depth, blend); vertices are not decoded."""
+Enough for state questions (lighting, lights, depth, blend); vertices are not decoded.
+R[256] = the world matrix loaded last (0x3a, 0x3b), 12 numbers, the last three its place; None before the first."""
 import struct
 try:
     import compression.zstd as _z
@@ -25,7 +26,7 @@ def prims(data):
     for _ in range(2):
         L = struct.unpack_from('<I', data, o)[0]; blocks.append(_unz(data[o + 4:o + 4 + L])); o += 4 + L
     cmds, buf = blocks
-    R = [0] * 256; out = []
+    R = [0] * 256 + [None]; W3 = [0.0] * 12; at = 0; out = []
     for i in range(n):
         typ, sz, ptr = struct.unpack_from('<BII', cmds, i * 9)
         if typ == 0:                                   # INIT: register snapshot
@@ -35,5 +36,9 @@ def prims(data):
         elif typ == 1:                                 # REGISTERS: the commands as executed
             for w in struct.unpack_from('<%dI' % (sz // 4), buf, ptr):
                 R[w >> 24] = w & 0xffffff
+                if w >> 24 == 0x3a: at = w & 15
+                elif w >> 24 == 0x3b:
+                    if at < 12: W3[at] = f24(w); R[256] = tuple(W3)
+                    at += 1
                 if w >> 24 == 0x04: out.append(list(R))
     return out

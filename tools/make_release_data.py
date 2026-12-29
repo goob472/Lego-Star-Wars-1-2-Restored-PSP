@@ -49,6 +49,7 @@ def main():
     src, dst = open(a[0], 'rb').read(), open(a[1], 'rb').read()
     out = a[2] if len(a) > 2 else os.path.join(HERE, 'release_data', 'eboot_full.json')
     import full_build
+    if hashlib.sha256(src).hexdigest() != full_build.DISCS['lsw2_psp']['files']['PSP_GAME/SYSDIR/BOOT.BIN'][1]: sys.exit('%s is not the disc\'s BOOT.BIN (WORKDIR/base/EBOOT.BIN is patched already): PSP_GAME/SYSDIR/BOOT.BIN of LEGO Star Wars II for PSP' % a[0])
     if not os.path.isfile(a[1] + '.code'): sys.exit('%s.code is missing: take the EBOOT.BIN in root/work/inject/out_lsw1 of a --dev build made without experiment switches (GEN_, BH_, NET_ ...: its log names them)' % a[1])
     code = open(a[1] + '.code').read()
     if code != full_build.eboot_code(): sys.exit('this EBOOT.BIN was made from other source than this folder\'s: build again with --dev')

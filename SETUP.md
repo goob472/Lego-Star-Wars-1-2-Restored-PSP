@@ -68,13 +68,16 @@ python tools/full_build.py --dev --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --
 - The stages are `discs, base, extract, code, audio, hd, diner, lsw1, assemble, iso`. A rerun skips finished stages;
   `--stage NAME` restarts from that stage and redoes the later ones. After changing code or a converter, restart from
   `code`.
+- `NOTE: ... has no depth lifts` in the log: the scene converter, a near clip or a scene changed. Run `tools/make_lifts.py [area ...]`, which
+  works out again what is out of date in `tools/release_data/lifts` (seconds to minutes for a small scene, up to some hours for a big one, days for all), and commit the tables.
+  `tools/make_lifts.py --check` lists what is missing, out of date or not finished (still something wrong after the last look; packaging a Setup refuses those, but for the one named in `make_lifts.LEFT`), `work/lsw1_levels/build/test/check_lifts_212.py` tests the result.
 - The build ends with `BUILD OK`.
 
 ### How long it takes
 
 Measured on a dual-core (4 thread) laptop CPU from 2017 (i5-7300U, SSD) with nothing else running, with `--iso`: **11 minutes**
-for a full install with the packaged Setup, 12 minutes with `--dev`. It was 59 minutes before issue #82. This was before the surfaces
-that are drawn again over moving parts came in (issue #150), so `lsw1` takes longer now. An Apple M4 needs 3 minutes for everything.
+for a full install with the packaged Setup, 12 minutes with `--dev`. It was 59 minutes before issue #82.
+An Apple M4 needs 3 minutes for everything.
 
 | Stage | Time in that run | What it does |
 |---|---|---|

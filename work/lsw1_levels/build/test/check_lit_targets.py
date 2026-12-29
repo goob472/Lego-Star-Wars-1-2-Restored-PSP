@@ -2,17 +2,16 @@
 
 LSW1's shooting targets are Force lights (.for type 11 -> LSW2 0x8). When one is done, the engine hides it and draws its
 partner (name up to the first '_' + "b": target_a1 -> target_b, the same mesh with bright vertex colours) at the
-target's own matrix every frame (0x1a758c -> 0x15d0c). In Rescue_B the target hangs in a wall socket: gen_disp's
-depth_layers draws target_a1 DECAL_ZBIAS + 8 steps nearer (rank 3, GE 0x47 = 32767 + 24) so it wins over the socket,
-but target_b, parked at x -38, got no rank, so at the target's place its face lost to the socket and only the rim
-showed. gen_disp now gives the partner its lights' rank.
+target's own matrix every frame (0x1a758c -> 0x15d0c). In Rescue_B the target hangs in a wall socket: the converter drew
+target_a1 some depth steps nearer so it wins over the socket, but not target_b, parked at x -38, so at the target's place
+its face lost to the socket and only the rim showed. That nothing in the socket shows through the lit target is looked at
+by check_lifts_212.py (no emulator); here: does the game draw it there?
 
 The check, at the issue's spot (Rescue_B, (12.2, 7.3, -12.1), facing the target): GE frame dump, then the target is
 finished as 0x1a3538 leaves it (record +0x20: clear 0x1002, set 0x101; special +0xb8: clear 0x202), then a second dump.
-Each dump counts the draws with the target's depth bias (viewport Z position 32767 + DECAL_ZBIAS + 8). PASS when the
-first dump has some and the second has as many: the lit target is drawn with the same bias where the dim one was.
-Before the fix the second dump had fewer (the target's own draws gone, none for the partner).
-env: LT_AREA (215), LT_NAME (target_a1), LT_VIEW (x,y,z of the place to stand), LT_RANK (3).
+Each dump counts the draws at the target's place (their matrix, which has the camera in it), and the depth lifts they have. PASS when the first dump
+has some, the second has some, and the partner's own instance is not where they are.
+env: LT_AREA (215), LT_NAME (target_a1), LT_VIEW (x,y,z of the place to stand).
   tools\\venv\\Scripts\\python.exe work\\lsw1_levels\\build\\test\\check_lit_targets.py
 """
 import os, sys, struct, base64
@@ -24,19 +23,28 @@ S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(C.ROOT, 'wor
 G = lambda x: x + 0x08804000
 AREA = int(os.environ.get('LT_AREA', '215')); NAME = os.environ.get('LT_NAME', 'target_a1')
 VIEW = tuple(map(float, os.environ.get('LT_VIEW', '12.2,7.3,-12.1').split(',')))
-RANK = int(os.environ.get('LT_RANK', '3'))
-ZB = 32767.0 + 16.0 + 4 * (RANK - 1)
 
 
 def cstr(p):
     b = f.read(p, 48); return b[:b.index(0)].decode('latin1') if 0 in b else b.decode('latin1')
 
 
-def biased():
+def place(h):
+    """where what a handle names stands (0x16420: +4 an animated one, +8 a still one)"""
+    a, b = U(h + 4), U(h + 8); m = (U(U(a + 64) + 72) or U(a + 64)) if a else b + 64
+    return struct.unpack('<3f', f.read(m + 48, 12))
+
+
+def drawn(at):
+    """{viewport Z centre: draws} of what is drawn there"""
     r = f.call('gpu.record.dump'); uri = r.get('uri', '') if isinstance(r, dict) else ''
     if not uri: return None
     ps = ge_dump.prims(base64.b64decode(uri.split(',', 1)[1]))
-    return sum(1 for R in ps if abs(ge_dump.f24(R[0x47]) - ZB) < 0.5)
+    # the game loads its matrices seen from the camera (0x2dbda0: its axes and its place, rows); it may move a little meanwhile
+    c = struct.unpack('<16f', f.read(0x2dbda0, 64)); d = [a - b for a, b in zip(at, c[12:15])]; at = [sum(x * y for x, y in zip(d, c[4 * k:])) for k in range(3)]
+    here = [ge_dump.f24(R[0x47]) for R in ps if R[256] and max(abs(a - b) for a, b in zip(R[256][9:], at)) < 3e-2]
+    if not here: print('   nothing at', ['%.2f' % x for x in at], '; nearest', sorted((round(max(abs(a - b) for a, b in zip(R[256][9:], at)), 3), [round(x, 2) for x in R[256][9:]]) for R in ps if R[256])[:2])
+    return {z: here.count(z) for z in sorted(set(here))}
 
 
 ok = False
@@ -64,13 +72,13 @@ try:
         if U(e + 8) > 0x08800000 and cstr(U(e + 8)) == NAME: ent = e
     if ent is None: print('FAIL: no Force record', NAME); sys.exit(1)
     lit = struct.unpack('<3I', f.read(ent + 0x24, 12)); typ = U(U(ent + 0x40) + 4)
-    print('record %x type %x, lit partner %s' % (ent, typ, 'found' if lit[2] else 'MISSING'), flush=True)
-    b0 = biased(); f.wait_frames(10); b0b = biased()
+    print('record %x type %x, lit partner %s' % (ent, typ, 'found' if lit[1] or lit[2] else 'MISSING'), flush=True)
+    si = U(ent + 0x14); at = place(ent + 12); dim = drawn(at); f.wait_frames(10); dim2 = drawn(at)
     fl = struct.unpack('<H', f.read(ent + 0x20, 2))[0]; f.write(ent + 0x20, struct.pack('<H', (fl & 0xeffd) | 0x101))
-    si = U(ent + 0x14); f.write_u32(si + 0xb8, U(si + 0xb8) & ~0x202)
-    f.wait_frames(30); b1 = biased(); f.wait_frames(10); b1b = biased()
-    print('draws with the target\'s depth bias (Z position %.0f): dim %s %s, after the hit %s %s' % (ZB, b0, b0b, b1, b1b), flush=True)
-    ok = typ == 8 and bool(lit[2]) and None not in (b0, b0b, b1, b1b) and min(b0, b0b) > 0 and min(b1, b1b) >= min(b0, b0b)
+    f.write_u32(si + 0xb8, U(si + 0xb8) & ~0x202)
+    f.wait_frames(30); hit = drawn(at); f.wait_frames(10); hit2 = drawn(at); far = place(ent + 0x24)
+    print('draws at %s by viewport Z centre: dim %s %s, after the hit %s %s; the partner itself stands at %s' % (['%.2f' % x for x in at], dim, dim2, hit, hit2, ['%.2f' % x for x in far]), flush=True)
+    ok = typ == 8 and bool(lit[1] or lit[2]) and None not in (dim, dim2, hit, hit2) and all((dim, dim2, hit, hit2)) and max(abs(a - b) for a, b in zip(at, far)) > 1.0
 finally:
     __import__('killmine').killmine()
 print('PASS' if ok else 'FAIL')

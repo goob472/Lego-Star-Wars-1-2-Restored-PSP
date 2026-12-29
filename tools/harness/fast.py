@@ -14,7 +14,7 @@ Python:
     f.press("cross"); f.teleport(1, 2, 3); f.shot("a.png"); f.save_state("hub"); f.load_state("hub")
 CLI:  fast.py -h
 """
-import base64, ctypes, json, os, shutil, socket, struct, subprocess, sys, time
+import re, base64, ctypes, json, os, shutil, socket, struct, subprocess, sys, time
 import killmine
 
 import websocket
@@ -39,11 +39,16 @@ MAC = sys.platform == "darwin"
 # macOS: the windowless PPSSPP 2.0 built from source with tools/ppsspp/ppsspp_2.0_lsw.patch (savestate.* requests, --strict-mem, ...).
 # (A 1.20.4 build from tools/ppsspp/ppsspp_1.20.4_lsw.patch still works: PPSSPP_HEADLESS / PPSSPP_SDL; headless_v2 tells them apart.)
 # It runs unthrottled, starts with the CPU stopped (resumed in launch) and has no window, menu or screenshot.
-MAC_EXE = os.environ.get("PPSSPP_HEADLESS") or os.path.expanduser("~/dev/ppsspp-2.0/build/PPSSPPHeadless")
+def _mac_build(x):
+    """the newest PPSSPP built here: ~/dev/PPSSPP-latest, else 2.0"""
+    L = [os.path.expanduser("~/dev/%s/build/%s" % (d, x)) for d in ("PPSSPP-latest", "ppsspp-2.0")]; return next((p for p in L if os.path.exists(p)), L[-1])
+
+
+MAC_EXE = os.environ.get("PPSSPP_HEADLESS") or _mac_build("PPSSPPHeadless")
 MAC_MS = os.path.join(ROOT, "work", "testgame", "_memstick")     # one memory stick per port (git-ignored folder)
 # PPSSPP_WINDOW=1: the windowed PPSSPPSDL (the renderer players use: Vulkan on Metal), normal speed, with a private HOME so
 # its settings and saves (HOME/.config/ppsspp) are the test's own; settings from PPSSPP_INI (default build/test/pmac.ini).
-MAC_SDL = os.environ.get("PPSSPP_SDL") or os.path.expanduser("~/dev/ppsspp-2.0/build/PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL")
+MAC_SDL = os.environ.get("PPSSPP_SDL") or _mac_build("PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL")
 if MAC:
     _user32 = _gdi32 = None
 else:
@@ -801,13 +806,13 @@ _V2 = {}
 
 
 def headless_v2(exe):
-    """True for a PPSSPP 2.x headless (its --version prints v2...; the 1.20.4 build has no --version)."""
+    """True for a PPSSPP 2.x headless (its --version prints v2..., or the commit; the 1.20.4 build has no --version)."""
     if exe not in _V2:
         try:
             out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
         except (OSError, subprocess.TimeoutExpired):
             out = ""
-        _V2[exe] = out.lstrip("v").split(".")[0].isdigit() and int(out.lstrip("v").split(".")[0]) >= 2
+        n = re.match(r"v(\d+)\.", out); _V2[exe] = int(n[1]) >= 2 if n else bool(out)      # a build of a later state prints a commit only
     return _V2[exe]
 
 

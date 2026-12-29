@@ -242,7 +242,7 @@ def main():
     if no_psc: print('psc: skipped (--no-psc)')
     else:
         import workers
-        bad = 0
+        bad = 0; rough = []
         # The scenes converted one by one further down go through the pool too (gen_psc then finds them made), and the biggest
         # start first: a big one started last would run on alone. The Diner's is the one diner_install.py has just made.
         dpsc = out + '/psc/diner_episode4ending_a.psc'
@@ -255,8 +255,10 @@ def main():
         todo = sorted(jl + [j for j in extra if os.path.exists(j[0])], key=lambda j: -os.path.getsize(j[0]))
         for o, s in workers.each(I.gen_psc, todo, jobs):
             if s.startswith('error'): print('  psc', o, s); bad += 1
+            if s.endswith(I.ROUGH): rough.append(os.path.basename(o)[:-4])
         print('psc: %d scenes, %d errors' % (len(jl), bad))
         if bad: raise SystemExit('psc conversion errors')
+        if rough: print('NOTE: %d scenes were made without the depth lifts worked out for them (tools/make_lifts.py): parts may show through there: %s' % (len(rough), ' '.join(sorted(rough))))
         # LSW1's stuff\vehicle_things (HUD models lap1..lap3 + arrow for the podrace LAP banner / pacemaker glow) as a
         # NEW file; src/lsw1_pod.c l1pod_level_hook loads it for the podrace level. LSW2's stuff\vehicle_things.psc stays.
         vt = lsw1_src('stuff/vehicle_things.gsc')
@@ -496,7 +498,7 @@ def main():
         if hold: lines.append('holdaudio')               # the next chained cut keeps this cut's audio playing
         if track: need_audio[track] = True
         t = (CR + LF).join(lines)
-        t = fix(t.encode('latin-1')).decode('latin-1')
+        t = psp_nearclip(fix(t.encode('latin-1'))).decode('latin-1')     # its near clip goes before the area's (0x1e745c)
         # LSW1 ends a level with goto_level="map" (its hub). In LSW2 "map" is the Cantina, which our flow sends
         # straight back to the Diner: no status screen, no completion. LSW2's own level-ending cuts name the
         # level's status area (goto_level="moseisley_status"); do the same for every non-ending LSW1 level.
@@ -632,34 +634,36 @@ def main():
 FOG_LEN = 0x4c                                       # a fog entry of a .rtl (32 of them)
 
 
-# Areas whose gameplay needs a farther PSP near clip than 0.1 (TT's PSP data uses nearclip_psp for this; for on-foot areas
-# with a PS2 near clip of ~0.021 it never goes above 0.5: moseisley_b 0.5, a few 0.2, most 0.1). An object an animation
-# moves (door, gate, pad, lift, Force piece) can come to rest a few mm from a parallel surface: the PS2's 24-bit depth
-# (near 0.021) separates them, the PSP's 16-bit buffer at 0.1 does not (one step is 1.5 cm at 10 units), so they z-fight
-# in play. Retake_D (#115): the raised portcullis gate1 stops 4.6 mm behind the wall above its archway and showed through
-# it as a flickering lattice. The values come from tools/audit_nearclip.py: per area the smallest near clip (in 0.1 steps)
-# that makes one depth step at 10 units no larger than the narrowest gap (n = 100 / (gap * 65536)), capped at 0.5 (the
-# PSP GE drops whole triangles that cross the near plane, and specials are not guard-band clipped); the audit lists the
-# gaps the cap leaves open. The vehicle and space areas (dogfight_a, cruiser_d) follow the same rule (cameras farther
-# off; TT uses high values in its space areas). Negotiations_A's .txt has no settings block: psp_nearclip adds one. Not
-# here: the Diner (map_e, the hub: tight cameras, no flicker reported, keeps 0.1).
+# The near clip of the play areas. LSW1 has 0.021 and 24 bits of depth; the PSP has 16 bits, and a depth step is the smaller the
+# farther the near clip: 3 mm at 10 units with 0.5, 10 mm with 0.15, 15 mm with 0.1. With a small one more surfaces a few mm
+# apart need the depth lifts (LSW1-PSP/tools/lifts.py, #89, #212; Retake_D's raised portcullis behind the wall over its archway,
+# #115), which are worked out for the area's near clip. With a big one what stands right before the camera is cut away. So each area
+# has the biggest that cuts nothing its cameras see, in play (build/test/check_near_view_212.py) and in its cutscenes: 0.5 where nothing
+# comes nearer than 0.53, 0.3 where nothing comes nearer than 0.35, Vader_C 0.25 (0.28), else 0.15, the engine's own; LSW1's where its own is higher (the podrace
+# 0.121, Gunship_A 0.35, Kashyyyk_A 0.3, Dogfight_A 0.5). At 0.15 a camera that passes through a wall still sees into it for a moment, as in LSW2's
+# levels. Negotiations_A's .txt has no settings block: psp_nearclip adds one. The Diner (map_e, the hub) has 0.1.
+# Scenes whose cutscene has a near clip of its own (0.021, so 0.1 here), which goes before the area's (0x1e745c); this area names none
+CUT_NEAR = 'retake_intro1',
 PSP_NEARCLIP = {
-    'bonus_a': 0.5, 'bonus_b': 0.5, 'cruiser_a': 0.5, 'cruiser_b': 0.5, 'cruiser_c': 0.5, 'cruiser_d': 0.5,
-    'cruiser_e': 0.5, 'cruiser_g': 0.5, 'dogfight_a': 0.5, 'dooku_b': 0.5, 'dooku_c': 0.5, 'factory_b': 0.5,
-    'factory_d': 0.5, 'factory_e': 0.5, 'factory_f': 0.5, 'factory_g': 0.5, 'grievous_a': 0.5, 'gungan_a': 0.5,
-    'gungan_b': 0.5, 'gungan_c': 0.5, 'jedi_b': 0.5, 'kamino_a': 0.5, 'kamino_c': 0.5, 'kamino_d': 0.5,
-    'kamino_e': 0.5, 'kamino_f': 0.5, 'kashyyyk_a': 0.5, 'kashyyyk_b': 0.5, 'kashyyyk_c': 0.5, 'kashyyyk_d': 0.5,
-    'maul_a': 0.5, 'maul_b': 0.5, 'maul_d': 0.5, 'maul_e': 0.4, 'maul_f': 0.5, 'negotiations_a': 0.5, 'negotiations_b': 0.5,
-    'negotiations_c': 0.5, 'rescue_a': 0.5, 'rescue_c': 0.5, 'rescue_e': 0.5, 'retake_a': 0.5, 'retake_b': 0.5,
-    'retake_d': 0.5, 'retake_e': 0.5, 'retake_f': 0.5, 'retake_g': 0.5, 'temple_a': 0.5, 'temple_b': 0.5,
-    'temple_c': 0.5, 'vader_a': 0.5, 'vader_b': 0.5, 'vader_c': 0.5}
+    'bonus_a': 0.15, 'bonus_b': 0.15, 'cruiser_a': 0.3, 'cruiser_b': 0.15, 'cruiser_c': 0.15, 'cruiser_d': 0.5,
+    'cruiser_e': 0.3, 'cruiser_f': 0.15, 'cruiser_g': 0.5, 'dogfight_a': 0.5, 'dooku_b': 0.5, 'dooku_c': 0.15,
+    'factory_a': 0.5, 'factory_b': 0.5, 'factory_d': 0.5, 'factory_e': 0.5, 'factory_f': 0.5, 'factory_g': 0.5,
+    'grievous_a': 0.15, 'gungan_a': 0.15, 'gungan_b': 0.5, 'gungan_c': 0.15, 'gungan_e': 0.15, 'gunship_a': 0.35,
+    'gunship_b': 0.5, 'jedi_b': 0.5, 'kamino_a': 0.3, 'kamino_c': 0.15, 'kamino_d': 0.15, 'kamino_e': 0.15,
+    'kamino_f': 0.5, 'kashyyyk_a': 0.3, 'kashyyyk_b': 0.15, 'kashyyyk_c': 0.3, 'kashyyyk_d': 0.15, 'maul_a': 0.5,
+    'maul_b': 0.15, 'maul_d': 0.15, 'maul_e': 0.3, 'maul_f': 0.15, 'negotiations_a': 0.15, 'negotiations_b': 0.15,
+    'negotiations_c': 0.5, 'podrace_a': 0.121, 'podrace_b': 0.121, 'podrace_c': 0.121, 'rescue_a': 0.15, 'rescue_b': 0.3,
+    'rescue_c': 0.15, 'rescue_e': 0.3, 'retake_a': 0.15, 'retake_b': 0.15, 'retake_d': 0.15, 'retake_e': 0.15,
+    'retake_f': 0.15, 'retake_g': 0.15, 'temple_a': 0.15, 'temple_b': 0.15, 'temple_c': 0.15, 'vader_a': 0.5,
+    'vader_b': 0.15, 'vader_c': 0.25}
 
 
 def psp_nearclip(txt, area=''):
     """LSW1's gameplay near clip (0.021 in 65 areas) on the PSP's 16-bit depth buffer: one depth step is ~7 cm at 10 units,
     so near-coplanar surfaces z-fight. TT's own PSP port of LSW1's Maul levels (LSW2 maul_b / maul_d / maul_e.txt) uses
     nearclip=0.1 in the gameplay settings and keeps 0.021 only in the cut_scene_only block; the same here, and the value of
-    PSP_NEARCLIP for the areas listed there."""
+    PSP_NEARCLIP for the areas listed there. The PSP engine reads the first block only (0x197d38) and does not know
+    cut_scene_only, so an area has one near clip, in its cutscenes as well, unless the cutscene's own .txt names one."""
     t = txt.decode('latin-1')
     lo = PSP_NEARCLIP.get((area or '').lower(), 0.1)
     def one(m):
@@ -673,12 +677,13 @@ def psp_nearclip(txt, area=''):
 
 
 def scene_near(path, area):
-    """The smallest near clip the area is played with (gen_disp: how deep its depth steps reach)"""
+    """The near clip the area is played with (gen_disp: how deep its depth steps reach). What belongs to no area is seen in all: the smallest"""
+    if area.lower() in CUT_NEAR or area.lower() in VEHICLE_SCENES: return 0.1      # those have a .txt too, but no near clip of their own
     if not os.path.exists(path): return 0.1
     t = psp_nearclip(open(path, 'rb').read(), area).decode('latin-1')
     v = [float(x) for b in re.findall(r'(?is)settings_start.*?settings_end', t) if not re.search(r'(?im)^\s*cut_scene_only\s*$', b)
          for x in re.findall(r'(?im)^\s*nearclip\s*=\s*(-?[\d.]+)', b)]
-    return max(min(v), 0.1) if v else 0.1
+    return min(max(min(v), 0.1), 1.0) if v else 0.15          # the engine keeps it between .05 and 1 (0x192698); .15 where nothing is set
 
 
 def haze(rtl, txt):

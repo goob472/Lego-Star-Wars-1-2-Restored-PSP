@@ -2,6 +2,7 @@
 holds, and an instance's matrix there. Channels 0-2: offset from the instance's position; 3-5: angles; 6-8: signed scale."""
 import math, struct
 import numpy as np
+import exact
 
 FLT_MAX = 3.0e38
 
@@ -62,10 +63,10 @@ def held_poses(nodes):
 
 
 def _rot(e):
-    cx, sx, cy, sy, cz, sz = math.cos(e[0]), math.sin(e[0]), math.cos(e[1]), math.sin(e[1]), math.cos(e[2]), math.sin(e[2])
+    cx, sx, cy, sy, cz, sz = (f(a) for a in e for f in (exact.cos, exact.sin))
     rx = np.array([[1, 0, 0], [0, cx, sx], [0, -sx, cx]]); ry = np.array([[cy, 0, -sy], [0, 1, 0], [sy, 0, cy]])
     rz = np.array([[cz, sz, 0], [-sz, cz, 0], [0, 0, 1]])
-    return rx @ ry @ rz                  # row vectors: x first, then y, then z
+    return exact.dot(exact.dot(rx, ry), rz)                  # row vectors: x first, then y, then z
 
 
 def pose_matrix(m, v):
@@ -75,7 +76,7 @@ def pose_matrix(m, v):
     other way round), at the instance's position. Checked against the game's own matrices by build/test/check_anim_pose.py."""
     g = lambda q, dflt: dflt if v[q] is None or not math.isfinite(v[q]) or v[q] >= FLT_MAX else v[q]
     Z = np.diag([1.0, 1.0, -1.0]); out = np.eye(4)
-    out[:3, :3] = Z @ np.diag([g(6 + i, 1.0) for i in range(3)]) @ _rot([g(3 + i, 0.0) for i in range(3)]) @ Z
+    out[:3, :3] = exact.dot(exact.dot(Z * [[g(6 + i, 1.0)] for i in range(3)], _rot([g(3 + i, 0.0) for i in range(3)])), Z)
     out[3, :3] = m[3, :3] + np.array([g(0, 0.0), g(1, 0.0), -g(2, 0.0)])
     return out
 

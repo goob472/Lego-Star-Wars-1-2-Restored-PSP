@@ -1,2 +1,3 @@
 # lsw1_zsteps.c: depth steps of animated parts follow the animation (LSW1 scenes only: the table gen_disp writes)
 hook 0x00031c30 lsw1_zsteps            # 0x316cc: its end, also where it leaves early; s6 = scene
+wrap 0x0002f3e8 -,lsw1_zsteps_go        # frame end 0x2f384: jal 0x209d24 (sceGeDrawSync(0)): the GE has finished the frame before

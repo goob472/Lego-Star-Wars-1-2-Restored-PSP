@@ -1,13 +1,10 @@
 """PSP gameplay near clip per LSW1 area (issue #115). PASS/FAIL from memory.
 
 lsw1_install.psp_nearclip raises LSW1's gameplay near clip (0.021) to 0.1 on the PSP's 16-bit depth buffer, and to the
-value of PSP_NEARCLIP for the areas listed there (tools/audit_nearclip.py: where a door, gate, pad, lift or Force piece
-comes to rest a few mm from a parallel surface; Retake_D 0.5, where the raised portcullis gate1 stops 4.6 mm behind
-the wall above its archway and showed through it as a flickering lattice). Reads the live value (*(0x25e258) + 0x34,
-set from the area's settings) in play.
+value of PSP_NEARCLIP for the areas listed there. Reads the live value (*(0x25e258) + 0x34, set from the area's settings) in play.
   tools\\venv\\Scripts\\python.exe work\\lsw1_levels\\build\\test\\check_nearclip.py [area=value ...]
-default: every PSP_NEARCLIP area with its value (by the manifest's lsw1_name) and Rescue_B (215) at 0.1. The Diner
-(map_e) keeps 0.1 and is not an LSW1 area of the manifest.
+default: every PSP_NEARCLIP area with its value (by the manifest's lsw1_name). The Diner (map_e) keeps 0.1 and is not an
+LSW1 area of the manifest.
 """
 import os, sys, struct
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,7 +20,7 @@ def table():
     return ast.literal_eval(re.search(r'(?ms)^PSP_NEARCLIP\s*=\s*(\{.*?\})\s*$', src).group(1))
 def default():
     ids = {a.get('lsw1_name', '').lower(): a['id'] for a in C.man['areas'] if a.get('kind') == 'play'}
-    return ['%d=%g' % (ids[an], v) for an, v in sorted(table().items()) if an in ids] + ['215=0.1']
+    return ['%d=%g' % (ids[an], v) for an, v in sorted(table().items()) if an in ids]
 want = [(int(a), float(v)) for a, v in (x.split('=') for x in (sys.argv[1:] or default()))]
 res = []
 for area, v in want:

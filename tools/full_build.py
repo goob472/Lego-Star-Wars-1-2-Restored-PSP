@@ -69,7 +69,8 @@ STAGES = ['discs', 'base', 'extract', 'code', 'audio', 'hd', 'diner', 'lsw1', 'a
 VARIANT_STAGES = STAGES[STAGES.index('hd'):]   # redone when --hd changes
 CODE = ['LSW1-PSP/tools', 'work/diner/tools', 'work/diner/src', 'work/diner/build_diner.sh', 'work/lsw1_levels/tools',
         'work/lsw1_levels/src', 'work/lsw1_levels/build_lsw1.sh', 'work/bh_src', 'work/net_src', 'tools/rt',
-        'work/hd_tex/tools', 'work/hubmod/levels/map/map/ai/hubpark.scp']
+        'work/hd_tex/tools', 'work/hubmod/levels/map/map/ai/hubpark.scp',
+        'tools/release_data/lifts']                              # the depth lifts (LSW1-PSP/tools/lifts.py)
 CODE_FILES = ['tools/inject.py', 'tools/prxlayout.py', 'tools/ttdat.py', 'tools/sfo.py', 'tools/pspelf.py', 'tools/apply_msfix.py',
               'tools/apply_power.py', 'tools/allegrex_check.py', 'tools/mipsdis.py', 'tools/build_pspdat.py',
               'tools/harness/splines.py',   # make_night_area.py (area C's end of area D's door back)
@@ -77,7 +78,7 @@ CODE_FILES = ['tools/inject.py', 'tools/prxlayout.py', 'tools/ttdat.py', 'tools/
               'work/lsw1_areacode/gen_vehicle_fsp.py',
               'work/lsw1_levels/build/chars_lsw1.json']   # stable LSW1 character ids (gen_chars writes it once; never regenerate)
 DINER_MUSIC = ['dexinside', 'dexinside_ambience', 'dexoutside', 'dexoutside_ambience']
-EBOOT_NOT = re.compile(r'/hd_tex/|/tools/(check|audit)_|\.(md|ps1|sh\.bak)$|/lsw1_vehicle_fsp\.h$|LSW1-PSP/tools/(gen_disp|emit|moverank|coverpatch|facesplit'
+EBOOT_NOT = re.compile(r'/hd_tex/|/release_data/|/tools/(check|audit)_|\.(md|ps1|sh\.bak)$|/lsw1_vehicle_fsp\.h$|LSW1-PSP/tools/(gen_disp|emit|moverank|coverpatch|facesplit'
                        r'|refine|zfight|animpose|lifts|liftlab|exact|title|legal|clut|xmb_art|cutaudio|workers|fastlib|worldcheck|pp\w+)\.py$|/net_src/\w+_(test|bench|relay)\.py$')
 XMB_TITLE = 'LEGO Star Wars I+II: The Video Game'   # #139: PARAM.SFO TITLE (DISC_ID stays ULUS10155: saves, PPSSPP settings)
 
@@ -170,7 +171,7 @@ def fastlib(log=print):
             except PermissionError: raise BuildError('%s is in use: another build is running from this folder. Wait until it has finished.' % lib)
             with open(made, 'w') as f: f.write(want)
         else:
-            log('NOTE: %s was not built (%s): the build will take much longer' % (FASTLIB, p.stderr.strip()[-300:] if p else 'no Zig in tools'))
+            log('NOTE: %s was not built (%s): the build will take much longer, and depth lifts that are missing cannot be worked out' % (FASTLIB, p.stderr.strip()[-300:] if p else 'no Zig in tools'))
             if os.path.isfile(lib): os.remove(lib)               # from another source: may not match the scripts any more
     if os.path.isfile(lib): os.environ.setdefault('LSW_FASTLIB', lib)
     import fastlib as F
@@ -268,6 +269,8 @@ class Build:
         if p.returncode:
             raise BuildError('%s failed (%d):\n%s' % (cmd[1] if len(cmd) > 1 else cmd[0], p.returncode,
                                                        '\n'.join((p.stdout + p.stderr).splitlines()[-20:])))
+        for ln in p.stdout.splitlines():
+            if ln.lstrip().startswith('NOTE:'): self.log(ln.strip())
         self.log('   %.1f s: %s' % (time.time() - t, ' '.join(os.path.basename(str(c)) for c in cmd[1:4] if c != '-I')))
         return p.stdout
 

@@ -63,7 +63,7 @@ copies by hand. The repository never holds game data.
 |---|---|
 | Python 3.14.7 (Windows: `tools/venv`) | Python 3.14; `pip install numpy==2.5.5 pillow==13.0.0 websocket-client==1.9.2 capstone==5.0.9 pyinstaller==6.22.3 PySide6-Essentials==6.12.1` |
 | Zig 0.17.1 (compiles our PSP code) | the `aarch64-macos` download of exactly **0.17.1**, unpacked as `tools/zig-aarch64-macos-0.17.1`. `inject.py`, `pc_run_all.py` and `full_build.py` already look there |
-| PPSSPP 1.20.4 | PPSSPP 2.0, built from source at tag `v2.0` with `tools/ppsspp/ppsspp_2.0_lsw.patch`: `PPSSPPHeadless` for the tests, `PPSSPPSDL` (windowed) for play tests and `PPSSPP_WINDOW=1` tests (since 2026-12-16; the 1.20.4 build, section 4, is retired) |
+| PPSSPP 1.20.4 | the newest PPSSPP, built from source with `tools/ppsspp/ppsspp_2.0_lsw.patch` in `~/dev/PPSSPP-latest` (since 2026-12-28, at 5116eb3: it has fixes for ad hoc; the patch fits as it is; `git clone --recurse-submodules`, then `cmake -G Ninja -DCMAKE_BUILD_TYPE=Release -DHEADLESS=ON ..`), or 2.0 in `~/dev/ppsspp-2.0`, which the tests take if the first is not there: `PPSSPPHeadless` for the tests, `PPSSPPSDL` (windowed) for play tests and `PPSSPP_WINDOW=1` tests (since 2026-12-16; the 1.20.4 build, section 4, is retired) |
 | FFmpeg | audio: not needed, `tools/mac/vag2wav.c` replaces it; XMB background: `tools/mac/build_tools.sh` builds a small one |
 | `atracdenc.exe` | `sh tools/mac/build_tools.sh build_setup/mac/bin` |
 | `tools/fastlib/build/lswfast.dll` (the converters' slow loops in C, #82) | `lswfast.dylib`: `full_build.py` and `build_setup.py` make it themselves, with Zig or `cc` |

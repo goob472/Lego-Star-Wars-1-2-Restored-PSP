@@ -38,7 +38,8 @@ def stage():
                                 'LSW1-2-restored-psp/tools/delta.py', 'LSW1-2-restored-psp/tools/ttdat.py',
                                 'LSW1-2-restored-psp/installer/data/main.js']:
         d = os.path.join(code, rel); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(os.path.join(PROJ, rel), d)
-    shutil.copytree(os.path.join(HERE, 'release_data'), os.path.join(code, 'tools', 'release_data'))
+    if subprocess.run([sys.executable, os.path.join(HERE, 'make_lifts.py'), '--check']).returncode: raise SystemExit('tools/release_data/lifts is out of date: run tools/make_lifts.py')
+    shutil.copytree(os.path.join(HERE, 'release_data'), os.path.join(code, 'tools', 'release_data'), dirs_exist_ok=True)      # copy_code() has put the depth lifts there
     b = os.path.join(STAGE, 'bin'); os.makedirs(b)
     os.environ.pop('LSW_FASTLIB', None)           # the one that goes into the package is made and checked here
     FB.check_release_data()                       # the program that Setup installs is made from this source,

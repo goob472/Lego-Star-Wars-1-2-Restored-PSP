@@ -1,5 +1,5 @@
 """PS2 OBJ0 part -> PSP DISP mesh (GE list, VTYPE 0x116), and DISP mesh replacement."""
-import struct, os,sys,os
+import math, struct, os,sys,os
 sys.path.insert(0,os.path.dirname(__file__))
 import geom,disp,fastlib
 
@@ -106,7 +106,34 @@ def _normals(strips, orient=None):
 
 def as_is(x, y, z): return (x, y, z)
 
-def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pre=(), extra_post=(), clip=None, rgb1x=False, oneside=False):
+def _sphere(P, xform):
+    P=[xform(*q) for q in P]; c=[(min(q[i] for q in P)+max(q[i] for q in P))/2 for i in range(3)]
+    return [*c, math.sqrt(max(sum((q[i]-c[i])*(q[i]-c[i]) for i in range(3)) for q in P))*1.001+1e-5]
+
+def _slots(cmds):
+    """state commands as three-word slots of the clipper (encode_mesh). Its copy of a list turns the third word into w | 0x04000000 and it reads
+    a corner count from its low half: only a command that both leave alone may stand there. The two of a depth lift come first, side by side"""
+    out=[]
+    for c in sorted(cmds, key=lambda c: c>>24 not in (0x44,0x47)):
+        if out and 0 in out[-1][:2]: out[-1][out[-1].index(0)]=c
+        elif out and not out[-1][2] and c>>26&1 and not c&0xffff: out[-1][2]=c
+        else: out.append([c,0,0])
+    return out
+
+def share_corners(blk, org, own, base, at):
+    """blk (encode_mesh, to be put at base) without its first own bytes of corners: they are at the address at. -> (block, origin)"""
+    n=org-own; L=[]; i=org+4; far=0
+    while True:
+        w=struct.unpack_from('<I',blk,i)[0]; i+=4
+        if w>>24==0x01:
+            va=org+(w&0xffffff)-0x1000000; va=at+va-0x44 if va<0x44+own else base+va-own; w=0x01000000|((va-base-n)&0xffffff); far=max(far,abs(va-base-(i-own)))
+        L.append(w)
+        if w>>24==0x0b: break
+    b=bytearray(blk[:0x44]+blk[0x44+own:org]+struct.pack('<I',n)+struct.pack('<%dI'%len(L),*L)+blk[i:])
+    if struct.unpack_from('<I',b,0x14)[0]: struct.pack_into('<i',b,0x18,struct.unpack_from('<i',b,0x18)[0]-own)
+    return bytes(b),n,far
+
+def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pre=(), extra_post=(), clip=None, rgb1x=False, segs=None, places=None):
     """Build a PSP mesh block in the given vtype (0x116 / 0x19e / 0x1a2 family).
     xform(x,y,z)->(X,Y,Z) in target units (s16 for pos fmt 2, float for pos fmt 3).
     rgb1x: vertex RGB as it is (alpha still x2). The PS2 GS doubles the vertex colour (0x80 = 1.0) only when it
@@ -150,7 +177,7 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pr
         counts.append(len(s))
         # bounding sphere of the strip in the vertex's own units (the engine's guard-band clipper, BOOT 0x3ea24)
         cc=[(min(q[i] for q in pts)+max(q[i] for q in pts))/2 for i in range(3)] if pts else [0.0,0.0,0.0]
-        spheres.append(cc+[max([sum((q[i]-cc[i])**2 for i in range(3))**0.5 for q in pts] or [0.0])*1.001+1e-5])
+        spheres.append(cc+[max([math.sqrt(sum((q[i]-cc[i])*(q[i]-cc[i]) for i in range(3))) for q in pts] or [0.0])*1.001+1e-5])
     blk+=b'\x00'*((-len(blk))%4)
     origin=len(blk)
     # The engine patches a mesh list at fixed offsets from its origin (size word, 0x48-0x4b, VTYPE at +0x14, first
@@ -158,7 +185,7 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pr
     # layout: extra state commands go after the first strip, which is a degenerate dummy when there are any
     # (they used to sit in front, so every converted mesh lost its first strip: half-drawn door panels).
     pre=[]; post=[]
-    if os.environ.get('GEN_CULL','0')!='1' and not oneside:
+    if os.environ.get('GEN_CULL','0')!='1':
         # PS2 has no back-face culling and LSW1's world winding is not consistent (holes in floors, mirrored
         # reflection instances): draw converted meshes two-sided, then restore the engine's cull state (on).
         pre.append(0x1d000000); post.append(0x1d000001)
@@ -168,13 +195,14 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pr
     L=[0x48<<24|f24(su),0x49<<24|f24(sv),0x4a<<24|f24(u0),0x4b<<24|f24(v0),0x12000000|vtype]
     # Engine guard-band clipper (BOOT 0x3404c -> 0x3ed4c -> 0x3ea24, on for instances with t48 bit 1): it reads the
     # strips as contiguous three-word slots from origin+0x18 and one sphere per slot. State commands become slots of
-    # their own {command, NOP, NOP}: count 0, so the clipper skips them and its replacement list replays them.
+    # their own, two or three in each (_slots): count 0, so the clipper skips them and its replacement list replays them.
     # GEN_CLIP=0 gives the old layout (state words packed, no slot table).
     # clip=False: character models (ghg2phg) keep the plain layout: their meshes are not level-scene meshes (own lists,
     # skinning tables after each list) and the slot / sphere layout was never meant for them.
     CLIP=(os.environ.get('GEN_CLIP','1')=='1') if clip is None else bool(clip)
-    state=(lambda c_: [c_,0,0]) if CLIP else (lambda c_: [c_])
-    S=[]
+    def state(cs):
+        for w in _slots(cs) if CLIP else [cs]: L.extend(w); S.append(None)
+    S=[]; at_=[]
     va=va0
     for k,n in enumerate(counts):
         # dummy: 3x vertex 0. BOOT 0x34b80 zeroes the FIRST strip of a mesh whose vertex address is not 16-byte aligned
@@ -182,9 +210,20 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pr
         # (GEN_CULL=1 used to lose the first real strip again)
         if k==0:
             L+=[0x10ff0000,0x01000000|((va-origin)&0xffffff),0x04040003]; S.append(None)
-            for c_ in pre: L+=state(c_); S.append(None)
-        L+=[0x10ff0000,0x01000000|((va-origin)&0xffffff),0x04040000|n]; va+=n*vsz; S.append(spheres[k])
-    for c_ in post: L+=state(c_); S.append(None)
+            if pre: state(pre)
+        if segs is None: L+=[0x10ff0000,0x01000000|((va-origin)&0xffffff),0x04040000|n]; S.append(spheres[k])
+        else: at_.append(va)
+        va+=n*vsz
+    now=[]
+    for s_,k,n,cmds,fresh in segs or ():
+        # part of a strip, drawn with the states cmds (lifts.py): corners k .. k+n+1 of strip s_. States that stay are not repeated,
+        # but for fresh ones: those are changed in game; places gets where the two depth commands stand in the mesh (words)
+        if fresh: now=[]; places.append(1+len(L))
+        new=[c_ for c_ in cmds if c_ not in now]
+        if new: state(new); now=[x for x in now if all(x>>24!=c_>>24 for c_ in new)]+new
+        L+=[0x10ff0000,0x01000000|((at_[s_]+k*vsz-origin)&0xffffff),0x04040000|(n+2)]
+        S.append(spheres[s_] if n+2==counts[s_] else _sphere([v[:3] for v in strips[s_][k:k+n+2]],xform))
+    if post: state(post)
     L.append(0x0b000000)
     blk+=struct.pack('<I',origin)+struct.pack(f'<{len(L)}I',*L)
     if CLIP and counts:

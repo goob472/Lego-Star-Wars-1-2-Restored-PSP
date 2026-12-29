@@ -4,7 +4,7 @@
 # PY = the Python to use (default: tools/venv on Windows, tools/venv-mac on a Mac). Logs: work/lsw1_levels/build/logs/regr_*.out
 # Known: kamino_c (244) is always flagged by the sweep (the player walks on into 245, whose pickups are then counted).
 #
-# macOS: the PPSSPP 2.x headless (PPSSPP_HEADLESS, default ~/dev/ppsspp-2.0/build/PPSSPPHeadless, built with
+# macOS: the PPSSPP 2.x headless (PPSSPP_HEADLESS, default ~/dev/PPSSPP-latest/build/PPSSPPHeadless, else ~/dev/ppsspp-2.0/..., built with
 #   tools/ppsspp/ppsspp_2.0_lsw.patch) at full speed. The tests count their seconds in emulated time (emuclock.py: 1.4 s of
 #   PSP time each, the speed the 1.20.4 runs had), so every wait, limit and fps window covers the same game time as before.
 #   Graphics: null (draws nothing) for the sweeps and level ends, Vulkan for the rest, software for the kit viewer (kits_diner:
@@ -21,8 +21,11 @@ PARTS="${*:-sweep ends lsw2 rest}"   # coop: on request (two emulators; set asid
 PORT0=${LT_PORT:-45011}; LANES=${REGR_LANES:-4}
 V2=0
 if [ "$(uname)" = Darwin ]; then
-  [ -z "$PPSSPP_HEADLESS" ] && [ -x "$HOME/dev/ppsspp-2.0/build/PPSSPPHeadless" ] && export PPSSPP_HEADLESS="$HOME/dev/ppsspp-2.0/build/PPSSPPHeadless"
-  [ -n "$PPSSPP_HEADLESS" ] && "$PPSSPP_HEADLESS" --version 2>/dev/null | grep -q '^v[2-9]' && V2=1
+  for d in PPSSPP-latest ppsspp-2.0; do      # as tools/harness/fast.py: the newest first
+    [ -z "$PPSSPP_HEADLESS" ] && [ -x "$HOME/dev/$d/build/PPSSPPHeadless" ] && export PPSSPP_HEADLESS="$HOME/dev/$d/build/PPSSPPHeadless"
+  done
+  v=; [ -n "$PPSSPP_HEADLESS" ] && v=$("$PPSSPP_HEADLESS" --version 2>/dev/null | head -1)      # 1.20.4 has none; a build of a later state prints a commit only
+  case "$v" in ''|v[01].*) ;; *) V2=1;; esac
 fi
 if [ $V2 = 1 ]; then export PPSSPP_BADMEM="${PPSSPP_BADMEM:-log}"; G_FAST=null; G_REST=vulkan; G_KITS=software
 else G_FAST=software; G_REST=software; G_KITS=software; LANES=1; fi
@@ -64,12 +67,12 @@ ends_lane() { pt=$(port $1)
   done; }
 # cantina_brawl.py (cbrawl) is out of the run until it is reliable (it fails now and then with no change to its code)
 # the rest: NAME GFX script args, longest first (the lanes take the next one that is free); printed in this file's old order
-REST="kits:$G_KITS:kits_diner.py slights:$G_REST:scene_lights.py fglow:$G_REST:force_glow.py targets:$G_REST:targets_diner.py crowd:$G_REST:crowd.py tilt:$G_REST:stick_tilt.py obshid:$G_REST:obs_hidden.py crawl:$G_REST:check_crawl.py,door crawlp:$G_REST:check_crawl.py,pause ctitle:$G_REST:crawl_titles.py animnat:$G_REST:anim_native.py dopp:$G_REST:diner_opponents.py dbreak:$G_REST:diner_breakapart.py dcost:$G_REST:diner_drawcost.py rbox:$G_REST:char_rigid_box.py slayer:$G_REST:sign_layers.py tieall:$G_REST:layer_ties_all.py musopen:$G_REST:music_open.py dtrans:$G_REST:diner_transition.py brawl:$G_REST:diner_brawl.py pages:$G_REST:shop_pages.py pdc:$G_REST:pd_cantina.py pad:$G_REST:shop_pad.py status:$G_REST:status_pages.py
+REST="kits:$G_KITS:kits_diner.py slights:$G_REST:scene_lights.py fglow:$G_REST:force_glow.py targets:$G_REST:targets_diner.py crowd:$G_REST:crowd.py tilt:$G_REST:stick_tilt.py obshid:$G_REST:obs_hidden.py crawl:$G_REST:check_crawl.py,door crawlp:$G_REST:check_crawl.py,pause ctitle:$G_REST:crawl_titles.py animnat:$G_REST:anim_native.py dopp:$G_REST:diner_opponents.py dbreak:$G_REST:diner_breakapart.py dcost:$G_REST:diner_drawcost.py rbox:$G_REST:char_rigid_box.py lifts:$G_REST:check_lifts_game_212.py musopen:$G_REST:music_open.py dtrans:$G_REST:diner_transition.py brawl:$G_REST:diner_brawl.py pages:$G_REST:shop_pages.py pdc:$G_REST:pd_cantina.py pad:$G_REST:shop_pad.py status:$G_REST:status_pages.py
  icons:$G_REST:ship_icons.py hover:$G_REST:yoda_hover.py,282 party:$G_FAST:check_partner_216.py,party partyy:$G_FAST:check_partner_216.py,yoda partys:$G_FAST:check_partner_216.py,scripts party2:$G_FAST:check_partner_216.py,lsw2 piles:$G_FAST:check_piles_159.py gates:$G_FAST:check_gates_167.py potsfp:$G_FAST:check_pots_173.py,freeplay grid:$G_REST:grid_pages.py,diner gridc:$G_REST:grid_pages.py,cantina shop:$G_REST:shop_save.py
  info:$G_REST:diner_info.py skits:$G_REST:status_kits.py slsw2:$G_REST:status_lsw2.py story_1:$G_REST:story_only.py,door_to_E1_04,1,start pctr:$G_REST:pause_counters.py dret:$G_REST:diner_return_party.py
  bonus60:$G_REST:realwarp.py,60,-1,1 bonus62:$G_REST:realwarp.py,62,-1,1 bonus119:$G_REST:realwarp.py,119,-1,1 bonus121:$G_REST:realwarp.py,121,-1,1
  bonus170:$G_REST:realwarp.py,170,-1,1 bonus172:$G_REST:realwarp.py,172,-1,1 bonus174:$G_REST:realwarp.py,174,-1,1"
-ORDER="bonus60 bonus62 bonus119 bonus121 bonus170 bonus172 bonus174 shop pages pdc pad targets hover party partyy partys party2 piles gates potsfp status kits skits slsw2 info pctr dret story_1 icons grid gridc crowd dtrans brawl slights fglow tilt obshid crawl crawlp ctitle animnat dopp dbreak dcost rbox slayer tieall musopen"
+ORDER="bonus60 bonus62 bonus119 bonus121 bonus170 bonus172 bonus174 shop pages pdc pad targets hover party partyy partys party2 piles gates potsfp status kits skits slsw2 info pctr dret story_1 icons grid gridc crowd dtrans brawl slights fglow tilt obshid crawl crawlp ctitle animnat dopp dbreak dcost rbox lifts musopen"
 lane() {   # lane N: takes the next free job of the rest part until none is left
   pt=$(port $((3 + $1)))
   for job in $REST; do

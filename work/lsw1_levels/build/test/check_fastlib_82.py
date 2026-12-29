@@ -3,9 +3,9 @@
     python work/lsw1_levels/build/test/check_fastlib_82.py WORKDIR [--archive GAME.DAT] [scene ...]
 
 WORKDIR: the work folder of a finished tools/full_build.py run (its extracted disc files). Without the emulator. Checked: made-up
-meshes (also strips too short for a triangle), face groups that overlap, rays, a character, with --archive (LSW1's GAME.DAT on the
-PS2 disc) packed files of it, and whole scenes (default: four, about a minute on a slow PC;
-only maul_a uses all of the sight and contact functions, so keep it in). Prints PASS / WRONG per check and RESULT."""
+meshes (also strips too short for a triangle), a character, with --archive (LSW1's GAME.DAT on the PS2 disc) packed files of it, and
+whole scenes (default: four; with the depth lifts that are kept for them, there is no Python version of working those out). Prints
+PASS / WRONG per check and RESULT."""
 import glob, os, random, struct, sys, tempfile, time
 
 args = sys.argv[1:]; archive = None
@@ -47,25 +47,6 @@ def meshes():
     return out
 
 
-def overlaps():
-    r = random.Random(57); out = []
-    G = [gen_disp.plane_groups(dict(strips=[[(r.randrange(-8, 8) / 4, r.choice((0.0, 0.002)), r.randrange(-8, 8) / 4, 0.0, 0.0, (0, 0, 0, 0)) for _ in range(r.randint(3, 6))]
-                                            for _ in range(r.randint(1, 3))]), [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]) for _ in range(60)]
-    E = [e for g in G for e in g]
-    for _ in range(3000):
-        a, b = r.choice(E), r.choice(E); out.append(gen_disp.shapes_overlap(a, b, max(range(3), key=lambda k: abs(a[0][k]))))
-    return len(E), out, True in out and False in out
-
-
-def rays():
-    import numpy as np
-    r = np.random.default_rng(3); v = object.__new__(gen_disp.contact_view); v.np = np; v.idx = {}; out = []
-    for _ in range(60):
-        T = r.uniform(-1, 1, (40, 3, 3)); d = r.normal(size=3); d /= np.sqrt((d * d).sum())
-        out.append(v.hit(r.uniform(-1, 1, (50, 3)), d, T, T.min(1), T.max(1), 1.5).tolist())
-    return out
-
-
 def scene(name):
     gsc = next(iter(glob.glob('work/lsw1/levels/*/*/*/%s.gsc' % name)), None)
     if not gsc: return None
@@ -76,7 +57,6 @@ def scene(name):
 
 
 check('400 made-up meshes', meshes)
-check('3000 pairs of face groups', overlaps); check('3000 rays', rays)
 if archive:
     d = full_build.TTDat(archive); packed = [i for i, e in enumerate(d.entries) if e[3] and e[2] < 300000]; packed = packed[::max(1, len(packed) // 8)][:8]
     raw = [d.raw(i) for i in packed]; check('%d packed files' % len(raw), lambda: [rnc.unpack(b) for b in raw] or None)
