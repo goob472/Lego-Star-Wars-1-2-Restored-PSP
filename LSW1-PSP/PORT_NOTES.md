@@ -922,6 +922,8 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
   other part, and the Force builds both. With `control` (the rubble's flags put back) its glow is at y -1.33. `force_glow.py`
   now also checks the whole-group flag; `ALL=1` takes every group: 223 of 227 right. The other four are not from this change:
   three L1Maul_F groups are not loaded there, and L1Vader_A's `prop_3` has no object in the scene.
+- **Test:** `check_piles_159.py` (27/27) builds with the Force, as player 1, the 22 piles whose targets change (byte 0x800, five areas): Kamino_C
+  g4-8, g10, g11; Kamino_E g1-6; Jedi_B g2-6 (it starts as R2-D2, so the test tags over to Mace Windu first); Dooku_B g0, g2; Temple_B g14, g15.
 - **Cost:** a pile without the flag is measured piece by piece (one part each, not the whole group): Rescue_A 38.4 -> 39.8 %
   of a frame, Temple_A 25.5 -> 26.4 %, both at 60 fps in PPSSPP.
 
@@ -2162,7 +2164,8 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   (the area played through, a restart included) still passes, 5 of 5.
   Negotiations_A's pads still work with the AI partner (`check_doortrig.py`). The same test in Retake_B fails with and
   without the fix (enemies push player 1 off his pad), so it says nothing here.
-- Not compared with a PS2, not run on a real PSP; Free Play not tested.
+- **Free Play:** `check_pots_173.py freeplay` (5 of 5; there he walks to the pot as soon as the level is there, without an intro).
+- Not compared with a PS2, not run on a real PSP.
 
 ## Ruin of the Jedi: the Force reached levers through the red fields (issue #167; 2026-12-22)
 - **Report:** in the second-to-last area a Force lever works although a red force field stands in front of it; a button
@@ -2192,8 +2195,10 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   `jangofield_terr`, which LSW1's level.scp opens too (field_2b's platform moves from y 1.94 to 4.51 within 20 frames; the ray through
   jangofield_terr is stopped at first and no longer a moment later). This fix touches neither doors nor collision.
   Other glowing fields in LSW1's files have no solid part there either (Kamino_A's minikit field, the glow layers in
-  Kamino_C/E, Gunship's shields and lasers). Maul_E/F's laser gates are moved into place by the level code (not looked at
-  here).
+  Kamino_C/E, Gunship's shields and lasers, Maul_F's red walls `laser_01_*` and `laser_door`).
+- **Maul_E's four laser gates:** each stops the ray all over its middle until the Force has worked both of its pots, then lets it through
+  (`check_gates_167.py`, 10 of 10). The partner starts on the second pot as soon as player 1 uses the first (jedi.scp) and lets go of it when
+  player 1 is done; the pot then swings back, and the next use of it takes a little longer than a second.
 - **Not changed:** the converter raises Force reaches under 3.0 to 3.0 (the levers' is 1.75-1.85 in LSW1); see the reach note.
 - **Tests:**
   - `check_fields_167.py`: 12 of 12; with the old bit put back (`control`) 0 of 12.
@@ -2449,7 +2454,23 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   script's own time step, a pad lost to somebody else is searched again on the next call, the pad is looked up until it is located
   and the record kept, nobody walks before that, and once the door is open and the wait time over the action does nothing more.
   Looking up a bare position leaves the map of held nodes alone (`l1_nav_occ`; the search for silver studs in `lsw1_cmds2.c` too).
+  The lookup goes step by step as in LSW1 (after 0.7.4): it begins at the ally's own place on the path graph (0x2be6a4-0x2be71c), and
+  0x20f038 with n = 1 tries that link, the links of its two ends, and those of one more node on each call; the ally sets off on the call
+  after the one that finds the pad. `l1_nav_start` and `l1_nav_locate1`, from the search for silver studs, do the same with the PSP's own
+  routine (0xd79e4); its locator for a bare position (0x1f58dc, all nodes at once) let allies set off up to a second earlier (53 calls
+  in Negotiations_A). The nearest pad is chosen on the ground plan (LSW1 0x10a7f0, PSP 0xb350), no longer in 3D.
   The placing, the pull-back, the straight line, `player_on()` and #173's `pad_covered()` are gone.
+- **A Wookiee who never came (after 0.7.4):** Kashyyyk_A's door has five pads for the two players and the three freed Wookiees. The one
+  from the cage beyond the gap (16.32, 1.59, -6.89) takes a zip line, and in most runs he rode past its upper end and back for ever, so the
+  door stayed shut. The PSP always moves the players'
+  party in full, but a character the level spawned (+0x208 bit 10) only every tenth frame while it is not drawn, near or far, and by its
+  distance when it is (0x13a7f8-0x13a94c, see #129). A zip line lets go within 0.1 of its end (0x1796f0-0x17971c, LSW1
+  0x275dcc-0x275dec), and at 2 units a second a step was 0.33. LSW1 moves everyone every frame. `l1ar_rate` (`lsw1_arrive.c`, hook
+  0x13a958) does so in LSW1's levels and the Diner for whoever is on a zip line or in the air (+0xd7d = 0x11, 0), and for whoever is on a path that
+  asks for a jump, glide, zip line, hatch or hover tube (link +0 or +4, by direction). The rest, crowds above all, keep the
+  PSP's rate. Cost: about 0.024 ms a frame for each character moved in full (Kashyyyk_A, 30 characters instead of 8: 1.1 ms instead
+  of 0.6 from 0x13a7b4 to 0x13b274; emulator, not measured on a real PSP). At the start of Kashyyyk_A, Kamino_E, Factory_F and Retake_A the rule moves nobody
+  more often; how many it acts on during play was not counted.
 - **Who stands on a pad:** LSW1's contact scan (0x294118) takes the nearest character that may open doors, from 0.9 of the pad's
   range, and lets go beyond 1.1. The PSP names him only once the pad is fully down; `pad_who()` looks him up with the same two
   distances until then, so two AIs do not take one pad.
@@ -2457,10 +2478,12 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   `zipup_target1` and the lift; Kashyyyk_D `form_lift_a1`; Maul_D's button platform). That is LSW1's; the straight line ignored it.
 - **Test:** `check_doors_116.py AREA`, eight doors. Player 1 stands on one pad before the allies come. The allies press the other pads (read
   from the port's record of the frame in which the trigger fires, `l1dt_fired`), nobody jumps near them, the door opens, and
-  player 1 is not pushed off until 3 seconds later. The test sets up what the scripts want first and starts the party near
+  player 1 is not pushed off until 3 seconds later. A pad on the ally's own or a neighbouring path is found on the first call. The test sets up what the scripts want first and starts the party near
   the pads, without enemies (Kashyyyk_A's Wookiees come from their cages by themselves, about 50 seconds). All pass: Retake_B, Retake_E
   and Kashyyyk_A 2 of 2, Kashyyyk_D with player 1 on either pad, Negotiations_A, Negotiations_C (`gate_door`, `mini_door`) and Maul_D
-  once each. Controls that must fail, and do: the old range (`short`) in Retake_B and Retake_E, the mark (`mark`) in Kashyyyk_D.
+  once each. Controls that must fail, and do: the old range (`short`) in Retake_B and Retake_E, the mark (`mark`) in Kashyyyk_D;
+  the PSP's rate (`rate`) in Kashyyyk_A fails in most runs, and with the fix it passes 5 of 5;
+  a search that begins at the start of the graph (`zero`) in Negotiations_C.
   In one run with an earlier version of the test a clone fell off the ledge beside Retake_E's pads, soon after five
   allies had been set down close together, and that door stayed shut; not seen in the other runs there.
   `check_pots_173.py` (3 of 3), `check_vader_168.py` and `check_doortrig.py` pass on the same build. The pot test now also takes the jump
@@ -2470,8 +2493,6 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **The placing in the test** has to take the ally off its nav link completely: link 0 (packet +0x140) and the "on a link" flag off (+0x14a
   bit 0), as the engine's locator does (0xd79e4). With the flag left on, 0x139638 reads through the empty link and the game stops
   (Retake_B and Kashyyyk_D, now and then). The engine clears the flag before both calls that empty the link.
-- **A difference left:** LSW1 locates the pad one step per call, starting at the ally's own nav record, and nobody walks before that; the
-  port searches in one call. An ally can set off some frames earlier than on the PS2.
 - Not tested: a real PSP, a comparison with a PS2, Free Play, two players, the areas played through from their start.
 
 ## The right stick moves the camera (issue #174; 2026-12-23)
@@ -2657,3 +2678,28 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **Traps for tests:** the emulators need sound (volume 0 will do), or PPSSPP does not pace them; a walk in the Cantina can end in the bar's shop, whose
   menu stops both players; losses and spikes must come by time, not per datagram, or the build that sends more meets more of them;
   Auto looks back 12 s, so a new link needs that long before it is measured.
+
+## The computer's partners: their scripts and their distance (issue #216; 2026-12-24)
+- **Reported:** in Kashyyyk_B, with the player as the Wookiee, Yoda as the computer's partner stands still instead of coming along. That was
+  over with #200 (he hovers): in the build before this change he hovers in 430 of 430 samples beside the Wookiee and in 443 of 443 beside
+  Chewbacca, falls at most 2.5 and 4.2 behind while they run and is 0.8 to 1.0 away at every stop, also beside the clone walker. How he follows still differed from LSW1 in two ways.
+- **The script:** when a level has no script for a party character, LSW1 gives him the game's own for his kind, `scripts\Jedi`,
+  `NonJedi` or `Droid` (0x23ad00..0x23ae74); in a level that has them, the level's own of the same names. The PSP (0x114d64..0x114ee8) looks for
+  `Jedi` / `Blaster` / `NoWeapon` and gives everybody LSW2's `GeneralParty` in the end. So Yoda in Kashyyyk_B, and every partner in a level
+  without scripts, behaved as in LSW2, and Rescue_A/B's `nonjedi.scp` was never run. Fix: `lsw1_party_script` (wrap 0x114f10), LSW1's
+  order: Freeplay, the character's name, his kind, `party`, the game's own for his kind.
+- **The distance:** LSW2's FollowPlayer (0x1c7140) adds 0.2 more to the script's distance for each partner after the first (table
+  0x3815f0); LSW1's (0x2ce460) uses the script's for all. Fix: `lsw1_follow_range` (hook 0x1c73b8).
+- **Only in LSW1's levels and the Diner** (`lsw1_moves_on`); LSW2's keep both. In the Diner the partners run its `party` script as before.
+- **Not hovering is right** while his sabre is out for a fight and for some seconds after it, or after a shot at him, which starts that time again (+0xdb0; PSP 0x1b1d8c.. = LSW1 0x2b9ddc..), and for
+  about a second, with the change back into the hover, after a jump out of it onto a ledge (0x279e10); then he hovers again.
+- **LSW1's own gap, left as it is:** in Kashyyyk_C the Wookiee can pace to and fro at (5.3, -50.7) while the player is far ahead. The path
+  node 9 at (4.55, -50.84) is set 0.28 above the ground: its heights start at -3.35, the ground is at -3.43. Coming from node 10 he
+  leaves the range of link 11 (9 to 10) at x 5.33, no link holds him there, the nearest one is link 12, and that takes him back to node 10. The .ai2 and
+  .ter are LSW1's files, and its routines do the same with them: the height used (LSW1 0x25b634 = PSP 0x134160), the test for a link
+  (0x20cbb0 = 0xd69d0, both ranges only where the circles overlap), the nearest link (0x20d948 = 0xd79e4, set_link 0x20ecf0 = 0xd61bc) and the
+  step onto the next link (0x20e6d8 = 0xd8a20, node 9's heights up to its whole radius). The two height routines have the same form but
+  subtract different fields; that the values agree was not compared. The build before this change does the same. With the player at (-5.3, -43.0) he
+  paces, with the player at (1.3, -46.4) he walks past.
+- **Test:** `build/test/check_partner_216.py yoda|party|scripts|lsw2` (19, 14, 18 and 8 checks; in regress_all.sh). `check_doors_116.py AREA freeplay` runs
+  the door pads in Free Play: all eight doors pass. Retake_B's and Retake_E's six pads ask for two there (`freeplay_count=2` in LSW1's files).

@@ -5,7 +5,7 @@ run() { echo "== $* $(date +%H:%M)" >> $L; timeout 1500 $PY $T/"$@" >> $L 2>&1; 
 run restart_all.py cd
 run check_gloss.py $(seq 197 292)
 run check_ending.py 32
-run check_ending.py 29 fast
-run check_ending.py 30 fast
-run check_ending.py 31 fast
+run check_ending.py 50 fast
+run check_ending.py 51 fast
+run check_ending.py 52 fast
 echo REGRESSDONE >> $L

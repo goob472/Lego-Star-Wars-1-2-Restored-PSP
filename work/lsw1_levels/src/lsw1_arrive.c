@@ -14,7 +14,11 @@
  * height stays the packet's (+0x134), which both games take at the feet.
  * Characters a script sends on a big jump (BigJumpToLocator: Maul, the Jedi, Dooku, Palpatine, Grievous, the party in Retake_E/G) are moved in full every
  * frame from then on, as in LSW1: +0xdd4 bit 2, which only the update rate reads (0x13a82c) and an LSW2 script command sets.
- * Moved every few frames only, Maul missed his way between the platforms when the camera was far away. */
+ * Moved every few frames only, Maul missed his way between the platforms when the camera was far away.
+ * The rate (0x13a7f8-0x13a930): the players' party always, the characters a level spawns (+0x208 bit 10) every tenth frame while they are not
+ * drawn, near or far (+0x298 0), else by distance, as their kind has it (+0xc0, +0xd0). Those on a zip line, in a jump or on a path
+ * that asks for one of these are moved in full every frame here (l1ar_rate, #207): a zip line lets go within 0.1 of its end (PSP 0x1796f0-0x17971c, LSW1 0x275dcc-0x275dec), and a
+ * tenth-frame step is 0.33 there. The third Wookiee of Kashyyyk_A rode past the end and back for ever, so the five pads were never all taken. */
 #include "bh.h"
 
 #define W_A0 4
@@ -23,6 +27,10 @@
 #define W_S2 18
 #define W_S3 19
 #define W_F0 34
+#define CTX_JUMP 0                                       /* +0xd7d: in the air (0x13aa98) */
+#define CTX_ZIP 0x11                                     /* on a zip line (0x1796b8) */
+#define LINK_MOVES 0x105fu                               /* what a path asks for (0x1c27cc): JUMP 1, DBLJUMP 2, R2D2GLIDE 4, ZIPUP 8, USEHATCH 0x10, HOVERTUBE 0x40, BIGJUMP 0x1000 */
+#define LINK_NOT 0x40000000u                             /* the path's action is left out (0x1b2e20-0x1b2e28) */
 extern u8 *volatile GAME_cur_area;
 int lsw1_flow_is_lsw1(int lvl);                          /* lsw1_flow.c */
 int fr_on(void);                                         /* work/diner/src/fr_mode.c: area 59 is the Diner */
@@ -62,4 +70,17 @@ void l1ar_origin_post(u32 *regs)                         /* after 0xd1284: f0 = 
 void l1ar_bigjump_pre(u32 *regs)                         /* before 0x1bc260 (BigJumpToLocator starts its jump): a0 = the character */
 {
     if (l1ar_on()) *(volatile u32 *)(regs[W_A0] + 0xdd4) |= 4;
+}
+volatile u32 l1ar_rate_off;                              /* test: 1 = every few frames, as the PSP */
+void l1ar_rate(u32 *regs)                                /* 0x13a958: s0 = a character, s1 = he is moved in full every so many frames */
+{
+    u8 *c = (u8 *)regs[W_S0]; const u32 *link; u32 f; s8 ctx = *(volatile s8 *)(c + 0xd7d);
+    if (regs[W_S1] <= 1 || l1ar_rate_off || !l1ar_on()) return;
+    if (ctx != CTX_ZIP && ctx != CTX_JUMP) {
+        link = *(const u32 *const *)(c + 0x3f8);         /* AI packet +0x140: the path he is on, +0x144: which way; +0, +4 = what it asks for */
+        f = link ? link[*(volatile u8 *)(c + 0x3fc) != 0] : 0;
+        if (!(f & LINK_MOVES) || (f & LINK_NOT)) return;
+    }
+    regs[W_S1] = 1;
+    *(volatile u32 *)(c + 0xdd4) |= 2;                   /* "every frame", as 0x13a940 does */
 }

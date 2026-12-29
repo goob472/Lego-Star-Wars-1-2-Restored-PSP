@@ -455,3 +455,35 @@ void lsw1_vent_out(u32 *regs)       /* 0x182824: sb zero,0xd73(s3) ; addiu a1,sp
     int a;
     if (lsw1_moves_on && (a = named_action((u8 *)regs[W_S3], "jumpoutoftube", "bobout")) >= 0) C16((u8 *)regs[W_S3], 0xd42) = a;
 }
+
+/* ------------------------------------------------------------------------- the partners' scripts and distance (issue #216) */
+/* The script of a party character, chosen at area start. LSW1 (0x23ad00..0x23ae74): in Free Play the level's "Freeplay"; else
+ * the level's script with the character's own name, else the level's for his kind ("Droid" / "Jedi" / "NonJedi"), else the level's
+ * "party", else the game's own script for his kind, from scripts\. PSP (0x114d64..0x114ee8): its kinds are "Jedi" / "Blaster" /
+ * "NoWeapon", and the last resort is LSW2's "GeneralParty" for everybody. So Rescue_A/B's nonjedi.scp was never run, and a party
+ * without a script in the level (Kashyyyk_B/C, Temple_A/C, Gungan_A/B/E, Factory_A/B ...) behaved as in LSW2. */
+extern u8 *GAMEM_script(u8 *ai, const char *name, int def, int level, int global);      /* 0xc9314 (bh_call): 0 = no such script */
+#define DROID_CLASS 0x10u                               /* character parameters +4: "droid" and "jedi" of the .txt, in both games */
+#define JEDI_CLASS 8u
+static int level_script(u32 ai, const char *name)
+{
+    bh_args a = BH_ARGS0; bh_ret r;
+    a.i[0] = ai; a.i[1] = (u32)name; a.i[3] = 1;
+    bh_call((void *)GAMEM_script, &a, &r); return r.v0 != 0;
+}
+void lsw1_party_script(u32 *regs)   /* 0x114f10: jal 0xcba2c (run this script): a0 the level's AI, s1 -> the character, t0 the name */
+{
+    u8 *c = *(u8 *volatile *)regs[W_S1], *par; const char *name = (const char *)regs[W_T0], *kind; u32 cls;
+    if (!lsw1_moves_on || !c || !(par = *(u8 *volatile *)(c + 0x64))) return;
+    if (same(name, "Freeplay")) return;
+    if (level_script(regs[W_A0], *(const char *volatile *)(par + 0xc))) { regs[W_T0] = C32(par, 0xc); return; }
+    cls = C32(par, 4); kind = cls & DROID_CLASS ? "Droid" : cls & JEDI_CLASS ? "Jedi" : "NonJedi";
+    regs[W_T0] = (u32)(!level_script(regs[W_A0], kind) && level_script(regs[W_A0], "party") ? "party" : kind);
+}
+/* LSW2's FollowPlayer (0x1c7140) adds a distance of its own to the script's, from a table by party slot (0x3815f0) that
+ * 0x1b1290..0x1b16b0 fills anew every frame: 0 for the first computer partner, 0.2 more for each one after him (Jedi first, then
+ * everybody else, then the astromechs and those who teleport), so the fifth stops 0.8 further away; 0.5 where there is none. LSW1's (0x2ce460) uses the script's distance for all. */
+void lsw1_follow_range(u32 *regs)   /* 0x1c73b8: add.s f12,f12,f13 ; move a1,a3  (f12 = the script's distance, f13 = the table's) */
+{
+    if (lsw1_moves_on) regs[W_F12 + 1] = 0;
+}
