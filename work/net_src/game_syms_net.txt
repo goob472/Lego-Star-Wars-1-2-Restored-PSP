@@ -10,3 +10,23 @@ GAME_frame_counter       0x0025c0e4   # u32 gp-0x6784 main-loop counter, increme
 GAME_sync_local          0x0025d199   # u8 frame-sync barrier local counter (0x208034), +1 per barrier
 GAME_adhoc_poll          0x000550a0   # void (void): per-frame adhocctl event poll, called from 0x207554
 GAME_sceKernelDelayThread 0x002187e8  # import stub sceKernelDelayThread(usec)
+GAMEK_CreateThread       0x002187b8   # import stubs: sceKernelCreateThread (6 arguments: through bh_call)
+GAMEK_StartThread        0x00218778   # sceKernelStartThread
+GAMEK_CreateSema         0x00218748   # sceKernelCreateSema (5 arguments: through bh_call)
+GAMEK_SignalSema         0x002187a8   # sceKernelSignalSema
+GAMEK_WaitSema           0x002187c0   # sceKernelWaitSema
+GAMEK_priority           0x00218818   # sceKernelGetThreadCurrentPriority
+GAMEK_devctl             0x00218928   # sceIoDevctl (6 arguments: through bh_call)
+GAMEK_ctl_init           0x00218430   # sceNetAdhocctlInit
+GAMEK_ctl_connect        0x002183e8   # sceNetAdhocctlConnect
+GAMEK_ctl_disconnect     0x002183f8   # sceNetAdhocctlDisconnect
+GAMEK_ctl_term        0x00218420   # int (void) sceNetAdhocctlTerm
+GAMEK_ctl_add_handler 0x002183f0   # int (fn, arg) sceNetAdhocctlAddHandler
+GAME_adhoc_event      0x000548c4   # void (event, error, arg): the game's adhocctl handler
+GAME_adhoc_handler    0x0025b190   # int: its id
+GAMEK_ctl_scan        0x002183e0   # int (void) sceNetAdhocctlScan
+GAMEK_ctl_state       0x00218410   # int (int *state) sceNetAdhocctlGetState
+GAMEK_ctl_scan_info   0x00218418   # int (u32 *bytes, void *buf) sceNetAdhocctlGetScanInfo
+GAME_adhoc_locked     0x0025b1a8   # u32: 1 = 0x549e8 holds the network lock (wrapper state 2)
+GAME_net_lock         0x0025aeb0   # u32: number of the network lock, for 0xa49c (take) / 0xa4f4 (release)
+GAME_unlock           0x0000a4f4   # void (lock)

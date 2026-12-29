@@ -48,7 +48,7 @@ The wide pictures show both consoles of one co-op session, player 1 on the left 
 <tr><td><img src="docs/screenshots/coop_lobby.jpg" width="420" alt="Wireless Lobby on two consoles"></td><td>Hosting and joining through the Wireless Lobby. Joining no longer times out on slow links, and a failed connection now ends with a message instead of a hang.</td></tr>
 <tr><td><img src="docs/screenshots/coop_cantina.jpg" width="420" alt="Two players in the Cantina"></td><td>Both players in the Cantina, in step on both consoles.</td></tr>
 <tr><td><img src="docs/screenshots/coop_bh_menu.jpg" width="420" alt="Bounty Hunter menu in co-op"></td><td>The Bounty Hunter menu in co-op, open on both consoles. Both players confirm the mission.</td></tr>
-<tr><td><img src="docs/screenshots/coop_input_delay.jpg" width="420" alt="Co-op input delay option"></td><td>New option: Co-op Input Delay (Auto, which follows the connection, or Off), for smooth play over slower connections. Both players need the same setting to see each other.</td></tr>
+<tr><td><img src="docs/screenshots/coop_input_delay.jpg" width="420" alt="Co-op input delay option"></td><td>New option: Co-op Input Delay. 2, 4 or 6 frames between a button and its effect: more frames keep the game at 60 pictures a second on slower connections. The host's setting counts for both players. Both need the same version of the game: if someone in the lobby has another one, it says so.</td></tr>
 </table>
 
 The network fixes are listed in [work/net_src/README.md](work/net_src/README.md): longer join timeouts, a slower

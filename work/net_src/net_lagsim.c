@@ -23,7 +23,7 @@ extern int GAME_sceNetAdhocPdpSend(void);       /* 0x00218488 import stub, 7 arg
 void *memcpy(void *, const void *, unsigned int);
 
 #define QN 160
-#define QMAX 0x100
+#define QMAX 0x200
 struct pkt { u32 due, id, port, len, timeout, nonblock; unsigned char mac[8]; unsigned char data[QMAX]; };
 static struct pkt q[QN];
 static unsigned char used[QN];

@@ -563,6 +563,8 @@ void lsw1_hub_speeder_load(void)
 struct hub_sp { u8 *area; u32 frames; u8 *who; s32 rode; float hold[3]; };
 static struct hub_sp hub_sp_st;
 static NOINL struct hub_sp *hub_sp_self(void) { return &hub_sp_st; }
+void lsw1_hub_speeder_left(void) { struct hub_sp *h = hub_sp_self(); h->area = 0; h->who = 0; }      /* between two levels: the same area again can be at
+                                                                          the same address (a join from the Cantina to the Cantina) */
 void lsw1_hub_speeder_frame(u8 *area, int quiet)
 {
     struct hub_sp *h = hub_sp_self(); int id, i; u8 *c;

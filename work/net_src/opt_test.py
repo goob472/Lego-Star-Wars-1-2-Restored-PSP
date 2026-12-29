@@ -1,4 +1,4 @@
-"""opt_test.py ON1 ON2: set "Co-op Input Delay" via the title Options menu on each client (1 = On, 0 = leave Off),
+"""opt_test.py ON1 ON2: set "Co-op Input Delay" via the title Options menu on each client (1 = 4 frames, one press; 0 = leave it),
 screenshot the menu, then continue to Load Game.  Clients must be freshly launched (coop.py launch)."""
 import os, sys, time
 sys.path.insert(0, r"C:\Users\User\Documents\Mod Projects\Lego Star Wars II\tools\harness")

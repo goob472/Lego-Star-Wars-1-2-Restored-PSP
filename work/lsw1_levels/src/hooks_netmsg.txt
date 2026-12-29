@@ -1,4 +1,4 @@
-# lsw1_netmsg.c: the Wireless Lobby's messages (#209); in the lobby draw 0x10dfc0 but the last two
+# lsw1_netmsg.c: the Wireless Lobby's messages (#209); in the lobby draw 0x10dfc0 unless noted
 wrap 0x0010e100 lsw1_netmsg_host_pre,-        # state 1 (hosting): jal 0xc8db8 (draw text 1512 "Accessing network...")
 wrap 0x0010e12c -,lsw1_netmsg_list_post       # state 2 (list): jal 0x208f74 (number of games found) -> a line about the search / the join
 wrap 0x0010e1d4 lsw1_netmsg_joined_pre,-      # states 3 and 4 (connected): jal 0xc8db8 (text 1513 "Communicating with network...")
@@ -6,4 +6,10 @@ wrap 0x0010e2a4 lsw1_netmsg_failed_pre,-      # error 2: jal 0xc8db8 (text 1517 
 wrap 0x0010e374 lsw1_netmsg_notjoined_pre,-   # error 4: jal 0xc8db8 (text 1515 "You have been rejected from the host")
 wrap 0x0010e3dc lsw1_netmsg_sleep_pre,-       # error 5: jal 0xc8db8 (text 1509 "Connection to network lost")
 wrap 0x0010dcd4 lsw1_netcheck_pre,-           # lobby update 0x10dca0: jal 0x208eb8 (network update) -> is PPSSPP's ad-hoc server still there
-wrap 0x000f6600 lsw1_netwait_pre,-            # 0xf58e0, waiting for the other console's input: jal 0x208eb8 (network update) -> "Waiting for the other player..."
+wrap 0x0010e0a8 lsw1_netmsg_joining_pre,-     # state 0 (connecting): jal 0xc8db8 (text 1508) -> 1514 "Disconnecting from network..." on the way out
+word 0x0024a794 lsw1_lobby_update             # menu table, the lobby's update (was 0x10dca0): the way out of the list and the error screen without standing still
+jal  0x000f6630 lsw1_netlost                  # main loop, connection lost: jal 0xf45c0 (opens the lobby with the error), not while a level change is under way
+word 0x0024a778 lsw1_quit_update              # menu table record 9 (quit confirm), update (was 0x10d33c): Quit in a co-op game without standing still
+jal  0x001d8884 lsw1_start_state              # 0x1d8470, START of the player who paused: jal 0x209084 (session state; 5 = START does nothing), 5 also while the network is being left
+jal  0x000f58cc lsw1_fade_start               # 0xf5090, a level change is asked for: jal 0x1e5928 (start of the fade); without the fade for the first change of a co-op game
+jal  0x000f7000 lsw1_level_from               # 0xf58e0, between two levels: jal 0xc268c (closes all menus); after a join both consoles come from the Cantina

@@ -53,7 +53,8 @@ MOVES=""
 for f in $L1/src/moves_*.txt; do [ -f "$f" ] && for m in $(grep -v '^#' "$f" | awk 'NF{print $1}'); do MOVES="$MOVES --move $m"; done; done
 CSRC=""
 for c in $L1/src/*.c $L1/src/*.S $OUT/gen/*.c; do [ -f "$c" ] && CSRC="$CSRC --src $c"; done
-BH_EXTRA_CFLAGS="$BH_EXTRA_CFLAGS -DNET_STREAM$LAGCF" python tools/inject.py --in work/inject/in/BOOT.BIN \
+COOP_ID=${COOP_ID:-$(python work/net_src/coop_id.py)}   # the co-op lobby of this version (net_delay.c net_lobby_name)
+BH_EXTRA_CFLAGS="$BH_EXTRA_CFLAGS -DNET_STREAM$LAGCF -DCOOP_ID=\"$COOP_ID\"" python tools/inject.py --in work/inject/in/BOOT.BIN \
   --src $SRC/bh_core.c --src $SRC/bh_coexist.c --src $SRC/bh_flow.c --src $SRC/bh_winlose.c \
   --src $SRC/bh_gates.c --src $SRC/bh_hud.c --src $SRC/bh_chars.c --src $SRC/bh_menu.c --src $SRC/bh_sitters.c --src $SRC/bh_crowd.c --src $SRC/bh_power.c --src $SRC/bh_power_stubs.S --src $SRC/bh_audiofix.c --src $SRC/bh_skipintro.c --src work/net_src/net_fix.c --src work/net_src/net_delay.c --src work/net_src/net_stream.c $LAGSRC \
   --src $FR/fr_mode.c $CSRC \

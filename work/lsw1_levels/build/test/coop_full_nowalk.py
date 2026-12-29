@@ -35,8 +35,8 @@ for f in ps:
         if f.player(): break
         f.press("cross", 6); f.wait_frames(60)
 time.sleep(5)
-if "opt=1" in sys.argv:   # turn the co-op input delay option on after the save load (1 = Auto in the LSW1 build; it was 2 frames before the input stream) (its UI is tested by opt_test.py)
-    for f in ps: f.write(0x36e88d, bytes([1]))
+if "opt=1" in sys.argv:   # set the co-op input delay option after the save load (0x12 = 2 frames) (its UI is tested by opt_test.py)
+    for f in ps: f.write(0x36e88d, bytes([0x12]))
     log("option set on both")
 def lobby(f):
     f.press("start", 6); f.wait_frames(30)

@@ -36,7 +36,7 @@ for f in ps:
         f.press("cross", 6); f.wait_frames(60)
 time.sleep(5)
 if "opt=1" in sys.argv:   # turn the co-op input delay option on after the save load (its UI is tested by opt_test.py)
-    for f in ps: f.write(0x36e88d, bytes([1]))
+    for f in ps: f.write(0x36e88d, bytes([0x12]))
     log("option set on both")
 def lobby(f):
     f.press("start", 6); f.wait_frames(30)

@@ -1,6 +1,5 @@
 GAMENM_joining        0x0025d1a4   # u32: 1 while a join request is out (set by 0x207740, cleared by 0x2089c0 / 0x2069b8)
 GAMENM_link           0x0034b8bc   # u32: network manager 0x34b738 +0x184: 1 idle, 2 join request out (0xee5f0), 3 in a session (0xee15c)
-GAMENM_devctl         0x00218928   # import stub sceIoDevctl (6 arguments: through bh_call)
 GAMENM_draw_begin     0x0002238c   # void (void): vertex buffer pointers back to the start, from NuFrameBegin 0x88a0
 GAMENM_section_begin  0x0001dd98   # (int -1): a section of the frame
 GAMENM_section_clear  0x0001dd50   # (float z, int what, int colour): what the section clears first; 0x100 is the picture
@@ -12,3 +11,19 @@ GAMENM_asked          0x0025d1ac   # int: 100 after a peer request (0x208944), -
 GAME_adhoc_connect    0x00055138   # int (group name, 8 bytes): sceNetAdhocctlConnect, then change_state(2); < 0 refused
 GAMENM_manager        0x0034b738   # network manager object: +0x184 state (GAMENM_link), +0x188 socket closed, +0x1a8 PDP socket
 GAMENM_open_socket    0x000ee068   # void (manager)
+GAMENM_lobby_update   0x0010dca0   # void (menu): the Wireless Lobby's update; menu +0x68 = cross, +0x6c = circle
+GAMENM_net_update     0x00208eb8   # void (void): one network update (0x207554 for the session)
+GAMENM_shutdown       0x00208ed8   # void (void): the session is to be closed (0x206cc0)
+GAMENM_lobby_close    0x0010dc2c   # void (void): closes the lobby menu
+GAMENM_lobby_state    0x0025d714   # u32: the session state the lobby's draw goes by, written by its update
+GAMENM_paused         0x0025c258   # u32: 1 = the game behind the lobby is paused
+GAMENM_title_fade     0x0025c2a8   # float: 0..1, the lobby title's fade
+GAMENM_bfc8           0x0025bfc8   # u32: all that 0xf4644 sets (0)
+GAMENM_open_error     0x000f45c0   # void (void): pause menu + lobby, once per loss (0x25bfc8)
+GAMENM_next_level2    0x0025c2dc   # int: another level change asked for, -1 = none
+GAMENM_quit_update    0x0010d33c   # void (menu): the quit confirm's update; menu +0x34 = 0 Yes, +0x68 = cross
+GAMENM_frame          0x0025df0c   # u32: +1 on every round of the main loop (0xf67dc)
+GAMENM_fade_start     0x001e5928   # void (void): starts the fade before a level change; at once black for a console that is in that level
+GAMENM_fade_a         0x0025cf98   # u32, with
+GAMENM_fade_b         0x0025cf94   # u32: how the next level fades in
+GAMENM_same_level     0x0025c43c   # u32: the next level is the one before (0x1264e8)

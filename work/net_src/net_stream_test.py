@@ -1,6 +1,6 @@
 """net_stream_test.py SYMFILE OPT LABEL: two-player co-op under simulated network conditions (TEST-ONLY lag simulator
 build: NET_LAGSIM=1 sh work/lsw1_levels/build_lsw1.sh).  Both clients already launched (tools/harness/coop.py launch).
-OPT = the Co-op Input Delay option byte for both consoles (128 Off; any other value = Auto, the menu stores 1),
+OPT = the Co-op Input Delay option byte for both consoles (18, 20, 22 = 2, 4, 6 frames),
 written after the save load and before the lobby, so both pick the same lobby.  Then: connect, drop in, and for each
 network profile both players walk for 20 s by real (networked) stick input; reported per profile: frames per second,
 the longest wait for the other console, the network counters, and whether both consoles agree on both characters'
@@ -34,7 +34,7 @@ def stats(f):
         v = [f.read_u32(syms['ns_stat'] + 4 * i) for i in range(14)]
         s.update(sent=v[0], recv=v[1], frames_in=v[2], old_epoch=v[3], bad=v[4], resent=v[5], max_bytes=v[6], rtt=v[7], rttvar=v[8],
                  gaps25=v[10], gaps50=v[11], gap_max_ms=v[12], worst_second_fps=v[13] if v[13] != 0xffffffff else None,
-                 delay=f.read_u32(syms['net_delay_now']), changes=f.read_u32(syms['net_delay_changes']))
+                 delay=f.read_u32(syms['net_delay_now']))
     return s
 
 for f in ps:
@@ -60,7 +60,7 @@ WALK = [((1, 0), (0, 1)), ((0, 1), (-1, 0)), ((-1, 0), (0, -1)), ((0, -1), (1, 0
 for d, j, l in PROFILES:
     for f in ps:
         f.write_u32(syms['lagsim_delay_ms'], d); f.write_u32(syms['lagsim_jitter_ms'], j); f.write_u32(syms['lagsim_loss_permille'], l)
-    for f in ps:                                         # measured from the moment the link changes (Auto adapting included)
+    for f in ps:                                         # measured from the moment the link changes
         f.write_u32(syms['net_sync_max_ms'], 0)
         if 'ns_stat' in syms:
             for i in (10, 11, 12): f.write_u32(syms['ns_stat'] + 4 * i, 0)
@@ -78,7 +78,7 @@ for d, j, l in PROFILES:
         p1.stick(1, 0); p2.stick(0, 1); time.sleep(20)
     else:
         for k in range(10):                              # 20 s: both players walk, a new direction every 2 s
-            if k == 3 and 'ns_stat' in syms:             # the first 6 s: Auto adapting to the new link; then steady play
+            if k == 3 and 'ns_stat' in syms:             # the first 6 s on the new link; then steady play
                 adapt = [pacing(f) for f in ps]; pacing_reset()
             a, b = WALK[k % 4]; p1.stick(*a); p2.stick(*b); time.sleep(2)
     fps = (p1.read_u32(FRAME_CTR) - fr0) / (time.time() - t0)

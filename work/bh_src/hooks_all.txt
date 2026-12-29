@@ -64,6 +64,7 @@ wrap 0x00050aac -,bh_audiofix_created  # [audiofix] in __CreateStream FUN_00050a
 wrap 0x00050e44 bh_audiofix_setdata,-  # [audiofix] in __WaitResetStream FUN_00050d8c: was `jal 0x00218550` (sceAtracSetData(id,buf,size), delay slot lw a2 kept); PRE reads RIFF fmt codec of buf, swaps atracID to ATRAC3 (0x1001) if needed
 # ---- crowd (Cantina wandering crowd streamer, PS2 FUN_002571d0/00256f88)
 replace 0x001000c0 bh_crowd_tick   # [crowd] PSP stub of PS2 FUN_002571d0 (hub crowd streamer, called from 001569e8): full port
+wrap 0x000f6638 bh_crowd_frame,-   # [crowd] main loop, jal 0019efb0: a character loaded for a co-op session that has ended is handed out, also while paused
 # ---- power (333 MHz CPU clock)
 word 0x00218b18 bh_power_nids          # [power] scePower import entry +0xc: NID array -> 2 NIDs (RegisterCallback, SetClockFrequency)
 word 0x00218b1c bh_power_stubs         # [power] scePower import entry +0x10: stub array -> 2 stubs in the blob
