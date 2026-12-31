@@ -505,3 +505,14 @@ void fr_takenhit_post(u32 *regs)
     if (fr_hit_swapped && !regs[2]) regs[2] = (u32)GAMEFR_set_state((u8 *)regs[23], GAMEFR_str_hit);
     fr_hit_swapped = 0;
 }
+
+/* FR12: hook 0x001d8e10 in the per-frame clocks 0x1d8cf0, displaced `addu a0,a0,s0 ; lwc1 f12,0x320(a0)`; a0 = 16 * the
+ * area's episode (area +0x124, not -1), s0 = SAVE. An episode's areas add their play time to the save's record of that
+ * episode (SAVE+0x320 + 16 * episode). fr_enter makes the Diner an area of Mos Eisley, a level of Episode IV, but the
+ * Diner and the free-roam spaceport are not Episode IV being played: there the time goes to a scratch word and the save stays as it is. Without this the shop, which compares
+ * the save on leaving with the copy taken on opening (0x10d57c), always found a change in the Diner and saved (#217). */
+static float fr_no_episode_time;
+void fr_episode_time_hook(u32 *regs)
+{
+    if (fr_active) regs[W_A0] = (u32)&fr_no_episode_time - 0x320 - regs[16];
+}

@@ -3,6 +3,7 @@ import os, time, glob
 import emuclock as time   # game-time waits (see emuclock.py)
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shop_pages.py'), encoding='utf-8').read()
 exec(src[:src.index("try:\n    enter_diner()")])
+save = lambda: [hex(f.read_u32(S['lsw1_save_shop'] + 4 * k) & (0xffffffff, 0x7fffffff)[k]) for k in (0, 1)]   # without bit 31, LSW1_LAST_GAME_LSW2: the restart picks LSW II
 SD = os.path.join(C.ROOT, 'work', 'testgame', '_memstick', os.environ.get('LT_PORT', '45011'), 'PSP', 'SAVEDATA') if __import__('sys').platform == 'darwin' else os.path.join(C.ROOT, 'PPSSPP', 'memstick', 'PSP', 'SAVEDATA'); stamp = lambda: max([os.path.getmtime(p) for p in glob.glob(SD + '/ULUS10155*/*')] or [0])   # 0: no save yet (a new memory stick)
 try:
     enter_diner(); f.write_u32(0x36ec4c, 500000); f.write(S['lsw1_save_levels'] + 12, bytes([1, 1, 1, 0, 0, 7])); t0 = stamp()

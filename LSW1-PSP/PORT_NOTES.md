@@ -2663,3 +2663,20 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **Traps:** a breakpoint at every text slows the game's clock so much that the lobby's 30 s do not pass; on the Mac's relay server
   (`target_tick_interval_ms` 8) every datagram takes about 10 ms, with 1 about 4; steps towards the Cantina's bar add up and end in its shop.
 - **Not tested:** public ad hoc servers, two separate computers, PPSSPP 1.20.4, Windows, phones, a real PSP or PS Vita.
+
+## The Diner's shop saves only after a change (issue #217; 2026-12-30)
+
+- **Asked:** Dexter's shop saved every time it was left; the Cantina's only does after a purchase or a change.
+- **How the Cantina knows:** opening copies the save (0x36e880, 0x408 bytes) to 0x383e48; closing compares (0x10d57c), leaving out
+  only the total play time (+0x3d4). The Diner's counter uses the same code, with LSW1's block added (`lsw1_save_cmp`).
+- **Cause:** an episode's areas add their play time to the save (0x1d8e10: SAVE+0x320 + 16 * episode). Free roam makes the Diner
+  an area of Mos Eisley, a level of Episode IV (`fr_enter`), so that time ran while the shop was open and there was always a
+  difference. It also ran in free-roam Mos Eisley. Nothing in the game shows this value.
+- **Fix:** `fr_mode.c fr_episode_time_hook`: while free roam (spaceport, Diner) is on, that time goes to a scratch word. LSW2's own
+  Mos Eisley keeps its time.
+- **Also different now:** a visit without a change no longer saves what was changed elsewhere before it (an option, a purchase whose
+  save was declined), as in the Cantina.
+- **Other menus that save:** the Cantina's character builder compares only its own fields (0x10da0c..0x10da58); the results screen
+  saves after a level, as it should; the pause menu does not save on closing.
+- **Test:** `build/test/check_shop_nosave_217.py` (in regress_all.sh as `shopns`): the clocks; the Diner left unchanged and after
+  opening every page: no save; a hint, an extra, a character bought or a code entered: saved; the Cantina unchanged: no save.
