@@ -79,7 +79,7 @@ CODE_FILES = ['tools/inject.py', 'tools/prxlayout.py', 'tools/ttdat.py', 'tools/
               'work/lsw1_levels/build/chars_lsw1.json']   # stable LSW1 character ids (gen_chars writes it once; never regenerate)
 DINER_MUSIC = ['dexinside', 'dexinside_ambience', 'dexoutside', 'dexoutside_ambience']
 EBOOT_NOT = re.compile(r'/hd_tex/|/release_data/|/tools/(check|audit)_|\.(md|ps1|sh\.bak)$|/lsw1_vehicle_fsp\.h$|LSW1-PSP/tools/(gen_disp|emit|moverank|coverpatch|facesplit'
-                       r'|refine|zfight|animpose|lifts|liftlab|exact|title|legal|clut|xmb_art|cutaudio|workers|fastlib|worldcheck|pp\w+)\.py$|/net_src/\w+_(test|bench|relay)\.py$')
+                       r'|refine|zfight|animpose|lifts|liftlab|exact|title|legal|clut|xmb_art|pmf|cutaudio|workers|fastlib|worldcheck|pp\w+)\.py$|/net_src/\w+_(test|bench|relay)\.py$')
 XMB_TITLE = 'LEGO Star Wars I+II: The Video Game'   # #139: PARAM.SFO TITLE (DISC_ID stays ULUS10155: saves, PPSSPP settings)
 
 
@@ -656,7 +656,7 @@ class Build:
 
     def st_assemble(self):
         """The output game folder: the disc's files + EBOOT/BOOT, PARAM.SFO (base: MEMSIZE=1, TITLE = XMB_TITLE),
-        pspdat.dat and the loose music/cutscene .at3 streams. XMB (#139, LSW1-PSP/tools/xmb_art.py, from the player's two discs):
+        pspdat.dat, the loose music/cutscene .at3 streams and LSW1's intro movie. XMB (#139, LSW1-PSP/tools/xmb_art.py, from the player's two discs):
         ICON0.PNG with the LSW1+2 logo, and PIC1.PNG split on a diagonal between a frame of LSW1's intro movie and the
         disc's own (with no FFmpeg to read the movie the disc's PIC1.PNG stays); no PIC0, as on the disc; SND0.AT3 stays. The
         firmware UPDATE folder is left as on the disc (like the released installer)."""
@@ -695,6 +695,14 @@ class Build:
             if os.path.exists(d): os.chmod(d, os.stat(d).st_mode | stat.S_IWRITE)   # copied read-only from the disc on Windows
             open(d, 'wb').write(xmb[n])
         usr = os.path.join(out, 'PSP_GAME', 'USRDIR')
+        import pmf                                        # LSW1's intro movie for the title screen and the Trailers list (#218)
+        mv = os.path.join(usr, 'movies', 'ntsc'); intro = os.path.join(L1, 'lsw1', 'movies', 'ntsc', 'demointro.pss')
+        b = pmf.pmf(intro, atracdenc=self.tools_env()['ATRACDENC'])
+        if b is None:                                     # the program plays this file: it must be there
+            print('  NOTE: no FFmpeg or no C library to convert LSW1\'s intro movie: LSW2\'s is shown in its place')
+            shutil.copyfile(find(out, 'PSP_GAME/USRDIR/movies/ntsc/demointro.pmf'), os.path.join(mv, 'lsw1intro.pmf'))
+        else:
+            with open(os.path.join(mv, 'lsw1intro.pmf'), 'wb') as f: f.write(b)
         pspdat = copy_sha256(os.path.join(self.root, 'work', 'lsw1_levels', 'build', 'pspdat.dat'), os.path.join(usr, 'pspdat.dat'))
         n = 0; seen = {}
         for lst, rel_base in ((os.path.join(self.root, 'work', 'diner', 'build', 'diner', 'audio_files.txt'), self.root),

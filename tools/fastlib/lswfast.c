@@ -16,7 +16,7 @@
 #define API __attribute__((visibility("default")))
 #endif
 
-#define ABI 10
+#define ABI 11
 API int64_t lsw_abi(void) { return ABI; }
 
 static void* xmalloc(size_t n) { void* p = malloc(n ? n : 1); if (!p) abort(); return p; }
@@ -969,4 +969,787 @@ API double lsw_lift_solve(int64_t nv, int64_t ne, const int32_t* a, const int32_
 #undef LIFT_COST
 #undef LIFT_ASK
     free(st); free(it); free(in); free(qu); free(mv); free(wait); free(tab); free(home); return left;
+}
+
+/* ---------------------------------------------------------------- H.264 encoder for the PSP's movies (pmf.py)
+ * 480x272, main profile, level 2.1, as LSW2's own movies are: whole pictures and pictures predicted from the one before, one reference,
+ * arithmetic coding. Whole numbers only, so the movie is the same on every system. */
+/* Constants of ITU-T H.264: context starts m, n (tables 9-12 to 9-33, contexts 0 to 459; for P slices cabac_init_idc 0),
+ * the range of the less probable symbol (table 9-44) and the state after it (table 9-45). */
+static const int8_t v_ctx_i[460][2] = {
+	{20,-15},{2,54},{3,74},{20,-15},{2,54},{3,74},{-28,127},{-23,104},{-6,53},{-1,54},{7,51},{0,0},
+	{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},
+	{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},
+	{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},
+	{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},{0,0},
+	{0,41},{0,63},{0,63},{0,63},{-9,83},{4,86},{0,97},{-7,72},{13,41},{3,62},{0,11},{1,55},
+	{0,69},{-17,127},{-13,102},{0,82},{-7,74},{-21,107},{-27,127},{-31,127},{-24,127},{-18,95},{-27,127},{-21,114},
+	{-30,127},{-17,123},{-12,115},{-16,122},{-11,115},{-12,63},{-2,68},{-15,84},{-13,104},{-3,70},{-8,93},{-10,90},
+	{-30,127},{-1,74},{-6,97},{-7,91},{-20,127},{-4,56},{-5,82},{-7,76},{-22,125},{-7,93},{-11,87},{-3,77},
+	{-5,71},{-4,63},{-4,68},{-12,84},{-7,62},{-7,65},{8,61},{5,56},{-2,66},{1,64},{0,61},{-2,78},
+	{1,50},{7,52},{10,35},{0,44},{11,38},{1,45},{0,46},{5,44},{31,17},{1,51},{7,50},{28,19},
+	{16,33},{14,62},{-13,108},{-15,100},{-13,101},{-13,91},{-12,94},{-10,88},{-16,84},{-10,86},{-7,83},{-13,87},
+	{-19,94},{1,70},{0,72},{-5,74},{18,59},{-8,102},{-15,100},{0,95},{-4,75},{2,72},{-11,75},{-3,71},
+	{15,46},{-13,69},{0,62},{0,65},{21,37},{-15,72},{9,57},{16,54},{0,62},{12,72},{24,0},{15,9},
+	{8,25},{13,18},{15,9},{13,19},{10,37},{12,18},{6,29},{20,33},{15,30},{4,45},{1,58},{0,62},
+	{7,61},{12,38},{11,45},{15,39},{11,42},{13,44},{16,45},{12,41},{10,49},{30,34},{18,42},{10,55},
+	{17,51},{17,46},{0,89},{26,-19},{22,-17},{26,-17},{30,-25},{28,-20},{33,-23},{37,-27},{33,-23},{40,-28},
+	{38,-17},{33,-11},{40,-15},{41,-6},{38,1},{41,17},{30,-6},{27,3},{26,22},{37,-16},{35,-4},{38,-8},
+	{38,-3},{37,3},{38,5},{42,0},{35,16},{39,22},{14,48},{27,37},{21,60},{12,68},{2,97},{-3,71},
+	{-6,42},{-5,50},{-3,54},{-2,62},{0,58},{1,63},{-2,72},{-1,74},{-9,91},{-5,67},{-5,27},{-3,39},
+	{-2,44},{0,46},{-16,64},{-8,68},{-10,78},{-6,77},{-10,86},{-12,92},{-15,55},{-10,60},{-6,62},{-4,65},
+	{-12,73},{-8,76},{-7,80},{-9,88},{-17,110},{-11,97},{-20,84},{-11,79},{-6,73},{-4,74},{-13,86},{-13,96},
+	{-11,97},{-19,117},{-8,78},{-5,33},{-4,48},{-2,53},{-3,62},{-13,71},{-10,79},{-12,86},{-13,90},{-14,97},
+	{0,0},{-6,93},{-6,84},{-8,79},{0,66},{-1,71},{0,62},{-2,60},{-2,59},{-5,75},{-3,62},{-4,58},
+	{-9,66},{-1,79},{0,71},{3,68},{10,44},{-7,62},{15,36},{14,40},{16,27},{12,29},{1,44},{20,36},
+	{18,32},{5,42},{1,48},{10,62},{17,46},{9,64},{-12,104},{-11,97},{-16,96},{-7,88},{-8,85},{-7,85},
+	{-9,85},{-13,88},{4,66},{-3,77},{-3,76},{-6,76},{10,58},{-1,76},{-1,83},{-7,99},{-14,95},{2,95},
+	{0,76},{-5,74},{0,70},{-11,75},{1,68},{0,65},{-14,73},{3,62},{4,62},{-1,68},{-13,75},{11,55},
+	{5,64},{12,70},{15,6},{6,19},{7,16},{12,14},{18,13},{13,11},{13,15},{15,16},{12,23},{13,23},
+	{15,20},{14,26},{14,44},{17,40},{17,47},{24,17},{21,21},{25,22},{31,27},{22,29},{19,35},{14,50},
+	{10,57},{7,63},{-2,77},{-4,82},{-3,94},{9,69},{-12,109},{36,-35},{36,-34},{32,-26},{37,-30},{44,-32},
+	{34,-18},{34,-15},{40,-15},{33,-7},{35,-5},{33,0},{38,2},{33,13},{23,35},{13,58},{29,-3},{26,0},
+	{22,30},{31,-7},{35,-15},{34,-3},{34,3},{36,-1},{34,5},{32,11},{35,5},{34,12},{39,11},{30,29},
+	{34,26},{29,39},{19,66},{31,21},{31,31},{25,50},{-17,120},{-20,112},{-18,114},{-11,85},{-15,92},{-14,89},
+	{-26,71},{-15,81},{-14,80},{0,68},{-14,70},{-24,56},{-23,68},{-24,50},{-11,74},{23,-13},{26,-13},{40,-15},
+	{49,-14},{44,3},{45,6},{44,34},{33,54},{19,82},{-3,75},{-1,23},{1,34},{1,43},{0,54},{-2,55},
+	{0,61},{1,64},{0,68},{-9,92},{-14,106},{-13,97},{-15,90},{-12,90},{-18,88},{-10,73},{-9,79},{-14,86},
+	{-10,73},{-10,70},{-10,69},{-5,66},{-9,64},{-5,58},{2,59},{21,-10},{24,-11},{28,-8},{28,-1},{29,3},
+	{29,9},{35,20},{29,36},{14,67},
+};
+static const int8_t v_ctx_p[460][2] = {
+	{20,-15},{2,54},{3,74},{20,-15},{2,54},{3,74},{-28,127},{-23,104},{-6,53},{-1,54},{7,51},{23,33},
+	{23,2},{21,0},{1,9},{0,49},{-37,118},{5,57},{-13,78},{-11,65},{1,62},{12,49},{-4,73},{17,50},
+	{18,64},{9,43},{29,0},{26,67},{16,90},{9,104},{-46,127},{-20,104},{1,67},{-13,78},{-11,65},{1,62},
+	{-6,86},{-17,95},{-6,61},{9,45},{-3,69},{-6,81},{-11,96},{6,55},{7,67},{-5,86},{2,88},{0,58},
+	{-3,76},{-10,94},{5,54},{4,69},{-3,81},{0,88},{-7,67},{-5,74},{-4,74},{-5,80},{-7,72},{1,58},
+	{0,41},{0,63},{0,63},{0,63},{-9,83},{4,86},{0,97},{-7,72},{13,41},{3,62},{0,45},{-4,78},
+	{-3,96},{-27,126},{-28,98},{-25,101},{-23,67},{-28,82},{-20,94},{-16,83},{-22,110},{-21,91},{-18,102},{-13,93},
+	{-29,127},{-7,92},{-5,89},{-7,96},{-13,108},{-3,46},{-1,65},{-1,57},{-9,93},{-3,74},{-9,92},{-8,87},
+	{-23,126},{5,54},{6,60},{6,59},{6,69},{-1,48},{0,68},{-4,69},{-8,88},{-2,85},{-6,78},{-1,75},
+	{-7,77},{2,54},{5,50},{-3,68},{1,50},{6,42},{-4,81},{1,63},{-4,70},{0,67},{2,57},{-2,76},
+	{11,35},{4,64},{1,61},{11,35},{18,25},{12,24},{13,29},{13,36},{-10,93},{-7,73},{-2,73},{13,46},
+	{9,49},{-7,100},{9,53},{2,53},{5,53},{-2,61},{0,56},{0,56},{-13,63},{-5,60},{-1,62},{4,57},
+	{-6,69},{4,57},{14,39},{4,51},{13,68},{3,64},{1,61},{9,63},{7,50},{16,39},{5,44},{4,52},
+	{11,48},{-5,60},{-1,59},{0,59},{22,33},{5,44},{14,43},{-1,78},{0,60},{9,69},{11,28},{2,40},
+	{3,44},{0,49},{0,46},{2,44},{2,51},{0,47},{4,39},{2,62},{6,46},{0,54},{3,54},{2,58},
+	{4,63},{6,51},{6,57},{7,53},{6,52},{6,55},{11,45},{14,36},{8,53},{-1,82},{7,55},{-3,78},
+	{15,46},{22,31},{-1,84},{25,7},{30,-7},{28,3},{28,4},{32,0},{34,-1},{30,6},{30,6},{32,9},
+	{31,19},{26,27},{26,30},{37,20},{28,34},{17,70},{1,67},{5,59},{9,67},{16,30},{18,32},{18,35},
+	{22,29},{24,31},{23,38},{18,43},{20,41},{11,63},{9,59},{9,64},{-1,94},{-2,89},{-9,108},{-6,76},
+	{-2,44},{0,45},{0,52},{-3,64},{-2,59},{-4,70},{-4,75},{-8,82},{-17,102},{-9,77},{3,24},{0,42},
+	{0,48},{0,55},{-6,59},{-7,71},{-12,83},{-11,87},{-30,119},{1,58},{-3,29},{-1,36},{1,38},{2,43},
+	{-6,55},{0,58},{0,64},{-3,74},{-10,90},{0,70},{-4,29},{5,31},{7,42},{1,59},{-2,58},{-3,72},
+	{-3,81},{-11,97},{0,58},{8,5},{10,14},{14,18},{13,27},{2,40},{0,58},{-3,70},{-6,79},{-8,85},
+	{0,0},{-13,106},{-16,106},{-10,87},{-21,114},{-18,110},{-14,98},{-22,110},{-21,106},{-18,103},{-21,107},{-23,108},
+	{-26,112},{-10,96},{-12,95},{-5,91},{-9,93},{-22,94},{-5,86},{9,67},{-4,80},{-10,85},{-1,70},{7,60},
+	{9,58},{5,61},{12,50},{15,50},{18,49},{17,54},{10,41},{7,46},{-1,51},{7,49},{8,52},{9,41},
+	{6,47},{2,55},{13,41},{10,44},{6,50},{5,53},{13,49},{4,63},{6,64},{-2,69},{-2,59},{6,70},
+	{10,44},{9,31},{12,43},{3,53},{14,34},{10,38},{-3,52},{13,40},{17,32},{7,44},{7,38},{13,50},
+	{10,57},{26,43},{14,11},{11,14},{9,11},{18,11},{21,9},{23,-2},{32,-15},{32,-15},{34,-21},{39,-23},
+	{42,-33},{41,-31},{46,-28},{38,-12},{21,29},{45,-24},{53,-45},{48,-26},{65,-43},{43,-19},{39,-10},{30,9},
+	{18,26},{20,27},{0,57},{-14,82},{-5,75},{-19,97},{-35,125},{27,0},{28,0},{31,-4},{27,6},{34,8},
+	{30,10},{24,22},{33,19},{22,32},{26,31},{21,41},{26,44},{23,47},{16,65},{14,71},{8,60},{6,63},
+	{17,65},{21,24},{23,20},{26,23},{27,32},{28,23},{28,24},{23,40},{24,32},{28,29},{23,42},{19,57},
+	{22,53},{22,61},{11,86},{12,40},{11,51},{14,59},{-4,79},{-7,71},{-5,69},{-9,70},{-8,66},{-10,68},
+	{-19,73},{-12,69},{-16,70},{-15,67},{-20,62},{-19,70},{-16,66},{-22,65},{-20,63},{9,-2},{26,-9},{33,-9},
+	{39,-7},{41,-2},{45,3},{49,9},{45,27},{36,59},{-6,66},{-7,35},{-7,42},{-8,45},{-5,48},{-12,56},
+	{-6,60},{-5,62},{-8,66},{-8,76},{-5,85},{-6,81},{-10,77},{-7,81},{-17,80},{-18,73},{-4,74},{-10,83},
+	{-9,71},{-9,67},{-1,61},{-8,66},{-14,66},{0,59},{2,59},{21,-13},{33,-14},{39,-7},{46,-2},{51,2},
+	{60,6},{61,17},{55,34},{42,62},
+};
+static const uint8_t v_lps[64][4] = {
+	{128,176,208,240},{128,167,197,227},{128,158,187,216},{123,150,178,205},{116,142,169,195},{111,135,160,185},{105,128,152,175},{100,122,144,166},
+	{95,116,137,158},{90,110,130,150},{85,104,123,142},{81,99,117,135},{77,94,111,128},{73,89,105,122},{69,85,100,116},{66,80,95,110},
+	{62,76,90,104},{59,72,86,99},{56,69,81,94},{53,65,77,89},{51,62,73,85},{48,59,69,80},{46,56,66,76},{43,53,63,72},
+	{41,50,59,69},{39,48,56,65},{37,45,54,62},{35,43,51,59},{33,41,48,56},{32,39,46,53},{30,37,43,50},{29,35,41,48},
+	{27,33,39,45},{26,31,37,43},{24,30,35,41},{23,28,33,39},{22,27,32,37},{21,26,30,35},{20,24,29,33},{19,23,27,31},
+	{18,22,26,30},{17,21,25,28},{16,20,23,27},{15,19,22,25},{14,18,21,24},{14,17,20,23},{13,16,19,22},{12,15,18,21},
+	{12,14,17,20},{11,14,16,19},{11,13,15,18},{10,12,15,17},{10,12,14,16},{9,11,13,15},{9,11,12,14},{8,10,12,14},
+	{8,9,11,13},{7,9,11,12},{7,9,10,12},{7,8,10,11},{6,8,9,11},{6,7,9,10},{6,7,8,9},{2,2,2,2},
+};
+static const uint8_t v_next_lps[64] = {
+	0,0,1,2,2,4,4,5,6,7,8,9,9,11,11,12,13,13,15,15,16,16,18,18,19,19,21,21,22,22,23,24,
+	24,25,26,26,27,27,28,29,29,30,30,30,31,32,32,33,33,33,34,34,35,35,35,36,36,36,37,37,37,38,38,63,
+};
+#define VW 480
+#define VH 272
+#define VMW (VW / 16)
+#define VMH (VH / 16)
+#define VPAD 48
+#define VST (VW + 2 * VPAD)
+#define VRH (VH + 2 * VPAD)
+
+typedef struct {
+	uint8_t* b; int64_t n, cap;             /* written bytes (kept counting past cap) */
+	uint32_t low, range; int outstanding, first, acc, nacc, zeros;
+	uint8_t st[460];                        /* pStateIdx << 1 | valMPS */
+} vbits;
+
+typedef struct {
+	uint8_t skip, intra, i4, cbp, cmode;    /* cbp: luma 4 bits | chroma << 4 */
+	uint8_t i16, i16m, p8;
+	int8_t m4[16];                          /* intra 4x4 modes, raster */
+	int16_t mv[4][2];
+	uint8_t nz[16], nzc[2][4], dc, dcc;     /* coded_block_flag of each block; raster */
+	uint8_t mvdx[4], mvdy[4];               /* |mvd|, at most 255 */
+} vmb;
+
+typedef struct {
+	int qp, qpc, lambda, idr, frame_num, idr_id;
+	const uint8_t* src[3];
+	uint8_t *rec[3], *ref[3], *hb, *hh, *hj; /* origin of the padded planes; half-pel planes of ref */
+	uint8_t* mem[9];
+	vmb mb[VMW * VMH], old[VMW * VMH];
+	vbits o;
+} venc;
+
+static int v_clip(int x) { return x < 0 ? 0 : x > 255 ? 255 : x; }
+static int v_abs(int x) { return x < 0 ? -x : x; }
+static int v_med(int a, int b, int c) { int lo = a < b ? a : b, hi = a < b ? b : a; return c < lo ? lo : c > hi ? hi : c; }
+
+/* ---- bits: bytes go out with the 3 that keeps 00 00 01 from appearing inside a unit */
+static void v_raw(vbits* o, int x) { if (o->n < o->cap) o->b[o->n] = (uint8_t)x; o->n++; }
+static void v_byte(vbits* o, int x)
+{
+	if (o->zeros >= 2 && x <= 3) { v_raw(o, 3); o->zeros = 0; }
+	v_raw(o, x); o->zeros = x ? 0 : o->zeros + 1;
+}
+static void v_bit(vbits* o, int x) { o->acc = o->acc << 1 | x; if (++o->nacc == 8) { v_byte(o, o->acc & 255); o->acc = o->nacc = 0; } }
+static void v_u(vbits* o, uint32_t x, int n) { while (n--) v_bit(o, x >> n & 1); }
+static void v_ue(vbits* o, uint32_t x) { int n = 0; x++; while (x >> (n + 1)) n++; v_u(o, 0, n); v_u(o, x, n + 1); }
+static void v_se(vbits* o, int x) { v_ue(o, x > 0 ? 2 * x - 1 : -2 * x); }
+static void v_unit(vbits* o, int head) { v_raw(o, 0); v_raw(o, 0); v_raw(o, 0); v_raw(o, 1); v_raw(o, head); o->zeros = o->acc = o->nacc = 0; }
+static void v_end(vbits* o) { v_bit(o, 1); while (o->nacc) v_bit(o, 0); }
+
+/* ---- arithmetic coder (9.3.4.2) */
+static void v_put(vbits* o, int x)
+{
+	if (o->first) o->first = 0; else v_bit(o, x);
+	while (o->outstanding) { v_bit(o, !x); o->outstanding--; }
+}
+static void v_renorm(vbits* o)
+{
+	while (o->range < 256) {
+		if (o->low < 256) v_put(o, 0);
+		else if (o->low >= 512) { o->low -= 512; v_put(o, 1); }
+		else { o->low -= 256; o->outstanding++; }
+		o->range <<= 1; o->low <<= 1;
+	}
+}
+static void v_enc(vbits* o, int ctx, int x)
+{
+	int s = o->st[ctx] >> 1, mps = o->st[ctx] & 1; uint32_t l = v_lps[s][o->range >> 6 & 3];
+	o->range -= l;
+	if (x != mps) { o->low += o->range; o->range = l; if (!s) mps ^= 1; s = v_next_lps[s]; }
+	else if (s < 62) s++;
+	o->st[ctx] = (uint8_t)(s << 1 | mps); v_renorm(o);
+}
+static void v_byp(vbits* o, int x)
+{
+	o->low <<= 1; if (x) o->low += o->range;
+	if (o->low >= 1024) { v_put(o, 1); o->low -= 1024; } else if (o->low < 512) v_put(o, 0); else { o->low -= 512; o->outstanding++; }
+}
+static void v_term(vbits* o, int x)
+{
+	o->range -= 2;
+	if (!x) { v_renorm(o); return; }
+	o->low += o->range; o->range = 2; v_renorm(o);
+	v_put(o, o->low >> 9 & 1); v_u(o, (o->low >> 7 & 3) | 1, 2);          /* the last bit is the unit's stop bit */
+}
+static void v_start(vbits* o, int qp, int p)
+{
+	int i;
+	for (i = 0; i < 460; i++) {
+		const int8_t* t = p ? v_ctx_p[i] : v_ctx_i[i]; int s = ((t[0] * qp) >> 4) + t[1];
+		s = s < 1 ? 1 : s > 126 ? 126 : s; o->st[i] = (uint8_t)(s <= 63 ? (63 - s) << 1 : (s - 64) << 1 | 1);
+	}
+	o->low = 0; o->range = 510; o->first = 1; o->outstanding = 0;
+}
+static void v_expgolomb(vbits* o, int x, int k)
+{
+	while (x >= 1 << k) { v_byp(o, 1); x -= 1 << k; k++; }
+	v_byp(o, 0); while (k--) v_byp(o, x >> k & 1);
+}
+
+/* ---- transform and quantisation */
+static const uint8_t v_zig[16] = { 0, 1, 4, 8, 5, 2, 3, 6, 9, 12, 13, 10, 7, 11, 14, 15 };
+static const int v_mf[6][3] = { {13107,5243,8066}, {11916,4660,7490}, {10082,4194,6554}, {9362,3647,5825}, {8192,3355,5243}, {7282,2893,4559} };
+static const int v_v[6][3] = { {10,16,13}, {11,18,14}, {13,20,16}, {14,23,18}, {16,25,20}, {18,29,23} };
+static const uint8_t v_qpc[52] = { 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,29,30,31,32,32,33,34,34,35,35,
+	36,36,37,37,37,38,38,38,39,39,39,39 };
+#define VPOS(i) (((i) & 1) && ((i) >> 2 & 1) ? 1 : ((i) & 1) || ((i) >> 2 & 1) ? 2 : 0)
+
+static void v_fdct(int* c, const uint8_t* s, int ss, const uint8_t* p, int ps)
+{
+	int i, d[16];
+	for (i = 0; i < 16; i++) d[i] = s[(i >> 2) * ss + (i & 3)] - p[(i >> 2) * ps + (i & 3)];
+	for (i = 0; i < 4; i++) {
+		int *x = d + 4 * i, a = x[0] + x[3], b = x[1] + x[2], e = x[1] - x[2], f = x[0] - x[3];
+		x[0] = a + b; x[1] = 2 * f + e; x[2] = a - b; x[3] = f - 2 * e;
+	}
+	for (i = 0; i < 4; i++) {
+		int a = d[i] + d[12 + i], b = d[4 + i] + d[8 + i], e = d[4 + i] - d[8 + i], f = d[i] - d[12 + i];
+		c[i] = a + b; c[4 + i] = 2 * f + e; c[8 + i] = a - b; c[12 + i] = f - 2 * e;
+	}
+}
+static void v_idct(const int* in, uint8_t* r, int rs, const uint8_t* p, int ps)
+{
+	int i, c[16];
+	for (i = 0; i < 4; i++) {
+		const int* x = in + 4 * i; int a = x[0] + x[2], b = x[0] - x[2], e = (x[1] >> 1) - x[3], f = x[1] + (x[3] >> 1);
+		c[4 * i] = a + f; c[4 * i + 1] = b + e; c[4 * i + 2] = b - e; c[4 * i + 3] = a - f;
+	}
+	for (i = 0; i < 4; i++) {
+		int a = c[i] + c[8 + i], b = c[i] - c[8 + i], e = (c[4 + i] >> 1) - c[12 + i], f = c[4 + i] + (c[12 + i] >> 1);
+		r[i] = (uint8_t)v_clip(p[i] + ((a + f + 32) >> 6)); r[rs + i] = (uint8_t)v_clip(p[ps + i] + ((b + e + 32) >> 6));
+		r[2 * rs + i] = (uint8_t)v_clip(p[2 * ps + i] + ((b - e + 32) >> 6)); r[3 * rs + i] = (uint8_t)v_clip(p[3 * ps + i] + ((a - f + 32) >> 6));
+	}
+}
+/* levels l (raster) of coefficients c, from position `from` on; returns whether any is not 0 */
+static int v_quant(const int* c, int* l, int qp, int intra, int from)
+{
+	int i, any = 0, sh = 15 + qp / 6, f = (1 << sh) / (intra ? 3 : 6);
+	for (i = 0; i < 16; i++) {
+		if (i < from) { l[i] = 0; continue; }
+		l[i] = (v_abs(c[i]) * v_mf[qp % 6][VPOS(i)] + f) >> sh; if (c[i] < 0) l[i] = -l[i];
+		any |= l[i];
+	}
+	return any != 0;
+}
+static void v_dequant(const int* l, int* c, int qp, int from) { int i; for (i = from; i < 16; i++) c[i] = l[i] * v_v[qp % 6][VPOS(i)] * (1 << qp / 6); }
+static void v_had4(int* d)
+{
+	int i, k;
+	for (k = 0; k < 2; k++) for (i = 0; i < 4; i++) {
+		int *x = k ? d + i : d + 4 * i, s = k ? 4 : 1, a = x[0] + x[3 * s], b = x[s] + x[2 * s], e = x[s] - x[2 * s], f = x[0] - x[3 * s];
+		x[0] = a + b; x[s] = f + e; x[2 * s] = a - b; x[3 * s] = f - e;
+	}
+}
+
+/* ---- residual (7.3.5.3.3): l in coding order, n of them, category cat; the coded_block_flag has been written */
+static void v_resid(vbits* o, const int* l, int n, int cat)
+{
+	static const uint8_t so[5] = { 0, 15, 29, 44, 47 }, ao[5] = { 0, 10, 20, 30, 39 };
+	int i, last = n - 1, one = 0, gt = 0;
+	while (!l[last]) last--;
+	for (i = 0; i < n - 1; i++) {
+		int k = cat == 3 ? (i < 2 ? i : 2) : i;
+		v_enc(o, 105 + so[cat] + k, l[i] != 0);
+		if (l[i]) { v_enc(o, 166 + so[cat] + k, i == last); if (i == last) break; }
+	}
+	for (i = last; i >= 0; i--) if (l[i]) {
+		int a = v_abs(l[i]) - 1, k, c = 227 + ao[cat], m = 4 - (cat == 3);
+		v_enc(o, c + (gt ? 0 : one < 3 ? one + 1 : 4), a > 0);
+		if (a > 0) {
+			for (k = 1; k < 14; k++) { v_enc(o, c + 5 + (gt < m ? gt : m), a > k); if (a <= k) break; }
+			if (a >= 14) v_expgolomb(o, a - 14, 0);
+			gt++;
+		} else one++;
+		v_byp(o, l[i] < 0);
+	}
+}
+
+/* ---- pictures: border, half-pel planes, one predicted block */
+static void v_border(uint8_t* p, int w, int h, int pad, int st)
+{
+	int y;
+	for (y = 0; y < h; y++) { memset(p + y * st - pad, p[y * st], pad); memset(p + y * st + w, p[y * st + w - 1], pad); }
+	for (y = 1; y <= pad; y++) { memcpy(p - pad - y * st, p - pad, st); memcpy(p - pad + (h - 1 + y) * st, p - pad + (h - 1) * st, st); }
+}
+#define V6(p, s) ((p)[-2 * (s)] - 5 * (p)[-(s)] + 20 * (p)[0] + 20 * (p)[s] - 5 * (p)[2 * (s)] + (p)[3 * (s)])
+static void v_halves(venc* e)
+{
+	int t[VST], x, y; const int m = 4;
+	for (y = -VPAD + m; y < VH + VPAD - m; y++) {
+		const uint8_t* p = e->ref[0] + y * VST; uint8_t *b = e->hb + y * VST, *h = e->hh + y * VST, *j = e->hj + y * VST;
+		for (x = -VPAD + m; x < VW + VPAD - m; x++) { b[x] = (uint8_t)v_clip((V6(p + x, 1) + 16) >> 5); h[x] = (uint8_t)v_clip((V6(p + x, VST) + 16) >> 5); }
+		for (x = -VPAD; x < VW + VPAD; x++) t[x + VPAD] = V6(p + x, VST);
+		for (x = -VPAD + m; x < VW + VPAD - m; x++) j[x] = (uint8_t)v_clip((V6(t + (x + VPAD), 1) + 512) >> 10);
+	}
+}
+static void v_pred(const venc* e, int x, int y, int n, int mx, int my, uint8_t* d, int ds)      /* luma, n x n, quarter pixels (8.4.2.2.1) */
+{
+	int o = (y + (my >> 2)) * VST + x + (mx >> 2), i, k; const uint8_t *G = e->ref[0] + o, *b = e->hb + o, *h = e->hh + o, *j = e->hj + o, *p, *q = 0;
+	switch ((my & 3) << 2 | (mx & 3)) {
+	case 0: p = G; break;            case 1: p = G; q = b; break;       case 2: p = b; break;            case 3: p = b; q = G + 1; break;
+	case 4: p = G; q = h; break;     case 5: p = b; q = h; break;       case 6: p = b; q = j; break;     case 7: p = b; q = h + 1; break;
+	case 8: p = h; break;            case 9: p = h; q = j; break;       case 10: p = j; break;           case 11: p = j; q = h + 1; break;
+	case 12: p = h; q = G + VST; break; case 13: p = h; q = b + VST; break; case 14: p = j; q = b + VST; break; default: p = h + 1; q = b + VST;
+	}
+	for (i = 0; i < n; i++, d += ds, p += VST) {
+		if (q) { for (k = 0; k < n; k++) d[k] = (uint8_t)((p[k] + q[k] + 1) >> 1); q += VST; } else memcpy(d, p, n);
+	}
+}
+static void v_predc(const venc* e, int c, int x, int y, int n, int mx, int my, uint8_t* d, int ds)
+{
+	const uint8_t* p = e->ref[c] + (y + (my >> 3)) * (VST / 2) + x + (mx >> 3); int i, k, fx = mx & 7, fy = my & 7, s = VST / 2;
+	for (i = 0; i < n; i++, p += s, d += ds)
+		for (k = 0; k < n; k++) d[k] = (uint8_t)(((8 - fx) * (8 - fy) * p[k] + fx * (8 - fy) * p[k + 1] + (8 - fx) * fy * p[k + s] + fx * fy * p[k + s + 1] + 32) >> 6);
+}
+
+/* ---- costs */
+static int v_sad(const uint8_t* a, int as, const uint8_t* b, int bs, int n)
+{
+	int i, k, s = 0;
+	for (i = 0; i < n; i++, a += as, b += bs) for (k = 0; k < n; k++) s += v_abs(a[k] - b[k]);
+	return s;
+}
+static int v_satd(const uint8_t* a, int as, const uint8_t* b, int bs, int n)
+{
+	int x, y, i, s = 0, d[16];
+	for (y = 0; y < n; y += 4) for (x = 0; x < n; x += 4) {
+		for (i = 0; i < 16; i++) d[i] = a[(y + (i >> 2)) * as + x + (i & 3)] - b[(y + (i >> 2)) * bs + x + (i & 3)];
+		v_had4(d); for (i = 0; i < 16; i++) s += v_abs(d[i]);
+	}
+	return s >> 1;
+}
+static int v_mvbits(int d) { int n = 1; d = v_abs(d); while (d) { n += 2; d >>= 1; } return n; }
+
+/* ---- motion: neighbours and prediction (8.4.1.3). Blocks are the four 8x8 of a macroblock */
+static const vmb* v_mbat(const venc* e, int mx, int my, int cx, int cy)
+{
+	if (mx < 0 || my < 0 || mx >= VMW || my > cy || (my == cy && mx > cx)) return 0;
+	return &e->mb[my * VMW + mx];
+}
+static int v_mvat(const venc* e, int cx, int cy, int bx, int by, int cur, int* v)      /* 8x8 block at bx, by of the picture: -1 not there, 0 intra, 1 mv */
+{
+	const vmb* m; int k = (by & 1) << 1 | (bx & 1);
+	if (bx < 0 || by < 0) return -1;
+	m = v_mbat(e, bx >> 1, by >> 1, cx, cy); v[0] = v[1] = 0;
+	if (!m || (bx >> 1 == cx && by >> 1 == cy && k >= cur)) return -1;
+	if (m->intra) return 0;
+	v[0] = m->mv[k][0]; v[1] = m->mv[k][1]; return 1;
+}
+static void v_mvp(const venc* e, int cx, int cy, int cur, int w, int* p)               /* cur: 0..3, w: its width in 8x8 blocks */
+{
+	int bx = cx * 2 + (cur & 1), by = cy * 2 + (cur >> 1), a[2], b[2], c[2], A, B, C;
+	A = v_mvat(e, cx, cy, bx - 1, by, cur, a); B = v_mvat(e, cx, cy, bx, by - 1, cur, b); C = v_mvat(e, cx, cy, bx + w, by - 1, cur, c);
+	if (C < 0) C = v_mvat(e, cx, cy, bx - 1, by - 1, cur, c);
+	if (A < 0) a[0] = a[1] = 0;
+	if (B < 0) b[0] = b[1] = 0;
+	if (C < 0) c[0] = c[1] = 0;
+	if (B < 0 && C < 0 && A >= 0) { p[0] = a[0]; p[1] = a[1]; }
+	else if ((A == 1) + (B == 1) + (C == 1) == 1) { const int* q = A == 1 ? a : B == 1 ? b : c; p[0] = q[0]; p[1] = q[1]; }
+	else { p[0] = v_med(a[0], b[0], c[0]); p[1] = v_med(a[1], b[1], c[1]); }
+}
+static void v_skipmv(const venc* e, int cx, int cy, int* p)
+{
+	int a[2], b[2], A = v_mvat(e, cx, cy, cx * 2 - 1, cy * 2, 0, a), B = v_mvat(e, cx, cy, cx * 2, cy * 2 - 1, 0, b);
+	if (A < 0 || B < 0 || (A == 1 && !a[0] && !a[1]) || (B == 1 && !b[0] && !b[1])) { p[0] = p[1] = 0; return; }
+	v_mvp(e, cx, cy, 0, 2, p);
+}
+static int v_search(const venc* e, int x, int y, int n, const int* p, const int (*cand)[2], int nc, int* mv)
+{
+	const uint8_t* s = e->src[0] + y * VW + x; uint8_t t[256]; int i, k, best = 1 << 30, bx = 0, by = 0, step, lam = e->lambda;
+	const int x0 = -x - 24, x1 = VW - n - x + 24, y0 = -y - 24, y1 = VH - n - y + 24;
+#define VTRY(X, Y) do { int X_ = (X), Y_ = (Y); if (X_ >= x0 && X_ <= x1 && Y_ >= y0 && Y_ <= y1) { \
+		int c_ = v_sad(s, VW, e->ref[0] + (y + Y_) * VST + x + X_, VST, n) + lam * (v_mvbits(4 * X_ - p[0]) + v_mvbits(4 * Y_ - p[1])); \
+		if (c_ < best) { best = c_; bx = X_; by = Y_; } } } while (0)
+	VTRY(0, 0); VTRY((p[0] + 2) >> 2, (p[1] + 2) >> 2);
+	for (i = 0; i < nc; i++) VTRY((cand[i][0] + 2) >> 2, (cand[i][1] + 2) >> 2);
+	if (n == 16 && best > 256 * 6) { int gx, gy; for (gy = -24; gy <= 24; gy += 4) for (gx = -32; gx <= 32; gx += 4) VTRY(gx, gy); }
+	for (step = 4; step; step >>= 1) for (k = 0; k < 16; k++) {
+		int ox = bx, oy = by;
+		VTRY(ox - step, oy); VTRY(ox + step, oy); VTRY(ox, oy - step); VTRY(ox, oy + step);
+		VTRY(ox - step, oy - step); VTRY(ox + step, oy - step); VTRY(ox - step, oy + step); VTRY(ox + step, oy + step);
+		if (ox == bx && oy == by) break;
+	}
+#undef VTRY
+	mv[0] = 4 * bx; mv[1] = 4 * by; best = 1 << 30;
+	for (step = 2; step; step--) {
+		int ox = mv[0], oy = mv[1];
+		for (i = 0; i < 9; i++) {
+			int X = ox + step * (i == 0 ? 0 : (i - 1) % 3 - 1), Y = oy + step * (i == 0 ? 0 : (i - 1) / 3 - 1), c;
+			if (i == 5 || X < 4 * x0 || X > 4 * x1 || Y < 4 * y0 || Y > 4 * y1) continue;
+			v_pred(e, x, y, n, X, Y, t, 16); c = v_satd(s, VW, t, 16, n) + lam * (v_mvbits(X - p[0]) + v_mvbits(Y - p[1]));
+			if (c < best) { best = c; mv[0] = X; mv[1] = Y; }
+		}
+	}
+	return best;
+}
+
+/* ---- intra prediction */
+static void v_i16(const uint8_t* r, int st, int n, int mode, int L, int T, uint8_t* d)      /* n 16: modes V H DC plane; 8: DC H V plane mapped to the same by the caller */
+{
+	int i, k;
+	if (mode == 0) for (i = 0; i < n; i++) memcpy(d + 16 * i, r - st, n);
+	else if (mode == 1) for (i = 0; i < n; i++) memset(d + 16 * i, r[i * st - 1], n);
+	else if (mode == 2) {
+		int s = 0; const int lg = n == 16 ? 4 : 2;
+		if (n == 16) {
+			for (i = 0; i < n; i++) s += (L ? r[i * st - 1] : 0) + (T ? r[i - st] : 0);
+			s = L && T ? (s + 16) >> 5 : L || T ? (s + 8) >> 4 : 128;
+			for (i = 0; i < n; i++) memset(d + 16 * i, s, n);
+		} else for (k = 0; k < 4; k++) {                                          /* each 4x4 of chroma has its own mean */
+			int x = (k & 1) * 4, y = (k >> 1) * 4, a = 0, b = 0;
+			for (i = 0; i < 4; i++) { if (T) a += r[x + i - st]; if (L) b += r[(y + i) * st - 1]; }
+			if (k == 1 && T) s = (a + 2) >> lg; else if (k == 2 && L) s = (b + 2) >> lg;
+			else s = L && T ? (a + b + 4) >> 3 : T ? (a + 2) >> lg : L ? (b + 2) >> lg : 128;
+			for (i = 0; i < 4; i++) memset(d + 16 * (y + i) + x, s, 4);
+		}
+	} else {
+		int h = 0, v = 0, m = n / 2, a, b, c;
+		for (i = 1; i <= m; i++) { h += i * (r[m - 1 + i - st] - r[m - 1 - i - st]); v += i * (r[(m - 1 + i) * st - 1] - r[(m - 1 - i) * st - 1]); }
+		b = n == 16 ? (5 * h + 32) >> 6 : (34 * h + 32) >> 6; c = n == 16 ? (5 * v + 32) >> 6 : (34 * v + 32) >> 6;
+		a = 16 * (r[(n - 1) * st - 1] + r[n - 1 - st]);
+		for (i = 0; i < n; i++) for (k = 0; k < n; k++) d[16 * i + k] = (uint8_t)v_clip((a + b * (k - m + 1) + c * (i - m + 1) + 16) >> 5);
+	}
+}
+#define V3(a, b, c) (uint8_t)(((a) + 2 * (b) + (c) + 2) >> 2)
+#define V2(a, b) (uint8_t)(((a) + (b) + 1) >> 1)
+static int v_i4(const uint8_t* r, int st, int mode, int L, int T, int TR, uint8_t* d)       /* 0: the mode needs samples that are not there */
+{
+	int i, k, e_[13], *e = e_ + 4;                                                /* e[-4..-1] left from below, e[0] corner, e[1..8] top */
+	static const uint8_t needT = 1 << 0 | 1 << 3 | 1 << 7; int z;
+	if ((mode < 8 && needT >> mode & 1 && !T) || (mode == 1 && !L) || (mode == 8 && !L) || (mode >= 4 && mode <= 6 && !(L && T))) return 0;
+	for (i = 0; i < 4; i++) { e[-1 - i] = L ? r[i * st - 1] : 0; e[1 + i] = T ? r[i - st] : 0; e[5 + i] = TR ? r[4 + i - st] : T ? r[3 - st] : 0; }
+	e[0] = L && T ? r[-st - 1] : 0;
+	for (i = 0; i < 4; i++) for (k = 0; k < 4; k++) {
+		uint8_t* q = d + 16 * i + k;
+		switch (mode) {
+		case 0: *q = (uint8_t)e[1 + k]; break;
+		case 1: *q = (uint8_t)e[-1 - i]; break;
+		case 2: *q = (uint8_t)(L && T ? (e[1] + e[2] + e[3] + e[4] + e[-1] + e[-2] + e[-3] + e[-4] + 4) >> 3 : L ? (e[-1] + e[-2] + e[-3] + e[-4] + 2) >> 2 :
+			T ? (e[1] + e[2] + e[3] + e[4] + 2) >> 2 : 128); break;
+		case 3: *q = i + k == 6 ? V3(e[7], e[8], e[8]) : V3(e[1 + i + k], e[2 + i + k], e[3 + i + k]); break;
+		case 4: z = k - i; *q = V3(e[z - 1], e[z], e[z + 1]); break;
+		case 5: z = 2 * k - i;
+			*q = z >= 0 ? (z & 1 ? V3(e[k - (i >> 1) - 1], e[k - (i >> 1)], e[k - (i >> 1) + 1]) : V2(e[k - (i >> 1)], e[k - (i >> 1) + 1])) :
+				z == -1 ? V3(e[-1], e[0], e[1]) : V3(e[-i], e[1 - i], e[2 - i]); break;
+		case 6: z = 2 * i - k;
+			*q = z >= 0 ? (z & 1 ? V3(e[-(i - (k >> 1)) + 1], e[-(i - (k >> 1))], e[-(i - (k >> 1)) - 1]) : V2(e[-(i - (k >> 1))], e[-(i - (k >> 1)) - 1])) :
+				z == -1 ? V3(e[-1], e[0], e[1]) : V3(e[k], e[k - 1], e[k - 2]); break;
+		case 7: z = k + (i >> 1); *q = i & 1 ? V3(e[1 + z], e[2 + z], e[3 + z]) : V2(e[1 + z], e[2 + z]); break;
+		default: z = k + 2 * i; { int y = i + (k >> 1);
+			*q = z > 5 ? (uint8_t)e[-4] : z == 5 ? V3(e[-3], e[-4], e[-4]) : z & 1 ? V3(e[-1 - y], e[-2 - y], e[-3 - y]) : V2(e[-1 - y], e[-2 - y]); }
+		}
+	}
+	return 1;
+}
+
+/* ---- one macroblock */
+typedef struct { int l4[16][16], ldc[16], cdc[2][4], cac[2][4][16]; uint8_t pc[2][256]; int mvd[4][2], rem[16]; } vres;
+static const uint8_t v_bx[16] = { 0,1,0,1,2,3,2,3,0,1,0,1,2,3,2,3 }, v_by[16] = { 0,0,1,1,0,0,1,1,2,2,3,3,2,2,3,3 };
+
+static void v_chroma(venc* e, vmb* m, vres* R, int cx, int cy)                        /* residual of both chroma planes on R->pc; sets cbp's chroma part */
+{
+	int c, k, i, any = 0, anyac = 0, st = VST / 2, q = e->qpc, w[16], t[2][4][16];
+	for (c = 0; c < 2; c++) {
+		const uint8_t* s = e->src[1 + c] + cy * 8 * (VW / 2) + cx * 8; int dc[4], a, b, f, g, sh = 16 + q / 6, rd = (1 << sh) / (m->intra ? 3 : 6), z = 0;
+		for (k = 0; k < 4; k++) {
+			v_fdct(w, s + (k >> 1) * 4 * (VW / 2) + (k & 1) * 4, VW / 2, R->pc[c] + (k >> 1) * 64 + (k & 1) * 4, 16);
+			dc[k] = w[0]; m->nzc[c][k] = (uint8_t)v_quant(w, R->cac[c][k], q, m->intra, 1); anyac |= m->nzc[c][k];
+		}
+		a = dc[0] + dc[1]; b = dc[0] - dc[1]; f = dc[2] + dc[3]; g = dc[2] - dc[3]; dc[0] = a + f; dc[1] = b + g; dc[2] = a - f; dc[3] = b - g;
+		for (k = 0; k < 4; k++) { int l = (v_abs(dc[k]) * v_mf[q % 6][0] + rd) >> sh; R->cdc[c][k] = dc[k] < 0 ? -l : l; z |= l; }
+		if (z) { m->dcc |= (uint8_t)(1 << c); any = 1; }
+	}
+	m->cbp = (uint8_t)((m->cbp & 15) | (anyac ? 32 : any ? 16 : 0));
+	if (!anyac) memset(m->nzc, 0, sizeof m->nzc);
+	for (c = 0; c < 2; c++) {
+		int *l = R->cdc[c], a = l[0] + l[1], b = l[0] - l[1], f = l[2] + l[3], g = l[2] - l[3], d[4]; uint8_t* r = e->rec[1 + c] + cy * 8 * st + cx * 8;
+		d[0] = a + f; d[1] = b + g; d[2] = a - f; d[3] = b - g;
+		for (k = 0; k < 4; k++) {
+			for (i = 0; i < 16; i++) t[c][k][i] = 0;
+			if (m->nzc[c][k]) v_dequant(R->cac[c][k], t[c][k], q, 1);
+			t[c][k][0] = (d[k] * v_v[q % 6][0] * (1 << q / 6)) >> 1;
+			v_idct(t[c][k], r + (k >> 1) * 4 * st + (k & 1) * 4, st, R->pc[c] + (k >> 1) * 64 + (k & 1) * 4, 16);
+		}
+	}
+}
+static int v_modeat(const venc* e, int cx, int cy, int x, int y, const int8_t* cur)   /* intra 4x4 mode of a block beside; -1 not there */
+{
+	const vmb* m; int mx = cx, my = cy;
+	if (x < 0) { mx--; x += 4; }
+	if (y < 0) { my--; y += 4; }
+	if (mx == cx && my == cy) return cur[y * 4 + x];
+	if (mx < 0 || my < 0) return -1;
+	m = &e->mb[my * VMW + mx]; return m->i4 ? m->m4[y * 4 + x] : 2;
+}
+static void v_code_mb(venc* e, vmb* m, vres* R, int cx, int cy, int p)
+{
+	vbits* o = &e->o; const vmb *A = cx ? m - 1 : 0, *B = cy ? m - VMW : 0; int i, k, c, z[16];
+	if (p) {
+		v_enc(o, 11 + (A && !A->skip) + (B && !B->skip), m->skip);
+		if (m->skip) return;
+		v_enc(o, 14, m->intra);
+	}
+	if (m->intra) {
+		int b = p ? 17 : 3;
+		v_enc(o, p ? 17 : 3 + (A && !A->i4) + (B && !B->i4), m->i16);
+		if (m->i16) {
+			v_term(o, 0); v_enc(o, b + (p ? 1 : 3), (m->cbp & 15) != 0); v_enc(o, b + (p ? 2 : 4), m->cbp > 15);
+			if (m->cbp > 15) v_enc(o, b + (p ? 2 : 5), m->cbp > 31);
+			v_enc(o, b + (p ? 3 : 6), m->i16m >> 1); v_enc(o, b + (p ? 3 : 7), m->i16m & 1);
+		} else for (i = 0; i < 16; i++) {
+			v_enc(o, 68, R->rem[i] < 0);
+			if (R->rem[i] >= 0) for (k = 0; k < 3; k++) v_enc(o, 69, R->rem[i] >> k & 1);
+		}
+		v_enc(o, 64 + (A && A->intra && A->cmode) + (B && B->intra && B->cmode), m->cmode > 0);
+		if (m->cmode) { v_enc(o, 67, m->cmode > 1); if (m->cmode > 1) v_enc(o, 67, m->cmode > 2); }
+	} else {
+		v_enc(o, 15, 0); v_enc(o, 16, m->p8);
+		if (m->p8) for (i = 0; i < 4; i++) v_enc(o, 21, 1);
+		for (i = 0; i < (m->p8 ? 4 : 1); i++) for (c = 0; c < 2; c++) {
+			const vmb *a = i & 1 ? m : A, *b = i & 2 ? m : B; int s = 0, d = R->mvd[i][c], q = v_abs(d), base = c ? 47 : 40;
+			if (a) s += c ? a->mvdy[i ^ 1] : a->mvdx[i ^ 1];
+			if (b) s += c ? b->mvdy[i ^ 2] : b->mvdx[i ^ 2];
+			v_enc(o, base + (s < 3 ? 0 : s > 32 ? 2 : 1), q > 0);
+			for (k = 1; k <= q && k < 9; k++) v_enc(o, base + (k < 4 ? k + 2 : 6), q > k);
+			if (q >= 9) v_expgolomb(o, q - 9, 3);
+			if (q) v_byp(o, d < 0);
+			q = q > 255 ? 255 : q;
+			for (k = 0; k < 4; k++) if (k == i || !m->p8) { if (c) m->mvdy[k] = (uint8_t)q; else m->mvdx[k] = (uint8_t)q; }
+		}
+	}
+	if (!m->i16) {
+		for (i = 0; i < 4; i++) {
+			const vmb *a = i & 1 ? m : A, *b = i & 2 ? m : B;
+			v_enc(o, 73 + (a && !(a->cbp >> (i ^ 1) & 1)) + 2 * (b && !(b->cbp >> (i ^ 2) & 1)), m->cbp >> i & 1);
+		}
+		v_enc(o, 77 + (A && A->cbp > 15) + 2 * (B && B->cbp > 15), m->cbp > 15);
+		if (m->cbp > 15) v_enc(o, 81 + (A && A->cbp > 31) + 2 * (B && B->cbp > 31), m->cbp > 31);
+	}
+	if (!m->cbp && !m->i16) return;
+	v_enc(o, 60, 0);                                                              /* mb_qp_delta: one qp for the whole picture */
+#define VCBF(cat, a, b, x) v_enc(o, 85 + 4 * (cat) + (A_ ? (a) : m->intra) + 2 * (B_ ? (b) : m->intra), x)
+	if (m->i16) {
+		const vmb *A_ = A, *B_ = B; VCBF(0, A->dc, B->dc, m->dc);
+		if (m->dc) { for (i = 0; i < 16; i++) z[i] = R->ldc[v_zig[i]]; v_resid(o, z, 16, 0); }
+	}
+	for (i = 0; i < 16; i++) if (m->cbp >> (i >> 2) & 1) {
+		int x = v_bx[i], y = v_by[i], n = y * 4 + x, f = m->i16; const vmb *A_ = x ? m : A, *B_ = y ? m : B;
+		VCBF(f ? 1 : 2, A_->nz[x ? n - 1 : n + 3], B_->nz[y ? n - 4 : n + 12], m->nz[n]);
+		if (m->nz[n]) { for (k = f; k < 16; k++) z[k - f] = R->l4[n][v_zig[k]]; v_resid(o, z, 16 - f, f ? 1 : 2); }
+	}
+	if (m->cbp > 15) for (c = 0; c < 2; c++) {
+		const vmb *A_ = A, *B_ = B; VCBF(3, A->dcc >> c & 1, B->dcc >> c & 1, m->dcc >> c & 1);
+		if (m->dcc >> c & 1) v_resid(o, R->cdc[c], 4, 3);
+	}
+	if (m->cbp > 31) for (c = 0; c < 2; c++) for (i = 0; i < 4; i++) {
+		const vmb *A_ = i & 1 ? m : A, *B_ = i & 2 ? m : B; VCBF(4, A_->nzc[c][i ^ 1], B_->nzc[c][i ^ 2], m->nzc[c][i]);
+		if (m->nzc[c][i]) { for (k = 1; k < 16; k++) z[k - 1] = R->cac[c][i][v_zig[k]]; v_resid(o, z, 15, 4); }
+	}
+}
+static void v_mb(venc* e, int cx, int cy, int p)
+{
+	static const uint8_t c2l[4] = { 2, 1, 0, 3 };                                /* chroma modes DC H V plane as v_i16's */
+	vmb *m = &e->mb[cy * VMW + cx], *old = &e->old[cy * VMW + cx]; vres R; int x = cx * 16, y = cy * 16, L = cx > 0, T = cy > 0, i, k, best = 1 << 30, how = 0;
+	const uint8_t* s = e->src[0] + y * VW + x; uint8_t *r = e->rec[0] + y * VST + x, P[256], Q[256], tp[256]; int lam = e->lambda, w[16], mv8[4][2], mv16[2] = {0, 0}, c;
+	memset(m, 0, sizeof *m); memset(&R, 0, sizeof R);
+	if (p) {
+		int pm[2], sk[2], cand[4][2], n = 0, c8 = lam * 6, b;
+		v_skipmv(e, cx, cy, sk); v_mvp(e, cx, cy, 0, 2, pm);
+		for (i = 0; i < 4; i++) { cand[i][0] = cand[i][1] = 0; }
+		cand[n][0] = old->mv[0][0]; cand[n++][1] = old->mv[0][1]; cand[n][0] = sk[0]; cand[n++][1] = sk[1];
+		if (L) { cand[n][0] = m[-1].mv[1][0]; cand[n++][1] = m[-1].mv[1][1]; }
+		if (T) { cand[n][0] = m[-VMW].mv[2][0]; cand[n++][1] = m[-VMW].mv[2][1]; }
+		best = v_search(e, x, y, 16, pm, (const int (*)[2])cand, n, mv16) + lam; how = 1;
+		if (sk[0] >= 4 * (-x - 24) && sk[0] <= 4 * (VW - 16 - x + 24) && sk[1] >= 4 * (-y - 24) && sk[1] <= 4 * (VH - 16 - y + 24)) {
+			v_pred(e, x, y, 16, sk[0], sk[1], P, 16); b = v_satd(s, VW, P, 16, 16);
+			if (b <= best) { best = b; mv16[0] = sk[0]; mv16[1] = sk[1]; }
+		}
+		if (best > 16 * lam) {
+			cand[0][0] = mv16[0]; cand[0][1] = mv16[1];
+			for (i = 0; i < 4; i++) {                                             /* each predicts from the ones before it */
+				int q[2]; v_mvp(e, cx, cy, i, 1, q); c8 += v_search(e, x + (i & 1) * 8, y + (i >> 1) * 8, 8, q, (const int (*)[2])cand, n, mv8[i]);
+				m->mv[i][0] = (int16_t)mv8[i][0]; m->mv[i][1] = (int16_t)mv8[i][1];
+			}
+			if (c8 < best) { best = c8; how = 2; }
+		}
+		best -= 3 * lam;
+	}
+	/* intra 16x16 */
+	for (k = 0; k < 4; k++) {
+		if ((k == 0 && !T) || (k == 1 && !L) || (k == 3 && !(L && T))) continue;
+		v_i16(r, VST, 16, k, L, T, tp); c = v_satd(s, VW, tp, 16, 16) + lam * 4;
+		if (c < best) { best = c; how = 3; m->i16m = (uint8_t)k; memcpy(Q, tp, 256); }
+	}
+	if (!p || how == 3 || best > 40 * lam) {                                      /* intra 4x4: predicts from its own reconstruction, so it is made while it is tried */
+		int sum = lam * 12, l4[16][16], rem[16]; int8_t md[16]; uint8_t nz[16], keep[16 * 16];
+		for (i = 0; i < 16; i++) memcpy(keep + 16 * i, r + i * VST, 16);
+		for (i = 0; i < 16 && sum < best; i++) {
+			int bx = v_bx[i], by = v_by[i], n = by * 4 + bx, l = L || bx, t = T || by, tr, a = v_modeat(e, cx, cy, bx - 1, by, md), b = v_modeat(e, cx, cy, bx, by - 1, md);
+			int mp = a < 0 || b < 0 ? 2 : a < b ? a : b, bc = 1 << 30, bm = 2; uint8_t pb[64 + 16], bp[64 + 16], *rb = r + by * 4 * VST + bx * 4;
+			tr = by == 0 ? (bx < 3 ? T : T && cx < VMW - 1) : i == 1 || i == 2 || i == 4 || i == 6 || i == 8 || i == 9 || i == 10 || i == 12 || i == 14 ? !(i == 1 && !T) : 0;
+			for (k = 0; k < 9; k++) {
+				if (!v_i4(rb, VST, k, l, t, tr && t, pb)) continue;
+				c = v_satd(s + by * 4 * VW + bx * 4, VW, pb, 16, 4) + (k == mp ? 0 : 3 * lam);
+				if (c < bc) { bc = c; bm = k; memcpy(bp, pb, 64); }
+			}
+			md[n] = (int8_t)bm; rem[i] = bm == mp ? -1 : bm < mp ? bm : bm - 1; sum += bc;
+			v_fdct(w, s + by * 4 * VW + bx * 4, VW, bp, 16); nz[n] = (uint8_t)v_quant(w, l4[n], e->qp, 1, 0);
+			memset(w, 0, sizeof w); if (nz[n]) v_dequant(l4[n], w, e->qp, 0);
+			v_idct(w, rb, VST, bp, 16);
+		}
+		if (i == 16 && sum < best) {
+			how = 4; memcpy(R.l4, l4, sizeof l4); memcpy(R.rem, rem, sizeof rem); memcpy(m->m4, md, 16); memcpy(m->nz, nz, 16);
+		} else for (i = 0; i < 16; i++) memcpy(r + i * VST, keep + 16 * i, 16);
+	}
+	m->intra = how >= 3; m->i16 = how == 3; m->i4 = how == 4; m->p8 = how == 2;
+	if (m->intra) {
+		int bc = 1 << 30; memset(m->mv, 0, sizeof m->mv);
+		for (k = 0; k < 4; k++) {
+			int v = c2l[k];
+			if ((v == 0 && !T) || (v == 1 && !L) || (v == 3 && !(L && T))) continue;
+			for (i = c = 0; i < 2; i++) { v_i16(e->rec[1 + i] + cy * 8 * (VST / 2) + cx * 8, VST / 2, 8, v, L, T, tp + 8 * i); c += v_satd(e->src[1 + i] + cy * 8 * (VW / 2) + cx * 8, VW / 2, tp + 8 * i, 16, 8); }
+			if (c + lam * k < bc) { bc = c + lam * k; m->cmode = (uint8_t)k; for (i = 0; i < 8; i++) { memcpy(R.pc[0] + 16 * i, tp + 16 * i, 8); memcpy(R.pc[1] + 16 * i, tp + 16 * i + 8, 8); } }
+		}
+	} else {
+		int q[2];
+		for (i = 0; i < 4; i++) {
+			const int* v = how == 2 ? mv8[i] : mv16; int bx = (i & 1) * 8, by = (i >> 1) * 8;
+			if (how == 2 || !i) { if (how != 2) for (k = 0; k < 4; k++) { m->mv[k][0] = (int16_t)mv16[0]; m->mv[k][1] = (int16_t)mv16[1]; }
+				v_mvp(e, cx, cy, i, how == 2 ? 1 : 2, q); R.mvd[i][0] = v[0] - q[0]; R.mvd[i][1] = v[1] - q[1]; }
+			v_pred(e, x + bx, y + by, 8, v[0], v[1], Q + 16 * by + bx, 16);
+			for (k = 0; k < 2; k++) v_predc(e, 1 + k, (x + bx) / 2, (y + by) / 2, 4, v[0], v[1], R.pc[k] + 8 * by + bx / 2, 16);
+		}
+	}
+	if (how == 3) {
+		int dc[16], sh = 16 + e->qp / 6, f = (1 << sh) / 3, any = 0, q = e->qp, t[16][16]; m->i16 = 1;
+		for (i = 0; i < 16; i++) { v_fdct(w, s + (i >> 2) * 4 * VW + (i & 3) * 4, VW, Q + (i >> 2) * 64 + (i & 3) * 4, 16); dc[i] = w[0]; m->nz[i] = (uint8_t)v_quant(w, R.l4[i], q, 1, 1); any |= m->nz[i]; }
+		if (any) m->cbp = 15; else memset(m->nz, 0, 16);
+		v_had4(dc);
+		for (i = 0; i < 16; i++) { int l = ((v_abs(dc[i]) >> 1) * v_mf[q % 6][0] + f) >> sh; R.ldc[i] = dc[i] < 0 ? -l : l; if (l) m->dc = 1; }
+		memcpy(dc, R.ldc, sizeof dc); v_had4(dc);
+		for (i = 0; i < 16; i++) {
+			memset(t[i], 0, sizeof t[i]); if (m->nz[i]) v_dequant(R.l4[i], t[i], q, 1);
+			k = dc[i] * v_v[q % 6][0]; t[i][0] = q >= 12 ? k * (1 << (q / 6 - 2)) : (k + (1 << (1 - q / 6))) >> (2 - q / 6);
+			v_idct(t[i], r + (i >> 2) * 4 * VST + (i & 3) * 4, VST, Q + (i >> 2) * 64 + (i & 3) * 4, 16);
+		}
+	} else if (how == 4) { for (i = 0; i < 16; i++) if (m->nz[i]) m->cbp |= (uint8_t)(1 << ((i >> 3) * 2 + (i >> 1 & 1))); }
+	else {
+		for (i = 0; i < 4; i++) {
+			int sum = 0;
+			for (k = 0; k < 4; k++) {
+				int n = (i >> 1) * 8 + (i & 1) * 2 + (k >> 1) * 4 + (k & 1), j;
+				v_fdct(w, s + (n >> 2) * 4 * VW + (n & 3) * 4, VW, Q + (n >> 2) * 64 + (n & 3) * 4, 16); m->nz[n] = (uint8_t)v_quant(w, R.l4[n], e->qp, 0, 0);
+				for (j = 0; j < 16; j++) if (R.l4[n][v_zig[j]]) sum += v_abs(R.l4[n][v_zig[j]]) > 1 ? 9 : j < 6 ? 2 : 1;
+			}
+			if (sum > 3) m->cbp |= (uint8_t)(1 << i);                              /* a few lone small values are not worth their bits */
+			else for (k = 0; k < 4; k++) m->nz[(i >> 1) * 8 + (i & 1) * 2 + (k >> 1) * 4 + (k & 1)] = 0;
+		}
+		for (i = 0; i < 16; i++) {
+			memset(w, 0, sizeof w); if (m->nz[i]) v_dequant(R.l4[i], w, e->qp, 0);
+			v_idct(w, r + (i >> 2) * 4 * VST + (i & 3) * 4, VST, Q + (i >> 2) * 64 + (i & 3) * 4, 16);
+		}
+	}
+	v_chroma(e, m, &R, cx, cy);
+	if (how == 1 && !m->cbp) { int sk[2]; v_skipmv(e, cx, cy, sk); m->skip = mv16[0] == sk[0] && mv16[1] == sk[1]; }
+	v_code_mb(e, m, &R, cx, cy, p);
+}
+
+/* ---- deblocking (8.7) */
+static const uint8_t v_alpha[52] = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4,4,5,6,7,8,9,10,12,13,15,17,20,22,25,28,32,36,40,45,50,56,63,71,80,90,101,113,127,144,162,182,203,226,255,255 };
+static const uint8_t v_beta[52] = { 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,2,2,3,3,3,3,4,4,4,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,14,14,15,15,16,16,17,17,18,18 };
+static const uint8_t v_tc0[52][3] = { {0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},
+	{0,0,1},{0,0,1},{0,0,1},{0,0,1},{0,1,1},{0,1,1},{1,1,1},{1,1,1},{1,1,1},{1,1,1},{1,1,2},{1,1,2},{1,1,2},{1,1,2},{1,2,3},{1,2,3},{2,2,3},{2,2,4},{2,3,4},{2,3,4},{3,3,5},{3,4,6},{3,4,6},
+	{4,5,7},{4,5,8},{4,6,9},{5,7,10},{6,8,11},{6,8,13},{7,10,14},{8,11,16},{9,12,18},{10,13,20},{11,15,23},{13,17,25} };
+static void v_edge(uint8_t* q, int d, int s, int n, int bs, int qp, int chroma)        /* n samples along s; d steps across the edge */
+{
+	int a = v_alpha[qp], b = v_beta[qp], i, t0 = bs < 4 ? v_tc0[qp][bs - 1] : 0;
+	for (i = 0; i < n; i++, q += s) {
+		int p0 = q[-d], p1 = q[-2 * d], q0 = q[0], q1 = q[d], p2, q2, ap, aq;
+		if (v_abs(p0 - q0) >= a || v_abs(p1 - p0) >= b || v_abs(q1 - q0) >= b) continue;
+		if (chroma) {
+			if (bs == 4) { q[-d] = (uint8_t)((2 * p1 + p0 + q1 + 2) >> 2); q[0] = (uint8_t)((2 * q1 + q0 + p1 + 2) >> 2); }
+			else { int t = v_med(-t0 - 1, t0 + 1, ((q0 - p0) * 4 + p1 - q1 + 4) >> 3); q[-d] = (uint8_t)v_clip(p0 + t); q[0] = (uint8_t)v_clip(q0 - t); }
+			continue;
+		}
+		p2 = q[-3 * d]; q2 = q[2 * d]; ap = v_abs(p2 - p0) < b; aq = v_abs(q2 - q0) < b;
+		if (bs == 4) {
+			int sm = v_abs(p0 - q0) < (a >> 2) + 2;
+			if (ap && sm) { int p3 = q[-4 * d]; q[-d] = (uint8_t)((p2 + 2 * p1 + 2 * p0 + 2 * q0 + q1 + 4) >> 3); q[-2 * d] = (uint8_t)((p2 + p1 + p0 + q0 + 2) >> 2); q[-3 * d] = (uint8_t)((2 * p3 + 3 * p2 + p1 + p0 + q0 + 4) >> 3); }
+			else q[-d] = (uint8_t)((2 * p1 + p0 + q1 + 2) >> 2);
+			if (aq && sm) { int q3 = q[3 * d]; q[0] = (uint8_t)((p1 + 2 * p0 + 2 * q0 + 2 * q1 + q2 + 4) >> 3); q[d] = (uint8_t)((p0 + q0 + q1 + q2 + 2) >> 2); q[2 * d] = (uint8_t)((2 * q3 + 3 * q2 + q1 + q0 + p0 + 4) >> 3); }
+			else q[0] = (uint8_t)((2 * q1 + q0 + p1 + 2) >> 2);
+		} else {
+			int tc = t0 + ap + aq, t = v_med(-tc, tc, ((q0 - p0) * 4 + p1 - q1 + 4) >> 3);
+			q[-d] = (uint8_t)v_clip(p0 + t); q[0] = (uint8_t)v_clip(q0 - t);
+			if (ap) q[-2 * d] = (uint8_t)(p1 + v_med(-t0, t0, (p2 + ((p0 + q0 + 1) >> 1) - 2 * p1) >> 1));
+			if (aq) q[d] = (uint8_t)(q1 + v_med(-t0, t0, (q2 + ((p0 + q0 + 1) >> 1) - 2 * q1) >> 1));
+		}
+	}
+}
+static void v_deblock(venc* e)
+{
+	int cx, cy, dir, ed, i, c;
+	for (cy = 0; cy < VMH; cy++) for (cx = 0; cx < VMW; cx++) {
+		const vmb* m = &e->mb[cy * VMW + cx];
+		for (dir = 0; dir < 2; dir++) for (ed = 0; ed < 4; ed++) {
+			const vmb* a = ed ? m : dir ? m - VMW : m - 1; int st = VST, x = cx * 16, y = cy * 16;
+			if (!ed && !(dir ? cy : cx)) continue;
+			for (i = 0; i < 4; i++) {
+				int n = dir ? ed * 4 + i : i * 4 + ed, o = ed ? (dir ? n - 4 : n - 1) : (dir ? n + 12 : n + 3), bs;
+				const int16_t *u = m->mv[(n >> 3) * 2 + (n >> 1 & 1)], *v = a->mv[(o >> 3) * 2 + (o >> 1 & 1)];
+				bs = m->intra || a->intra ? (ed ? 3 : 4) : m->nz[n] || a->nz[o] ? 2 : v_abs(u[0] - v[0]) >= 4 || v_abs(u[1] - v[1]) >= 4;
+				if (!bs) continue;
+				v_edge(e->rec[0] + (y + (dir ? ed * 4 : i * 4)) * st + x + (dir ? i * 4 : ed * 4), dir ? st : 1, dir ? 1 : st, 4, bs, e->qp, 0);
+				if (!(ed & 1)) for (c = 1; c < 3; c++)
+					v_edge(e->rec[c] + (y / 2 + (dir ? ed * 2 : i * 2)) * (st / 2) + x / 2 + (dir ? i * 2 : ed * 2), dir ? st / 2 : 1, dir ? 1 : st / 2, 2, bs, e->qpc, 1);
+			}
+		}
+	}
+}
+
+/* ---- the units of one picture */
+static void v_hrd(vbits* o) { v_ue(o, 0); v_u(o, 1, 4); v_u(o, 3, 4); v_ue(o, 15624); v_ue(o, 15624); v_u(o, 0, 1); v_u(o, 17, 5); v_u(o, 6, 5); v_u(o, 6, 5); v_u(o, 24, 5); }
+static void v_heads(venc* e, int since)                                               /* since: pictures since the last whole one before this */
+{
+	vbits* o = &e->o;
+	v_unit(o, 0x09); v_u(o, e->idr ? 0 : 1, 3); v_end(o);
+	if (e->idr) {
+		v_unit(o, 0x27); v_u(o, 77, 8); v_u(o, 0x40, 8); v_u(o, 21, 8); v_ue(o, 0); v_ue(o, 2); v_ue(o, 2); v_ue(o, 1); v_u(o, 0, 1);
+		v_ue(o, VMW - 1); v_ue(o, VMH - 1); v_u(o, 1, 1); v_u(o, 0, 2); v_u(o, 1, 1);    /* whole pictures, no direct 8x8, no crop, VUI: */
+		v_u(o, 1, 1); v_u(o, 1, 8); v_u(o, 2, 2); v_u(o, 1, 1); v_u(o, 5, 3); v_u(o, 1, 1); v_u(o, 0, 2);          /* square pixels, full range */
+		v_u(o, 1, 1); v_u(o, 4004, 32); v_u(o, 240000, 32); v_u(o, 1, 1); v_u(o, 1, 1); v_hrd(o); v_u(o, 1, 1); v_hrd(o); v_u(o, 0, 1); v_u(o, 1, 1); v_u(o, 0, 1); v_end(o);
+		v_unit(o, 0x28); v_ue(o, 0); v_ue(o, 0); v_u(o, 1, 1); v_u(o, 0, 1); v_ue(o, 0); v_ue(o, 0); v_ue(o, 0); v_u(o, 0, 3); v_se(o, 0); v_se(o, 0); v_se(o, 0); v_u(o, 0, 3); v_end(o);
+		v_unit(o, 0x06); v_u(o, 0, 8); v_u(o, 10, 8); v_ue(o, 0); v_u(o, 90000, 18); v_u(o, 0, 18); v_u(o, 90000, 18); v_u(o, 0, 18); v_u(o, 64, 7); v_end(o);
+	}
+	v_unit(o, 0x06); v_u(o, 1, 8); v_u(o, 3, 8); v_u(o, 2 * since, 7); v_u(o, 0, 7); v_u(o, 0, 4); v_u(o, 0, 1); v_u(o, 16, 5); v_end(o);
+}
+static int64_t v_picture(venc* e, const uint8_t* yuv, int qp, int since, uint8_t* out, int64_t cap)
+{
+	vbits* o = &e->o; int cx, cy, p = !e->idr;
+	memset(o, 0, sizeof *o); o->b = out; o->cap = cap; e->qp = qp; e->qpc = v_qpc[qp];
+	{ int k = (qp - 12) / 3, r = (qp - 12) % 3; static const int t[3] = { 4, 5, 6 }; if (qp < 12) { k = 0; r = 0; } e->lambda = (t[r] << (k / 2)) * (k & 1 ? 181 : 128) / 512; if (e->lambda < 1) e->lambda = 1; }
+	e->src[0] = yuv; e->src[1] = yuv + VW * VH; e->src[2] = yuv + VW * VH * 5 / 4;
+	v_heads(e, since);
+	v_unit(o, e->idr ? 0x25 : 0x21); v_ue(o, 0); v_ue(o, e->idr ? 7 : 5); v_ue(o, 0); v_u(o, e->frame_num & 63, 6);
+	if (e->idr) v_ue(o, e->idr_id & 1); else v_u(o, 0, 2);
+	if (e->idr) v_u(o, 0, 2); else { v_u(o, 0, 1); v_ue(o, 0); }
+	v_se(o, qp - 26); while (o->nacc) v_bit(o, 1);
+	v_start(o, qp, p);
+	for (cy = 0; cy < VMH; cy++) for (cx = 0; cx < VMW; cx++) { v_mb(e, cx, cy, p); v_term(o, cy == VMH - 1 && cx == VMW - 1); }
+	while (o->nacc) v_bit(o, 0);
+	return o->n;
+}
+
+API void* lsw_h264_open(void)
+{
+	venc* e = calloc(1, sizeof *e); int i; if (!e) abort();
+	for (i = 0; i < 9; i++) { e->mem[i] = calloc(VRH + 1, VST); if (!e->mem[i]) abort(); }
+	return e;
+}
+API void lsw_h264_close(void* h) { venc* e = h; int i; for (i = 0; i < 9; i++) free(e->mem[i]); free(e); }
+static void v_planes(venc* e, int odd)
+{
+	int i, c; for (i = 0; i < 6; i++) { c = i % 3; (((i / 3) ^ odd) ? e->ref : e->rec)[c] = e->mem[i] + (c ? VPAD / 2 * (VST / 2) + VPAD / 2 : VPAD * VST + VPAD); }
+	e->hb = e->mem[6] + VPAD * VST + VPAD; e->hh = e->mem[7] + VPAD * VST + VPAD; e->hj = e->mem[8] + VPAD * VST + VPAD;
+}
+/* Encode picture `num` of a movie (planar 4:2:0, full range), as a whole one if idr, with quantiser qp or, while it takes more than most
+ * bytes, a coarser one. since: pictures since the last whole one before this (0 for the movie's first); ids: whole ones before it. Returns the bytes (more than cap: out is too small);
+ * *used the quantiser, rec (may be 0) the decoded picture. */
+API int64_t lsw_h264_picture(void* h, const uint8_t* yuv, int64_t num, int64_t idr, int64_t since, int64_t ids, int64_t qp, int64_t most, uint8_t* out, int64_t cap, int64_t* used, uint8_t* rec)
+{
+	venc* e = h; int64_t n; int c, y;
+	v_planes(e, (int)(num & 1)); e->idr = idr != 0; e->frame_num = idr ? 0 : (int)since; e->idr_id = (int)ids;
+	if (!idr) v_halves(e);
+	memcpy(e->old, e->mb, sizeof e->mb);
+	while ((n = v_picture(e, yuv, (int)qp, (int)since, out, cap)) > most && qp < 51) qp++;
+	v_deblock(e); *used = qp;
+	v_border(e->rec[0], VW, VH, VPAD, VST); for (c = 1; c < 3; c++) v_border(e->rec[c], VW / 2, VH / 2, VPAD / 2, VST / 2);
+	if (rec) for (c = 0; c < 3; c++) for (y = 0; y < (c ? VH / 2 : VH); y++) { int w = c ? VW / 2 : VW; memcpy(rec, e->rec[c] + y * (c ? VST / 2 : VST), w); rec += w; }
+	return n;
 }

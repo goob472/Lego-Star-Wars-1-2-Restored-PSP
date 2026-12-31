@@ -1,0 +1,5 @@
+# LSW1's intro movie (lsw1_movies.c, issue #218)
+wrap 0x00191a04 lsw1_movie_name_pre,-   # movie player: jal 0x5068(path, name of movie s3)
+wrap 0x000f5d14 lsw1_movie_intro_pre,-  # jal 0x1919a0(0): start of the title after a demo
+wrap 0x0010c6f8 lsw1_movie_intro_pre,-  # title screen, 30 s without a button
+wrap 0x0010f0a0 lsw1_movie_intro_pre,-  # its list (New Game ..), the same

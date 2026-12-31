@@ -20,8 +20,8 @@ $CXX "$OBJ"/*.o -o "$OUT/atracdenc"; rm -rf "$OBJ"
 echo "built $OUT/vag2wav and $OUT/atracdenc"
 [ "$(uname -s)" = Darwin ] || exit 0
 
-# FFmpeg, unmodified and only what the XMB background needs (LSW1-PSP/tools/xmb_art.py: one frame of LSW1's MPEG-2 intro movie as a
-# PNG; mpegvideo is how FFmpeg recognises the movie's video stream). No GPL or nonfree parts, no libraries outside macOS itself.
+# FFmpeg, unmodified and only what the XMB background and the start movie need (LSW1-PSP/tools/xmb_art.py, pmf.py: the
+# pictures of LSW1's MPEG-2 intro movie as PNGs; mpegvideo is how FFmpeg recognises the movie's video stream). No GPL or nonfree parts, no libraries outside macOS itself.
 FV=9.1; FSHA=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 FURL="https://ffmpeg.org/releases/ffmpeg-$FV.tar.xz"
 FCONF="--disable-everything --disable-autodetect --disable-doc --disable-debug --disable-network --disable-programs --enable-ffmpeg --enable-zlib --enable-protocol=file,pipe --enable-demuxer=mpegps,mpegvideo --enable-parser=mpegvideo --enable-decoder=mpeg2video --enable-filter=scale --enable-encoder=png --enable-muxer=image2pipe"

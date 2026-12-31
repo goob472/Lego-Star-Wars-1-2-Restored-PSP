@@ -2688,3 +2688,24 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   and the dark ceiling above the lightsabers (rows 1 to 47) is stretched to fill the rest. The proportions of all else are kept.
 - **LSW2's half:** 38 columns further to the right: Han with his blaster, Leia, Luke and Vader are whole.
 - **Not checked:** where the PSP's own icon and title cover the picture.
+
+## LSW1's intro movie on the title screen and in the Trailers list (issue #218; 2026-12-31)
+
+- **Asked:** LSW1's start movie in the Trailers list, LSW2's too, the list in alphabetical order, and one of the two by chance as
+  the movie the title screen shows.
+- **The movie:** LSW1's disc has one, `movies/ntsc/demointro.pss` (42.7 s, 640x448 letterboxed, PCM 48000 Hz). LSW2's list had
+  BIONICLE Heroes, Star Wars and Thrillville, not its own intro, movie 0.
+- **Converter** (`LSW1-PSP/tools/pmf.py`, run by `full_build.py` from the player's disc, about 7 s, 7.6 MB): FFmpeg reads the pictures as
+  for the XMB background; H.264 by our own encoder in `tools/fastlib/lswfast.c` (`lsw_h264_*`), sound by our atracdenc as
+  ATRAC3plus, 744 bytes a frame (128 kbit/s) as in LSW2's movies; it could make 352 kbit/s too, a size none of them has. No program or licence was added. The encoder works in
+  whole numbers. 480x272: 8 of 288 lines are cut off at the top and at the bottom, no bars.
+  - **As LSW2's movies are built** (read from their streams): main profile, level 2.1, arithmetic coding, one reference, a whole picture
+    every 59, no B pictures, HRD 2 Mbit/s, full range. Packs of 2048 bytes; before every whole picture a system header and a private
+    stream 2 packet: where the first four pictures end (in packs) and every picture's size. The sound starts 4931/90000 s early,
+    2416 samples, the coder's delay; atracdenc's first frame is left out so that its delay is the same.
+  - **Checked:** FFmpeg decodes all 1280 pictures to exactly the encoder's own (also at quantisers 14 to 44); about 41 dB to the source.
+- **Game** (`src/lsw1_movies.c`): number 22 is `lsw1intro.pmf`; the list moved into the blob (`moves_movies.txt`); the three calls that
+  show movie 0 by themselves (0xf5d14, 0x10c6f8, 0x10f0a0) take 0 or 22 from the system clock, not from the game's random numbers.
+  The game leaves the list after a movie and remembers its row; that is LSW2's.
+- **Test:** `check_movies_218.py` list, title, menu (in regress_all.sh) and full. The sound recorded in PPSSPP is the disc's from start to end,
+  without drift (`full` compares them at five places). **Not tested:** a real PSP.

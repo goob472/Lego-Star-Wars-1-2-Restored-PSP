@@ -5,7 +5,7 @@ there: the scripts then run their own Python versions, slower and with the same 
 Looked for at the path in LSW_FASTLIB (0 = do not use it: tests), else in tools/fastlib/build of the project."""
 import ctypes, math, os, sys
 
-ABI = 10
+ABI = 11
 NAME = 'lswfast' + {'win32': '.dll', 'darwin': '.dylib'}.get(sys.platform, '.so')
 
 
@@ -33,7 +33,8 @@ def _declare(l):
             ('lsw_lift_pairs', I, (P, P, I, I, P, P, P, P, I, P, I)), ('lsw_lift_seen', None, (P, P, P, P, P, I, I)),
             ('lsw_lift_pictures', I, (P, I, P, P, P, P, P, P, P, P, P, I, D, P, P, I, D, P, P, I, I)),
             ('lsw_lift_share', None, (P, I, P, P, I, P, P, I, P)),
-            ('lsw_lift_solve', D, (I, I, P, P, P, P, I, P, P, D, I, P))):
+            ('lsw_lift_solve', D, (I, I, P, P, P, P, I, P, P, D, I, P)),
+            ('lsw_h264_open', P, ()), ('lsw_h264_close', None, (P,)), ('lsw_h264_picture', I, (P, ctypes.c_char_p, I, I, I, I, I, I, P, I, P, P))):
         f = getattr(l, name); f.restype = res; f.argtypes = args
 
 

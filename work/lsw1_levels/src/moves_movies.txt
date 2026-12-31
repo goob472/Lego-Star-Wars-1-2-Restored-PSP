@@ -1,0 +1,2 @@
+# #218: Trailers list {s16 movie, s16 text}[3], -1 (lsw1_movies.c); 3 references
+0x24a660:0x10=lsw1_trailers

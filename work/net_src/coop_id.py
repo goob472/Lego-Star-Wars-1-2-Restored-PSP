@@ -17,7 +17,7 @@ NOT = (
     (r'\.(md|ps1|sh\.bak)$|/run_[^/]*\.sh$|/setlag\.py$|_(test|bench)\.py$|/tools/(check|audit)_[^/]*$|/LSW1-PSP/tools/pp\w+\.py$', 'notes, tests, tools to look into a running game'),
     (r'/net_src/(?!net_(patch|delay|stream)\.py$)[^/]*\.(py|sh)$|/net_src/net_(lagsim|trace)\.c$|/net_src/(hooks|game_syms)_trace\.txt$', 'tests; net_patch, net_delay and net_stream.py patch the game'),
     (r'/lsw1_levels/src/text_\w+\.json$', 'texts'),
-    (r'/LSW1-PSP/tools/(title|legal|clut|xmb_art|cutaudio)\.py$', 'pictures and sound outside the levels'),
+    (r'/LSW1-PSP/tools/(title|legal|clut|xmb_art|pmf|cutaudio)\.py$', 'pictures and sound outside the levels'),
     (r'/LSW1-PSP/tools/(moverank|coverpatch|facesplit|refine|zfight|liftlab|lifts|exact|worldcheck)\.py$|/tools/release_data/', 'which surface is drawn over which'),
     (r'/tools/fastlib/|/LSW1-PSP/tools/(fastlib|workers)\.py$', 'the same bytes, only faster (issue #82)'),
     (r'/work/hd_tex/tools/', 'pictures; the HD build has lobbies of its own'),

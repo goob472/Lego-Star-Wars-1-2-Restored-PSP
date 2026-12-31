@@ -11,7 +11,7 @@ app starts those without unpacking. Bundled:
           the converters' slow loops in C, tools/fastlib)
 On a Mac the same command builds dist/LSW1-2-Restored-PSP-Setup-macOS/Setup.app (+ zip); use tools/mac/build_setup_mac.sh, which prepares
 everything. bin/ then holds vag2wav (ours, replaces FFmpeg for the audio), atracdenc and a small FFmpeg (LGPL; for the XMB
-background), all from tools/mac/build_tools.sh.
+background and LSW1's start movie), all from tools/mac/build_tools.sh.
   licenses/  the legal and licence texts (tools/setup_legal.py), also shown by the window
 No game data: tools/release_data and main.js hold only our code/bytes (audited by make_release_data.py/audit_data.py).
 """
