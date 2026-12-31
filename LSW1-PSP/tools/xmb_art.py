@@ -9,7 +9,8 @@ LSW1+2 (issue #139, used by tools/full_build.py), from the player's own discs, n
                    of that size, so every later allocation stays where it was.
     PIC1.PNG       480x272 background, no logo (the XMB shows ICON0 beside it): LSW1 and LSW2 split on a diagonal.
                    Left, a frame of LSW1's intro movie (frame: an RGB picture of movies/ntsc/demointro.pss at
-                   LSW1_FRAME_T, see lsw1_frame), toned to LSW2's background; right, the LSW2 disc's own PIC1.PNG (pic1).
+                   LSW1_FRAME_T, see lsw1_frame), its dark ceiling stretched to fill the height, toned to LSW2's
+                   background; right, the LSW2 disc's own PIC1.PNG (pic1), moved a little to the right (#219).
                    Only made when both are given (the caller keeps the disc's PIC1 otherwise).
   No PIC0: LSW2's disc has none, and the logo is the icon's.
   PNGs are 8-bit RGB / RGBA, not interlaced (what the PSP's XMB and savedata utility read).
@@ -110,19 +111,32 @@ def _tone(src, ref, k=0.75):
     return Image.fromarray(np.clip(a * (1 - k) + out * k, 0, 255).astype('uint8'))
 
 
+LSW1_SIZE = 231                 # height the LSW1 picture is drawn at: Qui-Gon and Obi-Wan both fit left of the seam (#219)
+LSW1_LEFT = 75                  # columns cut off its left edge: Qui-Gon's lightsaber hilt is then just inside the picture's edge
+LSW1_CEILING = 48               # its top rows, dark ceiling above the lightsabers, stretched to fill the height
+LSW2_RIGHT = 38                 # columns the LSW2 picture is moved to the right: Han is clear of the seam, Luke's hand fits
+
+
 def pic1_split(frame, pic1):
-    """480x272: the LSW1 frame left of a diagonal from (180, 0) to (300, 272), the LSW2 picture right of it (its Vader
-    and heroes stay whole), the edge softened over a few pixels"""
+    """480x272: the LSW1 frame (Qui-Gon, Obi-Wan) left of a diagonal from (180, 0) to (300, 272), the LSW2 picture (Han,
+    Leia, Luke, Vader) right of it, the edge softened over a few pixels"""
     from PIL import ImageDraw, ImageFilter
+    W, H = 480, 272
     l2 = pic1.convert('RGB')
-    if l2.size != (480, 272): l2 = ImageOps.fit(l2, (480, 272), Image.LANCZOS)
-    c = frame.crop((0, LSW1_FRAME_ROWS[0], frame.width, LSW1_FRAME_ROWS[1]))
-    c = c.resize((round(c.width * (4 / 3) / (frame.width / frame.height)), c.height), Image.LANCZOS)  # 4:3 display
-    w = 560; c = c.resize((w, round(c.height * w / c.width)), Image.LANCZOS)
-    c = _tone(c.crop((40, 20, 520, 292)), l2)
-    m = Image.new('L', (480, 272), 0)
-    ImageDraw.Draw(m).polygon([(0, 0), (180, 0), (300, 272), (0, 272)], fill=255)
-    return Image.composite(c, l2, m.filter(ImageFilter.GaussianBlur(1.2)))
+    if l2.size != (W, H): l2 = ImageOps.fit(l2, (W, H), Image.LANCZOS)
+    c = frame.crop((0, LSW1_FRAME_ROWS[0], frame.width, LSW1_FRAME_ROWS[1])); k = LSW1_SIZE / c.height
+    w = round(k * (4 / 3) * frame.height)                                              # the movie is shown 4:3
+    top = H - round(k * (c.height - LSW1_CEILING))
+    p = Image.new('RGB', (w, H))
+    p.paste(c.crop((0, 1, c.width, LSW1_CEILING)).resize((w, top), Image.BICUBIC), (0, 0))      # row 0 is darkened by the letterbox
+    p.paste(c.crop((0, LSW1_CEILING, c.width, c.height)).resize((w, H - top), Image.LANCZOS), (0, top))
+    c = _tone(p.crop((LSW1_LEFT, 0, w, H)), l2)
+    left, right = Image.new('RGB', (W, H)), Image.new('RGB', (W, H))
+    left.paste(c, (0, 0)); right.paste(l2, (LSW2_RIGHT, 0))
+    assert c.width > 300 + 8 and LSW2_RIGHT < 180 - 8                                    # no empty edge at the seam
+    m = Image.new('L', (W, H), 0)
+    ImageDraw.Draw(m).polygon([(0, 0), (180, 0), (300, H), (0, H)], fill=255)
+    return Image.composite(left, right, m.filter(ImageFilter.GaussianBlur(1.2)))
 
 
 def lsw12(psc, gsc, pic1=None, frame=None):

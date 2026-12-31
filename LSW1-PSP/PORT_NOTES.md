@@ -2680,3 +2680,11 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   saves after a level, as it should; the pause menu does not save on closing.
 - **Test:** `build/test/check_shop_nosave_217.py` (in regress_all.sh as `shopns`): the clocks; the Diner left unchanged and after
   opening every page: no save; a hint, an extra, a character bought or a code entered: saved; the Cantina unchanged: no save.
+
+## The XMB background shows all characters (issue #219; 2026-12-31)
+
+- **Asked:** both of LSW1's Jedi fully visible and Han not cut by the seam, which stays where it was, half and half; no empty edges.
+- **LSW1's half:** at the movie picture's full height the two don't fit left of the seam. It is drawn 231 lines high at the bottom,
+  and the dark ceiling above the lightsabers (rows 1 to 47) is stretched to fill the rest. The proportions of all else are kept.
+- **LSW2's half:** 38 columns further to the right: Han with his blaster, Leia, Luke and Vader are whole.
+- **Not checked:** where the PSP's own icon and title cover the picture.
