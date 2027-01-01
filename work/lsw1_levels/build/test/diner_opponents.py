@@ -29,7 +29,7 @@ def chars():
     base, n = f.read_u32(CHARS), f.read_u32(NCHARS)
     return [base + i * STRIDE for i in range(min(n, 64)) if base and f.read_u32(base + i * STRIDE + 0x20c) & 1]
 def players(): return [p for p in (f.read_u32(0x2498dc + 4 * k) for k in range(8)) if p]
-def is_player(c): return f.read(c + 0x290, 1)[0] != 0xff
+def is_player(c): return c in players()      # (not by +0x290: the place of a guest who has just left is all 0)
 
 
 def bolts(secs):

@@ -76,6 +76,22 @@ static int is_loaded(int id)
     return R.v0 != 0;
 }
 
+/* who can walk about in a hub: a character with a model that is no vehicle, unlocked in LSW2 or, in a build with LSW1, as his LSW1 self there (#145).
+ * Type 4 of the model table: the vehicles, and LSW1's characters, which LSW2 has for players with a save of LSW1; on the PS2 they never walk about.
+ * Here they do, if they are in LSW1's own list. */
+int lsw1_twin_state(int id) __attribute__((weak));          /* lsw1_crowd.c: 0 = not in LSW1's list, 1 = locked there, 2 = unlocked, 3 = here already as that one */
+int bh_crowd_can(int id)
+{
+    const u8 *mt = GAME_model_table_ptr; s16 slot; int twin;
+    if (*(volatile u32 *)(GAME_char_table + 4u + (u32)id * 0x48u) & 0x2000u) return 0;
+    if ((u32)(id - 0xa2) < 2u) return 0;                                         /* weirdo1 / Weirdo2 */
+    slot = *(volatile s16 *)(GAME_char_runtime + (u32)id * 0x11cu);
+    if (slot == -1 || !mt) return 0;
+    twin = lsw1_twin_state ? lsw1_twin_state(id) : 0;
+    if (twin == 3 || (mt[(u32)(s32)slot * 0x10u + 2u] == 4 && !twin)) return 0;
+    return GAME_char_unlocked(id) || twin == 2;
+}
+
 /* PS2 FUN_00256f88, run on the loader thread */
 static u16 load_list[4];
 void bh_crowd_load(void)
@@ -138,17 +154,7 @@ void bh_crowd_tick(void)
     for (i = 0; i < 5; i++)
         if (!is_loaded(first[i])) { cand[0] = first[i]; n = 1; break; }
     if (n == 0) {
-        const u8 *mt = GAME_model_table_ptr;
-        for (i = 0; i < CHR_COUNT; i++) {
-            s16 slot;
-            if (*(volatile u32 *)(GAME_char_table + 4u + (u32)i * 0x48u) & 0x2000u) continue;
-            if (is_loaded(i)) continue;
-            if ((u32)(i - 0xa2) < 2u) continue;                                  /* weirdo1 / Weirdo2 */
-            slot = *(volatile s16 *)(GAME_char_runtime + (u32)i * 0x11cu);
-            if (slot == -1 || !mt || mt[(u32)(s32)slot * 0x10u + 2u] == 4) continue;
-            if (!GAME_char_unlocked(i)) continue;
-            cand[n++] = (u16)i;
-        }
+        for (i = 0; i < CHR_COUNT; i++) if (!is_loaded(i) && bh_crowd_can(i)) cand[n++] = (u16)i;
     }
     if (n <= 0) return;
     i = 0;

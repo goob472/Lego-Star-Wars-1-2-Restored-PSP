@@ -2734,6 +2734,21 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **Tests:** `tools/check_releases_185.py` (without a disc), `tools/check_setup_ui.py`; in PPSSPP the sweep of all 105 areas and the
   check of 23 level endings, each with a build from each of the three discs.
 
+## Characters of both games in both hubs (issue #145; 2027-01-01)
+
+- **Who is the same:** each of LSW1's characters one can unlock has a self in LSW2's table: `lsw1_copy_map` by name, and two with other names,
+  The Emperor (1 theemperor, 242 DarthSidious) and Darth Vader (35 darthvader, 327 L1anakin_vader; LSW2's 212 anakin_vader is not in its list).
+- **Cantina** (`bh_crowd.c`): LSW2's numbers only, as the script's list of types holds bytes (0x1ccefc), so an LSW1 unlock brings LSW2's self. LSW2 has
+  the first game's characters as type 4 of the model table, with the vehicles, and the crowd left that type out: now it takes those LSW1 knows.
+- **Diner** (`lsw1_crowd.c`): `guest()` takes LSW2's unlocked ones (0xff7a0) too, unless their LSW1 self is unlocked. `mark_here` keeps both selves of
+  everybody who is there out of the next pick.
+- **Found with it:** 0x152260 marks who is in the Cantina in a list of 240 places on the stack by character number. A player with an LSW1 number (242 and
+  up) wrote behind it: The Emperor (242) over the return address, from 248 on into the caller's frame. `lsw1_cantina_here` (hook 0x1522c0) marks his LSW2 self.
+- **Free Play:** LSW2's list takes the two characters of the hub as they are, and the computer's partner is never asked about. A guest who is locked in LSW2 gives
+  way there as the menu opens, a partner to his LSW1 self, a player who chooses to the first unlocked one of the page (`no_locked`, `lsw1_grid2.c`).
+- **Test:** `check_hub_guests_145.py` cantina, player, freeplay, freeplayme, diner, allcantina, alldiner (in regress_all.sh), `coop_hub_guests_145.py` with two consoles.
+  `diner_opponents.py` took the empty place of a guest who had just left for a player. **Not tested:** a real PSP.
+
 ## L and R tag through the party (issue #114; 2027-01-01)
 
 - **Wanted:** in story, in both games' levels, L and R switch through the party in order, with the tag's own sound and blue light. An addition: neither game

@@ -23,6 +23,7 @@ extern u8 *GAMEG_list_of(int level);    /* 0x150958 */
 extern int GAMEG_button(const char *token, char *out);          /* 0xf41a8: "[TOGGLELEFT]" -> the button's picture */
 extern void GAMEO_sfx_name(const char *name, float *pos);       /* 0x9c9fc */
 int lsw1_char_usable(int id);           /* chars_lsw1.c, 0 = locked */
+int lsw1_twin_of(int id);               /* lsw1_crowd.c: the same character in the other game, -1 = none */
 int lsw1_diner_is_now(void); int lsw1_flow_ctx(void);           /* lsw1_flow.c */
 void lsw1_put_text(const char *s, volatile float *y, volatile float *size, const float *alpha);     /* lsw1_diner_info.c */
 
@@ -86,6 +87,20 @@ static void settle(int back, const s32 *was)
         if (back) came[p] = GAMEG_cursor[p];
     }
 }
+/* #145: a guest of the Cantina can be unlocked in LSW1 alone. Taken over, or left behind as the computer's partner, he would stand in LSW2's list as
+ * one of the two characters, and a partner goes into the level without being asked about (0x150e58, 0x1551b8). So whoever is locked gives way as the menu
+ * opens: a partner to his self of the other game, if that one is unlocked, else, and a player who chooses, to an unlocked one of the page. */
+static void no_locked(void)
+{
+    int p, i, t;
+    for (p = 0; p < 2; p++) {
+        if (GAMEG_ids[p] < 0 || GAMEG_confirm[p] || lsw1_char_usable(GAMEG_ids[p])) continue;
+        t = lsw1_twin_of(GAMEG_ids[p]);
+        if (!GAMEG_active[p] && t >= 0 && t != GAMEG_ids[p ^ 1] && lsw1_char_usable(t)) { GAMEG_ids[p] = (s16)t; continue; }
+        for (i = 0; i < GAMEG_list.count; i++) if (GAMEG_list.list[i].id != GAMEG_ids[p ^ 1] && lsw1_char_usable(GAMEG_list.list[i].id)) break;
+        if (i < GAMEG_list.count) { GAMEG_ids[p] = GAMEG_list.list[i].id; GAMEG_cursor[p] = i; }
+    }
+}
 static int ours(void) { return GAMEG_list_of(GAMEG_level) == (u8 *)&GAMEG_list; }
 
 void lsw1_grid_area(void)              /* every area start (lsw1_flow.c): the page a status screen shows */
@@ -101,7 +116,7 @@ void lsw1_grid_pre(u32 *regs)
     if (!ours()) return;
     if (GAMEG_state == 0 && state_was != 0) {                   /* the menu opens */
         last[0][0] = last[0][1] = last[1][0] = last[1][1] = -1; came[0] = came[1] = -1;
-        show(lsw1_diner_is_now() || lsw1_flow_ctx() >= 0); settle(0, came);
+        show(lsw1_diner_is_now() || lsw1_flow_ctx() >= 0); settle(0, came); no_locked();
     }
     state_was = GAMEG_state;
     if (GAMEG_state != 1 || lsw1_grid_page < 0) return;

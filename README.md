@@ -95,6 +95,7 @@ set pieces and level endings.
 - Studs collected in free roam are banked on exit.
 - A "Force Sparkles: On/Off" row in the Options menu turns off the sparkle on Force objects in every level
   ([RESTORED_FEATURES.md](RESTORED_FEATURES.md)).
+- Characters unlocked in either game walk about in both hubs, the Cantina and Dexter's Diner ([RESTORED_FEATURES.md](RESTORED_FEATURES.md)).
 - "L/R Character Switch" in the Options menu (off by default): in story, in both games' levels (not the vehicle levels), L and R switch
   through the free party members, with the game's own tag, alone and in co-op
   ([RESTORED_FEATURES.md](RESTORED_FEATURES.md)).
