@@ -211,9 +211,12 @@ try:
         check('R to a partner on the brink', all(k and t for k, t in took), flag_off_and_tagged=took); fell = []
         for k in range(4):                                   # and one who really falls, from 2.4 up
             still(20); gather(); f.wait_frames(40); a = U(P1); i = ps.index(a); nxt = ps[(i + 1) % len(ps)]; q = fl3(nxt + 0x6c)
-            [f.write(nxt + o, struct.pack('<3f', q[0], q[1] + 2.4, q[2])) for o in (0x6c, 0x90, 0x9c, 0xa8)]; f.wait_frames(8)
-            f.press('rtrigger', frames=3, wait=False); f.wait_frames(3); h, v = fl3(nxt + 0x6c)[1] - q[1], fl(nxt + 0x7c); f.wait_frames(5); fell.append((round(h, 1), round(v, 1), U(P1) not in (a, nxt))); f.wait_frames(60)
-        check('one who falls from higher up is passed over', all(h > 1.2 and v < -0.2 and t for h, v, t in fell), height_speed_passed=fell)
+            [f.write(nxt + o, struct.pack('<3f', q[0], q[1] + 2.4, q[2])) for o in (0x6c, 0x90, 0x9c, 0xa8)]
+            for _ in range(20):                              # until he is well on his way down
+                f.wait_frames(1)
+                if fl(nxt + 0x7c) < -0.5: break
+            f.press('rtrigger', frames=3, wait=False); f.wait_frames(3); h, v = fl3(nxt + 0x6c)[1] - q[1], fl(nxt + 0x7c); f.wait_frames(5); fell.append((h, v, U(P1) not in (a, nxt))); f.wait_frames(60)
+        check('one who falls from higher up is passed over', all(h > 1.2 and v < -0.5 and t for h, v, t in fell), height_speed_passed=[(round(h, 2), round(v, 2), t) for h, v, t in fell])
     elif MODE == 'yoda':
         check('in Kashyyyk_B', go(283), area=lt.area(f)); listen(); y = next(c for c in party() if s16(c + 0xf64) == 5)
         for c in party(): f.write(c + 0xed0, struct.pack('<f', 600.0))
