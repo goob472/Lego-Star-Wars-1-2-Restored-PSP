@@ -134,8 +134,8 @@ Other models and firmwares, and a playthrough of every level on a real PSP, are 
 
 ## Supported game versions
 
-The build is tested with these three discs, all USA releases (NTSC). The Setup reads each disc's serial and version, and
-refuses any other release with a message that names it. Other regions and revisions are not tested yet;
+The build takes one disc of each game: LEGO Star Wars II for PSP and for PS2 from the USA, and any of three releases of the first
+LEGO Star Wars for PS2. The Setup reads each disc's serial and version, and refuses any other release with a message that names it. Other regions and revisions are not tested yet;
 [issue #185](https://github.com/goob472/Lego-Star-Wars-1-2-Restored-PSP/issues/185) lists them all.
 
 | Game | Platform | Region | Serial | Version |
@@ -143,10 +143,16 @@ refuses any other release with a message that names it. Other regions and revisi
 | LEGO Star Wars II: The Original Trilogy | PSP | USA | ULUS-10155 | 1.01 |
 | LEGO Star Wars II: The Original Trilogy | PS2 | USA | SLUS-21409 | 1.01 |
 | LEGO Star Wars: The Video Game | PS2 | USA | SLUS-21083 | 1.01 |
+| LEGO Star Wars: The Video Game (Greatest Hits) | PS2 | USA | SLUS-21083 | 2.00 |
+| LEGO Star Wars: The Video Game | PS2 | Europe | SLES-53194 | 1.00 |
+
+The three releases of the first game differ in small ways: corrected levels and scripts in Greatest Hits and Europe, and a longer start
+movie on the European disc. In co-op, both players need a game made from the same release: they don't find each
+other otherwise, and in PPSSPP the lobby says that a player has another version or another disc.
 
 ## Building
 
-You need your own discs (LSW2 PSP ULUS-10155, LSW2 PS2 SLUS-21409, LSW1 PS2 SLUS-21083) and a few free tools. Each
+You need your own discs (LSW2 PSP ULUS-10155, LSW2 PS2 SLUS-21409, LSW1 PS2 SLUS-21083 or SLES-53194) and a few free tools. Each
 disc can be a disc image, used as it is (`.iso`, `.cso`, `.chd`, or `.cue` with its `.bin`), or a folder you extracted
 it to. [SETUP.md](SETUP.md) lists them and walks through the build. In short:
 

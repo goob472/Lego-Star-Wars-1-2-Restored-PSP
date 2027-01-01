@@ -9,7 +9,7 @@ LSW1+2 (issue #139, used by tools/full_build.py), from the player's own discs, n
                    of that size, so every later allocation stays where it was.
     PIC1.PNG       480x272 background, no logo (the XMB shows ICON0 beside it): LSW1 and LSW2 split on a diagonal.
                    Left, a frame of LSW1's intro movie (frame: an RGB picture of movies/ntsc/demointro.pss at
-                   LSW1_FRAME_T, see lsw1_frame), its dark ceiling stretched to fill the height, toned to LSW2's
+                   LSW1_MOVIE's time, see lsw1_frame), its dark ceiling stretched to fill the height, toned to LSW2's
                    background; right, the LSW2 disc's own PIC1.PNG (pic1), moved a little to the right (#219).
                    Only made when both are given (the caller keeps the disc's PIC1 otherwise).
   No PIC0: LSW2's disc has none, and the logo is the icon's.
@@ -69,8 +69,25 @@ def pad_png(data, size):
     return out
 
 
-LSW1_FRAME_T = 10.65           # demointro.pss: Qui-Gon and Obi-Wan, both lightsabers lit, in the Theed hangar
-LSW1_FRAME_ROWS = (45, 403)     # the picture inside the movie's letterbox (640x448 frame, shown 4:3)
+# demointro.pss, by the height of its pictures (US 448, Europe 512: a longer cut of the same movie at 25 pictures a second): when
+# Qui-Gon and Obi-Wan stand in the Theed hangar, both lightsabers lit, and the rows of the picture inside the letterbox. The
+# rows hold the same picture in both, so both are drawn with the US shape (448 lines shown 4:3).
+LSW1_MOVIE = {448: (10.65, (45, 403)), 512: (35.14, (77, 435))}
+LSW1_LINES = 448
+
+
+def lsw1_movie(root):
+    """the intro movie in the unpacked LSW1 data: movies/ntsc, on the European disc movies/pal"""
+    P = [os.path.join(root, 'movies', x, 'demointro.pss') for x in ('ntsc', 'pal')]
+    return next((p for p in P if os.path.isfile(p)), P[0])
+
+
+def movie_height(pss):
+    """from the first sequence header of the MPEG-2 stream"""
+    with open(pss, 'rb') as f: b = f.read(1 << 20)
+    i = b.find(b'\0\0\1\xb3'); h = (b[i + 5] & 15) << 8 | b[i + 6] if i >= 0 else 0
+    if h not in LSW1_MOVIE: raise ValueError('%s: %d lines, not a movie that is known here' % (pss, h))
+    return h
 
 
 def find_ffmpeg():
@@ -86,12 +103,13 @@ def find_ffmpeg():
 
 
 def lsw1_frame(pss, ffmpeg=None):
-    """the LSW1_FRAME_T frame of LSW1's intro movie as an RGB picture, or None: no FFmpeg, no movie"""
+    """the frame (LSW1_MOVIE) of LSW1's intro movie as an RGB picture, or None: no FFmpeg, no movie"""
     import io, subprocess
     ff = ffmpeg or find_ffmpeg()
     if not ff or not os.path.isfile(pss): return None
     # exact decoding and colour conversion: FFmpeg's fast ones give other pixels on Windows than on macOS
-    r = subprocess.run([ff, '-v', 'error', '-flags:v', '+bitexact', '-idct', 'simple', '-ss', '%g' % LSW1_FRAME_T, '-i', pss,
+    t = LSW1_MOVIE[movie_height(pss)][0]
+    r = subprocess.run([ff, '-v', 'error', '-flags:v', '+bitexact', '-idct', 'simple', '-ss', '%g' % t, '-i', pss,
                         '-frames:v', '1', '-sws_flags', 'bicubic+accurate_rnd+full_chroma_int+full_chroma_inp+bitexact',
                         '-pix_fmt', 'rgb24', '-f', 'image2pipe', '-vcodec', 'png', '-'], capture_output=True)
     if r.returncode or not r.stdout: raise RuntimeError('%s could not read %s (%d): %s' % (ff, pss, r.returncode, r.stderr.decode('utf-8', 'replace')[-400:]))
@@ -124,8 +142,8 @@ def pic1_split(frame, pic1):
     W, H = 480, 272
     l2 = pic1.convert('RGB')
     if l2.size != (W, H): l2 = ImageOps.fit(l2, (W, H), Image.LANCZOS)
-    c = frame.crop((0, LSW1_FRAME_ROWS[0], frame.width, LSW1_FRAME_ROWS[1])); k = LSW1_SIZE / c.height
-    w = round(k * (4 / 3) * frame.height)                                              # the movie is shown 4:3
+    a, b = LSW1_MOVIE[frame.height][1]; c = frame.crop((0, a, frame.width, b)); k = LSW1_SIZE / c.height
+    w = round(k * (4 / 3) * LSW1_LINES)                                              # the movie is shown 4:3
     top = H - round(k * (c.height - LSW1_CEILING))
     p = Image.new('RGB', (w, H))
     p.paste(c.crop((0, 1, c.width, LSW1_CEILING)).resize((w, top), Image.BICUBIC), (0, 0))      # row 0 is darkened by the letterbox

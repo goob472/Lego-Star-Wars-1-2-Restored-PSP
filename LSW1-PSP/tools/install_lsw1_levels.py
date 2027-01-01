@@ -66,11 +66,13 @@ def music_names():
 def music_pairs():
     """(quiet track, action track, switch points): LSW1's table 0x367a70, 0x1c each, stream numbers of the list 0x367cf0"""
     D = open('work/lsw1_SLUS_210.83.elf', 'rb').read()
-    at = lambda a: a - 0x3ae900 + 0x276300 if a >= 0x3ae900 else a - 0x100000 + 0x80
+    import lsw1elf; to = lsw1elf.at(D); n = struct.unpack_from('<H', D, 44)[0]; ph = struct.unpack_from('<I', D, 28)[0]
+    seg = [s for s in (struct.unpack_from('<8I', D, ph + 32 * i) for i in range(n)) if s[0] == 1]
+    at = lambda a: next(a - s[2] + s[1] for s in seg if s[2] <= a < s[2] + s[4])
     def name(i):
-        a = at(struct.unpack_from('<I', D, at(0x367cf0 + 0x14 * i))[0])
+        a = at(struct.unpack_from('<I', D, at(to(0x367cf0) + 0x14 * i))[0])
         return D[a:D.index(b'\0', a)].decode('latin-1').split(chr(92))[-1][:-2]
-    out, a = [], 0x367a70
+    out, a = [], to(0x367a70)
     while struct.unpack_from('<h', D, at(a))[0] != -1:
         q, x, n = struct.unpack_from('<hhi', D, at(a))
         out.append((name(q), name(x), ['%05.2f' % t for t in struct.unpack_from('<%df' % n, D, at(a) + 8)])); a += 0x1c
@@ -350,14 +352,15 @@ ROUGH = ', without the depth lifts made for it'
 
 
 def gen_psc(job):
+    import lifts
     gsc, out = job[:2]; near = job[2] if len(job) > 2 else 0.1       # near: the area's near clip in game (lifts)
     # stale when the source scene or the generator itself (gen_disp / tst0 / nu20) is newer than the cached psc;
     # the area .txt too: its teleport blocks name the vent splines gen_disp.vent_splines rewrites (#113); the .ter: where one can walk (lifts), and the lifts worked out beforehand
-    deps = [gsc] + [os.path.join(os.path.dirname(os.path.abspath(__file__)), m) for m in ('gen_disp.py', 'exact.py', 'disp.py', 'tst0.py', 'nu20.py', 'geom.py', 'emit.py', 'ms00.py', 'obj0.py', 'vif.py', 'refine.py', 'lifts.py', 'animpose.py', 'fastlib.py', 'terfix.py')] + [os.environ.get('LSW_FASTLIB', '')] + [os.path.splitext(gsc)[0] + e for e in ('.fsp', '.for', '.txt', '.ter')] + [os.path.join(os.path.dirname(os.path.abspath(__file__)), 'forcefile.py'), os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools', 'release_data', 'lifts', os.path.splitext(os.path.basename(gsc))[0].lower() + '.lifts')]
+    deps = [gsc] + [os.path.join(os.path.dirname(os.path.abspath(__file__)), m) for m in ('gen_disp.py', 'exact.py', 'disp.py', 'tst0.py', 'nu20.py', 'geom.py', 'emit.py', 'ms00.py', 'obj0.py', 'vif.py', 'refine.py', 'lifts.py', 'animpose.py', 'fastlib.py', 'terfix.py')] + [os.environ.get('LSW_FASTLIB', '')] + [os.path.splitext(gsc)[0] + e for e in ('.fsp', '.for', '.txt', '.ter')] + [os.path.join(os.path.dirname(os.path.abspath(__file__)), 'forcefile.py')] + lifts.files(os.path.basename(gsc))
     mark = out + '.near'; old = open(mark).read() if os.path.exists(mark) else ''     # and when it was made for another near clip
     if os.path.exists(out) and old == '%g' % near and os.path.getmtime(out) > max(os.path.getmtime(d) for d in deps if os.path.exists(d)):
         return out, 'cached'
-    import io, contextlib, gen_disp, lifts
+    import io, contextlib, gen_disp
     try:
         if os.path.exists(mark): os.remove(mark)
         lifts.rough.clear()

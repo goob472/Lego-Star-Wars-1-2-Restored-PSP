@@ -250,7 +250,8 @@ class DiscRow(Card):
     def __init__(self, slot, choose):
         super().__init__(); self.slot = slot; self.path = ''; self.ok = False; self.job = 0
         game, plat, region, serial, ver, _ = discid.NEED[slot]
-        self.hint = '%s version, %s  ·  drop it here or browse' % (region, serial)
+        more = sorted({r for r, _f in discid.ALSO.get(slot, {}).values()} - {region})
+        self.hint = '%s version, %s  ·  drop it here or browse' % (' or '.join([region] + more), ' or '.join([serial] + sorted({s for s, _v in discid.ALSO.get(slot, {})} - {serial})))
         self.icon = StatusIcon(); self.row.addWidget(self.icon)
         box = QVBoxLayout(); box.setSpacing(3); self.row.addLayout(box, 1)
         top = QHBoxLayout(); top.setSpacing(8); top.addWidget(label(SHORT[game], 'name')); top.addWidget(label(plat, 'badge')); top.addStretch(1)

@@ -39,6 +39,11 @@ def stage():
                                 'LSW1-2-restored-psp/installer/data/main.js']:
         d = os.path.join(code, rel); os.makedirs(os.path.dirname(d), exist_ok=True); shutil.copy2(os.path.join(PROJ, rel), d)
     if subprocess.run([sys.executable, os.path.join(HERE, 'make_lifts.py'), '--check']).returncode: raise SystemExit('tools/release_data/lifts is out of date: run tools/make_lifts.py')
+    roots = [r for r in os.environ.get('LIFTS_ROOTS', '').split(os.pathsep) if r]     # the same for LSW1's other releases (#185): the 'root' folders of builds made from them
+    for r in roots:
+        if subprocess.run([sys.executable, os.path.join(HERE, 'make_lifts.py'), '--check', '--root', r]).returncode: raise SystemExit('tools/release_data/lifts is out of date for %s: run tools/make_lifts.py --root' % r)
+    import make_lifts; gone = sorted({x for x in make_lifts.SUFFIX.values() if x} - {make_lifts.release(r) for r in roots})
+    if gone: print('NOTE: the depth lifts of LSW1\'s other releases were not all checked, not those of %s: LIFTS_ROOTS (SETUP.md)' % ', '.join(gone))
     shutil.copytree(os.path.join(HERE, 'release_data'), os.path.join(code, 'tools', 'release_data'), dirs_exist_ok=True)      # copy_code() has put the depth lifts there
     b = os.path.join(STAGE, 'bin'); os.makedirs(b)
     os.environ.pop('LSW_FASTLIB', None)           # the one that goes into the package is made and checked here

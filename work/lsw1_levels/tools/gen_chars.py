@@ -170,7 +170,8 @@ def lsw1_lists(elf):
     if not best or len(best[1]) != 133: sys.exit('gen_chars: LSW1 char table not found (expected 133 records)')
     chars = best[1]
     # shop list: 12-byte records up to char index 0xff; locate by its first record (quigonjinn = index 3, type 1)
-    so = v2o(L1_SHOP)
+    sys.path.insert(0, os.path.join(ROOT, 'LSW1-PSP', 'tools')); import lsw1elf
+    so = v2o(lsw1elf.at(B)(L1_SHOP))
     if so is None or B[so] != 3 or B[so + 1] != 1: sys.exit('gen_chars: LSW1 shop list not at 0x%x' % L1_SHOP)
     shop = []
     while B[so + 12 * len(shop)] != 0xff:

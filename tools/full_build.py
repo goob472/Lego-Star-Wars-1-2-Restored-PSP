@@ -9,7 +9,7 @@ Each disc is an extracted folder (the same ones the web installer took) or a dis
 .iso, .cso, .chd, .cue with its .bin, or a lone .bin; the files the build reads go into <work>/discs):
   --lsw2-psp  LEGO Star Wars II PSP (ULUS-10155 v1.01): UMD_DATA.BIN + PSP_GAME
   --lsw2-ps2  LEGO Star Wars II PS2 (SLUS-21409): SLUS_214.09 + game.dat
-  --lsw1-ps2  LEGO Star Wars PS2 (SLUS-21083): SLUS_210.83 + GAME.DAT
+  --lsw1-ps2  LEGO Star Wars PS2 (SLUS-21083 v1.01 or v2.00, or SLES-53194): SLUS_210.83 or SLES_531.94 + GAME.DAT
 
 Stages (each writes <work>/stage_<name>.done; a rerun skips finished stages unless --stage restarts there):
   A discs      check each disc's serial and version (tools/discid.py), then the disc files (size + SHA-256 of the small files the build depends on)
@@ -63,7 +63,11 @@ DISCS = {
     'lsw2_ps2': dict(title='LEGO Star Wars II PS2 (SLUS-21409)', files={
         'SLUS_214.09': (None, None), 'game.dat': (None, None)}),
     'lsw1_ps2': dict(title='LEGO Star Wars PS2 (SLUS-21083)', files={
-        'SLUS_210.83': (3170744, None), 'GAME.DAT': (605460408, None)}),
+        'SLUS_210.83': (3170744, None), 'GAME.DAT': (605460408, None)},
+        # the other releases (#185, discid.ALSO), told apart by the sizes of their files. lobby: their letter in the co-op lobby's name, in a normal
+        # and in an HD build (disc_eboot())
+        also=[dict(title='LEGO Star Wars PS2 Greatest Hits (SLUS-21083 v2.00)', lobby=b'GJ', files={'SLUS_210.83': (3182600, None), 'GAME.DAT': (615527160, None)}),
+              dict(title='LEGO Star Wars PS2 Europe (SLES-53194)', lobby=b'EF', files={'SLES_531.94': (3170488, None), 'GAME.DAT': (607973352, None)})]),
 }
 STAGES = ['discs', 'base', 'extract', 'code', 'audio', 'hd', 'diner', 'lsw1', 'assemble', 'iso']
 VARIANT_STAGES = STAGES[STAGES.index('hd'):]   # redone when --hd changes
@@ -242,6 +246,18 @@ def check_out(out):
                      'Give --out a new folder name (it is created), or an empty folder.' % out)
 
 
+def release(k, size):
+    """which of DISCS[k]'s releases a disc is, by its program file: the one of which it is there with the right size, else the first one of which
+    it is there, else the first. size(name): a file's size on the disc, None: it is not there"""
+    L = [DISCS[k]] + DISCS[k].get('also', []); prog = lambda d: next(iter(d['files']))
+    return next((d for d in L if size(prog(d)) is not None and size(prog(d)) == d['files'][prog(d)][0]), next((d for d in L if size(prog(d)) is not None), L[0]))
+
+
+def folder_size(root):
+    def size(rel): p = find(root, rel); return os.path.getsize(p) if p else None
+    return size
+
+
 class Build:
     def __init__(self, a, log=print, progress=None):
         self.a = a; self.log = log; self.progress = progress or (lambda frac, text: None)
@@ -292,8 +308,8 @@ class Build:
 
     def check_disc(self, k, root, need_all=True):
         """The disc's files: present, size, and SHA-256 where DISCS has one (need_all=False: only those with one)."""
-        d = DISCS[k]
-        if not root or not os.path.isdir(root): raise BuildError('missing disc folder or image: %s' % d['title'])
+        if not root or not os.path.isdir(root): raise BuildError('missing disc folder or image: %s' % DISCS[k]['title'])
+        d = release(k, folder_size(root))
         for rel, (size, want) in d['files'].items():
             if not need_all and not want: continue
             p = find(root, rel)
@@ -303,11 +319,30 @@ class Build:
             if want and sha256(p) != want:
                 raise BuildError('%s: %s is not the original file (SHA-256 differs)' % (d['title'], rel))
 
+    def another_disc(self):
+        """the discs whose release is not the one the finished stages were made from (#185): then nothing of them counts"""
+        import discimg
+        try:
+            with open(os.path.join(self.work, 'stage_discs.done')) as f: made = json.load(f)
+        except (OSError, ValueError): return []
+        out = []
+        for k in DISCS:
+            old = made.get(k); old = DISCS[k]['title'] if old in (None, 'ok') else old
+            if k in self.images:
+                try: im = discimg.Image(self.images[k])
+                except (discimg.ImageError, OSError): continue                          # read_images() or the discs stage says what is wrong
+                try: now = release(k, lambda r: im.size(r) if im.lookup(r) else None)['title']
+                finally: im.close()
+            elif os.path.isdir(self.discs[k]): now = release(k, folder_size(self.discs[k]))['title']
+            else: continue
+            if now != old: out.append('%s, not %s' % (now, old))
+        return out
+
     def st_discs(self):
         res = {}
         for k, d in DISCS.items():
             if k not in self.images: self.check_release(k)      # an image: read_images did
-            self.check_disc(k, self.discs[k]); res[k] = 'ok'; self.log('OK  ' + d['title'])
+            self.check_disc(k, self.discs[k]); t = release(k, folder_size(self.discs[k]))['title']; res[k] = t; self.log('OK  ' + t)
         return res
 
     def read_images(self):
@@ -331,10 +366,11 @@ class Build:
             self.check_release(k)
             if os.path.exists(mark): os.remove(mark)
             if os.path.isdir(dest): shutil.rmtree(dest, onerror=rm_readonly)
-            small = list(d['files'])
             try:
                 im = discimg.Image(img)
                 try:
+                    if k != 'lsw2_psp': d = release(k, lambda r: im.size(r) if im.lookup(r) else None)
+                    small = list(d['files'])
                     names = im.names() if k == 'lsw2_psp' else [im.lookup(r)[0] for r in small if im.lookup(r)]
                     need = sum(im.size(r) for r in names)
                 finally:
@@ -419,7 +455,8 @@ class Build:
             dd = find(psp, 'PSP_GAME/USRDIR/audio/' + sub)
             audio[sub] = sorted(x.rsplit('.', 1)[0].lower() for x in os.listdir(dd)) if dd else []
         json.dump(audio, open(os.path.join(B, 'lsw2_disc_audio.json'), 'w'))
-        shutil.copyfile(find(self.discs['lsw1_ps2'], 'SLUS_210.83'), os.path.join(W, 'lsw1_SLUS_210.83.elf'))
+        prog = next(f for f in release('lsw1_ps2', folder_size(self.discs['lsw1_ps2']))['files'] if f != 'GAME.DAT')     # under one name, whichever release it is
+        shutil.copyfile(find(self.discs['lsw1_ps2'], prog), os.path.join(W, 'lsw1_SLUS_210.83.elf'))
         boot = os.path.join(self.root, 'work', 'inject', 'in'); os.makedirs(boot, exist_ok=True)
         shutil.copyfile(find(psp, 'PSP_GAME/SYSDIR/BOOT.BIN'), os.path.join(boot, 'BOOT.BIN'))
         self.log('extracted: LSW2 PSP %d, LSW1 PS2 %d, LSW2 PS2 chars %d files' % (n, n1, n2))
@@ -654,6 +691,16 @@ class Build:
             i = d.index(old); d[i:i + len(new)] = new
         return bytes(d)
 
+    def disc_eboot(self, eb):
+        """#185: the levels differ a little between LSW1's releases (their collision too), and in co-op both consoles work the game out for
+        themselves: a lobby of its own for each release. The fifth letter of net_delay.c's template, W or (HD) H."""
+        n = os.path.getsize(os.path.join(self.root, 'LSW1-PSP', 'work', 'lsw1_SLUS_210.83.elf'))      # the disc the levels were made from
+        lobby = next(d for d in [DISCS['lsw1_ps2']] + DISCS['lsw1_ps2']['also'] if n == next(iter(d['files'].values()))[0]).get('lobby')
+        if not lobby: return eb
+        d = bytearray(eb); at = [(d.find(b'STAR%cNT0\x00' % c), n) for c, n in zip(b'WH', lobby) if d.count(b'STAR%cNT0\x00' % c)]
+        if len(at) != 1 or d.count(d[at[0][0]:at[0][0] + 9]) != 1: raise BuildError('lobby template: %d found, expected one' % len(at))
+        d[at[0][0] + 4] = at[0][1]; return bytes(d)
+
     def st_assemble(self):
         """The output game folder: the disc's files + EBOOT/BOOT, PARAM.SFO (base: MEMSIZE=1, TITLE = XMB_TITLE),
         pspdat.dat, the loose music/cutscene .at3 streams and LSW1's intro movie. XMB (#139, LSW1-PSP/tools/xmb_art.py, from the player's two discs):
@@ -673,6 +720,7 @@ class Build:
         shutil.copytree(psp, out, ignore=ign, dirs_exist_ok=True)
         eb = self.final_eboot()
         if getattr(self.a, 'hd', False): eb = self.hd_eboot(eb)
+        eb = self.disc_eboot(eb)
         import prxlayout                                  # the layout a real PSP can load, checked against its loader (#12)
         try: eb = prxlayout.final(eb)
         except ValueError as e: raise BuildError('EBOOT.BIN: %s' % e)
@@ -684,7 +732,7 @@ class Build:
         L1 = os.path.join(self.root, 'LSW1-PSP', 'work')
         from PIL import Image
         p1 = find(psp, 'PSP_GAME/PIC1.PNG')
-        frame = xmb_art.lsw1_frame(os.path.join(L1, 'lsw1', 'movies', 'ntsc', 'demointro.pss'))
+        frame = xmb_art.lsw1_frame(xmb_art.lsw1_movie(os.path.join(L1, 'lsw1')))
         if frame is None: print('  XMB: no FFmpeg to read LSW1\'s intro movie: the LSW2 disc\'s PIC1.PNG stays')
         xmb = xmb_art.lsw12(open(os.path.join(L1, 'lsw2psp', 'levels', 'titles', 'titles.psc'), 'rb').read(),
                             open(os.path.join(L1, 'lsw1', 'levels', 'titles', 'titles.gsc'), 'rb').read(),
@@ -696,7 +744,7 @@ class Build:
             open(d, 'wb').write(xmb[n])
         usr = os.path.join(out, 'PSP_GAME', 'USRDIR')
         import pmf                                        # LSW1's intro movie for the title screen and the Trailers list (#218)
-        mv = os.path.join(usr, 'movies', 'ntsc'); intro = os.path.join(L1, 'lsw1', 'movies', 'ntsc', 'demointro.pss')
+        mv = os.path.join(usr, 'movies', 'ntsc'); intro = xmb_art.lsw1_movie(os.path.join(L1, 'lsw1'))
         b = pmf.pmf(intro, atracdenc=self.tools_env()['ATRACDENC'])
         if b is None:                                     # the program plays this file: it must be there
             print('  NOTE: no FFmpeg or no C library to convert LSW1\'s intro movie: LSW2\'s is shown in its place')
@@ -745,9 +793,10 @@ class Build:
         stop = STAGES.index(self.a.until) if self.a.until else len(STAGES) - 1
         if stop >= STAGES.index('assemble') and not self.a.dev: check_release_data()   # now, not after the long stages
         if stop >= STAGES.index('assemble'): check_out(os.path.abspath(self.a.out))   # #186: now, not after the long stages
-        redo = False
+        redo = False; other = self.another_disc()
+        if other: self.log('NOTE: another disc than the finished stages were made from (%s): all of them are done again' % '; '.join(other))
         for i, st in enumerate(STAGES[:stop + 1]):
-            if not redo and self.done(st) and (self.a.stage is None or i < start): continue   # finished: skip unless restarted
+            if not redo and not other and self.done(st) and (self.a.stage is None or i < start): continue   # finished: skip unless restarted
             if not redo and self.images: self.read_images()                 # #19: only when a stage will run
             if not redo:                                                   # what is out of date from here on must not count after a stop
                 for x in STAGES[i:]:

@@ -1,7 +1,7 @@
 """LSW1's intro movie as a PSP movie (issue #218), from the player's disc, nothing kept in the repository.
 
   pmf(pss, ffmpeg=None, atracdenc=None, check=None) -> bytes of a .pmf (PSMF 0014), or None: no FFmpeg, no movie, no C library
-    picture  MPEG-2, 640x448 shown 4:3, letterboxed (xmb_art.LSW1_FRAME_ROWS): read by FFmpeg, scaled to the PSP's width, 8 lines of
+    picture  MPEG-2, 640x448 (Europe 640x512) shown 4:3, letterboxed (xmb_art.LSW1_MOVIE): read by FFmpeg, scaled to the PSP's width, 8 lines of
              288 cut off at the top and at the bottom, H.264 by lswfast.c (lsw_h264_*), which writes what LSW2's movies hold
     sound    16-bit PCM (48000 Hz, private stream 1, SShd header), to 44100 Hz, ATRAC3plus by our atracdenc, 744 bytes
              a frame (128 kbit/s) as in LSW2's movies
@@ -77,9 +77,9 @@ def pictures(pss, ffmpeg):
     """the movie's pictures as planar 4:2:0, full range (what LSW2's movies are), W x H"""
     import io, xmb_art
     from concurrent.futures import ThreadPoolExecutor
-    top, bot = xmb_art.LSW1_FRAME_ROWS
+    lines = xmb_art.movie_height(pss); top, bot = xmb_art.LSW1_MOVIE[lines][1]
     def one(png):
-        im = Image.open(io.BytesIO(png)).convert('RGB'); h = round((bot - top) * (4 / 3) ** -1 * W / im.height)
+        im = Image.open(io.BytesIO(png)).convert('RGB'); h = round((bot - top) * (4 / 3) ** -1 * W / xmb_art.LSW1_LINES)
         im = im.crop((0, top, im.width, bot)).resize((W, h), Image.BICUBIC).crop((0, (h - H) // 2, W, (h - H) // 2 + H))
         a = np.asarray(im).astype('i4'); r, g, b = a[..., 0], a[..., 1], a[..., 2]
         y = (19595 * r + 38470 * g + 7471 * b + 32768) >> 16
@@ -109,6 +109,7 @@ def pictures(pss, ffmpeg):
         if r.poll() is None: r.kill(); r.wait()
         r.stdout.close(); err.seek(0); text = err.read().decode('utf-8', 'replace'); err.close()
     if bad or not out: raise RuntimeError('%s could not read %s: %s' % (ffmpeg, pss, text[-400:]))
+    if lines == 512: out = [out[n * 1001 // 1200] for n in range(len(out) * 1200 // 1001)]      # 25 a second to 30000 / 1001: one in five or six is shown twice
     return out
 
 

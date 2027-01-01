@@ -73,7 +73,7 @@ extern void GAME_text_draw(void);           /* 0x000c8350 (x,y,z,sx,sy,sz,size, 
 #define T_NOT_JOINED 364     /* Could not join the game. */
 #define T_SLEEP      365     /* Connection lost: the system entered sleep mode. */
 #define T_WAIT_OTHER 366     /* Waiting for the other player... */
-#define T_VERSION    367     /* A player here has another version of the game. */
+#define T_VERSION    367     /* A player here has another version or another disc. */
 /* LSW2's own */
 #define T_LOST       1509    /* Connection to network lost */
 #define T_WLAN_OFF   1518    /* WLAN switch off */

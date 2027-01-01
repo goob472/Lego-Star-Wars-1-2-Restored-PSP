@@ -2709,3 +2709,27 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   The game leaves the list after a movie and remembers its row; that is LSW2's.
 - **Test:** `check_movies_218.py` list, title, menu (in regress_all.sh) and full. The sound recorded in PPSSPP is the disc's from start to end,
   without drift (`full` compares them at five places). **Not tested:** a real PSP.
+
+## Three releases of LSW1's disc (issue #185; 2026-12-31)
+
+- **Supported:** SLUS-21083 version 1.01 (as before), Greatest Hits (SLUS-21083 version 2.00) and Europe (SLES-53194 version 1.00), as a folder
+  or an image; the European dump is a CD image (`.cue` with its `.bin`). `discid.ALSO` lists them, `full_build.release()` tells them apart by the
+  program file (its name, and its size for the two from the USA). The Japanese release is still refused.
+- **LSW1's program:** its tables have the same contents in all three. Compared word by word with pointers followed: what differs is the save menus
+  and the disc's serial, the picture rate (Europe), one text number (Europe: "DEFENCE OF KASHYYYK"), and in 2.00 one more script command
+  (`ResetToOrigin`, used by no script) and one area callback. They lie a little further on or back: `LSW1-PSP/tools/lsw1elf.py`. So the game's program is the
+  same for all three, and the Setup's `eboot_full.json` fits each.
+- **LSW1's data:** of about 4,200 files 81 differ in 2.00 and 27 in Europe: corrected scenes, collision, scripts and sounds of a few
+  areas, texts. Every script command they use is one the PSP has. The two sounds that 2.00 lacks are used nowhere.
+- **Depth lifts:** a table holds for one very scene (`lifts.print()`). Scenes that differ have their own, `<area>@gh.lifts` and `<area>@eu.lifts`; the
+  build takes the one that fits. `tools/make_lifts.py --root WORKDIR/root` makes or checks them for the disc a build was made from.
+- **Rules by number:** `SCENE_SKIP_DRAWS` named instances of the Diner's scene by number, which is 3 higher in Europe. It goes by place now.
+- **Start movie:** Europe's is `movies/pal/demointro.pss`, another cut: 62.8 s, 640x512, 25 pictures a second. The picture inside the
+  letterbox is the same 640x358, so it is drawn alike. For the PSP's 29.97 pictures a second about every fifth is shown twice. The XMB
+  background's moment is at 35.14 s there.
+- **Co-op:** collision and scripts differ a little, and both consoles work the game out for themselves, so each release has a lobby of its
+  own (`disc_eboot()`: the letter W, G or E; HD H, J or F). In PPSSPP the lobby says that such a player is there
+  (text 367, "another version or another disc"); on a PSP it does not scan, the two just don't find each other.
+- **Another disc in a work folder:** the stages finished with the first one no longer count, all are done again (`another_disc()`).
+- **Tests:** `tools/check_releases_185.py` (without a disc), `tools/check_setup_ui.py`; in PPSSPP the sweep of all 105 areas and the
+  check of 23 level endings, each with a build from each of the three discs.

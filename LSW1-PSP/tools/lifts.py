@@ -1007,29 +1007,41 @@ def unpack(b):
     return {(i, q): ([S[k] for k, n in zip(L[::2], L[1::2]) for _ in range(n)], {(rec, T[t]): [(u, s, [tuple(w) for w in W]) for u, s, W in P] for rec, t, P in c}) for i, q, L, c in d['parts']}, d['key']
 
 
+def files(name):
+    """the tables kept for a scene: <name>.lifts, and <name>@<release>.lifts where another release of LSW1's disc has another scene (#185)"""
+    n = name.lower().split('.')[0]
+    try: return [os.path.join(KEPT, f) for f in sorted(os.listdir(KEPT)) if f == n + '.lifts' or (f.startswith(n + '@') and f.endswith('.lifts'))]
+    except OSError: return []
+
+
+def _read(name, key):
+    """(what the table for this very scene says, unpacked), or None"""
+    for f in files(name):
+        try:
+            with open(f, 'rb') as h: t = zlib.decompress(h.read())
+            if json.loads(t)['key'] == key: return t
+        except (OSError, ValueError, KeyError, TypeError, zlib.error): pass
+    return None
+
+
 def kept(name, key):
     """the lifts tools/make_lifts.py worked out for this very scene, or None"""
-    try:
-        with open(os.path.join(KEPT, name.lower().split('.')[0] + '.lifts'), 'rb') as f: found, k = unpack(f.read())
-    except (OSError, ValueError, KeyError, zlib.error): return None
-    return found if k == key else None
+    t = _read(name, key); return unpack(zlib.compress(t, 1))[0] if t else None
 
 
-def finished(name):
+def finished(name, key):
     """how many looks in a row showed nothing wrong at the end of the work on the lifts kept for this scene; 0: they are not finished"""
-    with open(os.path.join(KEPT, name.lower().split('.')[0] + '.lifts'), 'rb') as f: left = json.loads(zlib.decompress(f.read()))['left']
-    return left[4] if len(left) > 4 else 0
+    left = json.loads(_read(name, key))['left']; return left[4] if len(left) > 4 else 0
 
 
-def simple(name):
+def simple(name, key):
     """was what differs without need taken out of the lifts kept for this scene (liftlab.Lab.simpler())?"""
-    with open(os.path.join(KEPT, name.lower().split('.')[0] + '.lifts'), 'rb') as f: return bool(json.loads(zlib.decompress(f.read())).get('simple'))
+    return bool(json.loads(_read(name, key)).get('simple'))
 
 
-def mark(name):
+def mark(name, key):
     """-> a number for all that the table kept for this scene says, spots and lines that are still wrong with it"""
-    with open(os.path.join(KEPT, name.lower().split('.')[0] + '.lifts'), 'rb') as f: t = zlib.decompress(f.read())
-    n = json.loads(t)['left']; return hashlib.sha256(t).hexdigest()[:16], n[0], n[3]
+    t = _read(name, key); n = json.loads(t)['left']; return hashlib.sha256(t).hexdigest()[:16], n[0], n[3]
 
 
 def work_out(P):

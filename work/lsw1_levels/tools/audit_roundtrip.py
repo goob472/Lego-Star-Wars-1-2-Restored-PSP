@@ -531,7 +531,7 @@ def audit(gsc, psc, verbose=False, clones=None):
                 if degenerate(w): R['ps2 degenerate tris'] += 1; continue
                 ids = tuple(snap.add(p) for p in w); cids = tuple(snap2.add(p) for p in w)
                 ps2[P['mat']].append(dict(ids=ids, cids=cids, w=w, v=t, part=pi, used=False, clear=P['clear'],
-                                          skip=(ii, P['ps2mat']) in skip, link=link.get(P['ps2mat']), p2=P2[P['ps2mat']]))
+                                          skip=any(m == P['ps2mat'] and max(abs(insts[ii]['m'][12 + k] - at[k]) for k in range(3)) < .002 for at, m in skip), link=link.get(P['ps2mat']), p2=P2[P['ps2mat']]))
             live_parts += 1
         # PSP triangles
         psp = collections.defaultdict(list)

@@ -21,7 +21,10 @@ LSW1 = 'LEGO Star Wars: The Video Game'; LSW2 = 'LEGO Star Wars II: The Original
 NEED = {'lsw1_ps2': (LSW1, 'PS2', 'USA', 'SLUS-21083', '1.01', 'SLUS_210.83'),
         'lsw2_ps2': (LSW2, 'PS2', 'USA', 'SLUS-21409', '1.01', 'SLUS_214.09'),
         'lsw2_psp': (LSW2, 'PSP', 'USA', 'ULUS-10155', '1.01', None)}
-# Every known release (the table of #185): serial -> slot, region. Serials other than the three above come from public
+# The other releases the build takes as well (#185): (serial, version) -> region and edition, program file of a PS2 disc. The game holds the same
+# tables in all of them; levels and sounds are the disc's own.
+ALSO = {'lsw1_ps2': {('SLUS-21083', '2.00'): ('USA', 'SLUS_210.83'), ('SLES-53194', '1.00'): ('Europe', 'SLES_531.94')}}
+# Every known release (the table of #185): serial -> slot, region. Serials that the build does not take come from public
 # databases, not from dumps. A Greatest Hits or Platinum disc has the serial of the first release.
 KNOWN = {'SLUS-21083': ('lsw1_ps2', 'USA'), 'SLES-53194': ('lsw1_ps2', 'Europe'), 'SLPS-20423': ('lsw1_ps2', 'Japan'),
          'SLUS-21409': ('lsw2_ps2', 'USA'), 'SLES-54221': ('lsw2_ps2', 'Europe'), 'SLPM-66572': ('lsw2_ps2', 'Japan'),
@@ -55,7 +58,14 @@ class _Folder:
 def need_text(slot):
     """The supported disc of a slot in words: 'the USA release for PS2, SLUS-21083 version 1.01'."""
     _, plat, region, serial, ver, _ = NEED[slot]
-    return 'the %s release for %s, %s version %s' % (region, plat, serial, ver)
+    s = 'the %s release for %s, %s version %s' % (region, plat, serial, ver)
+    for (se, ve), (re_, _f) in ALSO.get(slot, {}).items(): s += ', or version %s' % ve if se == serial else ', or the %s release, %s version %s' % (re_, se, ve)
+    return s
+
+
+def programs(slot):
+    """the names a PS2 disc's program file may have"""
+    return list(dict.fromkeys([NEED[slot][5]] + [f for _r, f in ALSO.get(slot, {}).values()])) if NEED[slot][5] else []
 
 
 def serial_of(name):
@@ -88,8 +98,8 @@ def _read_ids(src):
         t = src.read('SYSTEM.CNF', 4096).decode('latin-1')
         boot = re.search(r'^\s*BOOT2\s*=\s*cdrom0:\\*([^;\s]+)', t, re.I | re.M); ver = re.search(r'^\s*VER\s*=\s*(\S+)', t, re.I | re.M)
         if boot: return serial_of(boot.group(1).replace('\\', '/').split('/')[-1]), ver.group(1) if ver else ''
-    for need in NEED.values():                      # a folder that holds only the files the build reads (SETUP.md)
-        if need[5] and src.lookup(need[5]): return need[3], ''
+    for f in (f for slot in NEED for f in programs(slot)):      # a folder that holds only the files the build reads (SETUP.md)
+        if src.lookup(f): return serial_of(f), ''
     return '', ''
 
 
@@ -130,7 +140,7 @@ def identify(path, slot=None):
     if serial not in KNOWN: return bad('%s is a different game.%s' % (serial, want), None, serial, ver, '')
     at, region = KNOWN[serial]; game, plat, _, need_serial, need_ver, _ = NEED[at]; me = (at, serial, ver, region)
     if slot and at != slot: return bad('This is %s for %s (%s).%s' % (game, plat, serial, want), *me)
-    if serial != need_serial or (ver and ver != need_ver):
+    if (serial != need_serial or (ver and ver != need_ver)) and not any(serial == s and (not ver or ver == v) for s, v in ALSO.get(at, {})):
         return bad('The %s release (%s%s) is not supported yet. This build needs %s.'
                    % (region, serial, ' version ' + ver if ver else '', need_text(at)), *me)
     return Disc(*me, None)

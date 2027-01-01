@@ -3,11 +3,14 @@ They are numbers for the triangles of a scene (no part of the scene itself); a b
 one they were made for (another disc, a converter that makes other parts) gets lifts worked out roughly in the build, which leaves
 more wrong, and a NOTE says so: run this again after changes to gen_disp.py that move, split or sort parts.
 
-    python tools/make_lifts.py [--jobs N] [--check] [--all] [area ..]
+    python tools/make_lifts.py [--jobs N] [--check] [--all] [--root FOLDER] [area ..]
 
 --check: only says which are missing, out of date or not finished (exit code 1)      --all: also those that are up to date
+--root: the folder 'root' in a full build's work folder (default: this checkout): its LSW1 scenes are taken. Of another release of LSW1's disc than the first
+(#185) only the scenes that differ get tables, <area>@<release>.lifts beside the others
 In the environment: LIFTS_STATE, a folder: the work is kept there and goes on from there. LIFTS_LOG: a folder for what it says. LIFTS_ALSO: directions to take in.
-LIFTS_SIMPLER=1: a state that is not finished goes on to the step that takes away what differs (liftlab.Lab.simpler()) as it is. LIFTS_GUARD: how much of the limits (1). With .8 Retake_D came to no end"""
+LIFTS_SIMPLER=1: a state that is not finished goes on to the step that takes away what differs (liftlab.Lab.simpler()) as it is. LIFTS_GUARD: how much of the limits (1). With .8 Retake_D came to no end. Retake_F of Greatest Hits did
+with .9 from the start, and then 1 from the state that was kept: with 1 all along it went in circles over one line"""
 import contextlib, io, os, sys, tempfile, time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 
@@ -19,6 +22,25 @@ EXTRAS = 'stuff/things.gsc'                # of these only the weapon models of 
 
 
 class Done(Exception): pass
+
+
+RELEASE = ''
+SUFFIX = {'SLUS-21083 1.01': '', 'SLUS-21083 2.00': '@gh', 'SLES-53194 1.00': '@eu'}
+
+
+def release(root):
+    """what the tables for the disc a build was made from have in their name ('' '@gh' '@eu'), or None: no LSW1 program there"""
+    import lsw1elf; p = os.path.abspath(root) + '/LSW1-PSP/work/lsw1_SLUS_210.83.elf'
+    if not os.path.isfile(p): return None
+    with open(p, 'rb') as f: r = lsw1elf.RELEASES.get(lsw1elf.data_start(f.read()))
+    if not r: raise SystemExit('%s: a release of LSW1 that is not known here' % p)
+    return SUFFIX[r[0]]
+
+
+def use_root(root):
+    """also in each worker process: whose scenes, and how tables made for them are named"""
+    global ROOT, RELEASE
+    ROOT = os.path.abspath(root); RELEASE = release(root) or ''
 
 
 def scenes():
@@ -70,12 +92,12 @@ def one(job):
     an = area(f); got = []; t = time.time(); log = os.environ.get('LIFTS_LOG')
 
     def plan(*a, norm=None, name='', **k):
-        P = lifts.Plan(*a, name=name, **k); key = P.print(); had = lifts.kept(name, key) is not None; end = lifts.finished(name) if had and (an not in DEAR or lifts.simple(name)) else 0; known = had and not end and LEFT.get(an) == lifts.mark(name)[0]
-        if check or (had and (end or known) and not every): got.append('up to date' if end else 'up to date, but known to be left: %d spots, %d lines' % lifts.mark(name)[1:] if known else 'not finished' if had else 'missing or out of date')
+        P = lifts.Plan(*a, name=name, **k); key = P.print(); had = lifts.kept(name, key) is not None; end = lifts.finished(name, key) if had and (an not in DEAR or lifts.simple(name, key)) else 0; known = had and not end and LEFT.get(an) == lifts.mark(name, key)[0]
+        if check or (had and (end or known) and not every): got.append('up to date' if end else 'up to date, but known to be left: %d spots, %d lines' % lifts.mark(name, key)[1:] if known else 'not finished' if had else 'missing or out of date')
         else:
             say = None
             if log: h = open(os.path.join(log, an + '.txt'), 'a' if os.environ.get('LIFTS_STATE') else 'w', buffering=1); say = lambda x: print(x, file=h)
-            found, left = liftlab.work_out(P, say=say); os.makedirs(lifts.KEPT, exist_ok=True); o = os.path.join(lifts.KEPT, an + '.lifts')
+            found, left = liftlab.work_out(P, say=say); os.makedirs(lifts.KEPT, exist_ok=True); o = os.path.join(lifts.KEPT, an + RELEASE + '.lifts')
             with open(o + '.part', 'wb') as h2: h2.write(lifts.pack(found, key, left))
             os.replace(o + '.part', o); got.append('%d spots, %d small ones, %.4f, %d lines, ' % left[:4] + ('%d clean looks' % left[4] if left[4] else 'not finished'))
         raise Done
@@ -89,12 +111,13 @@ def one(job):
 
 def main():
     a = sys.argv[1:]; jobs = max(1, (os.cpu_count() or 2) // 2)
+    if '--root' in a: k = a.index('--root'); use_root(a[k + 1]); del a[k:k + 2]
     if '--jobs' in a: k = a.index('--jobs'); jobs = int(a[k + 1]); del a[k:k + 2]
     want = [x.lower() for x in a if not x.startswith('--')]; all_ = {area(f): f for f in scenes()}; L = [f for an, f in all_.items() if not want or an in want]; bad = 0
     if not all_: print('no scenes in %s: run tools/full_build.py first (its stage lsw1 unpacks them)' % (ROOT + '/LSW1-PSP/work/lsw1')); return 1
     if set(want) - set(all_): print('no such scene:', *sorted(set(want) - set(all_))); return 1
     import full_build; full_build.fastlib()
-    with ProcessPoolExecutor(jobs, max_tasks_per_child=1) as p:                 # unlike a Pool it reports a process that dies
+    with ProcessPoolExecutor(jobs, max_tasks_per_child=1, initializer=use_root, initargs=(ROOT,)) as p:                 # unlike a Pool it reports a process that dies
         for x in as_completed([p.submit(one, (f, '--check' in a, '--all' in a)) for f in L]):
             an, what, t = x.result(); bad += what.startswith('missing') or what.endswith('not finished'); print('%-18s %s  (%.0f s)' % (an, what, t), flush=True)
     return 1 if bad else 0

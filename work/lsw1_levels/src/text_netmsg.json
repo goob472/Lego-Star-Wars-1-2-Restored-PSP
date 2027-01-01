@@ -56,11 +56,11 @@
   "danish": "Venter p\u00e5 den anden spiller..."
  },
  "367": {
-  "english": "A player here has another version of the game.",
-  "french": "Un joueur ici a une autre version du jeu.",
-  "german": "Ein Spieler hier hat eine andere Version des Spiels.",
-  "italian": "Un giocatore qui ha un'altra versione del gioco.",
-  "spanish": "Un jugador aqu\u00ed tiene otra versi\u00f3n del juego.",
-  "danish": "En spiller her har en anden version af spillet."
+  "english": "A player here has another version or another disc.",
+  "french": "Un joueur ici a une autre version ou un autre disque.",
+  "german": "Ein Spieler hier hat eine andere Version oder eine andere Disc.",
+  "italian": "Un giocatore qui ha un'altra versione o un altro disco.",
+  "spanish": "Un jugador aqu\u00ed tiene otra versi\u00f3n u otro disco.",
+  "danish": "En spiller her har en anden version eller en anden disk."
  }
 }

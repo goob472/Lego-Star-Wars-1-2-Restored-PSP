@@ -821,7 +821,8 @@ def _inside(p, tri, n):
 
 
 
-# Draws left out on purpose, per source scene: {gsc file name: {(instance, PS2 material)}}.
+# Draws left out on purpose, per source scene: {gsc file name: {(where the instance stands, PS2 material)}}. Not its number: that differs between LSW1's
+# releases (#185), its place and the materials do not. All instances at that place that have the material are left out.
 SCENE_SKIP_DRAWS = {
     # Dexter's Diner: the neon sign (mat 209, tex 12) of the window unit on the wall the camera rail runs along
     # (instance 1146, x 57.96-58.41, z 50.5). The camera sits ~0.2 m from it (measured at 58.29,0.58,50.31 in game)
@@ -831,7 +832,8 @@ SCENE_SKIP_DRAWS = {
     # three signs on that wall were in front of the view: instances 1148 (mat 209), 422 and 421 (mat 17), and the
     # floor-reflection twins of the latter two (439, 438). Signs on the other walls stay.
     # A sign is three flat layers of the window unit: backing (mat 91 / 207), neon tubes (9 / 208), glow (17 / 209).
-    'map_e.gsc': {(1146, 209)} | {(1148, m) for m in (207, 208, 209)} | {(i, m) for i in (422, 421, 439, 438) for m in (91, 9, 17)},
+    'map_e.gsc': {((58.194, 0.5, 50.482), 209)} | {((-10.988, 0.5, -1.563), m) for m in (207, 208, 209)} |      # instances 1146, 1148 in version 1.01
+                 {(at, m) for at in ((-9.555, 0.0, -1.463), (-7.285, 0.0, -1.463)) for m in (91, 9, 17)},           # 422 and 439, 421 and 438
 }
 
 
@@ -885,8 +887,9 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     skip = {int(q) for q in os.environ.get('GEN_SKIP_INST', '').split(',') if q}   # debug: hide instances
     nodyn = {int(q) for q in os.environ.get('GEN_NODYN', '').split(',') if q}   # debug: draw these as static
     skip_part = {tuple(int(x) for x in q.split(':')) for q in os.environ.get('GEN_SKIP_PART', '').split(',') if q}
-    skip_part |= SCENE_SKIP_DRAWS.get(name.lower(), set())
-    dummy = {}; skipped = set()
+    rules = SCENE_SKIP_DRAWS.get(name.lower(), set()); places = {at for at, _m in rules}; hit = set()
+    where = {i: at for i, x in enumerate(linsts) for at in places if max(abs(x['m'][12 + k] - at[k]) for k in range(3)) < .002} if places else {}
+    dummy = {}
     # INST tail word 1 bit 0 is the instance's visible flag. A static instance (no 0x20) with it clear is never drawn by
     # LSW1 (nothing can switch a static instance on), but every one used to be drawn: extra copies of objects next to
     # their visible twins (Negotiations A's ring room: 205/206, 218/219, 220/221) and floating stand-ins.
@@ -905,7 +908,8 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             draws.append(dict(inst=ii, part=dummy[k], mat=parts[dummy[k]]['mat'], dyn=True))
         for pi in sorted(obj_parts[ins['obj']], key=lambda q: (mats[parts[q]['mat']].get('ord', parts[q]['mat']),
                                                                parts[q]['mat'], parts[q].get('drank', 0))):
-            if (li, parts[pi]['mat']) in skip_part: skipped.add((li, parts[pi]['mat'])); continue
+            if (where.get(li), parts[pi]['mat']) in rules: hit.add((where[li], parts[pi]['mat'])); continue
+            if (li, parts[pi]['mat']) in skip_part: continue
             if parts[pi].get('only_inst', li) != li: continue      # SPRITES: per-instance billboard meshes
             if 'spr_clone' in ins and parts[pi].get('only_inst') != li: continue   # SPRITES: clone draws its part only
             if parts[pi]['strips']:
@@ -917,8 +921,8 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
                 for pm in mats[parts[pi]['mat']].get('passes', ()):
                     draws.append(dict(base_draw, mat=pm))
 
-    miss = SCENE_SKIP_DRAWS.get(name.lower(), set()) - skipped
-    if miss:      # a rule that matches nothing means the scene's numbering changed and the draw is back
+    miss = rules - hit
+    if miss:      # a rule that matches nothing means the scene is another one and the draw is back
         raise SystemExit('gen_disp: %s: SCENE_SKIP_DRAWS entries match no draw: %s' % (name, sorted(miss)))
     lim = int(os.environ.get('GEN_MAX_DRAWS', '0'))
     if lim: draws = draws[:lim]

@@ -9,7 +9,7 @@ copies of three discs: disc images or folders they were extracted to.
 |---|---|---|
 | `--lsw2-psp` | LEGO Star Wars II: The Original Trilogy, PSP, USA (ULUS-10155, v1.01) | `UMD_DATA.BIN`, `PSP_GAME/` |
 | `--lsw2-ps2` | LEGO Star Wars II: The Original Trilogy, PS2, USA (SLUS-21409) | `SLUS_214.09`, `game.dat` |
-| `--lsw1-ps2` | LEGO Star Wars: The Video Game, PS2, USA (SLUS-21083) | `SLUS_210.83`, `GAME.DAT` |
+| `--lsw1-ps2` | LEGO Star Wars: The Video Game, PS2, USA (SLUS-21083, v1.01 or Greatest Hits v2.00) or Europe (SLES-53194) | `SLUS_210.83` or `SLES_531.94`, `GAME.DAT` |
 
 Each option also takes a disc image instead of a folder. The build reads the files it needs from the image into its
 work folder, removes them after a complete build, and never changes the image. No extra tools are needed.
@@ -70,6 +70,8 @@ python tools/full_build.py --dev --lsw2-psp DIR --lsw2-ps2 DIR --lsw1-ps2 DIR --
   `code`.
 - `NOTE: ... has no depth lifts` in the log: the scene converter, a near clip or a scene changed. Run `tools/make_lifts.py [area ...]`, which
   works out again what is out of date in `tools/release_data/lifts` (seconds to minutes for a small scene, up to some hours for a big one, days for all), and commit the tables.
+  For a build from LSW1's Greatest Hits or European disc add `--root WORKDIR/root` (its work folder); only the scenes that differ there get tables, `<area>@gh.lifts` and
+  `<area>@eu.lifts`. Before packaging a Setup, build once from each of the two and name both `root` folders in `LIFTS_ROOTS` (separated by `:`, on Windows `;`): `build_setup.py` then checks their tables too.
   `tools/make_lifts.py --check` lists what is missing, out of date or not finished (still something wrong after the last look; packaging a Setup refuses those, but for the one named in `make_lifts.LEFT`), `work/lsw1_levels/build/test/check_lifts_212.py` tests the result.
 - The build ends with `BUILD OK`.
 

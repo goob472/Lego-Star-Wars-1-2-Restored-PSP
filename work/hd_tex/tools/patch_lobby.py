@@ -1,6 +1,8 @@
 r"""patch_lobby.py - HD build only: give the HD build its own co-op lobbies, so an HD
 console never joins a game with a normal-build console (their crowd memory differs, which would desync co-op).
 
+A full build does this itself (tools/full_build.py hd_eboot(), and disc_eboot() for LSW1's other releases: letters G, E, in HD J, F).
+
 Data-only change to a copy of the final EBOOT:
   "STARWARS" (stock ad-hoc group name, unused since the co-op input stream)  -> "STARWHD0"
   "STARWNT0" (net_delay.c template; the last three letters become the version's, work/net_src/coop_id.py, at runtime)

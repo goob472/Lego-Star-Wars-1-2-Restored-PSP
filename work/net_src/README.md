@@ -160,7 +160,8 @@ and is gone: it chose the most delay on slow links (2026-12-14, 60 fps first), o
 - The queues hold 2 * D + 2 packets (`QN`, a `_Static_assert`): the other console is at most D frames ahead, and the first packet is taken D + 1 times.
 - The builds without the input stream (build_bh.sh, build_diner.sh) have the same option; there each number of frames has its own ad-hoc group, STARWDL2, 4, 6.
 
-There is one ad-hoc group per version of the game: `STARWxyz`, which the LSW1 hook (lsw1_coop.c) makes `L1ARWxyz` and the HD build `L1ARHxyz`. xyz comes from
+There is one ad-hoc group per version of the game: `STARWxyz`, which the LSW1 hook (lsw1_coop.c) makes `L1ARWxyz` and the HD build `L1ARHxyz`; a game made from LSW1's Greatest Hits disc has G
+(HD: J) there, one from the European disc E (HD: F), because their levels differ a little (`full_build.disc_eboot()`, #185). xyz comes from
 the sources (`coop_id.py`, put in by build_lsw1.sh; what it leaves out and why is in it). Both consoles simulate everything from the same buttons, so two versions that differ in
 what the game does drift apart without a word: 0.7.3 and 0.7.4 in one lobby had another random state in the Diner after 4 s. A player of another
 version in the lobby is found by an ad hoc scan (net_fix.c `ctl_scan`, PPSSPP only) and the lobby says so (lsw1_netmsg.c). Until 2026-12-26 the groups were

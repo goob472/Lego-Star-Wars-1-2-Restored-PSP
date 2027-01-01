@@ -59,14 +59,16 @@ def contrast(a, b):
 def check_discs(top):
     good = {}
     for serial, (slot, region) in discid.KNOWN.items():
-        need = discid.NEED[slot]; ours = serial == need[3]
-        for kind, p in zip(('folder', 'image'), disc(top, 'k_' + serial, serial, '1.01' if ours else '1.00')):
+        need = discid.NEED[slot]; first = serial == need[3]; ours = first or (serial, '1.00') in discid.ALSO.get(slot, {})
+        for kind, p in zip(('folder', 'image'), disc(top, 'k_' + serial, serial, '1.01' if first else '1.00')):
             d = discid.identify(p)
             check('%s %s: %s' % (serial, kind, 'supported' if ours else 'refused, names the needed release'),
                   (d.slot, d.serial, d.region) == (slot, serial, region) and (d.error is None if ours else need[3] in d.error), d)
-            if ours and kind == 'image': good[slot] = p
+            if first and kind == 'image': good[slot] = p
     p = disc(top, 'v2', 'SLUS-21083', '2.00')[1]; d = discid.identify(p)
-    check('LSW1 v2.00 is refused by its version', bool(d.error) and '2.00' in d.error and '1.01' in d.error, d)
+    check('LSW1 v2.00 (Greatest Hits) is supported', d.error is None and d.slot == 'lsw1_ps2' and d.version == '2.00', d)
+    p = disc(top, 'v3', 'SLUS-21083', '3.00')[1]; d = discid.identify(p)
+    check('another version is refused, names what is taken', bool(d.error) and all(x in d.error for x in ('3.00', '1.01', '2.00', 'SLES-53194')), d)
     d = discid.identify(good['lsw1_ps2'], 'lsw2_ps2'); check('a supported disc in the wrong row is refused', bool(d.error) and 'SLUS-21409' in d.error, d)
     other = disc(top, 'other', 'SLUS-20001', '1.00')[1]; d = discid.identify(other); check('another game is refused', d.slot is None and 'SLUS-20001' in d.error, d)
     own = disc(top, 'own', 'ULUS-10155', '1.01', 'LEGO Star Wars I+II: The Video Game')[1]; d = discid.identify(own)

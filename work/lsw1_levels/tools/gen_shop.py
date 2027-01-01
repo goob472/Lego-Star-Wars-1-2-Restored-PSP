@@ -4,7 +4,7 @@ Text ids are LSW1's; l1_hint_text() turns them into the installed ids (lsw1_inst
 import json, os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ELF = os.path.join(HERE, '..', '..', '..', 'LSW1-PSP', 'work', 'lsw1_SLUS_210.83.elf')
-SHOP, EXTRAS, HINT_TEXT, HINT_PRICE = 0x35f5b8, 0x35fc98, 0x36ca80, 0x36cab8
+TABLES = 0x35f5b8, 0x35fc98, 0x36ca80, 0x36cab8        # shop characters, extras, hints' texts, their prices, in version 1.01 (lsw1elf.py)
 
 
 class Elf:
@@ -20,7 +20,8 @@ class Elf:
 
 
 def main():
-    e = Elf(ELF); out = os.path.join(sys.argv[2], 'gen'); os.makedirs(out, exist_ok=True)
+    sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'LSW1-PSP', 'tools')); import lsw1elf
+    e = Elf(ELF); SHOP, EXTRAS, HINT_TEXT, HINT_PRICE = map(lsw1elf.at(e.b), TABLES); out = os.path.join(sys.argv[2], 'gen'); os.makedirs(out, exist_ok=True)
     roster = [r for r in json.load(open(os.path.join(HERE, '..', 'build', 'chars_lsw1.json')))['lsw1_roster'] if r['rule'].startswith('shop')]
     codes = []
     for r in roster:
