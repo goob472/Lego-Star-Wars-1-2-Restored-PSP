@@ -2736,13 +2736,19 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 
 ## L and R tag through the party (issue #114; 2027-01-01)
 
-- **Wanted:** in story, L and R switch through the party in order, with the tag's own sound and blue light. An addition: neither game
+- **Wanted:** in story, in both games' levels, L and R switch through the party in order, with the tag's own sound and blue light. An addition: neither game
   has it (`RESTORED_FEATURES.md`).
 - **The tag:** 0x1871dc (LSW1 0x28f120) looks for the one in front (0x17dd50), swaps (0x16172c), plays "SwChar" and starts the trails
   (0x190040). `src/lsw1_lrtag.c` lets it read Triangle as pressed and gives 0x17dd50's answer; all the rest is the game's.
+- **Co-op:** whoever a player drives has 0x80 in +0x20c on both consoles and is passed over. The tag runs for one character after the
+  other, so two presses in the same frame never take the same one.
 - **Order:** by place in the character array. The party slots are swapped by every tag, slot 0 is always player 1.
 - **The podrace** needs its own exclusion: Triangle hardly ever finds the other pod in front there, but the level lacks the flag (0x25df20) that
   ends the tag in the other vehicle levels, and R swapped the pods in the middle of the race.
 - **Standing:** +0x291 drops out on steps, on a brink and while Yoda hovers; the height above +0x22c and the speed +0x7c decide then.
-- **Test:** `build/test/check_lrtag_114.py` story, rules, brink, yoda, two, freeplay, lsw2, diner, pod (in regress_all.sh). **Not tested:** a real PSP,
-  co-op with two consoles (a second player is only simulated by the character's flag).
+- **Test:** `build/test/check_lrtag_114.py` story, rules, brink, yoda, two, story2 (LSW2), ride, sarlacc, bounty, freeplay, cantina, diner, pod, vehicle (in regress_all.sh), and
+  `coop_lrtag_114.py` with two consoles. **Not tested:** a real PSP; joining, leaving or
+  a dead player in co-op; riding a speeder bike in the speeder chase (the walker of Kashyyyk_B stands for it).
+- **Left out besides 0x17dd50's own rules:** who rides or is ridden (+0xbe4), and script state NotWithParty (+0xdd0 & 0x200000): LSW2's Han and
+  Chewbacca in area 134 wait with nothing else. C-3PO in Blockade Runner C has it too until he is tagged, the first time with Triangle.
+  Bounty Hunter missions run with Free Play off (`bh_on()`).

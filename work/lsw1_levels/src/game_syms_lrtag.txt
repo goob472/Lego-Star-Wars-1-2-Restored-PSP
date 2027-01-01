@@ -1,0 +1,3 @@
+# lsw1_lrtag.c (#114)
+GAMELR_asked           0x0025cab0   # gp-0x5db8 u32[4]: the request to swap players (0x18754c-0x187594): whom, who asks, f32 time, answered
+GAMELR_vehicles        0x0025df20   # gp-0x4948 s32 = level flag +0x2e bit 0: a vehicle level (LSW1 0x54a710)

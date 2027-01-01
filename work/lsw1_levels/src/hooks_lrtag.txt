@@ -1,3 +1,3 @@
-# lsw1_lrtag.c: L / R tag the previous / next party member in the story of LSW1's levels (#114)
+# lsw1_lrtag.c: L / R tag the previous / next party member in story, in both games' levels (#114)
 hook 0x00187360 lsw1_lrtag_press     # tag 0x1871dc: lw a3,-0x4948(gp) ; lw a2,8(a2) (the player's pressed buttons)
 wrap 0x001873f8 lsw1_lrtag_pick,-    # jal 0x17dd50: the party member in front of the player

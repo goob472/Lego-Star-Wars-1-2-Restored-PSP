@@ -1,16 +1,21 @@
-"""Issue #114: L and R tag the previous / next party member in the story of LSW1's levels. PASS/FAIL from memory.
+"""Issue #114: L and R tag the previous / next party member in story, in both games' levels. PASS/FAIL from memory.
 
   story   Retake_D (six in the party): R goes through everybody in the order they were made and comes round, L goes back; each
           switch is the game's own tag: compared with Triangle beside a party member, the same calls in the same order (swap
           0x16172c, sound 0x9c9fc, trails of light 0x190040 from the old character to the new one)
-  rules   the same place: one switch in half a second; it works while he runs, not in the air; the hearts stay with the
+  story2  the same in LSW2's story (area 43)
+  rules   as story: one switch in half a second; it works while he runs, not in the air; the hearts stay with the
           player; never somebody far away, with a script's "no tag" bit, or whom the other player drives
   brink   the same place, on the brink of the pit
   yoda    Kashyyyk_B: Yoda hovers (never "on the ground") and R tags from there, and back to him while he hovers by himself
   two     Grievous_A, two in the party: R and L both go to the other one; with a second player as the other one, nothing
-  freeplay, lsw2, diner, pod   where nobody may be tagged, with somebody beside the player who could be: Free Play (L / R
-          change the character, as before), LSW2's story, the Diner, the podrace
-  tools/venv/Scripts/python.exe work/lsw1_levels/build/test/check_lrtag_114.py story|rules|brink|yoda|two|freeplay|lsw2|diner|pod
+  ride    the player rides the clone walker of Kashyyyk_B: he stays on it
+  sarlacc LSW2's Han and Chewbacca before their rescue are passed over, even beside the player
+  bounty  a Bounty Hunter mission: nobody is tagged
+  freeplay, cantina, diner, pod, vehicle   where nobody may be tagged, with somebody beside the player who could be: Free Play
+          (L / R change the character, as before), the two hubs, the podrace, a vehicle level of LSW2
+Two consoles: coop_lrtag_114.py
+  tools/venv/Scripts/python.exe work/lsw1_levels/build/test/check_lrtag_114.py story|story2|rules|brink|yoda|two|ride|sarlacc|bounty|freeplay|cantina|diner|pod|vehicle
 """
 import os, sys, struct
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -19,6 +24,7 @@ import check_level_end as C
 lt = C.lt; MODE = sys.argv[1] if len(sys.argv) > 1 else 'story'
 S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.environ.get('LT_SYMBOLS') or os.path.join(C.ROOT, 'work', 'inject', 'out_lsw1', 'blob_symbols.txt')) if len(l.split()) == 2}
 G = lambda x: x + 0x08804000
+VEH = int(os.environ.get('VEH', 72))                          # an area of a level with the vehicle flag
 P1 = G(0x2498dc)                                             # party slots
 res, calls = [], []
 
@@ -107,14 +113,15 @@ try:
 
     lit = lambda a: U(TRAIL) == a and 0 < fl(TRAIL + 0x34) <= 0.5          # the trails of player 1 come from a
 
-    if MODE in ('story', 'rules', 'brink'):
-        check('in Retake_D', go(235), area=lt.area(f)); listen()
+    if MODE in ('story', 'story2', 'rules', 'brink'):
+        AREA = 43 if MODE == 'story2' else 235
+        check('in LSW2 area 43' if AREA == 43 else 'in Retake_D', go(AREA, AREA != 43), area=lt.area(f)); listen()
         for c in party(): f.write(c + 0xed0, struct.pack('<f', 600.0))       # nobody is hurt
         ps = sorted(party()); print('   party', [(name(c), round(dist(c, U(P1)), 2), hex(U(c + 0xdcc) & 0x200000)) for c in ps])
         check('a party of three or more', len(ps) >= 3, n=len(ps)); still()
 
         gather(); near = [c for c in ps if dist(c, U(P1)) < 2.5]; check('all of them near', near == ps)
-    if MODE == 'story':
+    if MODE in ('story', 'story2'):
         for b, d in (('rtrigger', 1), ('ltrigger', -1)):
             seen, right, same, light = [], True, True, True
             for _ in range(len(ps) + 1):
@@ -210,8 +217,56 @@ try:
             still(); gather(); a, z, log = press(b); check('%s goes to the other one' % b[0].upper(), z != a and z in ps and log == own(a, z), now=name(z))
         still(); gather(); o = next(c for c in ps if c != U(P1)); [f.write_u32(G(x), 0) for x in (0x25cab0, 0x25cab4, 0x25cab8)]; f.write_u32(o + 0x20c, U(o + 0x20c) | 0x80); a, z, log = press('rtrigger', 8); f.write_u32(o + 0x20c, U(o + 0x20c) & ~0x80)
         check('with the other one driven by a second player: nothing, not even the request to swap', a == z and not log and not any(U(G(x)) for x in (0x25cab0, 0x25cab4, 0x25cab8)))
+    elif MODE == 'ride':
+        # the clone walker of Kashyyyk_B with LSW2's setting put back (check_walker_165.py): Triangle beside it boards it
+        check('in Kashyyyk_B', go(283), area=lt.area(f)); listen(); still(); me = U(P1); f.write(me + 0xed0, struct.pack('<f', 600.0))
+        a = U(U(U(G(0x25bec8)) + 0x20) + 13 * 0x48 + 0x20) + 0x9c; f.write_u32(a, U(a) | 0x40)
+        base = U(G(0x25c558)); w = next(c for c in (base + i * 0xf68 for i in range(min(U(G(0x25de9c)), 128))) if s16(c + 0xf22) == 13 and U(c + 0x20c) & 1)
+        for _ in range(20):
+            x, y, z = fl3(w + 0x6c); dx, dz = fl(me + 0xe00), fl(me + 0xe08); f.teleport(x - 0.7 * dx, y + 0.1, z - 0.7 * dz, hold=0.2); f.wait_frames(3); f.press('triangle'); f.wait_frames(50)
+            if U(w + 0xbe4) or U(P1) == w: break
+        f.wait_frames(60); v = U(P1); check('the player rides the walker', v == w and U(w + 0xbe4) == me and U(me + 0xbe4) == w)
+        quiet = True; near = []
+        for b in ('rtrigger', 'ltrigger', 'rtrigger', 'ltrigger'):
+            o = [c for c in party() if c not in (v, me)]; p = fl3(v + 0x6c)
+            for i, c in enumerate(o): f.write(c + 0x6c, struct.pack('<3f', p[0] + 0.9, p[1] + 0.05, p[2] + 0.5 * i))
+            f.wait_frames(20); near.append(sum(dist(c, v) < 2.9 and ground(c) > 0 for c in o)); x, z, log = press(b); quiet &= x == z == w and not log
+        check('R and L: he stays on it, with partners in reach', quiet and all(near), near=near, on_ground=ground(w))
+        o = [c for c in party() if c not in (v, me)]; p = fl3(v + 0x6c)
+        for i, c in enumerate(o): f.write(c + 0x6c, struct.pack('<3f', p[0] + 0.9, p[1] + 0.05, p[2] + 0.5 * i))
+        f.wait_frames(20); f.write_u32(w + 0xbe4, 0); f.write_u32(me + 0xbe4, 0); x, z, log = press('rtrigger', 3)
+        check('the same press takes him off once the link of the two is taken away', x == w and z in o, now=name(z))
+    elif MODE == 'sarlacc':
+        # LSW2 area 134: Han and Chewbacca wait for their rescue, by their script's NotWithParty alone
+        check('in the Sarlacc level', go(134, False), area=lt.area(f)); listen(); still(); ps = party()
+        held = [c for c in ps if U(c + 0xdd0) & 0x200000]; check('Han and Chewbacca wait, and could be tagged by every other rule', len(held) == 2 and not any(U(c + 0xdcc) & 0x200000 for c in held), held=[name(c) for c in held])
+        seen = []
+        for b in ('rtrigger', 'rtrigger', 'ltrigger', 'ltrigger'):
+            still(20); p = fl3(U(P1) + 0x6c)
+            for i, c in enumerate(held): f.write(c + 0x6c, struct.pack('<3f', p[0] + 0.3 + 0.3 * i, p[1] + 0.05, p[2]))
+            f.wait_frames(15); d = [round(dist(c, U(P1)), 1) for c in held]; f_ = [hex(U(c + 0x20c) & 0x1081) for c in held]; x, z, log = press(b); seen.append((name(z), d, f_, z != x and z not in held))
+        check('R and L pass them over, though they stand beside the player', all(q[3] and max(q[1]) < 2.9 and q[2] == ['0x1001'] * 2 for q in seen), seen=[q[:3] for q in seen])
+    elif MODE == 'bounty':
+        # a Bounty Hunter mission from the table in the Cantina (check_bounty.py); everybody unlocked, so several hunters come
+        f.wait_frames(150); f.write(G(0xff7a0), struct.pack('<2I', 0x03e00008, 0x24020001)); f.wait_frames(30); f.teleport(23.701, 0.211, -20.829, hold=0.4)
+        for _ in range(200):
+            if f.menu_depth(): break
+            f.wait_frames(5)
+        f.wait_frames(30); f.press('cross')
+        for _ in range(200):
+            if f.flag() == 1: break
+            f.wait_frames(5)
+        f.wait_frames(240); f.press('start')
+        for _ in range(700):
+            if lt.area(f) not in (176, 0, 0xffffffff) and U(lt.NEXT_LEVEL) == 0xffffffff and f.player() > 0x08800000: break
+            f.wait_frames(5)
+        f.wait_frames(300); listen(); still()
+        check('in a mission, not in Free Play', f.flag() == 1 and U(G(S['bh_mode'])) == 1 and U(C.FREEPLAY) == 0, area=lt.area(f), party=[name(c) for c in party()])
+        for b in ('rtrigger', 'ltrigger'):
+            gather(); a = U(P1); near = [c for c in party() if c != a and dist(c, a) < 2.9 and (U(c + 0x20c) & 0x1081) == 0x1001 and ground(c)]; x, z, log = press(b)
+            check('%s tags nobody, with hunters beside the player' % b[0].upper(), near and ground(a) and x == z and not log, near=[name(c) for c in near])
     else:
-        for what, area, lsw1, fp in [dict(pod=('the podrace', 226, True, 0), freeplay=('Free Play', 283, True, 1), lsw2=("LSW2's story", 43, False, 0), diner=('the Diner', 59, True, 0))[MODE]]:
+        for what, area, lsw1, fp in [dict(pod=('the podrace', 226, True, 0), freeplay=('Free Play', 283, True, 1), cantina=('the Cantina', 176, False, 0), vehicle=('a vehicle level of LSW2', VEH, False, 0), diner=('the Diner', 59, True, 0))[MODE]]:
             if area == 59:
                 for _ in range(5):
                     f.press('start', 6); f.wait_frames(60)
@@ -227,15 +282,17 @@ try:
             listen()
             if MODE == 'diner': f.write_u32(C.FREEPLAY, 0)      # the Diner's own rule is tested, not Free Play's
             for b in ('rtrigger', 'ltrigger'):
-                if MODE == 'pod': f.wait_frames(60)
+                if MODE in ('pod', 'vehicle'): f.wait_frames(60)
                 else: still(); gather()
                 if fp: f.write(G(0xff7a0), struct.pack('<2I', 0x03e00008, 0x24020003))          # everybody is unlocked: jr ra ; li v0,3
                 a = U(P1); cand = [o for o in party() if o != a and dist(o, a) < 2.9 and (U(o + 0x20c) & 0x1081) == 0x1001 and not U(o + 0xdcc) & 0x200000]
-                check('somebody is beside the player', cand and ground(a), near=[name(o) for o in cand])
+                if MODE == 'vehicle':                        # they fly, and not side by side
+                    o = next(x for x in party() if x != a); q = fl3(a + 0x6c); f.write(o + 0x6c, struct.pack('<3f', q[0] + 1, q[1], q[2])); check('the partner is beside the player in a vehicle level', U(G(0x25df20)) == 1 and dist(o, a) < 2.9, partner=name(o))
+                else: check('somebody is beside the player', cand and ground(a), near=[name(o) for o in cand])
                 k0 = s16(U(P1) + 0xf22); a, z, log = press(b); k1 = s16(U(P1) + 0xf22)
                 check('%s: %s tags nobody' % (what, b[0].upper()), a == z and not log)
                 check('%s: the character %s' % (what, 'changes' if fp else 'stays'), (k0 != k1) == bool(fp), was=k0, now=k1)
-            if MODE in ('lsw2', 'diner'):                    # L and R first, then Triangle from the same spot, which does tag
+            if MODE in ('cantina', 'diner'):                    # L and R first, then Triangle from the same spot, which does tag
                 silent, tagged = True, False
                 for k in range(16):
                     still(20); c = U(P1); o = next(x for x in party() if x != c); p = fl3(c + 0x6c); dx, dz = [(0.3, 0), (-0.3, 0), (0, 0.3), (0, -0.3)][k % 4]

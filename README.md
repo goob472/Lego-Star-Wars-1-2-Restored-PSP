@@ -95,7 +95,8 @@ set pieces and level endings.
 - Studs collected in free roam are banked on exit.
 - A "Force Sparkles: On/Off" row in the Options menu turns off the sparkle on Force objects in every level
   ([RESTORED_FEATURES.md](RESTORED_FEATURES.md)).
-- In the story of LSW1's levels (not the vehicle levels) L and R switch through the party members, with the game's own tag
+- In story, in both games' levels (not the vehicle levels), L and R switch through the free party members, with the game's own
+  tag, alone and in co-op
   ([RESTORED_FEATURES.md](RESTORED_FEATURES.md)).
 - A "Dexter's Diner" entry in the pause menu of the Cantina and of free roam Mos Eisley loads the Diner directly.
 - The build can also write the game as an ISO image for a PSP with custom firmware (`--iso`).
