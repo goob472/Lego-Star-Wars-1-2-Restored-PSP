@@ -2738,6 +2738,10 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 
 - **Wanted:** in story, in both games' levels, L and R switch through the party in order, with the tag's own sound and blue light. An addition: neither game
   has it (`RESTORED_FEATURES.md`).
+- **Option:** "L/R Character Switch", off by default: bit 1 of the saved option byte +12 (0x36e890; bit 0 = Force Sparkles off), row in
+  `lsw1_fsparkle_opt.c`. In co-op the host's counts for both (byte +1 of his frame packets, as Reverse up/down). The pause menu
+  runs on both consoles, each with its own saved byte: the row shows and turns over the game's setting, and Accept writes the same to both. At a
+  join the host's save block brought the bytes +11 and +12 along; the client's own come back now (`opt_extra_session`).
 - **The tag:** 0x1871dc (LSW1 0x28f120) looks for the one in front (0x17dd50), swaps (0x16172c), plays "SwChar" and starts the trails
   (0x190040). `src/lsw1_lrtag.c` lets it read Triangle as pressed and gives 0x17dd50's answer; all the rest is the game's.
 - **Co-op:** whoever a player drives has 0x80 in +0x20c on both consoles and is passed over. The tag runs for one character after the
@@ -2746,9 +2750,12 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **The podrace** needs its own exclusion: Triangle hardly ever finds the other pod in front there, but the level lacks the flag (0x25df20) that
   ends the tag in the other vehicle levels, and R swapped the pods in the middle of the race.
 - **Standing:** +0x291 drops out on steps, on a brink and while Yoda hovers; the height above +0x22c and the speed +0x7c decide then.
-- **Test:** `build/test/check_lrtag_114.py` story, rules, brink, yoda, two, story2 (LSW2), ride, sarlacc, bounty, freeplay, cantina, diner, pod, vehicle (in regress_all.sh), and
-  `coop_lrtag_114.py` with two consoles. **Not tested:** a real PSP; joining, leaving or
-  a dead player in co-op; riding a speeder bike in the speeder chase (the walker of Kashyyyk_B stands for it).
+- **Test:** `build/test/check_lrtag_114.py` story, rules, brink, yoda, two, story2 (LSW2), option, far, ride, speeder, sarlacc, bounty, freeplay, cantina, diner, pod, vehicle (in regress_all.sh), and
+  `coop_lrtag_114.py` with two consoles. **Not tested:** a real PSP; leaving, a dead
+  player, a second game in one session or a link lost during the join in co-op.
+- **Distance:** none for one player. At the start of every level on foot (LSW1's areas, LSW2's 20-169), party members more than 3 away have the "no tag" bit or NotWithParty, or are
+  meant to be reached, but for R2-D2 in Factory_B and C-3PO in Bonus_B (script variables met_R2D2, Met_C3PO). With two players 3.0 from either: with TC-14 tagged from
+  16 away the game put player 2 beside him 3 s later. TC-14's first tag starts a scene of 4.7 s, with Triangle too; no button counts in it.
 - **Left out besides 0x17dd50's own rules:** who rides or is ridden (+0xbe4), and script state NotWithParty (+0xdd0 & 0x200000): LSW2's Han and
   Chewbacca in area 134 wait with nothing else. C-3PO in Blockade Runner C has it too until he is tagged, the first time with Triangle.
   Bounty Hunter missions run with Free Play off (`bh_on()`).

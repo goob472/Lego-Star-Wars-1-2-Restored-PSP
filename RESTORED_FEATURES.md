@@ -47,16 +47,22 @@ parts ship in LSW1 but do not work there, and which this port completes.
 
 - **In the original:** in story you switch characters only by standing in front of a party member and pressing the tag button
   (Triangle here). L and R do nothing there; in Free Play they change the character. The same in both games.
-- **In this port:** an addition (#114). In story R tags the next party member and L the previous one, in a fixed order, without
+- **In this port:** an addition (#114), **off by default**: "L/R Character Switch: On/Off" in the Options menu, below Force Sparkles. With it on,
+  in story R tags the next party member and L the previous one, in a fixed order, without
   walking up to them. Triangle works as before.
 - **It is the game's own tag:** the same swap, sound and trails of blue light from the old character to the new one, and the
   same rules for when the player may tag.
-- **Co-op:** both players can use it. It only takes party members nobody plays; the other player's character is passed over, and
+- **Co-op:** one setting for both players, the host's; either of them can change it for both in the pause menu. A player who joins keeps his own
+  saved setting for later, unless it is changed in that game. It only takes party members nobody plays; the other player's character is passed over, and
   with nobody free nothing happens. Swapping with each other stays as it was: Triangle, and the other player agrees.
 - **Against saving studs with it:** the hearts stay with the player, as with every tag, so switching does not heal. The next switch is
   possible after half a second, the game's own wait. In a jump or a fall L and R do nothing, so nobody gets out of a pit that way.
-- **Scope:** party members within 3 units (Triangle reaches 0.7), because some wait further on in the level; a wall in between does
-  not matter. Never one a script keeps from being tagged or has not joined the party yet (Han and Chewbacca in the Sarlacc level), one
-  who rides, or one who is jumping or falling from higher up. Not while the player rides. Not in the hubs, in Free Play and Bounty
-  Hunter missions, or in the vehicle levels.
-- **Code:** `work/lsw1_levels/src/lsw1_lrtag.c`. To remove it, delete that file, `hooks_lrtag.txt` and `game_syms_lrtag.txt`.
+- **Scope:** the whole party, however far away (Triangle reaches 0.7), such as TC-14 at the start of Negotiations. Never one a script
+  keeps from being tagged or has not joined the party yet (Han and Chewbacca in the Sarlacc level; R2-D2 in the Droid Factory and C-3PO in
+  the bonus level until they are found), one who rides, or one who is falling. Not while the player rides. Not in the hubs, in Free Play and Bounty Hunter
+  missions, or in the vehicle levels.
+- **Two players:** only party members within 3 units of one of them. Both share one camera, and the game pulls the other player along when
+  one is far away.
+- **Setting:** bit 1 of the option byte that holds Force Sparkles, saved with the other options.
+- **Code:** `work/lsw1_levels/src/lsw1_lrtag.c`; the row and the setting are in `lsw1_fsparkle_opt.c` (`l1_opt_lr()`). To remove the switch,
+  delete `lsw1_lrtag.c`, `hooks_lrtag.txt` and `game_syms_lrtag.txt`, and the row's lines there.

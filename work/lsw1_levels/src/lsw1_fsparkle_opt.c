@@ -1,11 +1,12 @@
-/* lsw1_fsparkle_opt.c - the LSW1 port's rows in the Options menu (menu id 6): "Force Sparkles: On/Off" and, in
- * Battle over Coruscant only, LSW1's "Reverse up/down: Yes/No" (issue #127, at the end of this file).
+/* lsw1_fsparkle_opt.c - the LSW1 port's rows in the Options menu (menu id 6): "Force Sparkles: On/Off",
+ * "L/R Character Switch: On/Off" (#114, lsw1_lrtag.c) and, in Battle over Coruscant only, LSW1's "Reverse up/down: Yes/No" (issue #127, at the end of this file).
  *
  * Force Sparkles: Off stops the sparkles on Force objects in every level (LSW2 and the LSW1 port; both run the same code).
  *
  * Option: spare byte +12 of the game's 13-byte saved option block (live 0x36e890, Options-menu edit copy 0x36ef54),
- * stored inverted: 1 = sparkles Off, 0 = On, so old saves and a fresh boot keep the stock look. The row is added through
- * net_delay.c's opt_extra_* rows, so the menu reads Music, Co-op Input Delay, Force Sparkles, Accept/Back. The game's
+ * bit 0, stored inverted: 1 = sparkles Off, 0 = On, so old saves and a fresh boot keep the stock look; bit 1: 1 = L/R Character
+ * Switch On, 0 = Off, the default (the 13 bytes have no other spare one). The row is added through
+ * net_delay.c's opt_extra_* rows, so the menu reads Music, Co-op Input Delay, Force Sparkles, L/R Character Switch, Accept/Back. The game's
  * own 13-byte compare / commit / save / load covers the byte (no game code reads or writes +12 on its own).
  * Like Co-op Input Delay, a choice accepted in the Options menu wins for the rest of the session: loading a save puts it
  * back into the freshly loaded block (opt_extra_after_load), so it applies at once and the next save stores it.
@@ -20,7 +21,9 @@
 #include "bh.h"
 #include "bh_abi.h"
 
-extern volatile u8 GAMEFS_opt;              /* 0x0036e890 saved option byte +12: 1 = Force sparkles off */
+extern volatile u8 GAMEFS_opt;              /* 0x0036e890 saved option byte +12: FS_OFF, LR_ON */
+#define FS_OFF 1u                           /* Force sparkles off */
+#define LR_ON  2u                           /* L/R Character Switch on */
 extern volatile u8 GAMEFS_opt_edit;         /* 0x0036ef54 Options-menu edit copy */
 /* "Reverse up/down": spare byte +11, the byte just before GAMEFS_opt in both copies (see the end of this file) */
 #define RV_OPT      (((volatile u8 *)&GAMEFS_opt)[-1])         /* 0x0036e88f saved option byte +11: 1 = Yes */
@@ -36,15 +39,17 @@ extern u32  GAME_menu_sfx(const char *name);                /* 0x0009bf08 */
 /* a choice accepted in the Options menu this boot (as net_delay.c's opt_shadow) */
 static u32 fs_shadow, fs_shadow_set;
 
-static u32 fs_off(void)
+static u32 opt_bits(void)
 {
     if (fs_shadow_set) { GAMEFS_opt = (u8)fs_shadow; return fs_shadow; }
     return GAMEFS_opt;
 }
+static u32 fs_off(void) { return opt_bits() & FS_OFF; }
 
 /* ---- Options row (net_delay.c opt_extra_*) */
-static char row[40];
+static char row[40], lr_row[40];
 
+static int lr_shown(void);
 static char *put_str(char *d, const char *s, char *end)
 {
     while (s && *s && d < end - 1) *d++ = *s++;
@@ -58,31 +63,36 @@ static void rv_draw(void *menu, u32 alpha);
 static void rv_accept(void);
 static void rv_after_load(void);
 
-int opt_extra_rows(void) { return 1 + rv_shown(); }
+int opt_extra_rows(void) { return 2 + rv_shown(); }
 
 void opt_extra_draw(void *menu, u32 alpha)
 {
     char *p = put_str(row, "Force Sparkles: ", row + sizeof row);
-    put_str(p, (const char *)(GAMEFS_opt_edit ? GAME_txt_off : GAME_txt_on), row + sizeof row);
+    put_str(p, (const char *)(GAMEFS_opt_edit & FS_OFF ? GAME_txt_off : GAME_txt_on), row + sizeof row);
     GAME_menu_add_item(menu, row, alpha);
+    p = put_str(lr_row, "L/R Character Switch: ", lr_row + sizeof lr_row);
+    put_str(p, (const char *)(lr_shown() ? GAME_txt_on : GAME_txt_off), lr_row + sizeof lr_row);
+    GAME_menu_add_item(menu, lr_row, alpha);
     if (rv_shown()) rv_draw(menu, alpha);
 }
 
 void opt_extra_select(void *menu, u32 k)
 {
-    if (k == 0) GAMEFS_opt_edit = (u8)!GAMEFS_opt_edit;
-    else if (k == 1 && rv_shown()) RV_OPT_EDIT = (u8)!RV_OPT_EDIT;
+    if (k == 0) GAMEFS_opt_edit ^= FS_OFF;
+    else if (k == 1) GAMEFS_opt_edit ^= LR_ON;
+    else if (k == 2 && rv_shown()) RV_OPT_EDIT = (u8)!RV_OPT_EDIT;
     else return;
     *(volatile u32 *)((char *)menu + 0x50) = GAME_menu_sfx("MenuSelect");
 }
 
 void opt_extra_accept(void)                 /* Accept, before the game copies the edit block into the live one */
 {
-    if (GAMEFS_opt_edit != GAMEFS_opt) { fs_shadow = GAMEFS_opt_edit ? 1 : 0; fs_shadow_set = 1; }
+    if ((GAMEFS_opt_edit ^ GAMEFS_opt) & LR_ON) GAMEFS_opt_edit = (u8)((GAMEFS_opt_edit & ~LR_ON) | (lr_shown() ? LR_ON : 0));
+    if (GAMEFS_opt_edit != GAMEFS_opt) { fs_shadow = GAMEFS_opt_edit; fs_shadow_set = 1; }
     rv_accept();
 }
 
-void opt_extra_after_load(void) { (void)fs_off(); rv_after_load(); }
+void opt_extra_after_load(void) { (void)opt_bits(); rv_after_load(); }
 
 /* ---- sparkle spawn */
 void lsw1_fsparkle_spawn_pre(u32 *regs)     /* wrap 0x001a7cb0: jal 0x6ceb0 (spawn one Force sparkle) */
@@ -102,7 +112,7 @@ void lsw1_fsparkle_spawn_pre(u32 *regs)     /* wrap 0x001a7cb0: jal 0x6ceb0 (spa
  * which negates the stick's vertical axis; no other vehicle section reads it. The port's copy of that mover reads it
  * through l1_opt_invert_y() (lsw1_vehicle.c l1v_invert_y).
  * Byte: the spare byte +11 of the game's 13-byte saved option block (live 0x36e88f, edit copy 0x36ef53; +9 is the
- * Co-op Input Delay, +12 Force Sparkles, +10 is the game's own). The game itself touches +11 only in its whole-block
+ * Co-op Input Delay, +12 Force Sparkles and L/R Character Switch, +10 is the game's own). The game itself touches +11 only in its whole-block
  * copies (open Options 0x10b3bc/0x10b3cc, commit 0x10b58c-0x10b590, and the pair 0x1100b4..0x11013c), so it is
  * saved and loaded with the block like +9 and +12 (old saves read 0 = No). A choice accepted in the Options menu wins
  * for the rest of the session, as Force Sparkles (rv_after_load).
@@ -152,7 +162,27 @@ static void rv_accept(void)
 static void rv_after_load(void) { (void)rv_value(); }
 
 #define NOPT_INVERT_Y 1                     /* bit in the frame packet's shared option byte (net_delay.c) */
-u32 net_opt_shared(void) { return rv_value() ? NOPT_INVERT_Y : 0; }   /* this console's bits, sent each frame */
+#define NOPT_LR       2                     /* L/R Character Switch */
+u32 net_opt_shared(void) { return (rv_value() ? NOPT_INVERT_Y : 0) | (opt_bits() & LR_ON ? NOPT_LR : 0); }   /* this console's bits, sent each frame */
+
+/* L/R Character Switch (lsw1_lrtag.c). Online co-op has one setting for both players, the host's, as Reverse up/down. The pause menu is one
+ * for both consoles, each with its own saved byte behind it. So the row shows the game's setting there, a press turns that over, and
+ * Accept gives both consoles the same one, whatever each had saved. A client who changes nothing keeps his own for later. */
+int l1_opt_lr(void)
+{
+    if (GAME_net_session[0x3c / 4]) return (net_host_opt & NOPT_LR) != 0;
+    return (opt_bits() & LR_ON) != 0;
+}
+static int lr_shown(void) { return l1_opt_lr() != (((GAMEFS_opt_edit ^ GAMEFS_opt) & LR_ON) != 0); }
+
+/* At a join the client gets the host's whole save block, and with it these two bytes (net_delay.c net_opt_transfer): his own come back. */
+void opt_extra_session(int step)
+{
+    static u8 own[2], kept;
+    if (step == 0) { own[0] = RV_OPT; own[1] = GAMEFS_opt; kept = 1; return; }
+    if (kept && step == 1) { RV_OPT = own[0]; GAMEFS_opt = own[1]; (void)opt_bits(); (void)rv_value(); }
+    kept = 0;
+}
 
 int l1_opt_invert_y(void)                   /* read by lsw1_vehicle.c mv_dogfight (l1v_invert_y) */
 {

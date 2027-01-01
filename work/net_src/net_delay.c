@@ -90,11 +90,15 @@ _Static_assert(sizeof COOP_ID == 4, "COOP_ID: three characters");
  * host's setting of that moment for the whole session, and the client has its own byte again.  The live byte does not count until the
  * next join: the pause menu's Options can change it on either console in the middle of a game, and two consoles that start a level with
  * different delays wait for each other for ever or drift apart. */
+/* Other modules' saved option bytes come with the host's save block too (weak: lsw1_fsparkle_opt.c): 0 = a session is opened, remember this
+ * console's own; 1 = the host's may be here, put the own back; 2 = this is the host, nothing to put back. */
+void opt_extra_session(int step) __attribute__((weak));
 void net_opt_transfer(int done)
 {
     u32 v = opt_own_set ? opt_own : opt_value();
     if (done) opt_host = (is_host() ? v : GAME_opt_coop_delay) + 1u;
     GAME_opt_coop_delay = (unsigned char)v;
+    if (done && opt_extra_session) opt_extra_session(is_host() ? 2 : 1);
 }
 #endif
 static int cur_delay(void)
@@ -247,6 +251,7 @@ void net_delay_link_lost(void)                   /* net_stream.c: ad hoc is gone
 {
     opt_host = 0;
     if (opt_own_set && !opt_shadow_set) GAME_opt_coop_delay = (unsigned char)opt_own;   /* the host's byte came, but the transfer did not end */
+    if (opt_extra_session) opt_extra_session(1);
 }
 #endif
 
@@ -330,6 +335,7 @@ void net_lobby_name(char *dst, const char *src)  /* replaces strcpy(session+0x6c
     int i;
     (void)src;
     opt_own = opt_value(); opt_own_set = 1; opt_host = 0;
+    if (opt_extra_session) opt_extra_session(0);
     for (i = 0; i < 3; i++) name[5 + i] = id[i];
     GAME_strcpy(dst, name);
 #else
