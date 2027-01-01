@@ -2733,3 +2733,16 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
 - **Another disc in a work folder:** the stages finished with the first one no longer count, all are done again (`another_disc()`).
 - **Tests:** `tools/check_releases_185.py` (without a disc), `tools/check_setup_ui.py`; in PPSSPP the sweep of all 105 areas and the
   check of 23 level endings, each with a build from each of the three discs.
+
+## L and R tag through the party (issue #114; 2027-01-01)
+
+- **Wanted:** in story, L and R switch through the party in order, with the tag's own sound and blue light. An addition: neither game
+  has it (`RESTORED_FEATURES.md`).
+- **The tag:** 0x1871dc (LSW1 0x28f120) looks for the one in front (0x17dd50), swaps (0x16172c), plays "SwChar" and starts the trails
+  (0x190040). `src/lsw1_lrtag.c` lets it read Triangle as pressed and gives 0x17dd50's answer; all the rest is the game's.
+- **Order:** by place in the character array. The party slots are swapped by every tag, slot 0 is always player 1.
+- **The podrace** needs its own exclusion: Triangle hardly ever finds the other pod in front there, but the level lacks the flag (0x25df20) that
+  ends the tag in the other vehicle levels, and R swapped the pods in the middle of the race.
+- **Standing:** +0x291 drops out on steps, on a brink and while Yoda hovers; the height above +0x22c and the speed +0x7c decide then.
+- **Test:** `build/test/check_lrtag_114.py` story, rules, brink, yoda, two, freeplay, lsw2, diner, pod (in regress_all.sh). **Not tested:** a real PSP,
+  co-op with two consoles (a second player is only simulated by the character's flag).

@@ -42,3 +42,18 @@ parts ship in LSW1 but do not work there, and which this port completes.
   held or pressed during the cut-scene before does not skip them.
 - **Code:** `lsw1_credits_update()` in `work/lsw1_levels/src/lsw1_credits.c` (`word 0x0024a890` in `hooks_credits.txt`).
   To remove it, delete that function and the `word` line.
+
+## L and R switch through the party (LSW1's story levels)
+
+- **In the original:** in story you switch characters only by standing in front of a party member and pressing the tag button
+  (Triangle here). L and R do nothing there; in Free Play they change the character.
+- **In this port:** an addition (#114). In the story of LSW1's levels R tags the next party member and L the previous one, in a fixed
+  order, without walking up to them. Triangle works as before.
+- **It is the game's own tag:** the same swap, sound and trails of blue light from the old character to the new one, and the
+  same rules for when the player may tag.
+- **Against saving studs with it:** the hearts stay with the player, as with every tag, so switching does not heal. The next switch is
+  possible after half a second, the game's own wait. In a jump or a fall L and R do nothing, so nobody gets out of a pit that way.
+- **Scope:** party members within 3 units (Triangle reaches 0.7), because some of LSW1's wait further on in the level; a wall in
+  between does not matter. Never one a script keeps from being tagged, one who is jumping or falling from higher up, or the other player. Not in
+  the Diner, in Free Play, in the vehicle levels or in LSW2's levels.
+- **Code:** `work/lsw1_levels/src/lsw1_lrtag.c`. To remove it, delete that file and `hooks_lrtag.txt`.
