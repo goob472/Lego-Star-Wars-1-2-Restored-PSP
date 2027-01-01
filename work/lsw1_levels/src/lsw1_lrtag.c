@@ -106,7 +106,6 @@ void lsw1_lrtag_press(u32 *regs)
     }
     pick = next ? n : e;
     if (pick < 0) return;
-    if (GAMELR_asked[1] == (u32)c) GAMELR_asked[0] = GAMELR_asked[1] = GAMELR_asked[2] = GAMELR_asked[3] = 0;      /* he goes: his request with him */
     pad_tri[0] = pad[0]; pad_tri[1] = pad[1]; pad_tri[2] = b | TRIANGLE;
     regs[6] = (u32)pad_tri;
 }
@@ -114,5 +113,7 @@ void lsw1_lrtag_press(u32 *regs)
 void lsw1_lrtag_pick(u32 *regs)
 {
     if (pick < 0) return;
+    /* past the game's last refusal (0x187394, 0x1873f0): he goes, and his request with him */
+    if (GAMELR_asked[1] == regs[30]) GAMELR_asked[0] = GAMELR_asked[1] = GAMELR_asked[2] = GAMELR_asked[3] = 0;
     regs[W_V0] = (u32)pick; regs[W_SKIP] = 1; pick = -1;
 }

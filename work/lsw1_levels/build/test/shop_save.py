@@ -1,4 +1,4 @@
-"""Buy a hint in Dexter's shop, leave (saves), start the game again: the purchase, the studs and unlocks are still there."""
+"""Buy a hint in Dexter's shop, leave (saves), start the game again: the purchase, the studs, unlocks and "L/R Character Switch: On" are still there."""
 import os, time, glob
 import emuclock as time   # game-time waits (see emuclock.py)
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shop_pages.py'), encoding='utf-8').read()
@@ -6,7 +6,7 @@ exec(src[:src.index("try:\n    enter_diner()")])
 save = lambda: [hex(f.read_u32(S['lsw1_save_shop'] + 4 * k) & (0xffffffff, 0x7fffffff)[k]) for k in (0, 1)]   # without bit 31, LSW1_LAST_GAME_LSW2: the restart picks LSW II
 SD = os.path.join(C.ROOT, 'work', 'testgame', '_memstick', os.environ.get('LT_PORT', '45011'), 'PSP', 'SAVEDATA') if __import__('sys').platform == 'darwin' else os.path.join(C.ROOT, 'PPSSPP', 'memstick', 'PSP', 'SAVEDATA'); stamp = lambda: max([os.path.getmtime(p) for p in glob.glob(SD + '/ULUS10155*/*')] or [0])   # 0: no save yet (a new memory stick)
 try:
-    enter_diner(); f.write_u32(0x36ec4c, 500000); f.write(S['lsw1_save_levels'] + 12, bytes([1, 1, 1, 0, 0, 7])); t0 = stamp()
+    enter_diner(); f.write_u32(0x36ec4c, 500000); f.write(S['lsw1_save_levels'] + 12, bytes([1, 1, 1, 0, 0, 7])); f.write(0x36e890, bytes([f.read(0x36e890, 1)[0] | 2])); t0 = stamp()
     for (x, z) in ((-7.8, 0.6), (-7.2, 0.6), (-8.4, 0.6), (-7.8, 0.2), (-7.8, 1.1)):
         f.teleport(x, 0.05, z, hold=0.5); f.wait_frames(110)
         if f.menu_depth(): break
@@ -20,6 +20,6 @@ try:
         if f.menu_depth(): press('cross', 60)
     print('saved', stamp() != t0, 'after', round(time.time() - t1), 's, menu', f.menu_depth()); time.sleep(4)
     lt.stage_newgame = lt.stage_loadgame         # the restart loads the save (a new game would start from nothing)
-    f = C.start(); r = f.read(S['lsw1_save_levels'] + 12, 6); print('again', save(), studs(), r.hex(), 'RESULT', 'PASS' if (save(), studs()) == want and int(save()[1], 16) and r[5] == 7 else 'FAIL')
+    f = C.start(); r = f.read(S['lsw1_save_levels'] + 12, 6); lr = f.read(0x36e890, 1)[0] & 2; print('again', save(), studs(), r.hex(), 'L/R option', lr, 'RESULT', 'PASS' if (save(), studs()) == want and int(save()[1], 16) and r[5] == 7 and lr else 'FAIL')
 except Exception as e: print('EXC', repr(e)[:300])
 finally: __import__('killmine').killmine()
