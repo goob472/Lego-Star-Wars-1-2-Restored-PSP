@@ -42,3 +42,15 @@ parts ship in LSW1 but do not work there, and which this port completes.
   held or pressed during the cut-scene before does not skip them.
 - **Code:** `lsw1_credits_update()` in `work/lsw1_levels/src/lsw1_credits.c` (`word 0x0024a890` in `hooks_credits.txt`).
   To remove it, delete that function and the `word` line.
+
+## Characters of both games in both hubs (Cantina and Dexter's Diner)
+
+- **In the original:** each hub has the unlocked characters of its own game walking about. On the PS2, LSW2's Cantina leaves out the characters of
+  the first game.
+- **In this port:** an addition (#145). Whoever is unlocked in either game can come into both hubs. Each character is there once: one who is
+  unlocked in both games comes as his own self of that hub's game, LSW1's in the Diner, LSW2's in the Cantina.
+- **Scope:** only who walks about. The shops of both hubs, their prices, the character lists, what is unlocked and the percentage are
+  unchanged. A guest who is locked in LSW2 can be taken over in the Cantina, but not into LSW2's Free Play: as the computer's partner his LSW1 self
+  goes instead, and a player who is that guest starts on an unlocked character of the list. Vehicles and minikit models stay out, and so does LSW1's Droideka in the Diner, as in LSW1.
+- **Code:** `bh_crowd_can()` in `work/bh_src/bh_crowd.c` (Cantina) and `guest()` in `work/lsw1_levels/src/lsw1_crowd.c` (Diner). To go back, let
+  `lsw1_twin_state()` return 0 and `guest()` refuse numbers below 242.

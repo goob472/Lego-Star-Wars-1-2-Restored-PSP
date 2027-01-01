@@ -94,11 +94,42 @@ static int is_name(int id, const char *b)
 }
 extern u8 lsw1_chars_state[];                  /* +0xec s16 place in the character grid, -1 = none */
 static int unlocked(int id) { return *(volatile s16 *)(lsw1_chars_state + id * 0x11c + 0xec) != -1 && (lsw1_char_unlocked(id) || lsw1_char_bought(id)); }
+/* #145: both hubs have the characters unlocked in either game, each once. Every LSW1 guest is in LSW2's list too: lsw1_copy_map by name, and two
+ * with other names (LSW2's anakin_vader, 212, is no character one can unlock). */
+static const s16 other_name[][2] = { { 1, 242 }, { 35, 327 } };          /* The Emperor (theemperor, DarthSidious), Darth Vader (darthvader, L1anakin_vader) */
+static int twin(int id)                                       /* the same character in the other game, or -1 */
+{
+    int k, g = id >= LSW1_CHARS_FIRST;
+    for (k = 0; k < 2; k++) if (other_name[k][g] == id) return other_name[k][!g];
+    for (k = 0; lsw1_copy_map[k][0] >= 0; k++) if (lsw1_copy_map[k][g] == id) return lsw1_copy_map[k][!g];
+    return -1;
+}
 static int loaded(int id) { return ((volatile s16 *)GAMEW_charsys[7])[id] != -1; }
+int lsw1_twin_of(int id) { return twin(id); }                 /* lsw1_grid2.c */
+/* for bh_crowd.c: LSW2's character id in LSW1's list: 0 = he is not in it, 1 = locked, 2 = unlocked, 3 = a player is that one */
+int lsw1_twin_state(int id)
+{
+    int t = twin(id);
+    if (t < 0 || twin(t) != id || *(volatile s16 *)(lsw1_chars_state + t * 0x11c + 0xec) == -1) return 0;
+    return loaded(t) ? 3 : unlocked(t) ? 2 : 1;
+}
+/* hook 0x001522c0 (0x152260: the Cantina's list without those who are there), displaced `addu t0,t0,t0 ; addu t0,a0,t0`: t0 = a character's number.
+ * The list has 240 places and lies on the stack: a player with an LSW1 number wrote behind it. Here his LSW2 self is left out instead (16, the
+ * barman, never is in the list). */
+void lsw1_cantina_here(u32 *regs)
+{
+    int id = (s32)regs[8];
+    if (id < 0 || id >= 240) { id = id < 0 ? -1 : twin(id); regs[8] = id >= 0 && id < 240 ? (u32)id : 16; }
+}
 /* LSW1 0x24e468 keeps destroyer (1), Saucer (73), trainingremote (94), Dexter and WA-7 out of the crowd */
+int bh_crowd_can(int id);                                     /* work/bh_src/bh_crowd.c */
 static int guest(int id)
 {
-    return id != LSW1_CHAR_UNUSED && unlocked(id) && !is_name(id, "destroyer") && !is_name(id, "saucer") && !is_name(id, "trainingremote");
+    if (id < LSW1_CHARS_FIRST) {                              /* unlocked in LSW2, and not in LSW1 (then that one comes) */
+        int t = twin(id);
+        if (id >= 240 || (t >= 0 && unlocked(t)) || !bh_crowd_can(id)) return 0;
+    } else if (!unlocked(id)) return 0;
+    return id != LSW1_CHAR_UNUSED && !is_name(id, "destroyer") && !is_name(id, "saucer") && !is_name(id, "trainingremote");
 }
 /* #151: who must not be picked. Everyone in the area (players too) and the same character from the other game
  * (lsw1_copy_map: LSW II id <-> its LSW1 copy), so a Qui-Gon player does not meet LSW1's Qui-Gon among the guests.
@@ -106,17 +137,11 @@ static int guest(int id)
  * Runs only when a guest is picked. */
 #define HERE_BYTES ((LSW1_CHARS_TOTAL + 7) / 8)
 static void here_set(u8 *here, int id) { if (id >= 0 && id < LSW1_CHARS_TOTAL) here[id >> 3] |= 1 << (id & 7); }
-static int here_has(const u8 *here, int id) { return id >= 0 && id < LSW1_CHARS_TOTAL && (here[id >> 3] >> (id & 7) & 1); }
 static NOINL void mark_here(u8 *here)
 {
-    int i, k, x, y; u8 *c;
+    int i; u8 *c;
     for (i = 0; i < HERE_BYTES; i++) here[i] = 0;
-    for (i = 0; i < GAMEW_nchars; i++) if ((c = chr(i)) != 0) here_set(here, CH_ID(c));
-    for (k = 0; (x = lsw1_copy_map[k][0]) >= 0; k++) {
-        y = lsw1_copy_map[k][1];
-        if (here_has(here, x)) here_set(here, y);
-        else if (here_has(here, y)) here_set(here, x);
-    }
+    for (i = 0; i < GAMEW_nchars; i++) if ((c = chr(i)) != 0) { here_set(here, CH_ID(c)); here_set(here, twin(CH_ID(c))); }
 }
 /* With the level's models just loaded (lsw1_d3.c, POST of 0x127d1c): LSW1 0x2307c8, all at once. Models have
  * their own pool (the level's; areas load into another one), so LSW1's limit of 1 MB can be used as it is. */
@@ -135,10 +160,10 @@ void lsw1_crowd_load(void)
     int id, n, pick;
     lsw1_crowd_loaded = 0;
     while (GAME_pool_end - GAME_pool_cur > 0x100000u && GAMEW_charsys[4] + 1 < GAMEW_charsys[1]) {
-        for (n = 0, id = LSW1_CHARS_FIRST; id < LSW1_CHARS_TOTAL; id++) if (guest(id) && !loaded(id)) n++;
+        for (n = 0, id = 0; id < LSW1_CHARS_TOTAL; id++) if (guest(id) && !loaded(id)) n++;
         if (!n) break;
         pick = (int)(GAMEW_rand() * (u32)n >> 16);
-        for (id = LSW1_CHARS_FIRST; id < LSW1_CHARS_TOTAL; id++) if (guest(id) && !loaded(id) && pick-- == 0) break;
+        for (id = 0; id < LSW1_CHARS_TOTAL; id++) if (guest(id) && !loaded(id) && pick-- == 0) break;
         load_model(id);
         if (!loaded(id)) break;
         lsw1_crowd_loaded++;
@@ -191,10 +216,10 @@ static int pick_guest(void)                                   /* a loaded guest 
     u8 here[HERE_BYTES]; int id, n = 0, p;
     mark_here(here);
 #define CAN(id) (loaded(id) && !(here[(id) >> 3] >> ((id) & 7) & 1) && guest(id))
-    for (id = LSW1_CHARS_FIRST; id < LSW1_CHARS_TOTAL; id++) if (CAN(id)) n++;
+    for (id = 0; id < LSW1_CHARS_TOTAL; id++) if (CAN(id)) n++;
     if (!n) return -1;
     p = (int)(GAMEW_rand() * (u32)n >> 16);
-    for (id = LSW1_CHARS_FIRST; id < LSW1_CHARS_TOTAL; id++) if (CAN(id) && p-- == 0) return id;
+    for (id = 0; id < LSW1_CHARS_TOTAL; id++) if (CAN(id) && p-- == 0) return id;
     return -1;
 #undef CAN
 }
