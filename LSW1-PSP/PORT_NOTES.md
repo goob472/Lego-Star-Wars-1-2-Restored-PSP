@@ -2746,5 +2746,5 @@ Not covered: a real PSP's output, and how loud LSW1's music is against its effec
   up) wrote behind it: The Emperor (242) over the return address, from 248 on into the caller's frame. `lsw1_cantina_here` (hook 0x1522c0) marks his LSW2 self.
 - **Free Play:** LSW2's list takes the two characters of the hub as they are, and the computer's partner is never asked about. A guest who is locked in LSW2 gives
   way there as the menu opens, a partner to his LSW1 self, a player who chooses to the first unlocked one of the page (`no_locked`, `lsw1_grid2.c`).
-- **Test:** `check_hub_guests_145.py` cantina, player, freeplay, diner, allcantina, alldiner (in regress_all.sh), `coop_hub_guests_145.py` with two consoles.
+- **Test:** `check_hub_guests_145.py` cantina, player, freeplay, freeplayme, diner, allcantina, alldiner (in regress_all.sh), `coop_hub_guests_145.py` with two consoles.
   `diner_opponents.py` took the empty place of a guest who had just left for a player. **Not tested:** a real PSP.

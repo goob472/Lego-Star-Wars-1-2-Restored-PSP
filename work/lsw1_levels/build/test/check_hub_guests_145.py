@@ -6,10 +6,11 @@ Gamorrean Guard, in both R2-D2 and Yoda; in LSW2 also a Droideka, which LSW1 kee
   player   the same with the players as LSW1's Qui-Gon and Emperor: LSW2's stay away. (Before, their numbers were written behind the picker's list, the
            Emperor's over its return address.)
   freeplay Qui-Gon, locked in LSW2, is taken over in the Cantina and left as the partner: Free Play of an LSW2 level takes LSW1's Qui-Gon instead
+  freeplayme   the same with Qui-Gon as the player who opens the list: he starts on an unlocked character of it
   diner    Dexter's Diner: LSW1's selves, LSW2's for those unlocked only there
   allcantina, alldiner   every character of both games unlocked, in and out many times: all kinds of them come, nobody twice, no vehicle
 Nobody is there twice, nobody who is locked, and the unlock bits of both games are the same afterwards: the shops and lists read those.
-  tools/venv/Scripts/python.exe work/lsw1_levels/build/test/check_hub_guests_145.py cantina|player|freeplay|diner|allcantina|alldiner
+  tools/venv/Scripts/python.exe work/lsw1_levels/build/test/check_hub_guests_145.py cantina|player|freeplay|freeplayme|diner|allcantina|alldiner
 """
 import os, sys, struct
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -20,7 +21,7 @@ S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.environ.get('LT_SYMBOL
 G = lambda x: x + 0x08804000
 BITS2, BITS1 = 0x36ec00, S['lsw1_save_unl']                  # the save's characters of LSW2 (bit = number) and of LSW1 (bit = number - 242)
 LIST, COUNT, LEVELS, SAVE = 0x24a37c, 0x25df18, 0x2523dc, 0x36e880       # what LSW2 asks (0xff7a0): its list of unlocked ones; minikit models by level
-ALL = MODE.startswith('all')                                 # everybody of both games
+FREE = ('freeplay', 'freeplayme'); ALL = MODE.startswith('all')                                 # everybody of both games
 ONLY1, ONLY2, BOTH, KEPT = (304, 242, 327, 318), (23, 97), (311, 320), (60, )
 TWIN = {304: 99, 242: 1, 327: 35, 311: 3, 320: 5, 318: 57}
 res = []
@@ -91,8 +92,8 @@ try:
             there = lt.area(f) == hub; watch(3000, {-1}); again()
         era = {i for i in seen if i in TWIN or i in TWIN.values()}
         check('in the hub, many of both games came', there and len(era) >= 15 and len(seen - era - EXTRA) >= 5, lsw1=len(era), lsw2_only=len(seen - era - EXTRA), seen=sorted(seen))
-        allowed = two | set(TWIN) | set(TWIN.values()) | EXTRA
-    elif MODE == 'freeplay':
+        allowed = two | set(TWIN) | set(TWIN.values()) | (EXTRA if hub == 176 else {240, 241})
+    elif MODE in FREE:
         P = lambda k: U(G(0x2498dc) + 4 * k); pid = lambda k: s16(P(k) + 0xf22); fl3 = lambda a: struct.unpack('<3f', f.read(a, 12)); txt = lambda a: f.read(a, 32).split(b'\0')[0].decode('latin-1')
         for l in range(18): f.write(0x36ea20 + 12 * l, bytes([1, 1, 1, 0, 0, 0]))         # LSW2's levels are done: Free Play is offered
 
@@ -112,9 +113,9 @@ try:
             if 99 in seen: break
             again()
         mate = pid(1); check('player 1 takes over Qui-Gon, who is locked in LSW2', take(99), lsw2=[name(i) for i in struct.unpack('<8h', f.read(LIST, 16)) if 0 <= i < 240])
-        for _ in range(8):                                   # (another guest may stand nearer than the one meant)
+        for _ in range(8 if MODE == 'freeplay' else 0):      # (another guest may stand nearer than the one meant)
             if pid(1) == 99 or not (take(99) and take(pid(1))): break
-        check('and then his partner: Qui-Gon is the partner now', pid(1) == 99, players=[name(pid(0)), name(pid(1))])
+        if MODE == 'freeplay': check('and then his partner: Qui-Gon is the partner now', pid(1) == 99, players=[name(pid(0)), name(pid(1))])
         ar = U(lt.CUR_AREA); base = U(ar + 0x1c0); D = {txt(base + i * 0xa0): base + i * 0xa0 for i in range(U(ar + 0x1c4))}
         n = next(x for x in D if '4' in x and ('01' in x or '_1' in x)); q = U(U(D[n] + 0x60) + 8); Q = [fl3(q + 12 * k) for k in range(8)]; x, z = (sum(v[a] for v in Q[:4]) / 4 for a in (0, 2))
         ax = max(v[0] for v in Q[:4]) - min(v[0] for v in Q[:4]) > max(v[2] for v in Q[:4]) - min(v[2] for v in Q[:4])
@@ -123,13 +124,15 @@ try:
             if f.menu_depth(): break
         STATE, IDS, ACTIVE = G(0x25d788), G(0x3839f8), G(0x3839fc); f.wait_frames(60); f.press('down'); f.wait_frames(40); f.press('cross'); f.wait_frames(150); ids = struct.unpack('<2h', f.read(IDS, 4))
         check("LSW2's character list is open, player 2 takes no part", U(STATE) == 1 and f.read(ACTIVE, 2)[1] == 0, door=n, state=U(STATE))
-        check("Qui-Gon's place is taken by his LSW1 self", ids[1] == 304 and ids[0] != 99, chosen=[name(i) for i in ids])
+        free = set(struct.unpack('<%dh' % U(COUNT), f.read(LIST, 2 * U(COUNT))))
+        if MODE == 'freeplay': check("Qui-Gon's place is taken by his LSW1 self", ids[1] == 304 and ids[0] != 99, chosen=[name(i) for i in ids])
+        else: check('the player starts on an unlocked character, not on Qui-Gon or the partner', ids[0] in free and ids[0] != ids[1], chosen=[name(i) for i in ids])
         for _ in range(1500):
             if lt.area(f) == 176 and U(lt.NEXT_LEVEL) == 0xffffffff and _ % 15 == 0: f.press('cross')                 # the choice, then the start
             if lt.area(f) not in (176, 0, 0xffffffff) and U(lt.NEXT_LEVEL) == 0xffffffff and f.player() > 0x08800000: break
             f.wait_frames(4)
         f.wait_frames(300); ps = [s16(P(k) + 0xf22) for k in range(8) if P(k) > 0x08800000]
-        check("in the level: LSW1's Qui-Gon, not LSW2's", lt.area(f) not in (176, 0) and U(C.FREEPLAY) == 1 and 304 in ps and 99 not in ps, area=lt.area(f), party=[name(i) for i in ps])
+        check("in the level: " + ("LSW1's Qui-Gon, not LSW2's" if MODE == 'freeplay' else "the player's choice, and LSW2's Qui-Gon is not there"), lt.area(f) not in (176, 0) and U(C.FREEPLAY) == 1 and (304 if MODE == 'freeplay' else ids[0]) in ps and 99 not in ps, area=lt.area(f), party=[name(i) for i in ps])
     elif MODE in ('cantina', 'player'):
         me = [s16(U(G(0x2498dc) + 4 * k) + 0xf22) for k in (0, 1)]; want = {TWIN[i] for i in ONLY1 + BOTH} | set(ONLY2)
         if MODE == 'player':                                 # the hub's pair, and in anew: they arrive as these, with their models
@@ -161,9 +164,9 @@ try:
             again()
         check("in Dexter's Diner", there, turns=turn + 1)
         check("everybody unlocked in either game comes in, LSW1's self first", want <= seen | set(me), missing=[name(i) for i in want - seen], seen=[name(i) for i in sorted(seen)])
-        allowed = want | EXTRA | set(me)
-    if MODE != 'freeplay': check('nobody is there twice', not twice, twice=[name(i) for i in set(twice)])
-    if MODE != 'freeplay': check('nobody else', seen <= allowed, others=[(i, name(i)) for i in seen - allowed])
+        allowed = want | {240, 241} | set(me)                # (of those who belong to the hubs only Dexter and WA-7 are the Diner's)
+    if MODE not in FREE: check('nobody is there twice', not twice, twice=[name(i) for i in set(twice)])
+    if MODE not in FREE: check('nobody else', seen <= allowed, others=[(i, name(i)) for i in seen - allowed])
     check("both games' unlock bits are as before", bits() == before)
     print('RESULT: %s (%d of %d checks)' % ('PASS' if all(res) else 'FAIL', sum(res), len(res)), flush=True)
 finally:
