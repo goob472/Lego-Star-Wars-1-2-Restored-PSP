@@ -6,11 +6,14 @@ Small made-up discs (a PARAM.SFO or SYSTEM.CNF, nothing else) stand for every re
 saves a picture of the window in each state, to compare Windows with macOS. Prints PASS / WRONG per check and RESULT.
 """
 import argparse
+import contextlib
+import io
 import os
 import shutil
 import struct
 import sys
 import tempfile
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [HERE]
@@ -206,19 +209,21 @@ def main():
     psp = os.path.join(top, 'k_ULUS-10155'); sub = os.path.join(psp, 'PSP_GAME'); w = window(); w.set_out(sub); w.check(psp, 'lsw2_psp'); wait(lambda: w.rows['lsw2_psp'].ok)
     check('a save folder inside a disc folder is refused, also when the disc comes later', w.out == '' and 'part of one of your discs' in w.outwhy.text(), w.outwhy.text())
 
+    seen = threading.Event()                         # the window was looked at while it builds: on a busy PC that can take a while
+
     class Fake:                                      # the worker, the log line and the result, without a build
         fail = None; clash = False
 
         def __init__(self, a, log, progress): self.a, self.log, self.progress = a, log, progress
 
         def go(self):
-            self.progress(.7, 'Step 8 of 10: lsw1'); self.log('>> python -I /x/build_levels.py all'); self.log('first\nlast line\n'); time.sleep(.3)
+            self.progress(.7, 'Step 8 of 10: lsw1'); self.log('>> python -I /x/build_levels.py all'); self.log('first\nlast line\n'); seen.wait(30)
             if self.fail: raise FB.BuildError(self.fail)
             os.makedirs(self.a.out); open(self.a.out + '.iso', 'wb').write(b'new game')
             if self.clash: open(os.path.join(save, iso), 'wb').write(b'mine')
     FB.Build = Fake; need = U.NEED_GB; U.NEED_GB = 0; w = window(); w.set_out(save); work = os.path.join(save, U.GAME + ' (building)')
     drop(w, list(good.values())); wait(w.go.isEnabled); w.start(); wait(lambda: w.log.text() == 'last line')
-    check('the log is one running line, with the step', w.log.text() == 'last line' and 'Step 8 of 10' in w.steplab.text() and not w.outbtn.isEnabled(), w.log.text()); shot(w, '4_installing')
+    check('the log is one running line, with the step', w.log.text() == 'last line' and 'Step 8 of 10' in w.steplab.text() and not w.outbtn.isEnabled(), w.log.text()); shot(w, '4_installing'); seen.set()
     check('no drop is taken during the build, and no hint shown', drop(w, [other]) == 0 and not drag(w, [other], QPoint(20, 20)) and w.hint.isHidden()); wait(lambda: not w.busy)
     check('done: says so and offers the game', 'ready' in w.note.text() and w.note_btn.text() == 'Show game', w.note.text()); shot(w, '5_done')
     check('done: the progress bar is gone, the message is the green panel', not w.bar.isVisible() and w.notice.isVisible() and w.notice.property('done') is True)
@@ -254,6 +259,14 @@ def main():
     check("a folder of the player's with the work folder's name is left alone", os.listdir(work) == ['thesis.txt'] and 'in the way' in w.note.text(), w.note.text())
     shutil.rmtree(work); U.NEED_GB = 1 << 20; w.start(); wait(lambda: not w.busy); U.NEED_GB = need
     check('too little space is said at once and leaves nothing behind', 'GB free' in w.note.text() and os.listdir(save) == ['holiday.jpg'], (w.note.text(), os.listdir(save)))
+
+    class Lost:                                      # Setup --cli: no exception comes out, PyInstaller's box would wait for a click
+        def __init__(self, a): pass
+
+        def go(self): raise self.what
+    FB.Build = Lost; out, err = io.StringIO(), io.StringIO(); cli = ['--lsw2-psp', 'a', '--lsw2-ps2', 'b', '--lsw1-ps2', 'c', '--out', 'd']
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err): Lost.what = RuntimeError('a process of the build stopped unexpectedly'); rc = FB.main(cli); Lost.what = MemoryError(); rc += FB.main(cli)
+    check('command line: a lost worker ends with a message and exit code 1', rc == 2 and 'BUILD FAILED: a process of the build' in out.getvalue() and 'BUILD FAILED: MemoryError' in out.getvalue() and 'RuntimeError' in err.getvalue(), (rc, out.getvalue()))
 
     FB.Build = real; args = U.SimpleNamespace(lsw2_psp=os.path.join(top, 'k_ULES-00479.iso'), lsw2_ps2=good['lsw2_ps2'], lsw1_ps2=good['lsw1_ps2'],
                                               out=os.path.join(top, 'o'), work=os.path.join(top, 'w'), stage=None, until='discs')

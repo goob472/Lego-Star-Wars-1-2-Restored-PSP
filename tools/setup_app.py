@@ -87,6 +87,8 @@ def main():
         run_script(a)
     elif a and a[0] == '--cli':
         import full_build
+        for s in (sys.stdout, sys.stderr):                     # a letter this console or file cannot hold is no reason to stop
+            if hasattr(s, 'reconfigure'): s.reconfigure(errors='backslashreplace')
         sys.exit(full_build.main(a[1:]))
     else:
         gui()

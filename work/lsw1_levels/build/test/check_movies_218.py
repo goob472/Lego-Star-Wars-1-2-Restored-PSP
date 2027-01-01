@@ -4,7 +4,7 @@
   check_movies_218.py title   left alone, the title screen shows LSW1's or LSW2's intro: both come up, a button skips them
   check_movies_218.py menu    the same from the list New Game / Load Game / ..
   check_movies_218.py full    LSW1's intro to its end: how long it takes, and its sound, recorded, against the disc's at five places
-env SHOTDIR: pictures; MOVIE_PSS (full): LSW1's movies/ntsc/demointro.pss"""
+env SHOTDIR: pictures; MOVIE_PSS (full): LSW1's movies/ntsc/demointro.pss, of the European disc movies/pal/demointro.pss"""
 import os, struct, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools')); sys.path.insert(0, HERE)
 import clean_save, lt, emuclock as time
@@ -68,17 +68,18 @@ try:
                 R[names[i]] = ok; f.wait_frames(90)
         else:
             f.press('down'); f.wait_frames(20); forget(); f.press('cross'); n = began(); t = time.time(); R['LSW1'] = n == 22
-            while time.time() - t < 60 and menu()[1] == top: f.wait_frames(5)
+            sys.path.append(os.path.join(lt.ROOT, 'LSW1-PSP', 'tools')); import pmf; rate, x = pmf.sound(open(PSS, 'rb').read()); long = len(x) / rate      # 42.7 s, in Europe 63.1
+            while time.time() - t < 80 and menu()[1] == top: f.wait_frames(5)
             sec = (time.time() - t) * 1.5;                 # the test's clock counts 333 MHz, a movie runs at 222
             f.wait_frames(40)
-            shot('after'); print('seconds', round(sec, 1)); R['plays 42.7 s, then the title list'] = 42 < sec < 47 and menu()[1] == first
+            shot('after'); print('seconds', round(sec, 1), 'the movie', round(long, 1)); R['plays to its end, then the title list'] = long - 1 < sec < long + 6 and menu()[1] == first
 except BaseException as e: print('EXC', repr(e)[:300]); R['exc'] = False
 finally: __import__('killmine').killmine()
 if mode == 'full' and R.get('LSW1'):
     import wave, numpy as np; sys.path.append(os.path.join(lt.ROOT, 'LSW1-PSP', 'tools')); import pmf
     src = pmf.to_44100(pmf.sound(open(PSS, 'rb').read())[1])[:, 0].astype('f8'); w = wave.open(WAV)
     m = np.frombuffer(w.readframes(w.getnframes()), '<i2').reshape(-1, 2)[:, 0].astype('f8'); at = []
-    for s in (3, 12, 22, 32, 40):                              # where in the recording two seconds of the disc's sound are, and how alike
+    for s in [3 + int((long - 5.7) * k / 4) for k in range(5)]:                              # where in the recording two seconds of the disc's sound are, and how alike
         q = src[s * 44100:(s + 2) * 44100]; N = 1 << (len(m) + len(q)).bit_length(); c = np.fft.irfft(np.fft.rfft(m, N) * np.conj(np.fft.rfft(q, N)), N)[:len(m) - len(q)]
         e = np.cumsum(np.r_[0, m * m]); z = c / np.sqrt(np.maximum(e[len(q):] - e[:-len(q)], 1))[:len(c)] / np.sqrt((q * q).sum()); k = int(z.argmax()); at.append((round(k / 44100 - s, 3), round(float(z[k]), 3)))
     w.close(); print('sound: (starts at, likeness)', at)

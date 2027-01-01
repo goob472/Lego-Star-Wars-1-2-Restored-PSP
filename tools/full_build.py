@@ -828,6 +828,9 @@ def main(argv=None):
         Build(a).go()
     except BuildError as e:
         print('BUILD FAILED: %s' % e, flush=True); return 1
+    except Exception as e:                         # a lost worker, no space: left to PyInstaller, Setup.exe --cli would show a box and wait for a click
+        import traceback
+        traceback.print_exc(); print('BUILD FAILED: %s' % (str(e) or type(e).__name__), flush=True); return 1
     print('BUILD OK', flush=True); return 0
 
 
